@@ -28,6 +28,7 @@ import yumemi/gen/emit/entry
 import yumemi/gen/emit/hash
 import yumemi/gen/emit/http
 import yumemi/gen/emit/idempotency
+import yumemi/gen/emit/mcp
 import yumemi/gen/emit/pageview
 import yumemi/gen/emit/root
 import yumemi/gen/emit/runtime
@@ -70,7 +71,11 @@ pub fn emit(
         bundle(
           app_queries,
           generated,
-          list.append(pageview.queries(app), idempotency.queries()),
+          list.flatten([
+            pageview.queries(app),
+            idempotency.queries(),
+            mcp.queries(app),
+          ]),
         )
       let kinds = queue_kinds(app, units)
       let #(queue_file, queue_notes) =
@@ -126,6 +131,7 @@ pub fn emit(
           cron_file,
           pageview.files(app),
           idempotency.files(),
+          mcp.files(app, units),
         ])
       Output(
         files: files,
@@ -135,6 +141,7 @@ pub fn emit(
           cron_notes,
           runtime_notes,
           http_notes,
+          mcp.notes(app, app_queries),
         ]),
       )
     }
@@ -1320,7 +1327,13 @@ fn shell_text(app: App, input: String) -> String {
   <> framework
   <> "driver.mjs';\n"
   <> "import { dispatch } from './entry/http.mjs';\n"
-  <> "import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';\n"
+  <> case mcp.enabled(app) {
+    True ->
+      "import { issueSession,resolveSession,revokeParty,run,grantSubjects,issueGrant,refreshGrant,revokeGrant } from './runtime.mjs';\n"
+      <> "import { entries as mcpEntries } from './mcp_tools.mjs';\n"
+    False ->
+      "import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';\n"
+  }
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
   <> string.concat(object_imports)
@@ -1347,7 +1360,12 @@ fn shell_text(app: App, input: String) -> String {
   }
   <> "execution.waitUntil(sweep(db,env));\n"
   <> " }\n};\n"
-  <> "export const AppSystem=appSystem({database,observe,issueSession,revokeParty,resolveSession,run});\n"
+  <> case mcp.enabled(app) {
+    True ->
+      "export const AppSystem=appSystem({database,observe,issueSession,revokeParty,resolveSession,run,grantSubjects,issueGrant,refreshGrant,revokeGrant,mcpEntries});\n"
+    False ->
+      "export const AppSystem=appSystem({database,observe,issueSession,revokeParty,resolveSession,run});\n"
+  }
   // 合図の器(0.14)。binding `YUMEMI_LIVE` と DO の migration を足した app だけが使う(宣言には現れない)
   <> "export { YumemiLive } from '"
   <> framework

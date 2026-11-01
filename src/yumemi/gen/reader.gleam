@@ -1418,6 +1418,7 @@ fn credential_of(
   case g.ctor_name(expression) {
     Some("Session") -> Ok(model.SessionCredential)
     Some("ApiKey") -> Ok(model.ApiKeyCredential)
+    Some("SessionMcp") -> Ok(model.SessionMcpCredential)
     Some(name) -> Error(Unsupported(where, "credential が不明: " <> name))
     None -> Error(Unsupported(where, "credential が読めない"))
   }

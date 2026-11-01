@@ -155,8 +155,18 @@ pub fn http_entries(units: List(source.Unit)) -> List(HttpEntry) {
 }
 
 fn http_entry(expression: glance.Expression) -> Result(HttpEntry, Nil) {
-  case g.ctor_name(expression) {
-    Some("Http") ->
+  // `HttpApi` は cookie の媒体(`Session`・`SessionMcp`、0.15.0)のときだけ面を持つ入口。`ApiKey` の入口は今までどおり数えない
+  let faced = case g.ctor_name(expression) {
+    Some("Http") -> True
+    Some("HttpApi") ->
+      case option.then(g.labelled(expression, "credential"), g.ctor_name) {
+        Some("Session") | Some("SessionMcp") -> True
+        _ -> False
+      }
+    _ -> False
+  }
+  case faced {
+    True ->
       case g.labelled(expression, "name") {
         Some(name) ->
           case g.string_value(name) {

@@ -336,6 +336,8 @@ fn credential_matches(
     model.ApiKeyCredential, _ -> False
     model.SessionCredential, Some("api_key") -> False
     model.SessionCredential, _ -> True
+    model.SessionMcpCredential, Some("api_key") -> False
+    model.SessionMcpCredential, _ -> True
   }
 }
 
@@ -765,7 +767,7 @@ fn suffix_for(
 
 fn credential_text(credential: model.Credential) -> String {
   case credential {
-    model.SessionCredential -> "Session"
+    model.SessionCredential | model.SessionMcpCredential -> "Session"
     model.ApiKeyCredential -> "ApiKey"
   }
 }

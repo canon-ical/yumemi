@@ -44,6 +44,7 @@ pub fn text(
   header: String,
 ) -> #(String, List(stop.Note)) {
   let hook_names = list.map(app.server.hooks, fn(hook) { hook.name })
+  let mcp_enabled = list.any(app.entries, model.entry_mcp)
   let rows =
     app.services
     |> list.map(fn(service) {
@@ -143,6 +144,10 @@ pub fn text(
       "import * as c from './codec.mjs';\n",
       "import * as runtime from './runtime.mjs';\n",
       "import { http } from '" <> framework <> "http.mjs';\n",
+      case mcp_enabled {
+        True -> "import { tools as mcpTools } from './mcp_tools.mjs';\n"
+        False -> ""
+      },
       list.map(enum_modules, fn(path) {
         "import * as "
         <> module_alias(path)
@@ -317,7 +322,13 @@ pub fn text(
         False -> "'[0-9a-f]{64}'"
       },
       ";\n",
-      "export const {sessionCookie,cookies,signBrowser,verifyBrowser,host,route,origin,browser,admit,resolve,subject,decode,judge,execute,apiEncode,logicFailureStatus}=http({Ok,Error,registry,live,attached,c,runtime,hosts,args,modules,phaseGates,accepted,ports,hooks,subjects,roles,browserCookie,pageviews,subjectFree,apiKeyPattern:keyPattern});\n",
+      "export const {sessionCookie,cookies,signBrowser,verifyBrowser,host,route,origin,browser,admit,resolve,subject,decode,judge,execute,apiEncode,logicFailureStatus}=http({Ok,Error,registry,live,attached,c,runtime,hosts,args,modules,phaseGates,accepted,ports,hooks,subjects,roles,browserCookie,pageviews,subjectFree,apiKeyPattern:keyPattern",
+      // MCP の口(0.15.0)── tool の定義。MCP の入口が無い app の生成物は変えない
+      case mcp_enabled {
+        True -> ",mcpTools"
+        False -> ""
+      },
+      "});\n",
     ])
   #(header <> imports <> body, notes)
 }

@@ -34,7 +34,15 @@
 // 宛先の DO `YumemiLive` へ合図する。入口の prefix + `/_yumemi/live` の GET は socket の口で、札の署名・期限・
 // session の party(party の無い札は browser の印)・`Origin` を見てから、札の期限と party を載せて DO へ渡す(外れは
 // 403、理由を log に 1 行)。DO は期限の来た socket を閉じる。札・合図は `live.mjs`。
+//
+// MCP の口(0.15.0、y-mcp-a):`credential: SessionMcp` の入口の prefix + `/_yumemi/mcp` は MCP(Streamable HTTP の
+// 最小の形 ── 状態なし、POST 1 つに JSON-RPC 1 つ、応答は JSON、GET は 405)の口で、検査 2 の頭で拾う(`mcp.mjs`)。
+// 検査は「媒体の段」(1〜6)と「意味の段」(7〜10)に割ってある。口が自分で持つのは 2(tool の名で `routesFor` から引く)・
+// 3(飛ばす ── cookie を読まないので CSRF は無い)・5・6(OAuth の Bearer を `framework.grant` の 1 文で引く)だけで、
+// 7・8・9・10 は HTTP と同じ `subject` / `decode` / `judge` / `execute` を呼ぶ。応答の写しだけが JSON-RPC になる。
+// 媒体(`s.medium`:session・api_key・mcp)と入口・client は audit の列へ(runtime の finish)。
 import * as framework_entry from '../entry.mjs';
+import * as mcp from './mcp.mjs';
 import * as color from '../front/color.mjs';
 import * as live from './live.mjs';
 
@@ -97,6 +105,8 @@ export function http(spec) {
  }
  const declaredOf=s=>s.browser?.declared??{};
  const credentialOf=entry=>entry?(spec.entryCredential??framework_entry.credential)(entry):null;
+ // MCP の口があるか(`credential: SessionMcp`、0.15.0)。HTTP の側は Session の入口と同じ
+ const isMcpEntry=entry=>Boolean(entry)&&(spec.entryMcp??framework_entry.mcp)(entry);
  function isApiKeyEntry(entry) {
   const value=credentialOf(entry);
   return value!==null&&c.tag(value)==='api_key';
@@ -269,7 +279,26 @@ export function http(spec) {
    s.cookies=cookies(s.request.headers.get('cookie'));
   })(s);
  }
- const route=check('entry',2,s=>{
+ // 検査 2 の候補(0.15.0 で切り出した)。System の Service を除き、入口の媒体(API key か否か)を合わせ、
+ // `services: ReadOnly` なら書きを除いて、path の具体の深い順に並べる。HTTP の照合と MCP の `tools/list`・
+ // `tools/call` がこの 1 本を呼ぶ ── HTTP で 404 の Service は MCP でも無い tool、HTTP にある Service は必ず tool
+ const targets=new Map([...registry,...attached].map(r=>[r.name,r]));
+ const depth=r=>r.path.split('/').filter(x=>x&&!x.startsWith(':')).length;
+ function routesFor(entry) {
+  const apiEntry=isApiKeyEntry(entry);
+  const readOnly=c.tag(entry.services)==='read_only';
+  return [...registry.filter(r=>!r.module||![...r.module.service.allow].some(x=>c.tag(x.who)==='system')),...attached]
+   .filter(r=>apiEntry===(r.credential==='api_key'))
+   .filter(r=>!readOnly||(r.module?c.tag(r.module.effect)==='read':r.method==='GET'))
+   .sort((a,b)=>depth(b)-depth(a));
+ }
+ // 別名の route(`target` を持つ)は元の Service の record に route の欄を重ねる
+ const routeRecord=r=>{
+  if(!r.target) return r;
+  const target=targets.get(r.target);
+  return {...target,...r,name:target.name,routeName:r.name};
+ };
+ const route=check('entry',2,async s=>{
   // 数える口の受け口(0.12):入口の prefix + `/_yumemi/pageviews` の POST。面の門が `pageview` を宣言した入口だけ
   const counted=spec.pageviews?.[s.entry.name];
   if(counted&&s.request.method==='POST'&&s.url.pathname===s.entry.prefix+'/_yumemi/pageviews') {
@@ -285,23 +314,21 @@ export function http(spec) {
    s.pathArgs={};
    return;
   }
-  const candidates=[...registry.filter(r=>!r.module||![...r.module.service.allow].some(x=>c.tag(x.who)==='system')),...attached]
-   .sort((a,b)=>b.path.split('/').filter(x=>x&&!x.startsWith(':')).length-a.path.split('/').filter(x=>x&&!x.startsWith(':')).length);
-  const targets=new Map([...registry,...attached].map(r=>[r.name,r]));
-  const apiEntry=isApiKeyEntry(s.entry);
-  for(const r of candidates) {
-   if(apiEntry!==(r.credential==='api_key')) continue;
+  // MCP の口(0.15.0)。口の中で媒体の段(5・6)を持ち、tool の呼び出しは検査 7〜10 の同じ関数を通す
+  if(isMcpEntry(s.entry)&&(s.url.pathname===s.entry.prefix+mcp.path||s.url.pathname===s.entry.prefix+mcp.path+'/metadata')) {
+   s.earlyResponse=await mcpEndpoint(s);
+   return;
+  }
+  for(const r of routesFor(s.entry)) {
    const tail=roleOf(r.name,'tail_path');
    if(tail ? !['GET','HEAD'].includes(s.request.method) : r.method!==s.request.method) continue;
-   if(c.tag(s.entry.services)==='read_only' && (r.module?c.tag(r.module.effect)!=='read':r.method!=='GET')) continue;
    const names=[];
    // `tail_path` の口は最後の穴が `/` を含む残り全部を取る(`/media/:key` -> `^/media/(.+)$`)
    const pattern='^'+r.path.replace(/:([a-z_]+)/g,(m,name,at,path)=>{names.push(name);return tail&&at+m.length===path.length?'(.+)':'([^/]+)';})+'$';
    const match=s.url.pathname.match(new RegExp(pattern));
    if(match) {
     if(hook('route_skip')?.(r,s)) continue;
-    const target=r.target?targets.get(r.target):r;
-    s.record=r.target?{...target,...r,name:target.name,routeName:r.name}:r;
+    s.record=routeRecord(r);
     s.pathArgs=Object.fromEntries(names.map((n,i)=>[n,match[i+1]]));return;
    }
   }
@@ -321,6 +348,7 @@ export function http(spec) {
   s.browser=bc?await verifyBrowser(s.env,s.cookies[bc.cookie],s.at):null;
  });
  const admit=check('resolve',5,async s=>{
+  s.medium=isApiKeyEntry(s.entry)?'api_key':'session';
   if(isApiKeyEntry(s.entry)) {
    const authorization=s.request.headers.get('authorization')??'';
    const match=new RegExp('^Bearer ('+spec.apiKeyPattern+')$').exec(authorization);
@@ -351,8 +379,12 @@ export function http(spec) {
   // the current session before a face switch.
   if(s.record?.module&&!(spec.subjectFree??[]).includes(s.record.name)&&s.resolved?.subject_kind&&c.tag(s.entry.subject)==='subjects'&&![...s.entry.subject[0]].some(x=>c.tag(x)===s.resolved.subject_kind)) fail('forbidden',403);
  });
+ // 媒体の差はここの頭だけ:HTTP は query・JSON の本文・path の穴を 1 つの object(`raw`)に畳み、MCP は
+ // `tools/call` の `arguments` がその object と同じ形(`s.mcp.arguments`、JSON の型のまま ── query の綴りの読みは無い)。
+ // 上げ口(`upload_file`)の bytes は `s.mcp.blob`。そこから後(Args の decode)は同じ
  const decode=check('decode',8,async s=>{
   if(s.pageview||s.live) return;
+  if(s.mcp) return decodeMcp(s);
   let body={};
   if(['POST','PUT','DELETE'].includes(s.request.method)) {
    const contentType=(s.request.headers.get('content-type')??'').split(';',1)[0].trim().toLowerCase();
@@ -373,8 +405,24 @@ export function http(spec) {
   let path;
   try {path=Object.fromEntries(Object.entries(s.pathArgs).map(([k,v])=>[k,decodeURIComponent(v)]));} catch {fail('invalid_argument',400,'path');}
   const raw={...Object.fromEntries(s.url.searchParams),...body,...path};
-  s.rawArgs=raw;
   s.queryKeys=['POST','PUT','DELETE'].includes(s.request.method)?null:new Set([...s.url.searchParams.keys()].filter(key=>!(key in path)));
+  await decodeRaw(s,raw);
+ });
+ function decodeMcp(s) {
+  const blob=s.mcp.blob;
+  if(blob) {
+   if(s.record.module||!hook('raw_body')?.(s,blob.contentType)) fail('invalid_argument',400,'content_type');
+   if(blob.bytes.byteLength>maxBlobBytes) fail('invalid_argument',400,'content');
+   s.blobRaw=blob.bytes.buffer.slice(blob.bytes.byteOffset,blob.bytes.byteOffset+blob.bytes.byteLength);
+   s.blobContentType=blob.contentType;
+   s.args={};
+   return;
+  }
+  s.queryKeys=null;
+  return decodeRaw(s,{...s.mcp.arguments});
+ }
+ async function decodeRaw(s,raw) {
+  s.rawArgs=raw;
   if(!s.record.module) {
    if(roleOf(s.record.name,'switch_subject')) {
     const kinds=spec.subjects;
@@ -389,7 +437,7 @@ export function http(spec) {
   }
   if(s.record.externalId) await hook('external_id')(s,raw,{c,fail,run:spec.runtime.run});
   s.args=new s.record.module.Args(...decodeArgs(s.record,raw,s));
- });
+ }
  // 要件(0.12):申告は browser の署名 cookie、同意は session の party の同意。`ConsentedFor` は対象を Args と突き合わせる。
  // 満たさない最初の要件を返す(全部満たせば null)。数える口の `ToService` も同じ関数で Service の要件を見る
  function unmetRequirement(s,module,args) {
@@ -543,9 +591,10 @@ export function http(spec) {
   return 'anonymous';
  }
  async function idempotencyOf(s) {
+  // MCP の `arguments._idempotency_key` も口がこの header に入れてある(`mcpCall`)── ★ の hook が外せば、どちらも鍵無し
   const key=s.request.headers.get('idempotency-key');
   if(key===null||!s.record?.module||c.tag(s.record.module.effect)!=='write') return null;
-  if(!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
+  if(typeof key!=='string'||!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
   const current=await idempotencyHashKeyOf(s.env,idempotencyHashKey);
   if(current.missing) {
    idempotencyKeyLog(s,idempotencyHashKey,current.missing);
@@ -738,6 +787,164 @@ export function http(spec) {
    event.referrer_host??null,event.client_at??null,s.resolved?.party??null,JSON.stringify(extra),JSON.stringify(dims),excluded,
   ]);
  }
- return {sessionCookie,cookies,signBrowser,verifyBrowser,host,route,origin,browser,admit,resolve,subject,decode,judge,execute,apiEncode,
+ // ── MCP の口(0.15.0)──────────────────────────────────────────────────────
+ // 入口の tool の集合。`routesFor(entry)` の Service のうち、path がこの入口の prefix の下(より長い prefix を持つ
+ // 別の入口の下でない)のもの。同じ Service の route が 2 本あれば先の 1 本(深い順)。framework の tool は付属の口が
+ // 候補に在るときだけ(`upload_file` は raw_body で受ける `POST <..>/blobs`、`current_subject` は `read_session` の口)。
+ // ★ の `route_skip` が外す route は HTTP の照合と同じに外す(HTTP で 404 の route を tool にしない)
+ const under=(path,prefix)=>!prefix||path===prefix||path.startsWith(prefix.endsWith('/')?prefix:prefix+'/');
+ function toolsOf(entry,entries,s) {
+  const longer=[...entries].filter(e=>e!==entry&&e.prefix.length>entry.prefix.length&&under(e.prefix,entry.prefix)).map(e=>e.prefix);
+  const tools=new Map();
+  for(const r of routesFor(entry)) {
+   if(!under(r.path,entry.prefix)||longer.some(p=>under(r.path,p))||hook('route_skip')?.(r,s)) continue;
+   if(r.module) {
+    const record=routeRecord(r);
+    if(!tools.has(record.name)) tools.set(record.name,{name:record.name,record,service:true});
+   } else if(roleOf(r.name,'read_session')) {
+    if(!tools.has('current_subject')) tools.set('current_subject',{name:'current_subject',record:r});
+   } else if(r.method==='POST'&&/\/blobs$/.test(r.path)&&hook('raw_body')) {
+    if(!tools.has('upload_file')) tools.set('upload_file',{name:'upload_file',record:r,upload:true});
+   }
+  }
+  return tools;
+ }
+ // `tools/list` に並べるか。入口の subject で通る句(`anyone`・`party`・`as_<kind>`・`<kind>`)を持つ Service で、
+ // 許す入口(`entry` / `entries`)にこの入口が入るもの。並べない tool も名前で呼べ、HTTP と同じ検査 7・9 で弾く
+ function listed(entry,tool) {
+  if(!tool.service) return true;
+  const r=tool.record;
+  if(r.entry&&r.entry!==entry.name) return false;
+  if(r.entries&&!r.entries.includes(entry.name)) return false;
+  const any=c.tag(entry.subject)==='any_subject';
+  const kinds=any?[]:[...entry.subject[0]].map(c.tag);
+  return [...r.module.service.allow].some(x=>{
+   const who=c.tag(x.who);
+   if(who==='anyone'||who==='party') return true;
+   const kind=who.startsWith('as_')?who.slice(3):who;
+   return any?who!=='system':kinds.includes(kind);
+  });
+ }
+ function toolDefinition(tool) {
+  if(!tool.service) return mcp.frameworkTools[tool.name];
+  return {name:tool.name,inputSchema:{type:'object'},...(spec.mcpTools?.[tool.name]??{})};
+ }
+ // 検査 5・6(媒体の段)。Bearer 無しは、`Authenticated` の入口なら 401、`Anonymous` なら匿名で続行。形の外れ・
+ // grant の行が無い(失効・取り消し・期限・credential_floor)・grant の入口の名が違う、は 401。cookie は読まない
+ async function mcpAdmit(s) {
+  s.trace.push('resolve:5');
+  s.cookies={};
+  s.browser=null;
+  s.medium='mcp';
+  const authorization=s.request.headers.get('authorization');
+  if(authorization===null) {
+   if(c.tag(s.entry.admit)==='authenticated') return false;
+   s.resolved=null;
+   return true;
+  }
+  const match=mcp.accessPattern.exec(authorization);
+  if(!match) return false;
+  s.trace.push('resolve:6');
+  const digest=await spec.runtime.grantHmac(s.env,match[1]);
+  const resolved=await spec.runtime.resolveGrant(s.db,digest,s.at);
+  if(!resolved||resolved.entry!==s.entry.name) return false;
+  s.resolved=resolved;
+  s.client=resolved.client??null;
+  s.grant=resolved.grant_id??null;
+  return true;
+ }
+ // MCP の POST の本文の上限(柏木 ゲート 2 P1-5)。どの tool かは本文を読むまで分からないので、読む上限は `upload_file` の
+ // 上限(`maxBlobBytes` の base64 と JSON-RPC の包みの分)。読んだ後、`upload_file` の呼び出しでなければ HTTP の本文の上限
+ // (`maxBlobBytes`、上げ口と同じ値)。`content-length` で読む前に断り、無い・偽る本文は読みながら上限で切る。超えたら 413
+ const mcpEnvelopeBytes=64*1024;
+ const mcpUploadBytes=Math.ceil(maxBlobBytes/3)*4+mcpEnvelopeBytes;
+ const mcpTooLarge=s=>mcp.error(s,null,-32600,'request too large',413);
+ async function mcpBody(request) {
+  if(!request.body) return {text:'',bytes:0};
+  const reader=request.body.getReader();
+  const chunks=[];
+  let bytes=0;
+  for(;;) {
+   const {done,value}=await reader.read();
+   if(done) break;
+   bytes+=value.byteLength;
+   if(bytes>mcpUploadBytes) { reader.cancel().catch(()=>{}); return null; }
+   chunks.push(value);
+  }
+  const joined=new Uint8Array(bytes);
+  let at=0;
+  for(const chunk of chunks) { joined.set(chunk,at); at+=chunk.byteLength; }
+  return {text:new TextDecoder().decode(joined),bytes};
+ }
+ async function mcpEndpoint(s) {
+  if(s.url.pathname.endsWith('/metadata'))
+   return s.request.method==='GET'?mcp.metadata(s):mcp.notAllowed(s,'GET');
+  if(s.request.method!=='POST') return mcp.notAllowed(s,'POST');
+  const length=Number(s.request.headers.get('content-length'));
+  if(Number.isFinite(length)&&length>mcpUploadBytes) return mcpTooLarge(s);
+  try { if(!await mcpAdmit(s)) return mcp.challenge(s); }
+  catch(error) { return error?.status===401||error?.status===403?mcp.challenge(s):failure(s,error); }
+  let body;
+  try { body=await mcpBody(s.request); } catch { return mcp.error(s,null,-32700,'parse error',400); }
+  if(!body) return mcpTooLarge(s);
+  let message;
+  try { message=JSON.parse(body.text); } catch { return mcp.error(s,null,-32700,'parse error',400); }
+  if(!message||typeof message!=='object'||Array.isArray(message)||message.jsonrpc!=='2.0'||typeof message.method!=='string')
+   return mcp.error(s,message?.id,-32600,'invalid request',400);
+  const {id,method,params}=message;
+  if(body.bytes>maxBlobBytes&&!(method==='tools/call'&&params?.name==='upload_file')) return mcpTooLarge(s);
+  s.mcpBodyBytes=body.bytes;
+  if(id===undefined) return mcp.accepted(s);
+  switch(method) {
+   case 'initialize': return mcp.initialize(s,id,params,spec.version??'0.15.0');
+   case 'ping': return mcp.result(s,id,{});
+   case 'tools/list': {
+    const tools=[...toolsOf(s.entry,s.entries,s).values()].filter(tool=>listed(s.entry,tool)).map(toolDefinition);
+    return mcp.result(s,id,{tools});
+   }
+   case 'tools/call': {
+    if(!params||typeof params.name!=='string') return mcp.error(s,id,-32602,'invalid params');
+    return mcp.result(s,id,await mcpCall(s,params.name,params.arguments??{}));
+   }
+  }
+  return mcp.error(s,id,-32601,'method not found');
+ }
+ // 1 本の tool の呼び出し。HTTP の route の照合の代わりに名で引き、検査 7・8・9 と 10 は HTTP と同じ関数を通す。
+ // 結果は HTTP の応答(成功も失敗も)をそのまま tool の結果へ写す
+ async function mcpCall(s,name,args) {
+  const tool=toolsOf(s.entry,s.entries,s).get(name);
+  if(!tool) return mcp.missing();
+  const t={...s,trace:[...s.trace],setCookies:[],record:tool.record,pathArgs:{}};
+  if(!tool.upload&&(s.mcpBodyBytes??0)>maxBlobBytes) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
+  if(!args||typeof args!=='object'||Array.isArray(args)) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
+  const {[mcp.idempotencyArgument]:idempotencyKey,...rest}=args;
+  // 冪等の鍵は HTTP の `Idempotency-Key` header と同じ置き場に入れてから検査 7 以降(★ の hook を含む)へ渡す ── hook が
+  // HTTP の鍵を外せば MCP の鍵も同じに外れる(m013-md の `secret_once`、柏木 ゲート 2 P1-1)。MCP の POST 自体に付いた
+  // header は鍵にしない。null・無しは鍵無し、header に置けない値(文字列でない・改行を含む)は空の header ── 書きなら 400
+  // `idempotency_key`(`idempotencyOf`、HTTP の空の header と同じ)。本文はもう読んであるので、本文の無い Request に替える
+  const headers=new Headers(s.request.headers);
+  headers.delete('idempotency-key');
+  if(idempotencyKey!==undefined&&idempotencyKey!==null) {
+   try { if(typeof idempotencyKey!=='string') throw 0; headers.set('idempotency-key',idempotencyKey); }
+   catch { headers.set('idempotency-key',''); }
+  }
+  t.request=new Request(s.request.url,{method:s.request.method,headers});
+  t.mcp={arguments:rest};
+  if(tool.upload) {
+   const bytes=mcp.bytesOf(args.content);
+   if(!bytes) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'content'})));
+   t.mcp.blob={bytes,contentType:String(args.content_type??'').split(';',1)[0].trim().toLowerCase()};
+  }
+  for(const stage of [subject,decode,judge]) {
+   const passed=await stage(t);
+   if(passed instanceof spec.Error) return mcp.toolResult(passed[0]);
+  }
+  const response=await execute(t);
+  // 読みは audit に残さない(HTTP と同じ)。MCP の読みは grant の id と tool 名を Workers Logs に 1 行
+  if(t.record.module&&c.tag(t.record.module.effect)==='read')
+   try { console.log(JSON.stringify({yumemi:'mcp.read',grant:t.grant??null,tool:name,entry:t.entry.name,status:response.status})); } catch {}
+  return mcp.toolResult(response);
+ }
+ return {sessionCookie,cookies,signBrowser,verifyBrowser,host,route,origin,browser,admit,resolve,subject,decode,judge,execute,apiEncode,routesFor,
   logicFailureStatus:failureStatus,failure,response,emptyResponse,outcomeResponse};
 }
