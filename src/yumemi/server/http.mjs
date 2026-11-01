@@ -594,7 +594,7 @@ export function http(spec) {
   // MCP は header の置き場が無いので `arguments._idempotency_key`(口が Args の decode の前に抜いた値)
   const key=s.mcp?s.mcp.idempotencyKey??null:s.request.headers.get('idempotency-key');
   if(key===null||!s.record?.module||c.tag(s.record.module.effect)!=='write') return null;
-  if(!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
+  if(typeof key!=='string'||!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
   const current=await idempotencyHashKeyOf(s.env,idempotencyHashKey);
   if(current.missing) {
    idempotencyKeyLog(s,idempotencyHashKey,current.missing);
@@ -790,13 +790,14 @@ export function http(spec) {
  // ── MCP の口(0.15.0)──────────────────────────────────────────────────────
  // 入口の tool の集合。`routesFor(entry)` の Service のうち、path がこの入口の prefix の下(より長い prefix を持つ
  // 別の入口の下でない)のもの。同じ Service の route が 2 本あれば先の 1 本(深い順)。framework の tool は付属の口が
- // 候補に在るときだけ(`upload_file` は raw_body で受ける `POST <..>/blobs`、`current_subject` は `read_session` の口)
+ // 候補に在るときだけ(`upload_file` は raw_body で受ける `POST <..>/blobs`、`current_subject` は `read_session` の口)。
+ // ★ の `route_skip` が外す route は HTTP の照合と同じに外す(HTTP で 404 の route を tool にしない)
  const under=(path,prefix)=>!prefix||path===prefix||path.startsWith(prefix.endsWith('/')?prefix:prefix+'/');
- function toolsOf(entry,entries) {
+ function toolsOf(entry,entries,s) {
   const longer=[...entries].filter(e=>e!==entry&&e.prefix.length>entry.prefix.length&&under(e.prefix,entry.prefix)).map(e=>e.prefix);
   const tools=new Map();
   for(const r of routesFor(entry)) {
-   if(!under(r.path,entry.prefix)||longer.some(p=>under(r.path,p))) continue;
+   if(!under(r.path,entry.prefix)||longer.some(p=>under(r.path,p))||hook('route_skip')?.(r,s)) continue;
    if(r.module) {
     const record=routeRecord(r);
     if(!tools.has(record.name)) tools.set(record.name,{name:record.name,record,service:true});
@@ -868,7 +869,7 @@ export function http(spec) {
    case 'initialize': return mcp.initialize(s,id,params,spec.version??'0.15.0');
    case 'ping': return mcp.result(s,id,{});
    case 'tools/list': {
-    const tools=[...toolsOf(s.entry,s.entries).values()].filter(tool=>listed(s.entry,tool)).map(toolDefinition);
+    const tools=[...toolsOf(s.entry,s.entries,s).values()].filter(tool=>listed(s.entry,tool)).map(toolDefinition);
     return mcp.result(s,id,{tools});
    }
    case 'tools/call': {
@@ -881,12 +882,13 @@ export function http(spec) {
  // 1 本の tool の呼び出し。HTTP の route の照合の代わりに名で引き、検査 7・8・9 と 10 は HTTP と同じ関数を通す。
  // 結果は HTTP の応答(成功も失敗も)をそのまま tool の結果へ写す
  async function mcpCall(s,name,args) {
-  const tool=toolsOf(s.entry,s.entries).get(name);
+  const tool=toolsOf(s.entry,s.entries,s).get(name);
   if(!tool) return mcp.missing();
   const t={...s,trace:[...s.trace],setCookies:[],record:tool.record,pathArgs:{}};
   if(!args||typeof args!=='object'||Array.isArray(args)) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
   const {[mcp.idempotencyArgument]:idempotencyKey,...rest}=args;
-  t.mcp={arguments:rest,idempotencyKey:idempotencyKey===undefined?null:String(idempotencyKey)};
+  // null は鍵無し(header が無いのと同じ)。文字列でない値は読みかえず、書きなら 400 `idempotency_key`(`idempotencyOf`)
+  t.mcp={arguments:rest,idempotencyKey:idempotencyKey??null};
   if(tool.upload) {
    const bytes=mcp.bytesOf(args.content);
    if(!bytes) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'content'})));

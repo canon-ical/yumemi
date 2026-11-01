@@ -10,6 +10,9 @@ import yumemi/gen/emit/mcp
 @external(javascript, "./yumemi_mcp_test_ffi.mjs", "mcp_check")
 fn mcp_check() -> String
 
+@external(javascript, "./yumemi_mcp_test_ffi.mjs", "fail_closed_check")
+fn fail_closed_check() -> String
+
 /// 生成(exit 4 / 0、route の表は Session と同じ字)・一致(HTTP と MCP の {class, code, body})・集合・壊して落ちる・口・grant。
 pub fn http_and_mcp_answer_the_same_test() {
   let out = mcp_check()
@@ -19,6 +22,18 @@ pub fn http_and_mcp_answer_the_same_test() {
   string.split(out, "\n")
   |> list.length
   |> should.equal(67)
+}
+
+/// 欠けたら通さない(柏木 ゲート 2):★ の grant_resolve が `revoked_at`・`credential_floor` の列を落とした行は 401、
+/// ★ の `route_skip` が外す route は MCP でも tool に無い、`_idempotency_key` の null は鍵無しで文字列でない値は 400。
+pub fn mcp_fails_closed_test() {
+  let out = fail_closed_check()
+  string.split(out, "\n")
+  |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
+  |> should.equal([])
+  string.split(out, "\n")
+  |> list.length
+  |> should.equal(12)
 }
 
 /// description は `////` の最初の段落(空の `////` 行で切る、行は空白 1 つで繋ぐ)。

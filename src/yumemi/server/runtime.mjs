@@ -117,9 +117,10 @@ export function runtime(spec) {
  const accessShape=/^yma_[A-Za-z0-9_-]{43}$/;
  const timeOf=value=>value instanceof Date?value.getTime():Date.parse(value);
  const accessExpiry=(at,expiresAt)=>new Date(Math.min(timeOf(at)+grantAccessSeconds*1000,timeOf(expiresAt))).toISOString();
- // 行の欄で確かめ直す。欠けた欄・読めない時刻は通さない(★ の 1 文が条件を落としても効かない grant を通さない)
+ // 行の欄で確かめ直す。欠けた欄・読めない時刻は通さない(★ の 1 文が条件を落としても効かない grant を通さない)。
+ // `revoked_at`・`credential_floor` は NULL を許す(取り消していない・floor の行が無い)が、列そのものが無い行は通さない
  function grantLive(row,at) {
-  if(!row||row.revoked_at!=null) return false;
+  if(!row||!Object.hasOwn(row,'revoked_at')||!Object.hasOwn(row,'credential_floor')||row.revoked_at!=null) return false;
   const now=timeOf(at);
   if(!(timeOf(row.access_expires_at)>now)||!(timeOf(row.expires_at)>now)) return false;
   const version=Number(row.credential_version),floor=Number(row.credential_floor??0);
