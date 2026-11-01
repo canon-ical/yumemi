@@ -26,6 +26,7 @@
   - 壊して落ちる 3:口の検査 9 を飛ばした `http.mjs`、`routesFor` を MCP だけ `[...registry,...attached]` にした `http.mjs`、共有の検査 9 で誰でも通す `http.mjs`(HTTP も MCP も同じに通るが表で落ちる ── 期待を HTTP から作っていない)
   - 口 22:Bearer 無し・cookie だけ・形の外れ・期限・取り消し・別の入口・credential_floor・grant の期限・知らない token が 401 + resource_metadata、GET 405、metadata、initialize・通知 202・ping・-32601・-32700、知らない tool は `isError` not_found、tools/list に生成の定義、`_idempotency_key`(外れは 400 `idempotency_key`、鍵無しは 503)、content の JSON、読みの log の 1 行、framework の tool 4、audit 3
   - grant 8・AppSystem 4:発行(token の形・1 時間)、行は HMAC の像、回転(古い refresh は 1 回で効かない、古い access は 401)、取り消し、floor の下は発行しない、RPC の入口・kind の照合、MCP の無い app は RPC を断る
+- 柏木 ゲート 2(`fdc313e`)で `yumemi_mcp_test.gleam` に 1 件(`mcp_fails_closed_test`、`node test/yumemi_mcp_fail_closed_check.mjs` の 12 行)を足した。gleam test は 556 + 1 = 557 件の想定で、全体は回していない(回したのは足した 1 件と check の 12 行だけ、どちらも ok。4e62149 の実装に当てると 12 行のうち 6 行が NG)
 - 実 PG(18、`build/pg` に一時のクラスタ、終わって止めた):DDL 2 本を 2 回ずつ当てて通る(IF NOT EXISTS)、生成の `audit_entry`・`grant_issue`・`grant_refresh`・`grant_revoke` と写しの ★ `grant_resolve` を PREPARE / EXECUTE。発行 → 引ける、回転 → 古い refresh は 0 行・古い access は引けない、floor を上げる → 引けない・回転できない・古い版は発行できない、取り消し → 引けない。`build/pg-check.sql` / `build/pg-check.txt`
 
 ## 設計からずらしたところ
