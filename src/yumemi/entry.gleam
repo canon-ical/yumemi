@@ -18,6 +18,12 @@
 //// ▲ への契約(検査 3)── `ApiKey` の入口では Origin を検査しない(柏木 C1 ── CSRF は cookie の媒体にだけ生じる。ツールは Origin を送らない)。
 //// ▲ への契約(検査 5)── `ApiKey` の入口は ①Bearer 無し・形式不正 → **401 + `WWW-Authenticate: Bearer`**、②`per_minute` の超過 → **429**(どちらも確定の 1 文の前 ── DB を触らない)。`Session` の入口は Bearer を**見ない**(未認証として続行)。
 //// ▲ への契約(検査 6・7・9・10)── 変えない。ApiKey は Bearer の HMAC で `app.store` を 1 文で引き、session の 1 文と同じ射影を返す。主体は Store なので subject の検査も allow の句も同じものが効く。
+////
+//// 0.15.0(y-mcp-a)── `SessionMcp` を足した。HTTP の側は `Session` と同じ(cookie、検査 1〜10 も route も同じ)で、
+//// 同じ host の `<prefix>/_yumemi/mcp` に MCP の口が生える。口は OAuth の Bearer(`framework.grant` の access token)
+//// だけを読み、cookie を読まない。口があるかは `entry.mcp(Entry) -> Bool` 1 本で読む。ON にする入口だけ
+//// `Http(..)` を `HttpApi(.., credential: SessionMcp, ..)` に書き換え、ほかの入口の宣言は変えない
+//// (設計は tech `_drafts/gleam-framework/88-mcp-entry.v0.md`)。
 
 pub type Admit {
   Anonymous
@@ -45,6 +51,9 @@ pub type Subjects(subject) {
 pub type Credential {
   Session
   ApiKey(per_minute: Int)
+  /// HTTP は `Session` と同じ(cookie)。同じ host の `<prefix>/_yumemi/mcp` に MCP の口が生え、そこは
+  /// OAuth の Bearer だけを読む(0.15.0)
+  SessionMcp
 }
 
 pub type Entry(subject, host) {
@@ -74,6 +83,14 @@ pub fn credential(entry: Entry(subject, host)) -> Credential {
   case entry {
     Http(..) -> Session
     HttpApi(credential: value, ..) -> value
+  }
+}
+
+/// 入口に MCP の口(`<prefix>/_yumemi/mcp`)があるか。`credential: SessionMcp` の入口だけ(0.15.0)。
+pub fn mcp(entry: Entry(subject, host)) -> Bool {
+  case credential(entry) {
+    SessionMcp -> True
+    Session | ApiKey(..) -> False
   }
 }
 

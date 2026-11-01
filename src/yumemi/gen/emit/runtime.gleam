@@ -189,7 +189,13 @@ pub fn text(
         False -> "null"
       },
       "};\n",
-      "export const {statement,run,step,seededId,labeledHmac,apiKeyHmac,claimHmac,resolveSession,resolveApiKey,issueSession,revokeParty,connectorFailureDiagnostic,actorFor,loadRoot,makeContext,invoke}=runtime({SQL,c,cursorArgs:c.cursorArgs,roots,actors,verbs,manualVerbs,reads,readAliases,connectors,connectorNames,folds,enqueues,boundaries,relationDecoders,phaseModules,drafts,subjects,encoders,carried,...labels});\n",
+      "export const {statement,run,step,seededId,labeledHmac,apiKeyHmac,claimHmac,resolveSession,resolveApiKey,issueSession,revokeParty,",
+      // MCP の口を持つ app だけ grant の口を出す(0.15.0、ほかの app の生成物は変えない)
+      case list.any(app.entries, model.entry_mcp) {
+        True -> "grantHmac,resolveGrant,issueGrant,refreshGrant,revokeGrant,"
+        False -> ""
+      },
+      "connectorFailureDiagnostic,actorFor,loadRoot,makeContext,invoke}=runtime({SQL,c,cursorArgs:c.cursorArgs,roots,actors,verbs,manualVerbs,reads,readAliases,connectors,connectorNames,folds,enqueues,boundaries,relationDecoders,phaseModules,drafts,subjects,encoders,carried,...labels});\n",
     ])
   #(header <> imports <> body, notes)
 }

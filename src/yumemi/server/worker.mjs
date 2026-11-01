@@ -31,9 +31,24 @@ export function handlers({ dispatch, database, observe, sweep, consume }) {
  };
 }
 
-/** auth の Worker が service binding で呼ぶ口(session の発行・失効・読み)。 */
-export function appSystem({ database, observe, issueSession, revokeParty, resolveSession, run }) {
+/**
+ * auth の Worker が service binding で呼ぶ口(session の発行・失効・読み)。
+ * 0.15.0:MCP の口を持つ app は grant の口も出す(`grant_issue` / `grant_refresh` / `grant_revoke`、IdP の認可サーバーが
+ * 呼ぶ)。`mcpEntries` は MCP の入口の名 -> 主体にできる kind の並び(`AnySubject` なら null)。入口でない名・入口の
+ * subject の集合の外の kind は断る(同意の画面で選べるのは入口の subject の集合に入る kind だけ)。
+ */
+export function appSystem({ database, observe, issueSession, revokeParty, resolveSession, run, issueGrant, refreshGrant, revokeGrant, mcpEntries }) {
+ const grants=()=>{ if(!issueGrant||!mcpEntries) throw new Error('この app に MCP の入口が無い'); };
  return class AppSystem extends WorkerEntrypoint {
+  async grant_issue(party,entry,subject_kind,subject_id,client,credential_version,expires_at) {
+   grants();
+   if(!Object.hasOwn(mcpEntries,entry)) throw new Error('MCP の入口でない: '+entry);
+   const kinds=mcpEntries[entry];
+   if(kinds&&!kinds.includes(subject_kind)) throw new Error('入口の subject の集合の外: '+subject_kind);
+   return issueGrant(database(this.env,observe),this.env,{party,entry,subject_kind,subject_id,client,credential_version,expires_at});
+  }
+  async grant_refresh(refresh_token,expires_at) {grants();return refreshGrant(database(this.env,observe),this.env,refresh_token,expires_at);}
+  async grant_revoke(value) {grants();return revokeGrant(database(this.env,observe),this.env,value);}
   async session(party,expires_at,credential_version) {return issueSession(database(this.env,observe),party,expires_at,credential_version);}
   async revoke(party,floor) {return revokeParty(database(this.env,observe),party,floor);}
   async revoke_session(id) {await run(database(this.env,observe),'framework/session_revoke',[id]);}

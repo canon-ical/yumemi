@@ -362,6 +362,34 @@ An Area's `flow` in a Layout or a Page's Frame now reaches the generated grid CS
 - An Area pinned `Overlay` gets no flow lines (its display stays with the overlay). `pin` and `style` output is unchanged.
 - `yumemi/front.area_flow_css(flow)` returns the declarations for one `css.Flow`.
 
+## `yumemi/entry` ── The MCP endpoint of an entry (0.15.0)
+
+An entry whose `credential` is `SessionMcp` also answers MCP. Its HTTP side is exactly a `Session` entry (cookie, checks 1–10, the same routes), and the same host gets `<prefix>/_yumemi/mcp`. Every Service that entry can route becomes a tool, with no declaration on the Service and no list of tools. Only the entry that turns it on is rewritten; every other entry's declaration stays as it is:
+
+```gleam
+HttpApi(
+  name: "admin",
+  hosts: [AdminHost],
+  prefix: "/api/admin",
+  admit: Authenticated,
+  subject: Subjects([Staff]),
+  services: All,
+  credential: SessionMcp,
+  pages: AllPages,
+)
+```
+
+`entry.mcp(Entry) -> Bool` tells whether an entry has the endpoint. A face folder belongs to an `HttpApi` entry whose credential is `Session` or `SessionMcp` (not `ApiKey`), as it does to an `Http` entry.
+
+- **Same checks, same answers.** The tools are the HTTP route candidates of the entry (`routesFor(entry)` in `http.mjs`: no System Service, the entry's medium, `ReadOnly` drops writes), under the entry's prefix. A `tools/call` is matched by name instead of method and path, then runs the same check 7 (subject), 8 (Args, from `arguments`), 9 (allow, suspension, requirements) and 10 (execute) functions as HTTP. The result is the HTTP response turned into a tool result: `isError` for a 4xx / 5xx, `structuredContent` the same JSON object as the HTTP body (a body that is not an object is wrapped as `{value}`), `content` the same JSON as text, `_meta["yumemi/status"]` the HTTP status. A tool name that is not a candidate is `isError` `not_found`, as HTTP's 404.
+- **Who.** The endpoint reads only `Authorization: Bearer` (an access token of a `framework.grant` row); it never reads the session or browser cookie, so it has no Origin check. No token on an `Authenticated` entry, a malformed token, and a token whose grant is revoked, expired, below `credential_floor` or made for another entry are all **401** with `WWW-Authenticate: Bearer resource_metadata="https://<host><prefix>/_yumemi/mcp/metadata"` (HTTP answers "nobody" 403; this is the one difference between the two). The metadata (RFC 9728) names `MCP_AUTHORIZATION_SERVER`.
+- **The grant.** Check 6 is one statement, the app's `db/queries/framework/grant_resolve.sql` (★, holes: the access token's HMAC digest, at). It returns the same projection as the session statement plus `entry`, `grant_id`, `client`, `credential_version`, `credential_floor`, `access_expires_at`, `expires_at` and `revoked_at`; the runtime checks those columns again and fails closed. The generator stops with exit 4 when a `SessionMcp` entry has no such file. Tokens are random, kept as `SECRET_HMAC` digests only; an access token lives 1 hour, a grant until the `expires_at` its issuer passes (the IdP's `policy.session_seconds`), extended on refresh. `AppSystem` gains `grant_issue(party, entry, subject_kind, subject_id, client, credential_version, expires_at)`, `grant_refresh(refresh_token, expires_at)` and `grant_revoke(grant id or token)`; the subject kind must be in the entry's subject set. The OAuth authorization server itself (registration, consent, token) is not part of 0.15.0.
+- **Tools are derived.** `src/gen/mcp-tools.json` (per entry) and `src/gen/mcp_tools.mjs` hold, per Service: `name` (the module name), `inputSchema` (the `Args` fields with the HTTP decoder's vocabulary; writes also take an optional `_idempotency_key`, handled like the `Idempotency-Key` header), `outputSchema` (a local `Out` record), `description` (the module's first `////` paragraph, cut at 1,000 characters) and `annotations` from the HTTP method: `GET` read-only; `POST` of `create` not destructive; `PUT`, `DELETE` and any other `POST` destructive; `openWorldHint` when the Logic calls a Connector. `tools/list` shows the Services with a clause the entry's subjects can pass (`anyone`, `party`, or one of its kinds); the others can still be called by name and are refused by check 9 as on HTTP. `upload_file` (base64, to a `POST <prefix>/blobs` attached route read as a raw body) and `current_subject` (the `ReadSession` route) are added when those routes are under the entry.
+- **The wire.** Streamable HTTP, stateless: one JSON-RPC message per `POST`, a JSON answer, no `Mcp-Session-Id`, no SSE (`GET` is 405). `initialize`, `notifications/initialized` (202), `ping`, `tools/list` and `tools/call`.
+- **Audit and logs.** Each write's audit rows carry `entry`, `medium` (`session`, `api_key`, `mcp`) and `client` (`framework/audit_entry`, every app; apply `db/framework/audit_entry.sql` before deploying 0.15.0). A read through MCP logs one line `{"yumemi":"mcp.read","grant":..,"tool":..}`.
+
+**Writing a Service for people and models (0.15.0).** The first sentence of a Service module's `////` is what the Service does, in the words of the person who uses it ("Publish a draft article."). Design notes, release names and file references go after the first paragraph. The MCP tool's description is that first paragraph, so it is what a model reads to choose the tool. This is a convention; the generator does not check it.
+
 ## `yumemi/server` ── what the app must provide (0.11.1)
 
 The back-end runtime (`yumemi/server/*.mjs`) is JavaScript that the generated `src/gen/*.mjs` imports. It knows no application names: route names, cookie names, key bindings, declaration and consent kinds and the party a queue consumer reads its borrowed root as come from the app's `src/server.gleam` (`attached_roles`, `browser`, `consents`, `hooks`, `roots`' `QueueParty`). The generated face gate (`<face>/src/gen/gate.mjs`, declared in `<face>/src/gate.gleam` with `yumemi/gate`) reads the session through the `ReadSession` attached route. Gleam packages cannot declare npm dependencies, so the app supplies the following itself.
@@ -554,7 +582,12 @@ el.fresh(css.class(link), [el.text("新しい発言があります")]),
 | `framework/session_onboard` | session id, party, subject id | bind a created subject to the session |
 | `framework/session_subject_staff` | session id, party, kind, subject id | the `SwitchSubject` attached route |
 | `framework/browser` | browser id, at, kind (0.12) | the `Declare(attached, kind)` attached route, once per declared kind |
-| `framework/audit` | seed, stage, service, party, outcome, at | one row per entrance stage |
+| `framework/audit` | seed, stage, service, party, outcome, at | one row per entrance stage (used when `framework/audit_entry` is not in the bundle) |
+| `framework/audit_entry` | seed, stage, service, party, outcome, at, entry, medium, client | one row per entrance stage with the entrance name, the medium (`session`, `api_key`, `mcp`) and the MCP client id (0.15.0; generated by default, needs `db/framework/audit_entry.sql`) |
+| `framework/grant_resolve` | access token digest, at | **★, required with a `SessionMcp` entry** (0.15.0): check 6 of the MCP endpoint, see below |
+| `framework/grant_issue` | id, party, entry, subject kind, subject id, client, credential version, access digest, access expires at, refresh digest, expires at, at | issue a grant (0.15.0; generated with a `SessionMcp` entry) |
+| `framework/grant_refresh` | old refresh digest, access digest, access expires at, refresh digest, expires at, at | rotate a grant's tokens and extend it (0.15.0; generated with a `SessionMcp` entry) |
+| `framework/grant_revoke` | grant id or token digest, at | revoke a grant (0.15.0; generated with a `SessionMcp` entry) |
 | `framework/outbox_parent` | id, dedupe key, payload (json), event id, at, folded | outbox parent row of a write |
 | `framework/outbox_child` | id, kind, payload (json), parent id, at | outbox child row (one queue message) |
 | `framework/outbox_done` | event id | mark a consumed event done |
@@ -572,7 +605,7 @@ el.fresh(css.class(link), [el.text("新しい発言があります")]),
 
 **Cron** — a face whose gate counts into the framework `Store` makes the generated `shell.mjs` run the rollup on the cron expression `0 1 * * *` (01:00 UTC, fixed by the framework). Add that expression to the Worker's `triggers.crons`.
 
-**Worker env** — `DATABASE_URL`, optionally `DLEAM_SQL_ENDPOINT` (0.13, the SQL endpoint) and `IDEMPOTENCY_RETENTION_HOURS` (0.13, default 24), `IDEMPOTENCY_HASH_KEY` (0.13.2, required for keyed writes; a Secret Store binding or a secret, at least 32 characters) and optionally `IDEMPOTENCY_HASH_KEY_PREVIOUS` (0.13.2, while rotating), `COOKIE_DOMAIN`, `OUTBOX` (queue binding), `<ENTRY>_HOST` per entrance, the `key_binding` of `browser` (a Secret Store binding), the KEK bindings of `Sealed` properties, optionally `YUMEMI_LIVE` (0.14, the `YumemiLive` Durable Object namespace) with `YUMEMI_LIVE_KEY` (0.14, a Secret Store binding or a secret, at least 32 characters) and optionally `YUMEMI_LIVE_KEY_PREVIOUS` (0.14, while rotating), and optionally `ISOLATE_MARKER=1` (test header).
+**Worker env** — `MCP_AUTHORIZATION_SERVER` (0.15.0, the authorization server URL the MCP endpoint's metadata names; empty until the IdP has one), `SECRET_HMAC` (also the grant tokens' digests), `DATABASE_URL`, optionally `DLEAM_SQL_ENDPOINT` (0.13, the SQL endpoint) and `IDEMPOTENCY_RETENTION_HOURS` (0.13, default 24), `IDEMPOTENCY_HASH_KEY` (0.13.2, required for keyed writes; a Secret Store binding or a secret, at least 32 characters) and optionally `IDEMPOTENCY_HASH_KEY_PREVIOUS` (0.13.2, while rotating), `COOKIE_DOMAIN`, `OUTBOX` (queue binding), `<ENTRY>_HOST` per entrance, the `key_binding` of `browser` (a Secret Store binding), the KEK bindings of `Sealed` properties, optionally `YUMEMI_LIVE` (0.14, the `YumemiLive` Durable Object namespace) with `YUMEMI_LIVE_KEY` (0.14, a Secret Store binding or a secret, at least 32 characters) and optionally `YUMEMI_LIVE_KEY_PREVIOUS` (0.14, while rotating), and optionally `ISOLATE_MARKER=1` (test header).
 
 ## `yumemi/server` ── Storage: where an Entity's table is and what it holds (0.14.5, 0.14.6)
 

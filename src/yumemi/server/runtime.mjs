@@ -27,6 +27,17 @@
 // 並びの Entity を作る書き(生成の verb の `created` の 5 つ目が埋めの SQL)は、order が RETURNING まで分からない
 // ので、記録の本文の order を印にして組み、作る文の後に印を作った行の order に替える 1 文を同じ transaction に足す
 // ── commit した時点で記録が応答と同じになり、commit の後に応答を失っても再投稿は DB の order を返す(0.13 r2)。
+//
+// grant(0.15.0、y-mcp-a):MCP の口の主体は `framework.grant` の 1 行。access token・refresh token は平文を持たず、
+// `SECRET_HMAC` の HMAC の像(label `yumemi.mcp.access:` / `yumemi.mcp.refresh:`)で引く。検査 6 は ★ の
+// `framework/grant_resolve`(access の像, at)の 1 文で、session の 1 文と同じ射影に `entry`・`grant_id`・`client`・
+// `credential_version`・`credential_floor`・`access_expires_at`・`expires_at`・`revoked_at` を足した行を返す。
+// 機関は行の欄でもう一度確かめる(取り消し・期限・credential_floor ── 欠けた欄は通さない)。入口の名の照合は入口の段。
+// 発行・回転・取り消しは `issueGrant` / `refreshGrant` / `revokeGrant`(`AppSystem` の `grant_issue` ほかが呼ぶ)。
+// access の寿命は 1 時間(grant の期限を越えない)、grant の期限は呼び手(IdP の `policy.session_seconds`)が渡す。
+//
+// audit(0.15.0):`framework/audit_entry` が SQL に在れば(生成の既定)、段ごとの 1 行に入口の名・媒体
+// (`session`・`api_key`・`mcp`)・client の id を足す。無ければ今までの `framework/audit`。
 import * as step from '../step.mjs';
 import { value as secretValue } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
@@ -94,6 +105,64 @@ export function runtime(spec) {
   if(typeof digest!=='string'||!digest) return null;
   const rows=await run(db,'framework/api_key_resolve',[digest,at]);
   return rows[0]??null;
+ }
+ // ── grant(0.15.0)───────────────────────────────────────────────────
+ const grantAccessLabel='yumemi.mcp.access:';
+ const grantRefreshLabel='yumemi.mcp.refresh:';
+ const grantAccessSeconds=3600;
+ const grantHmac=(env,plain)=>labeledHmac(env,grantAccessLabel,plain);
+ const grantRefreshHmac=(env,plain)=>labeledHmac(env,grantRefreshLabel,plain);
+ const token=prefix=>prefix+btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+ const refreshShape=/^ymr_[A-Za-z0-9_-]{43}$/;
+ const accessShape=/^yma_[A-Za-z0-9_-]{43}$/;
+ const timeOf=value=>value instanceof Date?value.getTime():Date.parse(value);
+ const accessExpiry=(at,expiresAt)=>new Date(Math.min(timeOf(at)+grantAccessSeconds*1000,timeOf(expiresAt))).toISOString();
+ // 行の欄で確かめ直す。欠けた欄・読めない時刻は通さない(★ の 1 文が条件を落としても効かない grant を通さない)
+ function grantLive(row,at) {
+  if(!row||row.revoked_at!=null) return false;
+  const now=timeOf(at);
+  if(!(timeOf(row.access_expires_at)>now)||!(timeOf(row.expires_at)>now)) return false;
+  const version=Number(row.credential_version),floor=Number(row.credential_floor??0);
+  return Number.isInteger(version)&&Number.isInteger(floor)&&version>=floor&&typeof row.entry==='string';
+ }
+ async function resolveGrant(db,digest,at) {
+  if(typeof digest!=='string'||!digest) return null;
+  const rows=await run(db,'framework/grant_resolve',[digest,at]);
+  const value=rows[0]??null;
+  if(!grantLive(value,at)) return null;
+  if(value.subject_party && value.subject_party!==value.party) throw Object.assign(new Error('forbidden'),{status:403});
+  return value;
+ }
+ // 発行。主体(`subject_kind` / `subject_id`)は同意の画面で選んだ 1 つで、以後動かない。credential_floor より古い版なら null
+ async function issueGrant(db,env,input,at=new Date().toISOString()) {
+  const {party,entry,subject_kind,subject_id,client,credential_version,expires_at}=input??{};
+  for(const value of [party,entry,subject_kind,subject_id,client]) if(typeof value!=='string'||!value) throw new Error('invalid grant input');
+  if(!Number.isInteger(credential_version)||credential_version<0||!(timeOf(expires_at)>timeOf(at))) throw new Error('invalid grant input');
+  const id=crypto.randomUUID(),access=token('yma_'),refresh=token('ymr_');
+  const accessExpiresAt=accessExpiry(at,expires_at);
+  const rows=await run(db,'framework/grant_issue',[id,party,entry,subject_kind,subject_id,client,credential_version,
+   await grantHmac(env,access),accessExpiresAt,await grantRefreshHmac(env,refresh),new Date(timeOf(expires_at)).toISOString(),at]);
+  if(!rows[0]) return null;
+  return {grant:id,access_token:access,refresh_token:refresh,access_expires_at:accessExpiresAt,expires_at:new Date(timeOf(expires_at)).toISOString()};
+ }
+ // 回転。古い refresh は 1 回で効かなくなり、access・refresh を作り直して grant の期限を `expires_at` に延ばす
+ // (取り消し・期限切れ・credential_floor より古い grant は null)
+ async function refreshGrant(db,env,refresh,expiresAt,at=new Date().toISOString()) {
+  if(typeof refresh!=='string'||!refreshShape.test(refresh)||!(timeOf(expiresAt)>timeOf(at))) return null;
+  const access=token('yma_'),next=token('ymr_');
+  const accessExpiresAt=accessExpiry(at,expiresAt);
+  const rows=await run(db,'framework/grant_refresh',[await grantRefreshHmac(env,refresh),await grantHmac(env,access),accessExpiresAt,
+   await grantRefreshHmac(env,next),new Date(timeOf(expiresAt)).toISOString(),at]);
+  const row=rows[0];
+  if(!row) return null;
+  return {grant:row.id,entry:row.entry,client:row.client,access_token:access,refresh_token:next,access_expires_at:accessExpiresAt,expires_at:new Date(timeOf(expiresAt)).toISOString()};
+ }
+ // 取り消し。grant の id か、その access / refresh token(RFC 7009 の取り消しの口から)。取り消した grant の id か null
+ async function revokeGrant(db,env,value,at=new Date().toISOString()) {
+  if(typeof value!=='string'||!value) return null;
+  const key=accessShape.test(value)?await grantHmac(env,value):refreshShape.test(value)?await grantRefreshHmac(env,value):value;
+  const rows=await run(db,'framework/grant_revoke',[key,at]);
+  return rows[0]?.id??null;
  }
  async function issueSession(db,party,expiresAt,version) {
   if(typeof party!=='string'||!party||!Number.isInteger(version)||version<0||!Number.isFinite(Date.parse(expiresAt))) throw new Error('invalid session input');
@@ -455,7 +524,12 @@ export function runtime(spec) {
    }
    if(ctx.onboard) pending.push(statement('framework/session_onboard',[state.resolved.id,state.resolved.party,ctx.onboard]));
    if(state.eventId) pending.push(statement('framework/outbox_done',[state.eventId]));
-   for(const stage of ['entry','resolve','decode','judge','execute','commit']) pending.push(statement('framework/audit',[seed,stage,record.name,state.resolved?.party??null,'ok',at]));
+   // 0.15.0:入口の名・媒体・client の列(`framework/audit_entry` が SQL に在るとき)
+   const audited=SQL['framework/audit_entry']!==undefined;
+   for(const stage of ['entry','resolve','decode','judge','execute','commit'])
+    pending.push(audited
+     ?statement('framework/audit_entry',[seed,stage,record.name,state.resolved?.party??null,'ok',at,state.entry?.name??null,state.medium??null,state.client??null])
+     :statement('framework/audit',[seed,stage,record.name,state.resolved?.party??null,'ok',at]));
    const result=await transactionWithRetry(db,pending);
    // 入口の合図(0.14)の印。commit した後に 1 回(写しの state でも入口の元の要求に立つ)
    state.afterCommit?.();
@@ -519,5 +593,6 @@ export function runtime(spec) {
   return step.interpret(state.record.module.logic(state.actor,state.root,state.args),context);
  }
  return {statement,run,step,seededId,labeledHmac,apiKeyHmac,claimHmac,resolveSession,resolveApiKey,issueSession,revokeParty,
+  grantHmac,resolveGrant,issueGrant,refreshGrant,revokeGrant,
   connectorFailureDiagnostic,actorFor,loadRoot,makeContext,invoke};
 }

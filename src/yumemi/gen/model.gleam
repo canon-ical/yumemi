@@ -348,6 +348,13 @@ pub type Arg {
 pub type Credential {
   SessionCredential
   ApiKeyCredential
+  /// `SessionMcp`(0.15.0)── HTTP の側は `SessionCredential` と同じ、加えて MCP の口
+  SessionMcpCredential
+}
+
+/// 入口に MCP の口があるか(`credential: SessionMcp`)。
+pub fn entry_mcp(entry: Entry) -> Bool {
+  entry.credential == SessionMcpCredential
 }
 
 pub type Admit {
