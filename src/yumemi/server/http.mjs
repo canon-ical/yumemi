@@ -591,8 +591,8 @@ export function http(spec) {
   return 'anonymous';
  }
  async function idempotencyOf(s) {
-  // MCP は header の置き場が無いので `arguments._idempotency_key`(口が Args の decode の前に抜いた値)
-  const key=s.mcp?s.mcp.idempotencyKey??null:s.request.headers.get('idempotency-key');
+  // MCP の `arguments._idempotency_key` も口がこの header に入れてある(`mcpCall`)── ★ の hook が外せば、どちらも鍵無し
+  const key=s.request.headers.get('idempotency-key');
   if(key===null||!s.record?.module||c.tag(s.record.module.effect)!=='write') return null;
   if(typeof key!=='string'||!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
   const current=await idempotencyHashKeyOf(s.env,idempotencyHashKey);
@@ -853,17 +853,47 @@ export function http(spec) {
   s.grant=resolved.grant_id??null;
   return true;
  }
+ // MCP の POST の本文の上限(柏木 ゲート 2 P1-5)。どの tool かは本文を読むまで分からないので、読む上限は `upload_file` の
+ // 上限(`maxBlobBytes` の base64 と JSON-RPC の包みの分)。読んだ後、`upload_file` の呼び出しでなければ HTTP の本文の上限
+ // (`maxBlobBytes`、上げ口と同じ値)。`content-length` で読む前に断り、無い・偽る本文は読みながら上限で切る。超えたら 413
+ const mcpEnvelopeBytes=64*1024;
+ const mcpUploadBytes=Math.ceil(maxBlobBytes/3)*4+mcpEnvelopeBytes;
+ const mcpTooLarge=s=>mcp.error(s,null,-32600,'request too large',413);
+ async function mcpBody(request) {
+  if(!request.body) return {text:'',bytes:0};
+  const reader=request.body.getReader();
+  const chunks=[];
+  let bytes=0;
+  for(;;) {
+   const {done,value}=await reader.read();
+   if(done) break;
+   bytes+=value.byteLength;
+   if(bytes>mcpUploadBytes) { reader.cancel().catch(()=>{}); return null; }
+   chunks.push(value);
+  }
+  const joined=new Uint8Array(bytes);
+  let at=0;
+  for(const chunk of chunks) { joined.set(chunk,at); at+=chunk.byteLength; }
+  return {text:new TextDecoder().decode(joined),bytes};
+ }
  async function mcpEndpoint(s) {
   if(s.url.pathname.endsWith('/metadata'))
    return s.request.method==='GET'?mcp.metadata(s):mcp.notAllowed(s,'GET');
   if(s.request.method!=='POST') return mcp.notAllowed(s,'POST');
+  const length=Number(s.request.headers.get('content-length'));
+  if(Number.isFinite(length)&&length>mcpUploadBytes) return mcpTooLarge(s);
   try { if(!await mcpAdmit(s)) return mcp.challenge(s); }
   catch(error) { return error?.status===401||error?.status===403?mcp.challenge(s):failure(s,error); }
+  let body;
+  try { body=await mcpBody(s.request); } catch { return mcp.error(s,null,-32700,'parse error',400); }
+  if(!body) return mcpTooLarge(s);
   let message;
-  try { message=JSON.parse(await s.request.text()); } catch { return mcp.error(s,null,-32700,'parse error',400); }
+  try { message=JSON.parse(body.text); } catch { return mcp.error(s,null,-32700,'parse error',400); }
   if(!message||typeof message!=='object'||Array.isArray(message)||message.jsonrpc!=='2.0'||typeof message.method!=='string')
    return mcp.error(s,message?.id,-32600,'invalid request',400);
   const {id,method,params}=message;
+  if(body.bytes>maxBlobBytes&&!(method==='tools/call'&&params?.name==='upload_file')) return mcpTooLarge(s);
+  s.mcpBodyBytes=body.bytes;
   if(id===undefined) return mcp.accepted(s);
   switch(method) {
    case 'initialize': return mcp.initialize(s,id,params,spec.version??'0.15.0');
@@ -885,10 +915,21 @@ export function http(spec) {
   const tool=toolsOf(s.entry,s.entries,s).get(name);
   if(!tool) return mcp.missing();
   const t={...s,trace:[...s.trace],setCookies:[],record:tool.record,pathArgs:{}};
+  if(!tool.upload&&(s.mcpBodyBytes??0)>maxBlobBytes) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
   if(!args||typeof args!=='object'||Array.isArray(args)) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
   const {[mcp.idempotencyArgument]:idempotencyKey,...rest}=args;
-  // null は鍵無し(header が無いのと同じ)。文字列でない値は読みかえず、書きなら 400 `idempotency_key`(`idempotencyOf`)
-  t.mcp={arguments:rest,idempotencyKey:idempotencyKey??null};
+  // 冪等の鍵は HTTP の `Idempotency-Key` header と同じ置き場に入れてから検査 7 以降(★ の hook を含む)へ渡す ── hook が
+  // HTTP の鍵を外せば MCP の鍵も同じに外れる(m013-md の `secret_once`、柏木 ゲート 2 P1-1)。MCP の POST 自体に付いた
+  // header は鍵にしない。null・無しは鍵無し、header に置けない値(文字列でない・改行を含む)は空の header ── 書きなら 400
+  // `idempotency_key`(`idempotencyOf`、HTTP の空の header と同じ)。本文はもう読んであるので、本文の無い Request に替える
+  const headers=new Headers(s.request.headers);
+  headers.delete('idempotency-key');
+  if(idempotencyKey!==undefined&&idempotencyKey!==null) {
+   try { if(typeof idempotencyKey!=='string') throw 0; headers.set('idempotency-key',idempotencyKey); }
+   catch { headers.set('idempotency-key',''); }
+  }
+  t.request=new Request(s.request.url,{method:s.request.method,headers});
+  t.mcp={arguments:rest};
   if(tool.upload) {
    const bytes=mcp.bytesOf(args.content);
    if(!bytes) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'content'})));

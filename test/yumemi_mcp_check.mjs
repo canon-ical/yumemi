@@ -66,10 +66,14 @@ const resolveSql = `-- ★ 検査 6 の 1 文(test の写し)
 SELECT g.id AS grant_id,g.entry,g.client,g.credential_version,COALESCE(f.version,0) AS credential_floor,
  g.access_expires_at,g.expires_at,g.revoked_at,g.party,g.subject_kind,g.subject_id,NULL::text AS handle,NULL::text AS phase,
  false AS suspended,'[]'::jsonb AS consents,'[]'::jsonb AS subjects,
+ (SELECT st.party FROM app.staff st WHERE g.subject_kind='staff' AND st.id::text=g.subject_id) AS subject_party,
  (SELECT to_jsonb(st) FROM app.staff st WHERE g.subject_kind='staff' AND st.id::text=g.subject_id) AS staff
 FROM framework."grant" g LEFT JOIN framework.credential_floor f ON f.party=g.party
 WHERE g.access_hash=$1 AND g.revoked_at IS NULL AND g.access_expires_at>$2::timestamptz AND g.expires_at>$2::timestamptz
  AND g.credential_version>=COALESCE(f.version,0);
+`;
+const subjectsSql = `-- ★ 同意の画面と grant_issue の照合の 1 文(test の写し)
+SELECT st.party,'staff' AS kind,st.id::text AS id,st.name FROM app.staff st WHERE st.party=$1;
 `;
 const plainApp = copyFixture("plain");
 const plainRun = generate(plainApp, "plain");
@@ -77,10 +81,18 @@ const noResolveApp = copyFixture("no-resolve");
 fs.writeFileSync(path.join(noResolveApp, "src/entry.gleam"), mcpEntrySource);
 const noResolveRun = generate(noResolveApp, "no-resolve");
 check("generator: a SessionMcp entry without the ★ framework/grant_resolve stops with exit 4", noResolveRun.status === 4 && /grant_resolve/.test(noResolveRun.stdout + noResolveRun.stderr), noResolveRun.status);
+const noSubjectsApp = copyFixture("no-subjects");
+fs.writeFileSync(path.join(noSubjectsApp, "src/entry.gleam"), mcpEntrySource);
+fs.mkdirSync(path.join(noSubjectsApp, "db/queries/framework"), { recursive: true });
+fs.writeFileSync(path.join(noSubjectsApp, "db/queries/framework/grant_resolve.sql"), resolveSql);
+const noSubjectsRun = generate(noSubjectsApp, "no-subjects");
+check("generator: a SessionMcp entry without the ★ framework/grant_subjects stops with exit 4 (grant_resolve alone is not enough)",
+  noSubjectsRun.status === 4 && /grant_subjects/.test(noSubjectsRun.stdout + noSubjectsRun.stderr) && !/grant_resolve\.sql が無い/.test(noSubjectsRun.stdout + noSubjectsRun.stderr), noSubjectsRun.status);
 const app = copyFixture("mcp");
 fs.writeFileSync(path.join(app, "src/entry.gleam"), mcpEntrySource);
 fs.mkdirSync(path.join(app, "db/queries/framework"), { recursive: true });
 fs.writeFileSync(path.join(app, "db/queries/framework/grant_resolve.sql"), resolveSql);
+fs.writeFileSync(path.join(app, "db/queries/framework/grant_subjects.sql"), subjectsSql);
 const mcpRun = generate(app, "mcp");
 check("generator: the fixture with admin = SessionMcp generates with exit 0", mcpRun.status === 0 && plainRun.status === 0, `${mcpRun.status} ${plainRun.status} ${(mcpRun.stdout + mcpRun.stderr).slice(-300)}`);
 const read = (dir, file) => fs.readFileSync(path.join(dir, file), "utf8");
@@ -93,13 +105,13 @@ check("generator: an app without a SessionMcp entry gets no MCP files, no grant 
   && !read(plainApp, "src/gen/sql.mjs").includes("grant_issue") && !read(plainApp, "src/gen/http_runtime.mjs").includes("mcpTools") && !read(plainApp, "src/gen/shell.mjs").includes("grant"));
 check("generator: every app gets framework/audit_entry and its DDL", read(plainApp, "src/gen/sql.mjs").includes('"framework/audit_entry"') && read(plainApp, "db/framework/audit_entry.sql").includes("ADD COLUMN IF NOT EXISTS medium text"));
 const sqlText = read(app, "src/gen/sql.mjs");
-check("generator: SessionMcp adds grant.sql and the grant_issue / _refresh / _revoke defaults; the ★ grant_resolve is kept", exists(app, "db/framework/grant.sql")
-  && ["framework/grant_issue", "framework/grant_refresh", "framework/grant_revoke", "framework/grant_resolve"].every((key) => sqlText.includes(`"${key}"`))
-  && read(app, "db/framework/grant.sql").includes('CREATE TABLE IF NOT EXISTS framework."grant"'));
+check("generator: SessionMcp adds grant.sql and the grant_issue / _refresh / _refresh_reuse / _revoke defaults; the ★ grant_resolve and grant_subjects are kept", exists(app, "db/framework/grant.sql")
+  && ["framework/grant_issue", "framework/grant_refresh", "framework/grant_refresh_reuse", "framework/grant_revoke", "framework/grant_resolve", "framework/grant_subjects"].every((key) => sqlText.includes(`"${key}"`))
+  && read(app, "db/framework/grant.sql").includes('CREATE TABLE IF NOT EXISTS framework."grant"') && read(app, "db/framework/grant.sql").includes("CREATE TABLE IF NOT EXISTS framework.grant_refresh_used"));
 check("generator: http_runtime passes mcpTools, runtime exports the grant functions, AppSystem gets them with mcpEntries",
   read(app, "src/gen/http_runtime.mjs").includes("import { tools as mcpTools } from './mcp_tools.mjs';") && /subjectFree,apiKeyPattern:keyPattern,mcpTools\}\)/.test(read(app, "src/gen/http_runtime.mjs"))
-  && read(app, "src/gen/runtime.mjs").includes("grantHmac,resolveGrant,issueGrant,refreshGrant,revokeGrant,")
-  && read(app, "src/gen/shell.mjs").includes("appSystem({database,observe,issueSession,revokeParty,resolveSession,run,issueGrant,refreshGrant,revokeGrant,mcpEntries})"));
+  && read(app, "src/gen/runtime.mjs").includes("grantHmac,resolveGrant,grantSubjects,issueGrant,refreshGrant,revokeGrant,")
+  && read(app, "src/gen/shell.mjs").includes("appSystem({database,observe,issueSession,revokeParty,resolveSession,run,grantSubjects,issueGrant,refreshGrant,revokeGrant,mcpEntries})"));
 
 // 生成物の表を読む
 const toolsJson = JSON.parse(read(app, "src/gen/mcp-tools.json"));
@@ -235,6 +247,12 @@ const principals = {
 };
 const grants = new Map();
 const floors = new Map();
+const spentRefresh = new Map();
+const subjectRows = [
+  { party: "p-staff", kind: "staff", id: "s-1", name: "Staff One" }, { party: "p-staff", kind: "muse", id: "m-9", name: "Not on admin" },
+  { party: "p-sus", kind: "staff", id: "s-2", name: null }, { party: "p-muse", kind: "muse", id: "m-1" }, { party: "p-low", kind: "staff", id: 7 },
+  { kind: "staff", id: "s-x" },
+];
 const sessions = new Map(Object.entries(principals).map(([kind, value]) => [`sess-${kind}`, { id: `sess-${kind}`, ...value }]));
 const audits = [];
 const db = {
@@ -244,8 +262,10 @@ const db = {
       case "framework/grant_resolve": {
         // ★ の 1 文の写し。わざと条件を掛けない ── 機関が行の欄で確かめ直すのを見る
         const row = [...grants.values()].find((g) => g.access_hash === params[0]);
-        return row ? [{ ...row, grant_id: row.id, credential_floor: floors.get(row.party) ?? 0 }] : [];
+        return row ? [{ subject_party: row.party, ...row, grant_id: row.id, credential_floor: floors.get(row.party) ?? 0 }] : [];
       }
+      // ★ の 1 文の写し。わざと party で絞らない ── 機関が行の party で落とすのを見る
+      case "framework/grant_subjects": return subjectRows;
       case "framework/grant_issue": {
         if ((floors.get(params[1]) ?? 0) > params[6]) return [];
         const [id, party, entry, subject_kind, subject_id, client, credential_version, access_hash, access_expires_at, refresh_hash, expires_at, created_at] = params;
@@ -256,7 +276,14 @@ const db = {
         const row = [...grants.values()].find((g) => g.refresh_hash === params[0] && g.revoked_at === null && Date.parse(g.expires_at) > Date.parse(params[5]) && g.credential_version >= (floors.get(g.party) ?? 0));
         if (!row) return [];
         Object.assign(row, { access_hash: params[1], access_expires_at: params[2], refresh_hash: params[3], expires_at: params[4], used_at: params[5] });
+        spentRefresh.set(params[0], row.id);
         return [{ id: row.id, entry: row.entry, client: row.client }];
+      }
+      case "framework/grant_refresh_reuse": {
+        const row = grants.get(spentRefresh.get(params[0]));
+        if (!row || row.revoked_at !== null) return [];
+        row.revoked_at = params[1];
+        return [{ id: row.id }];
       }
       case "framework/grant_revoke": {
         const row = [...grants.values()].find((g) => (g.id === params[0] || g.access_hash === params[0] || g.refresh_hash === params[0]) && g.revoked_at === null);
@@ -270,7 +297,7 @@ const db = {
   async transaction(operations) { for (const operation of operations) audits.push(operation); return operations.map(() => []); },
 };
 const principalOf = (kind, party) => Object.values(principals).find((p) => p.subject_kind === kind && p.party === party) ?? { party, subject_kind: kind, suspended: false, consents: [] };
-const real = makeRuntime({ SQL: { "framework/grant_resolve": "-", "framework/grant_issue": "-", "framework/grant_refresh": "-", "framework/grant_revoke": "-", "framework/session_resolve_staff": "-", "framework/audit": "-", "framework/audit_entry": "-", k: "-" }, c });
+const real = makeRuntime({ SQL: { "framework/grant_resolve": "-", "framework/grant_subjects": "-", "framework/grant_issue": "-", "framework/grant_refresh": "-", "framework/grant_refresh_reuse": "-", "framework/grant_revoke": "-", "framework/session_resolve_staff": "-", "framework/audit": "-", "framework/audit_entry": "-", k: "-" }, c });
 const rt = { ...real, invoke, step: { Fail, Accepted } };
 const entries = [
   new E.Http("public", prelude.toList(["PublicHost"]), "/api", new E.Anonymous(), new E.AnySubject(), new E.All(), new E.AllPages()),
@@ -527,11 +554,25 @@ check("grant: the row holds HMAC images, not the tokens", row.access_hash !== is
 check("grant: the issued access token opens the MCP endpoint", (await rpc(h, "tools/list", {}, { token: issued.access_token })).response.status === 200);
 const rotated = await real.refreshGrant(db, env, issued.refresh_token, "2026-12-15T12:00:00.000Z", at);
 check("grant: refresh rotates both tokens and extends the grant", rotated && rotated.grant === issued.grant && rotated.access_token !== issued.access_token && grants.get(issued.grant).expires_at === "2026-12-15T12:00:00.000Z", rotated);
-check("grant: the old refresh token is spent", (await real.refreshGrant(db, env, issued.refresh_token, "2026-12-15T12:00:00.000Z", at)) === null);
 check("grant: the old access token no longer opens the endpoint", challenge((await rpc(h, "tools/list", {}, { token: issued.access_token })).response));
 check("grant: revoke by the refresh token answers the grant id, then the access token is 401", (await real.revokeGrant(db, env, rotated.refresh_token, at)) === issued.grant && challenge((await rpc(h, "tools/list", {}, { token: rotated.access_token })).response));
+// 再利用の検知(柏木 ゲート 2 P1-4):回した refresh がもう一度来たら grant ごと取り消す。知らない refresh は何も取り消さない
+const stolen = await real.issueGrant(db, env, { party: "p-staff", entry: "admin", subject_kind: "staff", subject_id: "s-1", client: "client-8", credential_version: 1, expires_at: "2026-12-01T12:00:00.000Z" }, at);
+const legit = await real.refreshGrant(db, env, stolen.refresh_token, "2026-12-15T12:00:00.000Z", at);
+check("grant: an unknown refresh token answers null and revokes nothing", (await real.refreshGrant(db, env, "ymr_" + "A".repeat(43), "2026-12-15T12:00:00.000Z", at)) === null && grants.get(stolen.grant).revoked_at === null && (await rpc(h, "tools/list", {}, { token: legit.access_token })).response.status === 200);
+const replayed = await real.refreshGrant(db, env, stolen.refresh_token, "2026-12-15T12:00:00.000Z", at);
+check("grant: a spent refresh token presented again answers null and revokes the grant (OAuth 2.1 reuse detection)",
+  replayed === null && grants.get(stolen.grant).revoked_at === at && challenge((await rpc(h, "tools/list", {}, { token: legit.access_token })).response)
+  && (await real.refreshGrant(db, env, legit.refresh_token, "2026-12-15T12:00:00.000Z", at)) === null, { replayed, row: grants.get(stolen.grant) });
 floors.set("p-low", 3);
-check("grant: issue below credential_floor answers null", (await real.issueGrant(db, env, { party: "p-low", entry: "admin", subject_kind: "staff", subject_id: "s-1", client: "c", credential_version: 2, expires_at: "2026-12-01T12:00:00.000Z" }, at)) === null);
+check("grant: issue below credential_floor answers null", (await real.issueGrant(db, env, { party: "p-low", entry: "admin", subject_kind: "staff", subject_id: "7", client: "c", credential_version: 2, expires_at: "2026-12-01T12:00:00.000Z" }, at)) === null);
+// 主体の照合(柏木 ゲート 2 P1-2):★ grant_subjects の行の party がこの party で、kind・id が合う主体だけを発行する
+const throws = async (call) => { try { await call(); return false; } catch { return true; } };
+check("grant: issue refuses a subject of another party, of another kind, and a row without the party column (throws, nothing issued)",
+  await throws(() => real.issueGrant(db, env, { party: "p-staff", entry: "admin", subject_kind: "staff", subject_id: "s-2", client: "c", credential_version: 1, expires_at: "2026-12-01T12:00:00.000Z" }, at))
+  && await throws(() => real.issueGrant(db, env, { party: "p-staff", entry: "admin", subject_kind: "muse", subject_id: "s-1", client: "c", credential_version: 1, expires_at: "2026-12-01T12:00:00.000Z" }, at))
+  && await throws(() => real.issueGrant(db, env, { party: "p-staff", entry: "admin", subject_kind: "staff", subject_id: "s-x", client: "c", credential_version: 1, expires_at: "2026-12-01T12:00:00.000Z" }, at))
+  && ![...grants.values()].some((g) => g.subject_id === "s-2" && g.party === "p-staff" || g.subject_id === "s-x"));
 
 // AppSystem の grant の RPC(IdP が service binding で呼ぶ口)。入口と kind を mcpEntries で照らす
 // RPC は今の時刻で発行する(期限は今から)
@@ -546,7 +587,7 @@ registerHooks({
 });
 const { appSystem } = await import(pathToFileURL(path.join(built, "yumemi/server/worker.mjs")).href);
 const System_ = appSystem({ database: () => db, observe: null, issueSession: null, revokeParty: null, resolveSession: null, run: null,
-  issueGrant: real.issueGrant, refreshGrant: real.refreshGrant, revokeGrant: real.revokeGrant, mcpEntries: mcpTools.entries });
+  grantSubjects: real.grantSubjects, issueGrant: real.issueGrant, refreshGrant: real.refreshGrant, revokeGrant: real.revokeGrant, mcpEntries: mcpTools.entries });
 const system = Object.assign(new System_(), { env });
 const viaRpc = await system.grant_issue("p-staff", "admin", "staff", "s-1", "client-rpc", 1, later);
 const refused = async (call) => { try { await call(); return false; } catch { return true; } };
@@ -554,8 +595,16 @@ check("AppSystem: grant_issue issues for an MCP entry and a kind in its subject 
 check("AppSystem: grant_issue refuses an entry that is not MCP and a kind outside the entry's subject set",
   await refused(() => system.grant_issue("p-staff", "public", "staff", "s-1", "c", 1, later)) && await refused(() => system.grant_issue("p-muse", "admin", "muse", "m-1", "c", 1, later)));
 check("AppSystem: grant_refresh and grant_revoke reach the runtime", (await system.grant_refresh(viaRpc.refresh_token, later2))?.grant === viaRpc.grant && (await system.grant_revoke(viaRpc.grant)) === viaRpc.grant);
+const pick = (list) => JSON.stringify(list);
+check("AppSystem: grant_subjects answers the party's subjects whose kind is in the entry's subject set ({kind, id, name?})",
+  pick(await system.grant_subjects("p-staff", "admin")) === pick([{ kind: "staff", id: "s-1", name: "Staff One" }]) && pick(await system.grant_subjects("p-sus", "admin")) === pick([{ kind: "staff", id: "s-2" }])
+  && pick(await system.grant_subjects("p-low", "admin")) === pick([{ kind: "staff", id: "7" }]), await system.grant_subjects("p-staff", "admin"));
+check("AppSystem: grant_subjects leaves out other parties' subjects and kinds outside the set, and throws for an entry that is not MCP",
+  pick(await system.grant_subjects("p-muse", "admin")) === "[]" && pick(await system.grant_subjects("p-none", "admin")) === "[]"
+  && await refused(() => system.grant_subjects("p-staff", "public")) && await refused(() => system.grant_subjects("p-staff", "nope")));
+check("AppSystem: grant_issue refuses a subject the party does not have", await refused(() => system.grant_issue("p-staff", "admin", "staff", "s-2", "c", 1, later)));
 const plainSystem = Object.assign(new (appSystem({ database: () => db }))(), { env });
-check("AppSystem: an app without an MCP entry refuses the grant RPCs", await refused(() => plainSystem.grant_issue("p", "admin", "staff", "s", "c", 1, later)));
+check("AppSystem: an app without an MCP entry refuses the grant RPCs", await refused(() => plainSystem.grant_issue("p", "admin", "staff", "s", "c", 1, later)) && await refused(() => plainSystem.grant_subjects("p", "admin")));
 
 process.stdout.write(out.join("\n") + "\n");
 process.exit(0);

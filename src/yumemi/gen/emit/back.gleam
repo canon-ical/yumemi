@@ -1329,7 +1329,7 @@ fn shell_text(app: App, input: String) -> String {
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->
-      "import { issueSession,resolveSession,revokeParty,run,issueGrant,refreshGrant,revokeGrant } from './runtime.mjs';\n"
+      "import { issueSession,resolveSession,revokeParty,run,grantSubjects,issueGrant,refreshGrant,revokeGrant } from './runtime.mjs';\n"
       <> "import { entries as mcpEntries } from './mcp_tools.mjs';\n"
     False ->
       "import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';\n"
@@ -1362,7 +1362,7 @@ fn shell_text(app: App, input: String) -> String {
   <> " }\n};\n"
   <> case mcp.enabled(app) {
     True ->
-      "export const AppSystem=appSystem({database,observe,issueSession,revokeParty,resolveSession,run,issueGrant,refreshGrant,revokeGrant,mcpEntries});\n"
+      "export const AppSystem=appSystem({database,observe,issueSession,revokeParty,resolveSession,run,grantSubjects,issueGrant,refreshGrant,revokeGrant,mcpEntries});\n"
     False ->
       "export const AppSystem=appSystem({database,observe,issueSession,revokeParty,resolveSession,run});\n"
   }

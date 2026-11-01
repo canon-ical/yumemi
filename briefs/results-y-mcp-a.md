@@ -102,3 +102,56 @@ CREATE INDEX IF NOT EXISTS grant_party ON framework."grant" (party);
 - `upload_file` は `raw_body` の hook と `POST <..>/blobs` の付属の口を持つ app でしか出ない(article の admin には出ない)。test は合成の入口で確かめた
 - musearch の側(admin の 58 本、wrangler の route、`/.well-known/oauth-protected-resource` を根に置くか)は触っていない
 - fixture の `notes` ほか、article・cms 以外の fixture の `src/gen/sql.mjs` は生成し直していない(byte の比べの test が article・cms だけ)
+
+---
+
+# r2 ── 柏木の P1 のうち、MCP を ON にする前に塞ぐ 4 つと `grant_subjects`(真壁、2026-11-02)
+
+基点 `1536e17`(柏木の P2)。P1-3(DDL の順)・P1-6(tool の集合の 2 か所)は触っていない。musearch も触っていない(`api/src/http_hooks.mjs` の `early` を読んで fixture に写しただけ)。
+
+## 済
+
+1. **P1-1 済(framework の側)**:`mcpCall` が `_idempotency_key` を呼び出しの `Idempotency-Key` header に入れ、本文の無い `Request` に替えてから検査 7〜10 と ★ の hook に渡す。`idempotencyOf` は header だけを読む(`s.mcp.idempotencyKey` の道は消した)。MCP の POST 自体の `Idempotency-Key` は外す。header に置けない値(文字列でない)は空の header ── 書きなら 400 `idempotency_key`(今までと同じ答え)
+2. **P1-2 済**:`grantLive` は `suspended`・`subject_party` の列も要り、`suspended` が真偽値でない・`subject_party` が字でない(主体の行が無い NULL を含む)行は 401。`subject_party !== party` は 403 → 口は 401。README の ★ `grant_resolve` の節に要る列を表で全部並べた。`issueGrant` は ★ `framework/grant_subjects` で主体がその party のものかを確かめ、違えば throw(IdP に頼らない)
+3. **P1-4 済**:`grant_refresh` が回した refresh の像を `framework.grant_refresh_used` に残し、`refreshGrant` が 0 行のとき `framework/grant_refresh_reuse` で、使い済みの像なら grant を取り消す(log `grant.refresh_reused`)。知らない refresh は何も取り消さない。同じ refresh で並んだ 2 本目も取り消しになる(OAuth 2.1 の通り。柏木の見た「行の lock で 0 行」は、今は取り消しまで進む)
+4. **P1-5 済**:MCP の POST は `content-length` が `upload_file` の上限(`maxBlobBytes` の base64 = `ceil(20MiB/3)*4` + 包み 64KiB)を超えれば本文を読む前に 413、無い・偽る本文は読みながら同じ上限で切って 413。読んだ後、`upload_file` の呼び出しでない message が 20MiB(`maxBlobBytes`、HTTP の上げ口の上限)を超えれば 413。JSON の HTTP の本文には framework の上限が無いので、HTTP の本文の上限 = 上げ口の `maxBlobBytes` と読んだ
+5. **6(鷹野の追加)済**:`AppSystem.grant_subjects(party, entry) -> [{kind, id, name?}]`。MCP の入口でなければ throw、入口の subject の集合の外の kind は出さない、★ が返しても他の party の行(`party` の列が無い行も)は落とす、`name` は字のときだけ。★ `framework/grant_subjects`(穴:party、行 `{party, kind, id, name?}`)が無ければ生成器は exit 4(`grant_resolve` と別に止まる)。test の fixture の写しに ★ を置いた。生成の `runtime.mjs`・`shell.mjs` が `grantSubjects` を渡す
+
+## test(r2)
+
+| 何 | 結果 | 証拠 |
+|---|---|---|
+| `gleam test` 全体 | **557 passed, no failures**(1 分 44 秒) | `build/r2-gleam-test.txt` |
+| `node test/yumemi_mcp_check.mjs` | **73 行すべて ok**(67 → 73:refresh の「使い済み」1 行を再利用の 2 行に替え、exit 4 の grant_subjects・発行の主体の照合・AppSystem の grant_subjects 2 本・grant_issue の主体を足した) | `build/r2-mcp-check.txt` |
+| `node test/yumemi_mcp_fail_closed_check.mjs` | **24 行すべて ok**(12 → 24:列 4、冪等の鍵 4、本文 4) | `build/r2-fail-closed.txt` |
+| 直しを外すと落ちる(build の写しを 1 つずつ戻して走らせ、元に戻して `diff -q` で同じを確認) | P1-1 を戻す → 「MCP の鍵も外れる」が NG 1。P1-2 の列を戻す → NG 3。発行の主体の照合と party の絞りを戻す → NG 4。P1-4 を戻す → NG 1。P1-5 を戻す → NG 3(content-length 400、読み切る 200、20MiB 超の書き 200) | このセッションの実行 |
+| 生成の grant の SQL・DDL を手元の PostgreSQL 16(scratchpad の使い捨て、止めた)に当てる | DDL は 2 回当てて冪等。発行 → 回転で `grant_refresh_used` に 1 行 → 同じ refresh で 0 行 → 知らない像の reuse は 0 行 → 使い済みの像の reuse で `revoked_at` が入る → 新しい refresh も 0 行 → grant を消すと used の行も消える(CASCADE) | `build/r2-pg-grant.txt` |
+
+fixture の P1-1 の形:`secret_issue`(module に `secret_once: true` の書き)と、musearch の `early` の写し(`secret_once` なら `Idempotency-Key` を外した Request に替える)。普通の書きは HTTP・MCP とも鍵が記録に載る(対照)、`secret_issue` は HTTP の header も MCP の `_idempotency_key` も載らずに書きは走る。
+
+## DDL
+
+- path:`db/framework/grant.sql`(生成、MCP の入口がある app だけ。r1 の `framework."grant"` の DDL に足した。r1 も未適用)
+- 足す表:`framework.grant_refresh_used`(`refresh_hash text` PK・`grant_id uuid NOT NULL` → `framework."grant"(id)` ON DELETE CASCADE・`used_at timestamptz NOT NULL`)、索引 `grant_refresh_used_grant (grant_id)`
+- 既存の表・列・制約は変えない。`IF NOT EXISTS` で 2 回当てても同じ(PG 16 で確認)
+- schema の全体像:framework の grant は `grant` と `grant_refresh_used` の 2 表。SQL の既定は `grant_issue`・`grant_refresh`(used に 1 行足す CTE に変えた)・`grant_refresh_reuse`(新)・`grant_revoke`。★ は `grant_resolve`・`grant_subjects`(新)
+- staging・production には当てていない。当てる順は r1 と同じく、0.15.0 の deploy の前(鷹野)
+
+```sql
+CREATE TABLE IF NOT EXISTS framework.grant_refresh_used (
+  refresh_hash text NOT NULL,
+  grant_id uuid NOT NULL,
+  used_at timestamptz NOT NULL,
+  CONSTRAINT grant_refresh_used_pkey PRIMARY KEY (refresh_hash),
+  CONSTRAINT grant_refresh_used_grant_fkey FOREIGN KEY (grant_id) REFERENCES framework."grant" (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS grant_refresh_used_grant ON framework.grant_refresh_used (grant_id);
+```
+
+## 確かめていないこと(r2)
+
+- musearch の ★ `grant_resolve` は `subject_party`・`suspended` を返す形か(musearch を触っていない)。返さなければ r2 の 0.15.0 では全部 401 になる ── m-mcp-1 で ★ を書くときに README の表で照らす
+- musearch の ★ `grant_subjects` は未作(m-mcp-1)。muse・fan の `phase IN ('onboarded','retiring')` を session の `subjects` と揃えるのは app の側
+- `issueGrant` の主体の照合と発行の INSERT は別の文(同じ transaction でない)。照合の後・発行の前に主体が他の party へ移る間は塞いでいない ── 使うときは `grant_resolve` の `subject_party` の照合が毎回効く
+- 本文の上限は workerd では走らせていない(Node の `Request` と `ReadableStream` で確かめた)。Workers の `content-length` の扱いは未確認
+- `grant_refresh_used` の古い行の掃除は無い(grant を消せば CASCADE で消える。grant の期限切れの行を消す口は r1 から無い)

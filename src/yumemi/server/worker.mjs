@@ -33,17 +33,22 @@ export function handlers({ dispatch, database, observe, sweep, consume }) {
 
 /**
  * auth の Worker が service binding で呼ぶ口(session の発行・失効・読み)。
- * 0.15.0:MCP の口を持つ app は grant の口も出す(`grant_issue` / `grant_refresh` / `grant_revoke`、IdP の認可サーバーが
+ * 0.15.0:MCP の口を持つ app は grant の口も出す(`grant_subjects` / `grant_issue` / `grant_refresh` / `grant_revoke`、IdP の認可サーバーが
  * 呼ぶ)。`mcpEntries` は MCP の入口の名 -> 主体にできる kind の並び(`AnySubject` なら null)。入口でない名・入口の
  * subject の集合の外の kind は断る(同意の画面で選べるのは入口の subject の集合に入る kind だけ)。
  */
-export function appSystem({ database, observe, issueSession, revokeParty, resolveSession, run, issueGrant, refreshGrant, revokeGrant, mcpEntries }) {
+export function appSystem({ database, observe, issueSession, revokeParty, resolveSession, run, grantSubjects, issueGrant, refreshGrant, revokeGrant, mcpEntries }) {
  const grants=()=>{ if(!issueGrant||!mcpEntries) throw new Error('この app に MCP の入口が無い'); };
+ const kindsOf=entry=>{
+  if(!Object.hasOwn(mcpEntries,entry)) throw new Error('MCP の入口でない: '+entry);
+  return mcpEntries[entry];
+ };
  return class AppSystem extends WorkerEntrypoint {
+  // 同意の画面で選ばせる主体(`[{kind, id, name?}]`)。その party の主体のうち、入口の subject の集合に入る kind のもの
+  async grant_subjects(party,entry) {grants();return grantSubjects(database(this.env,observe),party,kindsOf(entry));}
   async grant_issue(party,entry,subject_kind,subject_id,client,credential_version,expires_at) {
    grants();
-   if(!Object.hasOwn(mcpEntries,entry)) throw new Error('MCP の入口でない: '+entry);
-   const kinds=mcpEntries[entry];
+   const kinds=kindsOf(entry);
    if(kinds&&!kinds.includes(subject_kind)) throw new Error('入口の subject の集合の外: '+subject_kind);
    return issueGrant(database(this.env,observe),this.env,{party,entry,subject_kind,subject_id,client,credential_version,expires_at});
   }

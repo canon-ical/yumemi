@@ -21,7 +21,7 @@ pub fn http_and_mcp_answer_the_same_test() {
   |> should.equal([])
   string.split(out, "\n")
   |> list.length
-  |> should.equal(67)
+  |> should.equal(73)
 }
 
 /// 欠けたら通さない(柏木 ゲート 2):★ の grant_resolve が `revoked_at`・`credential_floor` の列を落とした行は 401、
@@ -33,7 +33,7 @@ pub fn mcp_fails_closed_test() {
   |> should.equal([])
   string.split(out, "\n")
   |> list.length
-  |> should.equal(12)
+  |> should.equal(24)
 }
 
 /// description は `////` の最初の段落(空の `////` 行で切る、行は空白 1 つで繋ぐ)。

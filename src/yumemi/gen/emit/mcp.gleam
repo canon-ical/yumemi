@@ -7,8 +7,9 @@
 ////   中身は既存の宣言の写し:name は Service の module 名、inputSchema は `Args` の欄の型(HTTP の decode と同じ語彙)、
 ////   outputSchema は `Out`(欄を持つ record のときだけ)、description は module の `////` の最初の段落(1,000 字で切る)、
 ////   annotations は HTTP の method(5 語の予約の動詞)と Logic の `call` の有無。書きの tool には任意の `_idempotency_key`
-//// - `db/framework/grant.sql` と SQL の既定 `framework/grant_{issue,refresh,revoke}`(MCP の入口がある app だけ)。
-////   検査 6 の 1 文 `framework/grant_resolve` は session の 1 文と同じ射影を返すので ★(無ければ止める)
+//// - `db/framework/grant.sql` と SQL の既定 `framework/grant_{issue,refresh,refresh_reuse,revoke}`(MCP の入口がある app だけ)。
+////   検査 6 の 1 文 `framework/grant_resolve` は session の 1 文と同じ射影を返し、`framework/grant_subjects` は party の
+////   主体を app の表から引くので、どちらも ★(無ければ止める)
 //// - `db/framework/audit_entry.sql` と SQL の既定 `framework/audit_entry` ── audit の段の行に入口・媒体・client の列
 ////   (全部の app。DDL を当ててから deploy する ── 当てる前の書きは列が無くて落ちる)
 
@@ -50,21 +51,36 @@ pub fn files(app: App, units: List(Unit)) -> List(File) {
   }
 }
 
-/// ★ の `framework/grant_resolve` が無ければ止める(検査 6 の 1 文は app の主体の射影なので生成しない)。
+/// ★ の `framework/grant_resolve`・`framework/grant_subjects` が無ければ止める(どちらも app の主体の表を引くので生成しない)。
 pub fn notes(
   app: App,
   app_queries: List(#(String, String)),
 ) -> List(stop.Note) {
-  let has =
-    list.any(app_queries, fn(query) { query.0 == "framework/grant_resolve" })
-  case enabled(app), has {
-    True, False -> [
-      stop.Note(
-        class: stop.Conflict,
-        text: "mcp: credential: SessionMcp の入口があるのに db/queries/framework/grant_resolve.sql が無い(検査 6 の 1 文。session の 1 文と同じ射影に entry・grant_id・client・credential_version・credential_floor・access_expires_at・expires_at・revoked_at を足す)",
-      ),
-    ]
-    _, _ -> []
+  let has = fn(key) { list.any(app_queries, fn(query) { query.0 == key }) }
+  case enabled(app) {
+    False -> []
+    True ->
+      [
+        #(
+          "framework/grant_resolve",
+          "検査 6 の 1 文。session の 1 文と同じ射影(subject_party・suspended を含む)に entry・grant_id・client・credential_version・credential_floor・access_expires_at・expires_at・revoked_at を足す",
+        ),
+        #(
+          "framework/grant_subjects",
+          "同意の画面と grant_issue の照合の 1 文。party の主体を {party, kind, id, name?} の行で返す。session の subjects と同じ条件",
+        ),
+      ]
+      |> list.filter(fn(pair) { !has(pair.0) })
+      |> list.map(fn(pair) {
+        stop.Note(
+          class: stop.Conflict,
+          text: "mcp: credential: SessionMcp の入口があるのに db/queries/"
+            <> pair.0
+            <> ".sql が無い("
+            <> pair.1
+            <> ")",
+        )
+      })
   }
 }
 
@@ -93,17 +109,33 @@ pub fn queries(app: App) -> List(#(String, String)) {
           <> "SELECT $1::uuid,$2,$3,$4,$5,$6,$7::integer,$8,$9::timestamptz,$10,$11::timestamptz,$12::timestamptz FROM f WHERE $7::integer>=f.version\n"
           <> "RETURNING id;\n",
       ),
+      // 回した refresh の像は `grant_refresh_used` に残す(再利用の検知、`grant_refresh_reuse`)
       #(
         "framework/grant_refresh",
         "-- GENERATED from framework.grant_refresh — 手で編集しない\n"
-          <> "UPDATE "
+          <> "WITH g AS (\n UPDATE "
           <> f
           <> ".\"grant\" g SET access_hash=$2,access_expires_at=$3::timestamptz,refresh_hash=$4,expires_at=$5::timestamptz,used_at=$6::timestamptz\n"
-          <> "WHERE g.refresh_hash=$1 AND g.revoked_at IS NULL AND g.expires_at>$6::timestamptz\n"
-          <> " AND g.credential_version>=COALESCE((SELECT version FROM "
+          <> " WHERE g.refresh_hash=$1 AND g.revoked_at IS NULL AND g.expires_at>$6::timestamptz\n"
+          <> "  AND g.credential_version>=COALESCE((SELECT version FROM "
           <> f
           <> ".credential_floor WHERE party=g.party),0)\n"
-          <> "RETURNING g.id,g.entry,g.client;\n",
+          <> " RETURNING g.id,g.entry,g.client\n), u AS (\n INSERT INTO "
+          <> f
+          <> ".grant_refresh_used(refresh_hash,grant_id,used_at) SELECT $1,id,$6::timestamptz FROM g\n)\n"
+          <> "SELECT id,entry,client FROM g;\n",
+      ),
+      // 使い済みの refresh がもう一度来た:その grant を取り消す(OAuth 2.1 の再利用の検知)
+      #(
+        "framework/grant_refresh_reuse",
+        "-- GENERATED from framework.grant_refresh_reuse — 手で編集しない\n"
+          <> "UPDATE "
+          <> f
+          <> ".\"grant\" g SET revoked_at=$2::timestamptz FROM "
+          <> f
+          <> ".grant_refresh_used u\n"
+          <> "WHERE u.refresh_hash=$1 AND g.id=u.grant_id AND g.revoked_at IS NULL\n"
+          <> "RETURNING g.id;\n",
       ),
       #(
         "framework/grant_revoke",
@@ -159,6 +191,16 @@ CREATE TABLE IF NOT EXISTS " <> f <> ".\"grant\" (
 );
 -- party ごとの一覧・取り消し
 CREATE INDEX IF NOT EXISTS grant_party ON " <> f <> ".\"grant\" (party);
+
+-- 回した(使い済みの)refresh token の像。もう一度出されたら grant を取り消す(OAuth 2.1 の再利用の検知)。grant と一緒に消える
+CREATE TABLE IF NOT EXISTS " <> f <> ".grant_refresh_used (
+  refresh_hash text NOT NULL,
+  grant_id uuid NOT NULL,
+  used_at timestamptz NOT NULL,
+  CONSTRAINT grant_refresh_used_pkey PRIMARY KEY (refresh_hash),
+  CONSTRAINT grant_refresh_used_grant_fkey FOREIGN KEY (grant_id) REFERENCES " <> f <> ".\"grant\" (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS grant_refresh_used_grant ON " <> f <> ".grant_refresh_used (grant_id);
 ",
   )
 }

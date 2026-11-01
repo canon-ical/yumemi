@@ -118,9 +118,13 @@ export function runtime(spec) {
  const timeOf=value=>value instanceof Date?value.getTime():Date.parse(value);
  const accessExpiry=(at,expiresAt)=>new Date(Math.min(timeOf(at)+grantAccessSeconds*1000,timeOf(expiresAt))).toISOString();
  // 行の欄で確かめ直す。欠けた欄・読めない時刻は通さない(★ の 1 文が条件を落としても効かない grant を通さない)。
- // `revoked_at`・`credential_floor` は NULL を許す(取り消していない・floor の行が無い)が、列そのものが無い行は通さない
+ // `revoked_at`・`credential_floor` は NULL を許す(取り消していない・floor の行が無い)が、列そのものが無い行は通さない。
+ // `suspended` は真偽値、`subject_party`(主体の行の party)は字でなければ通さない ── 列が無いのを「停止していない」
+ // 「食い違いを見ない」と読まない(柏木 ゲート 2 P1-2)。grant の主体は必ず在るので、主体の行が引けない(NULL)のも通さない
+ const grantColumns=['revoked_at','credential_floor','suspended','subject_party'];
  function grantLive(row,at) {
-  if(!row||!Object.hasOwn(row,'revoked_at')||!Object.hasOwn(row,'credential_floor')||row.revoked_at!=null) return false;
+  if(!row||grantColumns.some(column=>!Object.hasOwn(row,column))||row.revoked_at!=null) return false;
+  if(typeof row.suspended!=='boolean'||typeof row.subject_party!=='string'||typeof row.party!=='string') return false;
   const now=timeOf(at);
   if(!(timeOf(row.access_expires_at)>now)||!(timeOf(row.expires_at)>now)) return false;
   const version=Number(row.credential_version),floor=Number(row.credential_floor??0);
@@ -131,14 +135,25 @@ export function runtime(spec) {
   const rows=await run(db,'framework/grant_resolve',[digest,at]);
   const value=rows[0]??null;
   if(!grantLive(value,at)) return null;
-  if(value.subject_party && value.subject_party!==value.party) throw Object.assign(new Error('forbidden'),{status:403});
+  if(value.subject_party!==value.party) throw Object.assign(new Error('forbidden'),{status:403});
   return value;
  }
- // 発行。主体(`subject_kind` / `subject_id`)は同意の画面で選んだ 1 つで、以後動かない。credential_floor より古い版なら null
+ // 主体の候補(同意の画面と発行の照合)。★ `framework/grant_subjects`(party)の行 `{party, kind, id, name?}` のうち、
+ // party がこの party で、kind が `kinds`(入口の subject の集合、`AnySubject` は null)に入るもの。★ が条件を落としても
+ // 他の party の主体は出さない(`party` の列が無い・違う行は落とす)。name は字のときだけ
+ async function grantSubjects(db,party,kinds) {
+  if(typeof party!=='string'||!party) throw new Error('invalid grant input');
+  const rows=await run(db,'framework/grant_subjects',[party]);
+  return rows.filter(row=>row&&row.party===party&&typeof row.kind==='string'&&row.kind&&(typeof row.id==='string'?row.id!=='':Number.isInteger(row.id))&&(!kinds||kinds.includes(row.kind)))
+   .map(row=>({kind:row.kind,id:String(row.id),...(typeof row.name==='string'&&row.name?{name:row.name}:{})}));
+ }
+ // 発行。主体(`subject_kind` / `subject_id`)は同意の画面で選んだ 1 つで、以後動かない。credential_floor より古い版なら null。
+ // 主体がその party のものかを ★ `framework/grant_subjects` で確かめる(IdP に頼らない、柏木 ゲート 2 P1-2)── 違えば throw
  async function issueGrant(db,env,input,at=new Date().toISOString()) {
   const {party,entry,subject_kind,subject_id,client,credential_version,expires_at}=input??{};
   for(const value of [party,entry,subject_kind,subject_id,client]) if(typeof value!=='string'||!value) throw new Error('invalid grant input');
   if(!Number.isInteger(credential_version)||credential_version<0||!(timeOf(expires_at)>timeOf(at))) throw new Error('invalid grant input');
+  if(!(await grantSubjects(db,party,[subject_kind])).some(x=>x.id===subject_id)) throw new Error('主体がその party のものでない: '+subject_kind);
   const id=crypto.randomUUID(),access=token('yma_'),refresh=token('ymr_');
   const accessExpiresAt=accessExpiry(at,expires_at);
   const rows=await run(db,'framework/grant_issue',[id,party,entry,subject_kind,subject_id,client,credential_version,
@@ -146,16 +161,23 @@ export function runtime(spec) {
   if(!rows[0]) return null;
   return {grant:id,access_token:access,refresh_token:refresh,access_expires_at:accessExpiresAt,expires_at:new Date(timeOf(expires_at)).toISOString()};
  }
- // 回転。古い refresh は 1 回で効かなくなり、access・refresh を作り直して grant の期限を `expires_at` に延ばす
- // (取り消し・期限切れ・credential_floor より古い grant は null)
+ // 回転。古い refresh は 1 回で効かなくなり(像を `framework.grant_refresh_used` に残す)、access・refresh を作り直して
+ // grant の期限を `expires_at` に延ばす(取り消し・期限切れ・credential_floor より古い grant は null)。
+ // 使い済みの refresh がもう一度来たら、盗まれた写しか正しい client かを分けられないので grant ごと取り消して null
+ // (OAuth 2.1 の再利用の検知、柏木 ゲート 2 P1-4)。同じ refresh で並んだ 2 本目も再利用として取り消しになる
  async function refreshGrant(db,env,refresh,expiresAt,at=new Date().toISOString()) {
   if(typeof refresh!=='string'||!refreshShape.test(refresh)||!(timeOf(expiresAt)>timeOf(at))) return null;
   const access=token('yma_'),next=token('ymr_');
   const accessExpiresAt=accessExpiry(at,expiresAt);
-  const rows=await run(db,'framework/grant_refresh',[await grantRefreshHmac(env,refresh),await grantHmac(env,access),accessExpiresAt,
+  const spent=await grantRefreshHmac(env,refresh);
+  const rows=await run(db,'framework/grant_refresh',[spent,await grantHmac(env,access),accessExpiresAt,
    await grantRefreshHmac(env,next),new Date(timeOf(expiresAt)).toISOString(),at]);
   const row=rows[0];
-  if(!row) return null;
+  if(!row) {
+   const reused=await run(db,'framework/grant_refresh_reuse',[spent,at]);
+   if(reused[0]) { try { console.error(JSON.stringify({yumemi:'grant.refresh_reused',grant:reused[0].id})); } catch {} }
+   return null;
+  }
   return {grant:row.id,entry:row.entry,client:row.client,access_token:access,refresh_token:next,access_expires_at:accessExpiresAt,expires_at:new Date(timeOf(expiresAt)).toISOString()};
  }
  // 取り消し。grant の id か、その access / refresh token(RFC 7009 の取り消しの口から)。取り消した grant の id か null
@@ -594,6 +616,6 @@ export function runtime(spec) {
   return step.interpret(state.record.module.logic(state.actor,state.root,state.args),context);
  }
  return {statement,run,step,seededId,labeledHmac,apiKeyHmac,claimHmac,resolveSession,resolveApiKey,issueSession,revokeParty,
-  grantHmac,resolveGrant,issueGrant,refreshGrant,revokeGrant,
+  grantHmac,resolveGrant,grantSubjects,issueGrant,refreshGrant,revokeGrant,
   connectorFailureDiagnostic,actorFor,loadRoot,makeContext,invoke};
 }
