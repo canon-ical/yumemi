@@ -35,6 +35,8 @@ import yumemi/gen/emit/static as static_emit
 import yumemi/gen/emit/types
 import yumemi/gen/emit/verb
 import yumemi/gen/face
+import yumemi/gen/kit
+import yumemi/gen/kit/guide
 import yumemi/gen/model
 import yumemi/gen/reader
 import yumemi/gen/reader/allow as allow_reader
@@ -48,6 +50,8 @@ import yumemi/gen/targets
 
 pub fn main() {
   case argv.load().arguments {
+    // 0.16.0:kit の段。kit に条文を当て、`src/<kit>/gen/escapes.gleam` を書き直す(k1b の `yumemi kit check` が呼ぶ)
+    ["--kit", kit_dir] -> run_kit(absolute(kit_dir))
     [app_dir, out_dir] ->
       // 面は app の隣の dir から探すので、`cd api && gleam run -m yumemi/gen -- . ..` の相対 path は先に絶対 path にする
       case run(absolute(app_dir), absolute(out_dir)) {
@@ -68,8 +72,50 @@ pub fn main() {
         }
       }
     _ -> {
-      io.println_error("使い方: gleam run -m yumemi/gen -- <app dir> <out dir>")
+      io.println_error(
+        "使い方: gleam run -m yumemi/gen -- <app dir> <out dir>\n      gleam run -m yumemi/gen -- --kit <kit dir>",
+      )
       halt(2)
+    }
+  }
+}
+
+/// kit の段の入口。exit の意味は面の生成と同じ(0・3・4・5)。
+fn run_kit(kit_dir: String) -> Nil {
+  case kit.run_kit(kit_dir) {
+    Ok(done) -> {
+      let _ = case done.written {
+        [] -> Nil
+        written -> {
+          let _ = format_gleam(kit_dir, written)
+          Nil
+        }
+      }
+      io.println(
+        "書いた: "
+        <> int.to_string(list.length(done.written))
+        <> " ファイル -> "
+        <> kit_dir
+        <> case done.removed {
+          True -> "(逃げ道が無いので src/" <> done.name <> "/gen/escapes.gleam を消した)"
+          False -> ""
+        },
+      )
+      io.println_error(stop.report(done.notes))
+      let code = stop.worst(done.notes)
+      case code {
+        0 -> Nil
+        _ -> {
+          io.println_error("停止コード: " <> int.to_string(code))
+          halt(code)
+        }
+      }
+    }
+    Error(note) -> {
+      io.println_error(stop.line(note))
+      let code = stop.code(note.class)
+      io.println_error("停止コード: " <> int.to_string(code))
+      halt(code)
     }
   }
 }
@@ -118,6 +164,7 @@ fn bundle_front(
   out_dir: String,
   app_dir: String,
   faces: List(#(String, String)),
+  accepted: List(#(String, List(String))),
 ) -> List(String)
 
 /// `inner` が `outer` そのものかその下の dir か(実体の path で比べる)。
@@ -225,7 +272,11 @@ fn generate_with_faces(
           front_emit.interactive_notes(app, units, package, model, hashes),
           front_emit.surface_notes(app, units, package, model),
           front_emit.live_notes(app, package, model),
+          // 0.16.0:kit の条文(第 46〜52 条)と、kit に当てる ★ の記述面の条文
+          kit.face_notes(package),
         ])
+        // 止めの文言の案内の 2 段目を、この面の kit と置き場の kit の名で埋める
+        |> guide.fill(kit.face_kit_names(package), kit.home_kit_names(package))
       }),
     )
   let front_notes =
@@ -419,7 +470,10 @@ fn run(app_dir: String, out_dir: String) -> Result(#(Int, List(Note)), Note) {
         text: "gleam format に失敗した: " <> detail,
       ))
   })
-  let bundle_errors = bundle_front(out_dir, app_dir, faces)
+  // 第 52 条:束ねたときの入力は、面自身と yumemi の側・kit・許しの表の build の中だけ
+  let accepted =
+    list.map(face_dirs, fn(face) { #(face.0, kit.bundle_accepted(face.1)) })
+  let bundle_errors = bundle_front(out_dir, app_dir, faces, accepted)
   let all_notes = list.append(notes, bundle_notes(bundle_errors))
   use _ <- result.try(case bundle_errors {
     [] -> Ok(Nil)
@@ -440,11 +494,13 @@ pub fn bundle_notes(errors: List(String)) -> List(Note) {
   list.map(errors, fn(error) {
     let class = case
       value_source_bundle_error(error),
-      string.contains(error, "面の node_modules に esbuild が無い")
+      string.contains(error, "面の node_modules に esbuild が無い"),
+      string.contains(error, "(第 52 条")
     {
-      True, _ -> stop.ValueSource
-      _, True -> stop.Missing
-      False, False -> stop.NotImplemented
+      True, _, _ -> stop.ValueSource
+      _, True, _ -> stop.Missing
+      _, _, True -> stop.Conflict
+      False, False, False -> stop.NotImplemented
     }
     Note(class: class, text: error)
   })
