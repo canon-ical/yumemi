@@ -160,7 +160,13 @@ pub fn dependency_notes(where: String, lock: Lock) -> List(Note) {
           <> name_or_entry(locked)
           <> " が読めない("
           <> locked.unreadable
-          <> ")。読めない package は分けられないので止める(第 46 条、lock は gleam が書いた形のまま置く)",
+          <> ")。読めない package は分けられないので止める(第 46 条、"
+          <> case locked.toml_missing {
+            // kit・git の package の `gleam.toml` は `build/packages` に取ってくるまで無い
+            True -> "manifest.toml のある dir で gleam deps download してから生成し直す"
+            False -> "lock は gleam が書いた形のまま置く"
+          }
+          <> ")",
         ))
       _, True, _, _ ->
         Ok(conflict(
