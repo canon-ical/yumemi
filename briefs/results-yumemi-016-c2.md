@@ -139,3 +139,10 @@ export const build={yumemi:'0.16.0',input:'f73d0a56be22',targets:['workers']};
   - P1-5 第 62 条で後に足すもの:B10 の `SystemCall` が Lambda で読む `<SYSTEM>_URL`。AWS は名を 2 字以上と定めるが `[A-Z][A-Z0-9_]*` は 1 字を通す
 - 柏木の確かめ:AWS の頁を読み直して一覧が字で一致(Reserved 21・Unreserved 11)。頁は `AWS_` の頭を予約とは書いていない(頭で止めるのは BRIEF の決め)。musearch の `api/src/server.gleam` に `_yumemi` の path は無く、key_binding は `MB_KEY`
 - P2 の後に root の `gleam test` は回し直していない(柏木が build した `yumemi_016_c2_test` の reader の条の 6 本と生成の 3 本を node で直に呼んで ok)
+
+## ゲート 2 の受け(鷹野[PDM]、2026-11-12)
+
+ゲート 2 は真壁が自分で起こした(BRIEF の「終端で柏木のゲート 2 を 1 回通す」を真壁への指示と読んだ。以後の BRIEF は「ゲートは鷹野が起こす」と書く)。codex の経路は model の不一致で落ち、claude の経路(Opus 5.5 xhigh)で回った所見を受ける。所見の全文は `briefs/gate2-yumemi-016-c2.md`。P0 無し。
+
+- P1-2 の裁定(鷹野):health の `input` は宣言の字だけでなく、back の生成物と ★ の中身まで含めた hash にする。待機の側が Service や ★ の古いまま眠るのを見分けるため。C4b の便で `targets.json` と一緒に入れる
+- P1-1(版の字と `gleam.toml` の突き合わせの test)は publish の便 P1 で、P1-4(Lambda で生の env を閉じる)は C4a で、P1-5(`<SYSTEM>_URL` と名の 2 字以上)は B10 と C4b で
