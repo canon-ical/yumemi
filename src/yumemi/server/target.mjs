@@ -1,6 +1,7 @@
 // yumemi yumemi/server ── 指し先の契約 `Target`(0.16.0、yumemi-016-c1)。runtime(`http.mjs`・`runtime.mjs`・`live.mjs`・
 // `cron.mjs`・`outbox.mjs`)は指し先の部品(Workers の `waitUntil`・binding の `.get()`・Rate Limiting・DO の stub・Queue)を
 // 直に掴まず、この 1 つの値だけを読む。指し先ごとの実装は `target/<指し先>.mjs` が組む(Workers は `target/workers.mjs`)。
+// runtime が env を渡されたときに包む互換の口は `target/env.mjs`(指し先に依らない、yumemi-016-c2)。
 // 設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「指し先の契約」「契約の働き 1〜8」。
 //
 // ★ と gear に渡すのは `x.after`・`x.secret`・`x.vars`(runtime の ctx の `x`)だけで、`Target` そのものと指し先の名は

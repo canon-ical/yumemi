@@ -44,6 +44,7 @@ import yumemi/gen/reader/server as server_reader
 import yumemi/gen/source
 import yumemi/gen/static_source
 import yumemi/gen/stop.{type Note, Note}
+import yumemi/gen/targets
 
 pub fn main() {
   case argv.load().arguments {
@@ -244,6 +245,13 @@ fn generate_with_faces(
       reader.missing_key_notes(units),
       reader.entry_notes(app),
       server_reader.notes(app),
+      targets.notes(
+        app,
+        list.map(discovered.packages, fn(package) {
+          #(package.name, package.path)
+        }),
+        fn(path) { simplifile.is_file(path) == Ok(True) },
+      ),
       cms.notes(app, units),
       collision_notes,
       root.notes(app),

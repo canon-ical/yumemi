@@ -6,7 +6,7 @@
 // `recording(db)` は要求の中で outbox へ INSERT する文が commit されたかを数える(fetch の口が使う)。
 import { strip } from './read_retry.mjs';
 import { envOf } from './target.mjs';
-import { targetOf } from './target/workers.mjs';
+import { targetOf } from './target/env.mjs';
 
 // outbox へ INSERT する文か(生成の outbox_parent / outbox_child も、手書きの SQL の `WITH … INSERT` も)。
 // 注釈と文字列の中の字は数えない。引用識別子(`"framework"."outbox"`)は見ない

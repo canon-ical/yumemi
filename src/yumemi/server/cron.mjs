@@ -1,7 +1,7 @@
 // yumemi yumemi/server ── cron の回し方(WGy、0.11.1)。式と仕事の表は app の生成物 `gen/shell.mjs` /
 // `gen/cron_runtime.mjs` が `src/server.gleam` の `cron` から書く。
 // 0.16.0:`env` は env か指し先の `Target`(`target.mjs`)。env の字は `t.vars` で読み、sweep へはそのまま渡す(sweep が包む)。
-import { targetOf } from './target/workers.mjs';
+import { targetOf } from './target/env.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 

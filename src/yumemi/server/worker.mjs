@@ -12,17 +12,23 @@ import { workersTarget } from './target/workers.mjs';
  * 生成の書きも手書きの SQL も)、outbox を送る(同じ invocation の `t.after` = waitUntil)。書きの無い要求では送らない。
  * 0.16.0:指し先の `Target`(`target/workers.mjs` の `workersTarget(env, execution)`)を dispatch(`target`)・sweep・
  * consume に渡す。dispatch には env と execution も今までどおり渡す(★ の hook が `s.env` を読む)。
+ * `health`(0.16.0、`server.targets` を宣言した app の生成の `shell.mjs` だけが渡す)は `health.mjs` の口で、
+ * `<prefix>/_yumemi/health` の GET を dispatch の前に答える。
  */
-export function handlers({ dispatch, database, observe, sweep, consume }) {
+export function handlers({ dispatch, database, observe, sweep, consume, health }) {
  let invocation=0;
  return {
   async fetch(request,env,execution) {
+   const answered=health?await health(request,()=>database(env,observe)):null;
+   if(answered) return answered;
    const db=database(env,observe);
    const writes=recording(db);
    const target=workersTarget(env,execution);
    let response;
    try {response=await dispatch({request,env,db:writes.db,invocation:++invocation,execution,target});}
-   finally {if(response?.status===202||writes.wrote()) target.after(sweep(db,target));}
+   // `t.after` の無い execution(`waitUntil` が無い)では sweep を始めずに応答を返す(0.16.0、C1 のゲート 2 の P1-1 ──
+   // 前は null を呼んで TypeError になり応答が潰れた)。送りの確かさは cron の sweep が持つ
+   finally {if(target.after&&(response?.status===202||writes.wrote())) target.after(sweep(db,target));}
    return response;
   },
   async queue(batch,env,execution) {

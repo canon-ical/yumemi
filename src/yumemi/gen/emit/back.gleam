@@ -11,7 +11,8 @@
 //// | `src/gen/<sum>.mjs` | payload を持つ sum の Property(`entity.visit.Source` -> `source.mjs`) |
 //// | `src/gen/queue_runtime.mjs` | Service が `queue.<kind>` で呼ぶ kind と、その Service の Args / root(kind が無ければ空の口) |
 //// | `src/gen/cron_runtime.mjs` | `server.cron` |
-//// | `src/gen/shell.mjs` | `server.cron` / `server.durable_objects` |
+//// | `src/gen/shell.mjs` | `server.cron` / `server.durable_objects`(`server.targets` を宣言した app は `build` と `/_yumemi/health` を足す) |
+//// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
 //// | `src/gen/attached.mjs` | `server.attached`(入口の検査が registry と並べて引く) |
 //// | `src/gen/codec.mjs` | Entity と値型(`emit/codec`) |
 //// | `src/gen/operations_ffi.mjs` | with の逆向き矢印(root の子の List) |
@@ -50,6 +51,9 @@ fn queue_calls(source: String) -> List(String)
 fn json_string(text: String) -> String
 
 const framework = "../../yumemi/yumemi/server/"
+
+/// 版の印(`src/gen/build.mjs` の `yumemi`)に書く yumemi の版。`gleam.toml` の version と揃える(publish の便が上げる)
+const release = "0.16.0"
 
 pub type Output {
   Output(files: List(File), notes: List(stop.Note))
@@ -132,6 +136,7 @@ pub fn emit(
           pageview.files(app),
           idempotency.files(),
           mcp.files(app, units),
+          build_files(app, input),
         ])
       Output(
         files: files,
@@ -1274,7 +1279,64 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
 
 // ── shell ───────────────────────────────────────────────────────────────────
 
+/// 版の印(0.16.0、`server.targets` を宣言した app だけ)。どの指し先の殻も同じ file を import し、`/_yumemi/health` が
+/// `yumemi` と `input` を返す ── 待機の側が古い版のまま眠っていないかを、health の `input` と手元の生成物の `input` を
+/// 比べて見る(design.v0「生成器の出力」、障害 F4)。`input` は back の生成物の頭の hash と同じ。
+fn build_files(app: App, input: String) -> List(File) {
+  case app.server.targets {
+    None -> []
+    Some(targets) -> [
+      File(
+        path: "src/gen/build.mjs",
+        text: js_header("server.targets", input)
+          <> "export const build={yumemi:"
+          <> quoted(release)
+          <> ",input:"
+          <> quoted(input)
+          <> ",targets:"
+          <> "["
+          <> string.join(
+          list.map(targets, target_name) |> list.map(quoted),
+          ",",
+        )
+          <> "]};\n",
+      ),
+    ]
+  }
+}
+
+fn target_name(target: model.Target) -> String {
+  case target {
+    model.WorkersTarget -> "workers"
+    model.LambdaTarget(..) -> "lambda"
+  }
+}
+
+/// `server.targets` を宣言した app の Workers の殻が足す口:`build` の import と、各入口の `<prefix>/_yumemi/health`
+/// の GET(framework の `health.mjs`)。宣言の無い app は `None` で、shell は 0.15.0 と 1 字も変わらない。
+fn shell_health(app: App) -> #(String, String) {
+  case app.server.targets {
+    None -> #("", "")
+    Some(_) -> #(
+      "import { health } from '"
+        <> framework
+        <> "health.mjs';\n"
+        <> "import { build } from './build.mjs';\n",
+      ",health:health({build,target:'workers',prefixes:"
+        <> "["
+        <> string.join(
+        list.map(app.entries, fn(entry) { entry.prefix })
+          |> list.unique
+          |> list.map(quoted),
+        ",",
+      )
+        <> "]})",
+    )
+  }
+}
+
 fn shell_text(app: App, input: String) -> String {
+  let #(health_imports, health_option) = shell_health(app)
   let cron_imports = case jobs(app) {
     [] -> ""
     all ->
@@ -1320,6 +1382,7 @@ fn shell_text(app: App, input: String) -> String {
   <> "import { handlers, appSystem, durableObject } from '"
   <> framework
   <> "worker.mjs';\n"
+  <> health_imports
   <> "import { "
   <> case pageview.stored(app) {
     True -> "purgeIdempotency, rollupPageviews"
@@ -1343,7 +1406,9 @@ fn shell_text(app: App, input: String) -> String {
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
   <> string.concat(object_imports)
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
-  <> "const worker=handlers({dispatch,database,observe,sweep,consume});\n"
+  <> "const worker=handlers({dispatch,database,observe,sweep,consume"
+  <> health_option
+  <> "});\n"
   <> "export default {\n"
   <> " fetch: worker.fetch,\n"
   <> " queue: worker.queue,\n"

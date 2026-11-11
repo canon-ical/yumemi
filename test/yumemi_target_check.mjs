@@ -6,7 +6,8 @@
 // 3. `limit` の binding の探し(`RATELIMITS`・`API_RATE_LIMIT`・`ratelimits`、差しの `rateLimiter` が先)
 // 4. outbox の `send`(binding `OUTBOX`)、signal(DO `YUMEMI_LIVE`)、app(`APP`)
 // 5. runtime の読み:`SECRET_HMAC` の無いときは今までどおり投げる、sweep は outbox の無い指し先で行を取らない、
-//    handlers が dispatch・sweep・consume に同じ Target を渡す、合図は `waitUntil` が無ければ撃たない
+//    handlers が dispatch・sweep・consume に同じ Target を渡す(`waitUntil` が無ければ sweep を始めずに応答を返す)、
+//    合図は `waitUntil` が無ければ撃たない
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerHooks } from "node:module";
@@ -160,8 +161,10 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
   const acked = [];
   await worker.queue({ messages: [{ body: { id: "m1" }, ack: () => acked.push("m1"), retry: () => acked.push("retry") }] }, env, execution);
   check("handlers.queue: consume gets a Target that carries the env", consumed.length === 1 && consumed[0][0].id === "m1" && isTarget(consumed[0][1]) && consumed[0][1][envOf] === env && acked[0] === "m1");
-  const thrown = await caught(() => handlers({ dispatch: async () => new Response(null, { status: 202 }), database: () => ({}), observe: () => {}, sweep: async () => 0, consume: async () => {} }).fetch(new Request("https://api.test/x"), env, {}));
-  check("handlers.fetch: without waitUntil a sweep still fails as before (not silently dropped)", thrown instanceof TypeError, String(thrown));
+  // 0.16.0(yumemi-016-c2、C1 のゲート 2 の P1-1):`t.after` の無い execution では sweep を始めずに応答を返す(前は TypeError で応答が潰れた)
+  let started = 0;
+  const bare = await handlers({ dispatch: async () => new Response(null, { status: 202 }), database: () => ({}), observe: () => {}, sweep: async () => { started++; return 0; }, consume: async () => {} }).fetch(new Request("https://api.test/x"), env, {});
+  check("handlers.fetch: without waitUntil the response comes back and the sweep does not start", bare.status === 202 && started === 0, [bare.status, started]);
 }
 
 // ── 入口の合図:`t.signal` と `t.after` が揃ったときだけ撃つ ─────────────────────

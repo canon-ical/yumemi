@@ -48,7 +48,7 @@ import * as framework_entry from '../entry.mjs';
 import * as mcp from './mcp.mjs';
 import * as color from '../front/color.mjs';
 import * as live from './live.mjs';
-import { targetOf } from './target/workers.mjs';
+import { targetOf } from './target/env.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';

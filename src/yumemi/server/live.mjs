@@ -16,7 +16,7 @@
 // - 合図:書きの Service の commit の後に、入口が `t.after`(Workers は `waitUntil`)で DO `YumemiLive`(binding `YUMEMI_LIVE`、
 //   `idFromName(<宛先>)`)の `publish()` を呼ぶ。応答は待たず、落ちても応答は変わらない(log に 1 行)
 // - 指し先(0.16.0 の `Target`)の `signal` が無ければ札も合図も無い(live を使わない app。Workers は binding `YUMEMI_LIVE`
-//   が無いとき、`target/workers.mjs`)。鍵は `t.secret` で読む。binding が在って鍵が無い・短い・読めないときも札と合図は
+//   が無いとき、`target/env.mjs`)。鍵は `t.secret` で読む。binding が在って鍵が無い・短い・読めないときも札と合図は
 //   無く、`live.key_missing` を 1 行出す(0.13.2 の `IDEMPOTENCY_HASH_KEY` と同じ形の鍵、黙って鍵無しに落ちない)
 const keyName='YUMEMI_LIVE_KEY';
 const previousKeyName='YUMEMI_LIVE_KEY_PREVIOUS';
