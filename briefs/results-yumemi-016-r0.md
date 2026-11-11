@@ -76,3 +76,11 @@
 - `--minify` の束での書きの Service・queue・cron・MCP の道(読みと振り分けだけを束で通した。書きの runtime は束ねない既存の test が見ている)
 - Workers(wrangler)の束での振る舞い(名を保つ既定なので以前と同じはず、走らせていない)
 - 柏木のゲート 2(この便では起こしていない)
+
+## ゲート 2(柏木 Opus 5.5 xhigh、2026-11-12)
+
+P0 無し。P1 5 件は `briefs/gate2-yumemi-016-r0.md`。esbuild と Rollup の minify 束の両方で、System の振り分けが通ることを柏木が確かめた。
+
+- P1-1(`registry.mjs` の名を使わない `import './names.mjs'` が `sideEffects: false` の束で落ちる)は C4a で、`names.mjs` が module の一覧を export し registry がそれを使う形に直す(鷹野[PDM])
+- P1-2(`unnamed_type` の message を log に出す)は B15b で、P1-3(framework の module の一覧の揃いの test)・P1-5(cron の `eachDue`・`hooked` を走らせる test)は B3 で
+- C2 との merge は `cron.mjs` の import の 2 行だけがぶつかる。C2 の `target/env.mjs` を採り、R0 の `step.mjs` の import を残す
