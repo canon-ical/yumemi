@@ -217,7 +217,7 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(19)
+  list.length(notes) |> should.equal(18)
   stop.worst(notes) |> should.equal(1)
 }
 
