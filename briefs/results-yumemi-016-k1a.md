@@ -116,6 +116,24 @@ pass the same surface articles as ★ (no lustre, no `@external`, no `el.element
 - 件数:check は 22 件 ok(上の 19 件 + `lock file:` 3 件)、`test/yumemi_016_k1a_test.gleam` は 26 本 pass、musearch の 5 面は新しい止まり 0 のまま
 - 1 字比べ(41 app)は回し直していない。代わりに `gen/`・root の `build/packages`・musearch の 147 dir で、直す前後の `locked_packages`・`package_info`・`unlocked_packages` の返りが差 0
 
+## ゲート 2 の後の通し(真壁)
+
+柏木の判定は **P0 無し**(所見は柏木の run_dir `kashiwagi-20261112-045742-1791672-15904` の last-message.md)。1 回目の起こしは前景の 590 秒で切れ、所見を残さずに落ちた(その session の未 commit の直しは柏木が `76d43d4` で読んで commit)。2 回目は切り離して起こし、前景で終わりを待った。
+
+柏木の P2 の 4 本の上で回し直した:
+
+- 1 字比べ(41 app、基点 `2218631` と比べる):698 file・exit・stdout/stderr とも**差 0**
+- `gleam test`(`build/test-4.txt`):`587 passed, 1 failures`。失敗は `yumemi_failure_test.generated_failure_page_serves_test` の Hex の rate limit で、その module を回し直して `6 passed, 0 failures`
+- `node test/yumemi_016_k1a_check.mjs`(`build/k1a-check-final.txt`):22 件 ok、NG 0
+
+柏木の P1(直していない、サマリに残す):
+
+- P1-1:`.js`・`.cjs`・`.ts` の file は第 5 条と逃げ道の行の外(Gleam は build に写す。`./x.js` の import は自分の package なので第 52 条も通る)。面では前からの穴で、kit にも同じに及ぶ
+- P1-2:`gleam.toml` の root に `dependencies = { … }` と inline で書く形は依存 0 と読まれる(lock の無い面で第 46 条が何も見ない。import が第 48 条で止まるので結果は止まる向き)
+- P1-3:第 47 条は `kit = true` の hex だけを止める。design.v0 は「`[yumemi]` の表を持つ hex」。gear の便(第 53〜57 条)で揃える
+- P1-4:lock の無い面は yumemi の側の名を出どころを見ずに束ねに通す(path で差し替えた側は第 46 条が exit 4 で止めるが、client.mjs は書かれる)
+- P1-5:git の kit を使う面は、生成の前に面で `gleam deps download` が要る(無いと第 46・48 条で止まる)。CI の手順に書く
+
 ## 確かめていないこと
 
 - 実ブラウザで `<yumemi-escape name="<kit>.<name>">` を動かすこと(client.mjs に `"kit_e2e.pick"` の表と中身が入ったところまで)
