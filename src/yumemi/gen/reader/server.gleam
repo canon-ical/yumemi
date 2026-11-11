@@ -5,7 +5,7 @@
 import glance
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import yumemi/gen/glance_util as g
@@ -56,7 +56,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
         }),
       )
       use media <- result.try(media_of(module))
-      use targets <- result.try(items(module, "targets", target_of))
+      use targets <- result.try(declared_items(module, "targets", target_of))
       use verbs <- result.try(items(module, "verbs", manual_verb_of))
       use wakes <- result.try(items(module, "wakes", wake_of))
       use quotas <- result.try(items(module, "quotas", quota_of))
@@ -107,6 +107,18 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
         attached: attached,
       ))
     }
+  }
+}
+
+/// `items` と同じ読みで、const が無いことと空の List を分ける(`targets` ── 無ければ `[Workers]` と読み、空は第 58 条)。
+fn declared_items(
+  module: glance.Module,
+  name: String,
+  each: fn(glance.Expression) -> Result(a, String),
+) -> Result(Option(List(a)), String) {
+  case g.find_constant(module, name) {
+    None -> Ok(None)
+    Some(_) -> items(module, name, each) |> result.map(Some)
   }
 }
 
@@ -1244,15 +1256,16 @@ pub fn notes(app: model.App) -> List(stop.Note) {
 /// 語の便が生成を入れたら、その語の行をここから外す。
 pub fn pending_notes(app: model.App) -> List(stop.Note) {
   let server = app.server
+  let targets = option.unwrap(server.targets, [])
   let lambda =
-    list.any(server.targets, fn(target) {
+    list.any(targets, fn(target) {
       case target {
         model.LambdaTarget(..) -> True
         model.WorkersTarget -> False
       }
     })
   let face_entries =
-    list.any(server.targets, fn(target) {
+    list.any(targets, fn(target) {
       case target {
         model.LambdaTarget(faces: [_, ..]) -> True
         _ -> False
@@ -1295,8 +1308,7 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
       }
     })
   [
-    #(server.targets != [], "targets", "C2"),
-    #(lambda, "targets の Lambda", "C4b"),
+    #(lambda, "targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.generated_reads != [], "reads の Read", "B1a"),
     #(server.verbs != [], "verbs(ManualVerb)", "B2a"),

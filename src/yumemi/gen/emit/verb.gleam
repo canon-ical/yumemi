@@ -2818,6 +2818,20 @@ fn sealed_owner(entity: model.Entity, field_name: String) -> String {
   }
 }
 
+/// app の `Sealed` の欄が読む KEK の env の名(重ねない)。第 62 条の照合が使う(0.16.0、yumemi-016-c2)。
+pub fn kek_bindings(app: model.App) -> List(String) {
+  list.flat_map(app.entities, fn(entity) {
+    list.filter_map(create_fields(entity), fn(field) {
+      case field.value {
+        model.TypeValue(reference) if reference.name == "Sealed" ->
+          Ok(kek_binding(entity, field.name))
+        _ -> Error(Nil)
+      }
+    })
+  })
+  |> list.unique
+}
+
 /// Sealed の鍵の型(`KekS`)から env の binding の名(`KEK_S`)。
 fn kek_binding(entity: model.Entity, field_name: String) -> String {
   case

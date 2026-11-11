@@ -45,7 +45,7 @@
 import * as step from '../step.mjs';
 import { value as secretValue } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
-import { targetOf } from './target/workers.mjs';
+import { targetOf } from './target/env.mjs';
 
 export function runtime(spec) {
  const { SQL, c } = spec;

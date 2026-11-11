@@ -1,0 +1,339 @@
+//// 指し先の宣言(`server.targets`、0.16.0)の条文 ── 第 58・61・62 条(yumemi-016-c2)。`targets` を宣言した app
+//// だけを見る。宣言の無い app(`None`、`[Workers]` と読む)は 1 行も出さず、生成物も止まり方も 0.15.0 と変わらない。
+//// 設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「新しい条文」。
+////
+//// - 第 58 条 指し先の宣言(exit 4):`targets` が空、同じ指し先が 2 つ、`FaceEntry` の面が入口に無い。
+////   `FaceEntry` の module の file が無いのは exit 3
+//// - 第 61 条 `<prefix>/_yumemi/` の下は FW のもの(exit 4):route・alias・attached の path が、どれかの入口の
+////   `<prefix>/_yumemi` かその下(health・live・mcp・system/… ほか FW の口)にある。0.15.0 の reader に同じ検査は無かった。
+////   見るのは path の字の頭で、穴(`:id`)が `_yumemi` に当たる形は見ない(FW の口は route の照合より先に答える)
+//// - 第 62 条 env の名は全指し先で 1 つ(exit 4):宣言が読む env の名が `[A-Z][A-Z0-9_]*` でない。`Lambda` を宣言した
+////   app は、Lambda が定義する名(`lambda_defined`)と重なるのも止める
+
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import yumemi/gen/emit/verb
+import yumemi/gen/model.{type App}
+import yumemi/gen/naming
+import yumemi/gen/stop.{type Note, Note}
+
+/// Lambda が定義する env の名(AWS の文書「Defined runtime environment variables」、
+/// https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html#configuration-envvars-runtime 、2026-11-12 に写した)。
+/// 予約の名(Reserved)と、予約でないが Lambda が値を置く名(Unreserved)の両方。`AWS_` で始まる名は頭で止めるので、
+/// ここには `AWS_` で始まらない名だけを置く(`_` で始まる名は `[A-Z][A-Z0-9_]*` の検査が先に止める)。
+///
+/// Reserved:`_HANDLER`・`_X_AMZN_TRACE_ID`・`AWS_DEFAULT_REGION`・`AWS_REGION`・`AWS_EXECUTION_ENV`・
+/// `AWS_LAMBDA_FUNCTION_NAME`・`AWS_LAMBDA_FUNCTION_MEMORY_SIZE`・`AWS_LAMBDA_FUNCTION_VERSION`・
+/// `AWS_LAMBDA_INITIALIZATION_TYPE`・`AWS_LAMBDA_LOG_GROUP_NAME`・`AWS_LAMBDA_LOG_STREAM_NAME`・`AWS_ACCESS_KEY`・
+/// `AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_SESSION_TOKEN`・`AWS_LAMBDA_RUNTIME_API`・`LAMBDA_TASK_ROOT`・
+/// `LAMBDA_RUNTIME_DIR`・`AWS_LAMBDA_MAX_CONCURRENCY`・`AWS_LAMBDA_METADATA_API`・`AWS_LAMBDA_METADATA_TOKEN`
+/// Unreserved:`LANG`・`PATH`・`LD_LIBRARY_PATH`・`NODE_PATH`・`NODE_OPTIONS`・`PYTHONPATH`・`GEM_PATH`・
+/// `AWS_XRAY_CONTEXT_MISSING`・`AWS_XRAY_DAEMON_ADDRESS`・`AWS_LAMBDA_DOTNET_PREJIT`・`TZ`
+pub const lambda_defined = [
+  "_HANDLER", "_X_AMZN_TRACE_ID", "LAMBDA_TASK_ROOT", "LAMBDA_RUNTIME_DIR",
+  "LANG", "PATH", "LD_LIBRARY_PATH", "NODE_PATH", "NODE_OPTIONS", "PYTHONPATH",
+  "GEM_PATH", "TZ",
+]
+
+/// FW の口の置き場(入口の prefix の後ろ)
+const reserved = "/_yumemi"
+
+/// 第 58・61・62 条。`faces` は見つけた面の (名, package の path)、`exists` は file が在るか。
+pub fn notes(
+  app: App,
+  faces: List(#(String, String)),
+  exists: fn(String) -> Bool,
+) -> List(Note) {
+  case app.server.targets {
+    None -> []
+    Some(targets) ->
+      list.flatten([
+        declaration_notes(app, targets, faces, exists),
+        path_notes(app),
+        env_notes(app, targets),
+      ])
+  }
+}
+
+// ── 第 58 条 ────────────────────────────────────────────────────────────────
+
+fn declaration_notes(
+  app: App,
+  targets: List(model.Target),
+  faces: List(#(String, String)),
+  exists: fn(String) -> Bool,
+) -> List(Note) {
+  let empty = case targets {
+    [] -> [
+      conflict(
+        58,
+        "指し先の宣言",
+        "targets が空 ── 指し先を 1 つ以上書く(Workers だけなら [server.Workers]。const を消すと 0.15.0 の生成物に戻り、build.mjs と health も消える)",
+      ),
+    ]
+    _ -> []
+  }
+  let workers =
+    list.count(targets, fn(target) { target == model.WorkersTarget })
+  let lambdas =
+    list.count(targets, fn(target) {
+      case target {
+        model.LambdaTarget(..) -> True
+        model.WorkersTarget -> False
+      }
+    })
+  let twice =
+    [#(workers, "Workers"), #(lambdas, "Lambda")]
+    |> list.filter_map(fn(row) {
+      case row.0 > 1 {
+        True ->
+          Ok(conflict(
+            58,
+            "指し先の宣言",
+            "targets に "
+              <> row.1
+              <> " が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
+          ))
+        False -> Error(Nil)
+      }
+    })
+  let entry_names = list.map(app.entries, fn(entry) { entry.name })
+  let face_notes =
+    list.flat_map(targets, fn(target) {
+      case target {
+        model.LambdaTarget(faces: entries) -> entries
+        model.WorkersTarget -> []
+      }
+    })
+    |> list.filter_map(fn(face_entry) {
+      let model.FaceEntry(face: face, module: module) = face_entry
+      let named =
+        "FaceEntry(face: \"" <> face <> "\", module: \"" <> module <> "\")"
+      case list.contains(entry_names, face) {
+        False ->
+          Ok(conflict(
+            58,
+            "指し先の宣言",
+            "targets の "
+              <> named
+              <> " の面 "
+              <> face
+              <> " が入口に無い ── face は src/entry.gleam の入口の名("
+              <> string.join(entry_names, "・")
+              <> ")から書く",
+          ))
+        True ->
+          case list.key_find(faces, face) {
+            Error(_) ->
+              Ok(missing(
+                named
+                <> " の面 "
+                <> face
+                <> " の package が無い ── module を探す "
+                <> face
+                <> "/src/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
+              ))
+            Ok(path) -> {
+              let base = path <> "/src/" <> module
+              case exists(base <> ".mjs") || exists(base <> ".gleam") {
+                True -> Error(Nil)
+                False ->
+                  Ok(missing(
+                    named
+                    <> " の file が無い: "
+                    <> face
+                    <> "/src/"
+                    <> module
+                    <> ".mjs(.gleam も無い)── module は面の src/ からの道(拡張子無し)で書き、その file を置く",
+                  ))
+              }
+            }
+          }
+      }
+    })
+  list.flatten([empty, twice, face_notes])
+}
+
+// ── 第 61 条 ────────────────────────────────────────────────────────────────
+
+fn path_notes(app: App) -> List(Note) {
+  let routes =
+    list.flatten([
+      list.filter_map(app.server.routes, fn(route) {
+        case route {
+          model.OverrideRoute(service: service, path: path, ..) ->
+            Ok(#("routes の " <> service, path))
+          model.InternalRoute(..) -> Error(Nil)
+        }
+      }),
+      list.map(app.server.aliases, fn(alias) {
+        case alias {
+          model.ServiceAlias(name: name, path: path, ..) -> #(
+            "aliases の " <> name,
+            path,
+          )
+          model.AttachedAlias(name: name, path: path, ..) -> #(
+            "aliases の " <> name,
+            path,
+          )
+        }
+      }),
+      list.map(app.attached, fn(route) {
+        #("attached の " <> naming.snake(route.name), route.path)
+      }),
+    ])
+  list.filter_map(routes, fn(row) {
+    let #(what, path) = row
+    case
+      list.find(app.entries, fn(entry) {
+        let root = entry.prefix <> reserved
+        path == root || string.starts_with(path, root <> "/")
+      })
+    {
+      Ok(entry) ->
+        Ok(conflict(
+          61,
+          "FW の口",
+          what
+            <> " の path "
+            <> path
+            <> " が入口 "
+            <> entry.name
+            <> " の "
+            <> entry.prefix
+            <> reserved
+            <> "/ の下にある ── "
+            <> entry.prefix
+            <> reserved
+            <> "/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
+        ))
+      Error(_) -> Error(Nil)
+    }
+  })
+}
+
+// ── 第 62 条 ────────────────────────────────────────────────────────────────
+
+/// 宣言が読む env の名と、その出どころ(文言に載せる)。FW が決め打ちで読む名(`COOKIE_DOMAIN`・`DATABASE_URL` ほか)は
+/// 宣言に依らず綴りも決まっているので見ない。
+pub fn env_names(app: App) -> List(#(String, String)) {
+  let server = app.server
+  list.flatten([
+    list.map(app.entries, fn(entry) {
+      #(
+        "入口 " <> entry.name <> " の host(入口の名の大文字 + _HOST)",
+        string.uppercase(entry.name) <> "_HOST",
+      )
+    }),
+    case server.browser {
+      Some(browser) -> [#("browser の key_binding", browser.key_binding)]
+      None -> []
+    },
+    list.map(verb.kek_bindings(app), fn(name) {
+      #("Sealed の KEK(鍵の型の名から)", name)
+    }),
+    list.flat_map(server.seals, fn(seal) {
+      [
+        #("seals の " <> seal.name <> " の kek", seal.kek),
+        ..case seal.previous {
+          Some(previous) -> [
+            #("seals の " <> seal.name <> " の previous", previous),
+          ]
+          None -> []
+        }
+      ]
+    }),
+    case server.challenge {
+      Some(challenge) -> [
+        #("challenge の secret", challenge.secret),
+        #("challenge の provider", challenge.provider),
+      ]
+      None -> []
+    },
+    list.filter_map(server.intake, fn(row) {
+      case row {
+        model.Origins(entry: entry, env: env) ->
+          Ok(#("intake の Origins(" <> entry <> ")", env))
+        _ -> Error(Nil)
+      }
+    }),
+    case server.blobs {
+      Some(blobs) -> [#("blobs の store", blobs.store)]
+      None -> []
+    },
+  ])
+}
+
+fn env_notes(app: App, targets: List(model.Target)) -> List(Note) {
+  let lambda =
+    list.any(targets, fn(target) {
+      case target {
+        model.LambdaTarget(..) -> True
+        model.WorkersTarget -> False
+      }
+    })
+  env_names(app)
+  |> list.filter_map(fn(row) {
+    let #(source, name) = row
+    case env_name(name), lambda && lambda_name(name) {
+      False, _ ->
+        Ok(conflict(
+          62,
+          "env の名",
+          source
+            <> " の env の名 "
+            <> name
+            <> " が [A-Z][A-Z0-9_]* でない ── 英大文字で始め、英大文字・数字・_ だけで書き直す(どの指し先でも同じ名で読む)",
+        ))
+      True, True ->
+        Ok(conflict(
+          62,
+          "env の名",
+          source
+            <> " の env の名 "
+            <> name
+            <> " が Lambda の定める名(AWS_ で始まる名・"
+            <> string.join(lambda_defined, "・")
+            <> ")と重なる ── 別の名に書き直す(Lambda では値を置けないか、runtime の値に替わる)",
+        ))
+      True, False -> Error(Nil)
+    }
+  })
+  |> list.unique
+}
+
+/// `[A-Z][A-Z0-9_]*` か。
+pub fn env_name(name: String) -> Bool {
+  case string.to_graphemes(name) {
+    [] -> False
+    [first, ..rest] ->
+      upper(first)
+      && list.all(rest, fn(char) { upper(char) || digit(char) || char == "_" })
+  }
+}
+
+/// Lambda が定義する名か(`AWS_` で始まる名と `lambda_defined`)。
+pub fn lambda_name(name: String) -> Bool {
+  string.starts_with(name, "AWS_") || list.contains(lambda_defined, name)
+}
+
+fn upper(char: String) -> Bool {
+  string.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", char)
+}
+
+fn digit(char: String) -> Bool {
+  string.contains("0123456789", char)
+}
+
+fn conflict(number: Int, title: String, text: String) -> Note {
+  Note(class: stop.Conflict, text: clause(number, title) <> text)
+}
+
+fn missing(text: String) -> Note {
+  Note(class: stop.Missing, text: clause(58, "指し先の宣言") <> "targets の " <> text)
+}
+
+fn clause(number: Int, title: String) -> String {
+  "server.gleam: [第 " <> string.inspect(number) <> " 条 " <> title <> "] "
+}

@@ -507,7 +507,7 @@ pub type ManualVerb {
   )
 }
 
-/// `server.targets` の 1 行(0.16.0)。宣言が無ければ `Server.targets` は `[]`(= `[Workers]` と読む)
+/// `server.targets` の 1 行(0.16.0)。宣言が無ければ `Server.targets` は `None`(= `[Workers]` と読む)
 pub type Target {
   WorkersTarget
   LambdaTarget(faces: List(FaceEntry))
@@ -636,8 +636,9 @@ pub type Server {
     /// の宣言でなく、生成器が面の Page から足す(`counted` と同じ)
     live_reads: List(String),
     // ── 0.16.0 の語(便 D0 が読みだけを置く。生成は語ごとの便)──
-    /// 指し先(`targets`)。宣言が無ければ `[]` で、`[Workers]` と読む
-    targets: List(Target),
+    /// 指し先(`targets`)。宣言が無ければ `None` で、`[Workers]` と読み、生成物は 0.15.0 と 1 字も変わらない。
+    /// `Some([])` は空の宣言(第 58 条で止める)
+    targets: Option(List(Target)),
     /// `reads` の `Read`(B1)。`ManualRead` は `reads` に残す
     generated_reads: List(Read),
     /// `verbs`(B2)
@@ -752,7 +753,7 @@ pub fn empty_server() -> Server {
     media: None,
     counted: [],
     live_reads: [],
-    targets: [],
+    targets: None,
     generated_reads: [],
     verbs: [],
     wakes: [],

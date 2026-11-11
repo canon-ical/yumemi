@@ -57,12 +57,14 @@ pub fn declaration_reads_into_model_test() {
   let assert Ok(text) = simplifile.read(decl)
   let server = server_of(with_server(text))
   server.targets
-  |> should.equal([
-    model.WorkersTarget,
-    model.LambdaTarget(faces: [
-      model.FaceEntry(face: "www", module: "worker/entry"),
+  |> should.equal(
+    Some([
+      model.WorkersTarget,
+      model.LambdaTarget(faces: [
+        model.FaceEntry(face: "www", module: "worker/entry"),
+      ]),
     ]),
-  ])
+  )
   list.map(server.reads, fn(read) { read.query }) |> should.equal(["by_tag"])
   server.generated_reads
   |> should.equal([
@@ -193,8 +195,7 @@ pub fn declaration_stops_every_word_test() {
   let units = with_server(text)
   pending(units)
   |> should.equal([
-    line("targets", "C2"),
-    line("targets の Lambda", "C4b"),
+    line("targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     line("targets の FaceEntry", "C8"),
     line("reads の Read", "B1a"),
     line("verbs(ManualVerb)", "B2a"),
@@ -225,12 +226,10 @@ pub fn declaration_stops_every_word_test() {
 /// 新しい const を 1 つだけ持つ server。どれも model に写り、その語の 1 行だけで止まる。
 pub fn each_word_alone_test() {
   [
-    #("pub const targets: List(server.Target) = [server.Workers]", [
-      line("targets", "C2"),
-    ]),
+    // 便 C2 で `targets` の読みが生き、`[Workers]` は止まらない。`Lambda` は殻(C4b)の不足だけで止まる
+    #("pub const targets: List(server.Target) = [server.Workers]", []),
     #("pub const targets: List(server.Target) = [server.Lambda(faces: [])]", [
-      line("targets", "C2"),
-      line("targets の Lambda", "C4b"),
+      line("targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     ]),
     #(
       "pub const reads: List(server.ManualRead) = [server.Read(service: \"note_list\", query: \"recent\", args: [], returns: \"List(note.Note)\", imports: [])]",
@@ -327,7 +326,7 @@ pub fn without_new_words_nothing_stops_test() {
     server.failures,
     server.intake,
   )
-  |> should.equal(#([], [], [], [], [], [], None, [], None, [], [], []))
+  |> should.equal(#(None, [], [], [], [], [], None, [], None, [], [], []))
 }
 
 /// 0.15.0 の `Declaration` は `consent: None`、`ConsentDeclaration` だけが B9 で止まる。
