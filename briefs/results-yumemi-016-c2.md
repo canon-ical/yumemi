@@ -44,10 +44,10 @@ export const build={yumemi:'0.16.0',input:'f73d0a56be22',targets:['workers']};
 
 どれも `targets` を宣言した app だけに当てる(宣言の無い app は 1 行も出さない ── 親ゴールの「1 字も変わらない」を優先した)。
 
-**第 58 条**(exit 4、file が無いのは exit 3)
+**第 58 条**(exit 4、file が無いのは exit 3。「空」の案内は柏木のゲート 2 の P2 `33af624` で替わった字)
 
 ```
-[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets が空 ── 指し先を 1 つ以上書く(Workers だけなら targets の const を消す。無ければ [Workers] と読む)
+[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets が空 ── 指し先を 1 つ以上書く(Workers だけなら [server.Workers]。const を消すと 0.15.0 の生成物に戻り、build.mjs と health も消える)
 [exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets に Workers が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)
 [exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: "www", module: "worker/entry") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く
 [exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: "public", module: "worker/entry") の file が無い: public/src/worker/entry.mjs(.gleam も無い)── module は面の src/ からの道(拡張子無し)で書き、その file を置く
@@ -125,3 +125,17 @@ export const build={yumemi:'0.16.0',input:'f73d0a56be22',targets:['workers']};
 - 第 62 条:connector の Fetch の口・DO の binding・`media` が読む名は照合に入れていない(宣言から env の名が出ない、または Workers の binding の名)
 - `release` の const(`0.16.0`)と `gleam.toml` の version の揃いは検査していない
 - design.v0 は第 58 条の file の拡張子を決めていない。`.mjs` と `.gleam` の両方を通した
+
+## ゲート 2(柏木、`71559ac..9650fe8`)
+
+**判定:P0 無し。**所見の全文は柏木の run(`kashiwagi-20261112-050658-1829697-18604` の `last-message.md`)。claude-kashiwagi(claude-opus-5-5)で起こした ── codex-kashiwagi は model `gpt-6.1-sol` が ChatGPT の account で使えず 4 秒で落ちた。
+
+- P2(柏木が直して commit `33af624`):第 58 条「targets が空」の案内。const を消すと build.mjs・health・条文も消えるので「[Workers] と同じ」ではない、と字を替えた。止まり方と生成物は同じ
+- P1(サマリに残す):
+  - P1-1 版の字 `release = "0.16.0"`(`back.gleam`)と `gleam.toml` の揃いを機械で見ていない。突き合わせる test を 1 本足す余地(今は gleam.toml が 0.15.0 なので、publish の便で足すのが合う)
+  - P1-2 `input`(`back_hash`)は entry・entities・`server.gleam` の字だけを見る。Service・★・面の中身だけが古い待機の側は同じ `input` を返す。design どおりだが、C4b の `targets.json` の前に鷹野さんの判断が要る
+  - P1-3 health は認証無し・host の照合の前で、GET ごとに `SELECT 1` を 1 本流す(上限無し)。isolate ごとに結果を短く覚える余地。2 秒で切った後の裏の query は止めない
+  - P1-4 `target/env.mjs` は Workers の binding の読みそのまま。Lambda で生の env が `targetOf` に届くと `limit` が全部通し outbox も無しになる。C4a・C4b で Target だけが runtime に届く形を保つか、env の道を Lambda で閉じる
+  - P1-5 第 62 条で後に足すもの:B10 の `SystemCall` が Lambda で読む `<SYSTEM>_URL`。AWS は名を 2 字以上と定めるが `[A-Z][A-Z0-9_]*` は 1 字を通す
+- 柏木の確かめ:AWS の頁を読み直して一覧が字で一致(Reserved 21・Unreserved 11)。頁は `AWS_` の頭を予約とは書いていない(頭で止めるのは BRIEF の決め)。musearch の `api/src/server.gleam` に `_yumemi` の path は無く、key_binding は `MB_KEY`
+- P2 の後に root の `gleam test` は回し直していない(柏木が build した `yumemi_016_c2_test` の reader の条の 6 本と生成の 3 本を node で直に呼んで ok)
