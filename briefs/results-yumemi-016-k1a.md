@@ -110,6 +110,12 @@ pass the same surface articles as ★ (no lustre, no `@external`, no `el.element
 - musearch の 5 面:新しい止まり 0、www の写しに `import sketch/css` を足すと第 48 条で 1 件止まる
 - musearch の作業木は `git status --short` 0 行のまま
 
+## 柏木 ゲート 2 の追記(2026-11-12)
+
+- 柏木の P2 の commit:`76d43d4`(lock の file が在るのに読めない形 ── 開けない・`[[packages]]` ── を空の lock にしない、kit の `src/gen/` を第 5 条・第 49 条で外さない)、`e049af3`(lock の無い面で `[dependencies."x"]`・`[ dependencies . x ]` の path 依存を hex に落とさない、walk の読み直しの `{}` 落ちを消す、`k1a-musearch.mjs` を面の形に追従)、`5e6860e`(第 46 条の「読めない」の案内を、`gleam.toml` が無いときは `gleam deps download` に)
+- 件数:check は 22 件 ok(上の 19 件 + `lock file:` 3 件)、`test/yumemi_016_k1a_test.gleam` は 26 本 pass、musearch の 5 面は新しい止まり 0 のまま
+- 1 字比べ(41 app)は回し直していない。代わりに `gen/`・root の `build/packages`・musearch の 147 dir で、直す前後の `locked_packages`・`package_info`・`unlocked_packages` の返りが差 0
+
 ## 確かめていないこと
 
 - 実ブラウザで `<yumemi-escape name="<kit>.<name>">` を動かすこと(client.mjs に `"kit_e2e.pick"` の表と中身が入ったところまで)
