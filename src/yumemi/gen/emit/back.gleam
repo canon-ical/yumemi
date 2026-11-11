@@ -15,9 +15,11 @@
 //// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
 //// | `src/gen/attached.mjs` | `server.attached`(入口の検査が registry と並べて引く) |
 //// | `src/gen/codec.mjs` | Entity と値型(`emit/codec`) |
+//// | `src/gen/names.mjs` | 型の名の表に足す module(Entity・Service・collection・`entry` から import で届く app の module と、この回に書く `src/gen/**/*.gleam`) |
 //// | `src/gen/operations_ffi.mjs` | with の逆向き矢印(root の子の List) |
 //// | `src/gen/entry/{auth,queue,system}.gleam` | framework の session / outbox の契約(固定) |
 
+import glance
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -103,7 +105,7 @@ pub fn emit(
           kinds,
           js_header("service Logic / verb / reads / outbox contracts", input),
         )
-      let files =
+      let back_files =
         list.flatten([
           [
             File(
@@ -138,6 +140,18 @@ pub fn emit(
           mcp.files(app, units),
           build_files(app, input),
         ])
+      let files = [
+        File(
+          path: "src/gen/names.mjs",
+          text: names_text(
+            app,
+            units,
+            list.append(generated, back_files),
+            input,
+          ),
+        ),
+        ..back_files
+      ]
       Output(
         files: files,
         notes: list.flatten([
@@ -525,7 +539,8 @@ fn registry_text(app: App, units: List(Unit), input: String) -> String {
   js_header("service declarations / entry.gleam / server.gleam", input)
   <> "import { validateWho } from '"
   <> framework
-  <> "contracts.mjs';\n\n"
+  <> "contracts.mjs';\n"
+  <> "import './names.mjs';\n\n"
   <> imports
   <> "\nexport const registry = [\n"
   <> string.concat(rows)
@@ -535,6 +550,118 @@ fn registry_text(app: App, units: List(Unit), input: String) -> String {
   <> "export const byName = Object.fromEntries(registry.filter((record) => !record.target && record.module).map((record) => [record.name, record]));\n\n"
   <> live_text(app, services)
   <> "for (const record of registry) if(record.module) validateWho([...record.module.service.allow]);\n"
+}
+
+/// 型の名の表(0.16.0、yumemi-016-r0)。runtime の `tag`(`yumemi/server/codec.mjs`)は値の class を module の export の
+/// 名で引く ── `constructor.name` は束ね方(esbuild の `--minify`)で変わるので読まない。ここに並べるのは構成子を持つ
+/// 型を宣言する module だけで、registry が import して読み込みの時に `named(...)` で表に足す。
+/// - app の module:Entity・Service・collection・`entry` から import で届くもの(届かない module は import しない ──
+///   束に今まで無かった module(`cloudflare:workers` を読む ★ ほか)を引き込まない)
+/// - この回に書く `src/gen/**/*.gleam`。`src/gen/entry/` は除く(`http_runtime.mjs` を経て registry に戻る循環になる)
+fn names_text(
+  app: App,
+  units: List(Unit),
+  generated: List(File),
+  input: String,
+) -> String {
+  let roots =
+    list.flatten([
+      list.map(app.entities, fn(entity) { "entity/" <> entity.module }),
+      list.map(app.services, fn(service) { "service/" <> service.module }),
+      list.map(app.collections, fn(collection) { collection.module }),
+      ["entry"],
+    ])
+  let app_modules =
+    reachable(units, roots, [])
+    |> list.filter(fn(unit) { constructed(unit.module.custom_types) })
+    |> list.map(fn(unit) { #(unit.path, from_gen(unit.path)) })
+  let gen_modules =
+    list.filter_map(generated, fn(file) {
+      let path = file.path
+      case
+        string.starts_with(path, "src/gen/")
+        && string.ends_with(path, ".gleam")
+        && !string.starts_with(path, "src/gen/entry/")
+        && declares_constructors(file.text)
+      {
+        True -> {
+          let module = string.drop_end(string.drop_start(path, 4), 6)
+          Ok(#(module, from_gen(module)))
+        }
+        False -> Error(Nil)
+      }
+    })
+  let modules =
+    list.append(app_modules, gen_modules)
+    |> list.unique
+    |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+  // `$` は Gleam の module の名に現れないので、`named` とも module どうしとも重ならない
+  let alias = fn(module: String) { "$" <> string.replace(module, "/", "$") }
+  js_header("entity / service / entry.gleam の import と src/gen の型", input)
+  <> "import { named } from '"
+  <> framework
+  <> "codec.mjs';\n"
+  <> string.concat(
+    list.map(modules, fn(module) {
+      "import * as " <> alias(module.0) <> " from '" <> module.1 <> "';\n"
+    }),
+  )
+  <> "\nnamed("
+  <> string.join(list.map(modules, fn(module) { alias(module.0) }), ", ")
+  <> ");\n"
+}
+
+/// `src/gen/names.mjs` から見た module の道。
+fn from_gen(module: String) -> String {
+  case string.starts_with(module, "gen/") {
+    True -> "./" <> string.drop_start(module, 4) <> ".mjs"
+    False -> "../" <> module <> ".mjs"
+  }
+}
+
+/// `roots` から import で届く app の module(`units` に在るもの)。
+fn reachable(
+  units: List(Unit),
+  roots: List(String),
+  seen: List(Unit),
+) -> List(Unit) {
+  case roots {
+    [] -> list.reverse(seen)
+    [path, ..rest] ->
+      case
+        list.any(seen, fn(unit) { unit.path == path }),
+        list.find(units, fn(unit) { unit.path == path })
+      {
+        False, Ok(unit) ->
+          reachable(
+            units,
+            list.append(
+              rest,
+              list.map(unit.module.imports, fn(definition) {
+                definition.definition.module
+              }),
+            ),
+            [unit, ..seen],
+          )
+        _, _ -> reachable(units, rest, seen)
+      }
+  }
+}
+
+fn constructed(types: List(glance.Definition(glance.CustomType))) -> Bool {
+  list.any(types, fn(definition) { definition.definition.variants != [] })
+}
+
+/// 生成した Gleam の字に、構成子を持つ型の宣言(`pub type X {` の行)が在るか。
+fn declares_constructors(text: String) -> Bool {
+  string.split(text, "\n")
+  |> list.any(fn(line) {
+    {
+      string.starts_with(line, "pub type ")
+      || string.starts_with(line, "pub opaque type ")
+    }
+    && string.ends_with(line, "{")
+  })
 }
 
 /// 合図の宛先の表(0.14)。root の Entity を持つ Service -> [Entity の名, root の行の id の列]。読みは札の宛先、書きは

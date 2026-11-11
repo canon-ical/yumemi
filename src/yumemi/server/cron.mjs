@@ -2,6 +2,7 @@
 // `gen/cron_runtime.mjs` が `src/server.gleam` の `cron` から書く。
 // 0.16.0:`env` は env か指し先の `Target`(`target.mjs`)。env の字は `t.vars` で読み、sweep へはそのまま渡す(sweep が包む)。
 import { targetOf } from './target/env.mjs';
+import { Accepted, Done } from '../step.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 
@@ -18,7 +19,7 @@ export async function eachDue({record,query,idKey,db,env,at,run,invoke,sweep,cod
   try {
    const args=new record.module.Args(codec.parse(idKey,row.id));
    const outcome=await invoke({record,args,db,env,resolved:null,clauses:system,at,seed:crypto.randomUUID()});
-   if(outcome?.constructor?.name==='Accepted'||outcome?.constructor?.name==='Done') {
+   if(outcome instanceof Accepted||outcome instanceof Done) {
     done++;
     await sweep(db,env);
    }
@@ -33,7 +34,7 @@ export async function eachDue({record,query,idKey,db,env,at,run,invoke,sweep,cod
 /** hook が作った Args で Service を 1 回呼ぶ。Done で終わらなければ投げる。 */
 export async function hooked({record,args,db,env,at,invoke}) {
  const outcome=await invoke({record,args,db,env,resolved:null,clauses:system,at,seed:crypto.randomUUID()});
- if(outcome?.constructor?.name!=='Done') throw new Error(record.name.replaceAll('_',' ')+' did not complete');
+ if(!(outcome instanceof Done)) throw new Error(record.name.replaceAll('_',' ')+' did not complete');
  return outcome;
 }
 
