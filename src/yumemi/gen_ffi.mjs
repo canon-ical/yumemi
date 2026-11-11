@@ -101,7 +101,14 @@ function persistDependencyCache(tempFace, cacheDir) {
   if (!fs.existsSync(builtPackages)) return;
   const cachedPackages = path.join(cacheDir, "packages");
   fs.mkdirSync(cacheDir, { recursive: true });
-  fs.cpSync(builtPackages, cachedPackages, { recursive: true, force: true });
+  // git 依存の `.git` は読み取り専用(0444)の file を持つ。写すと 2 回目の上書き(out decoder の build の後と runtime の build の後)が
+  // EACCES で落ちるので、`.git` は cache に写さない。cache は毎回作り直す(前の巡の file を上書きしない)。
+  fs.rmSync(cachedPackages, { recursive: true, force: true });
+  fs.cpSync(builtPackages, cachedPackages, {
+    recursive: true,
+    force: true,
+    filter: (source) => path.basename(source) !== ".git",
+  });
 }
 
 function manifestForPathDependency(manifest, root) {
@@ -162,31 +169,94 @@ function manifestForPathDependency(manifest, root) {
   return kept.join(newline);
 }
 
+/** TOML の basic string に入れる path(`\\` を重ねる)。 */
+function tomlPath(value) {
+  return value.replaceAll("\\", "\\\\");
+}
+
+/** 行の中の `path = "<相対>"` を `base` 基準の絶対にする。絶対なら触らない。 */
+function absolutePathInLine(line, base) {
+  return line.replace(/(\bpath\s*=\s*")([^"]+)(")/, (whole, head, value, tail) =>
+    path.isAbsolute(value) ? whole : head + tomlPath(path.resolve(base, value)) + tail,
+  );
+}
+
+/** 面の `gleam.toml` の `[dependencies]`・`[dev-dependencies]` の path 依存を `base`(元の面)基準の絶対にする。 */
+function gleamTomlWithAbsolutePaths(toml, base) {
+  const newline = toml.includes("\r\n") ? "\r\n" : "\n";
+  let inDependencies = false;
+  return toml
+    .split(/\r?\n/)
+    .map((line) => {
+      const header = line.match(/^\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$/);
+      if (header) {
+        inDependencies = /^(dev-)?dependencies(\.|$)/.test(header[1]);
+        return line;
+      }
+      return inDependencies ? absolutePathInLine(line, base) : line;
+    })
+    .join(newline);
+}
+
+/** `manifest.toml` の local の package の `path` と `[requirements]` の path 依存を `base`(元の面)基準の絶対にする。 */
+function manifestWithAbsolutePaths(manifest, base) {
+  const newline = manifest.includes("\r\n") ? "\r\n" : "\n";
+  let inPackages = false;
+  let inRequirements = false;
+  return manifest
+    .split(/\r?\n/)
+    .map((line) => {
+      if (/^\s*packages\s*=\s*\[/.test(line)) {
+        inPackages = !/]\s*$/.test(line);
+        return /^\s*packages\s*=\s*\[\s*\{/.test(line) && /source\s*=\s*"local"/.test(line)
+          ? absolutePathInLine(line, base)
+          : line;
+      }
+      if (inPackages && /^\s*\]\s*,?\s*$/.test(line)) {
+        inPackages = false;
+        return line;
+      }
+      const header = line.match(/^\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$/);
+      if (header) {
+        inRequirements = header[1] === "requirements";
+        return line;
+      }
+      if (inPackages && /^\s*\{/.test(line) && /source\s*=\s*"local"/.test(line)) {
+        return absolutePathInLine(line, base);
+      }
+      return inRequirements ? absolutePathInLine(line, base) : line;
+    })
+    .join(newline);
+}
+
 export function prepareTemporaryPackage(sourceFace, tempFace) {
   const tomlPath = path.join(tempFace, "gleam.toml");
   const toml = fs.readFileSync(path.join(sourceFace, "gleam.toml"), "utf8");
   const root = repositoryRoot(sourceFace, toml);
-  const rewritten = root === null
-    ? toml
-    : toml.replace(
-        /yumemi\s*=\s*\{\s*path\s*=\s*"[^"]+"\s*\}/,
-        `yumemi = { path = "${root.replaceAll('\\', '\\\\')}" }`,
+  // temp build は面を別の dir に写すので、相対の path 依存(yumemi 以外の kit・gear の local)は元の面基準の絶対にする。元の面の file は書き換えない。
+  const rewritten = gleamTomlWithAbsolutePaths(
+    root === null
+      ? toml
+      : toml.replace(
+          /yumemi\s*=\s*\{\s*path\s*=\s*"[^"]+"\s*\}/,
+          `yumemi = { path = "${root.replaceAll('\\', '\\\\')}" }`,
+        ),
+    sourceFace,
   );
   fs.writeFileSync(tomlPath, rewritten);
   const sourceManifest = path.join(sourceFace, "manifest.toml");
   const tempManifest = path.join(tempFace, "manifest.toml");
-  if (root === null && fs.existsSync(sourceManifest)) {
-    fs.copyFileSync(sourceManifest, tempManifest);
-  } else if (root !== null && fs.existsSync(sourceManifest)) {
+  if (!fs.existsSync(sourceManifest)) {
+    fs.rmSync(tempManifest, { force: true });
+  } else {
+    const manifest = fs.readFileSync(sourceManifest, "utf8");
     fs.writeFileSync(
       tempManifest,
-      manifestForPathDependency(
-        fs.readFileSync(sourceManifest, "utf8"),
-        root,
+      manifestWithAbsolutePaths(
+        root === null ? manifest : manifestForPathDependency(manifest, root),
+        sourceFace,
       ),
     );
-  } else {
-    fs.rmSync(tempManifest, { force: true });
   }
   return rewritten;
 }
@@ -455,12 +525,140 @@ export function relative_dir(from, to) {
 
 // ── 版の照合(0.12 段 C、51 v6 第 41 条)──────────────────────────────────────────
 
+/** TOML の値(文字列・真偽・数・配列)を `text` の `index` から 1 つ読む。読めなければ null。`{ value, end }`。 */
+function readTomlValue(text, index) {
+  let i = index;
+  while (text[i] === " " || text[i] === "\t") i += 1;
+  const quote = text[i];
+  if (quote === '"' || quote === "'") {
+    let value = "";
+    i += 1;
+    while (i < text.length && text[i] !== quote) {
+      if (quote === '"' && text[i] === "\\") {
+        const next = text[i + 1];
+        if (next === "u" || next === "U") {
+          const width = next === "u" ? 4 : 8;
+          value += String.fromCodePoint(parseInt(text.slice(i + 2, i + 2 + width), 16));
+          i += 2 + width;
+          continue;
+        }
+        value += { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" }[next] ?? next;
+        i += 2;
+        continue;
+      }
+      value += text[i];
+      i += 1;
+    }
+    return i < text.length ? { value, end: i + 1 } : null;
+  }
+  if (quote === "[") {
+    const items = [];
+    i += 1;
+    for (;;) {
+      while (/[\s,]/.test(text[i] ?? "")) i += 1;
+      if (text[i] === "]") return { value: items, end: i + 1 };
+      const item = readTomlValue(text, i);
+      if (item === null) return null;
+      items.push(item.value);
+      i = item.end;
+    }
+  }
+  const bare = text.slice(i).match(/^[^\s,\]}#]+/)?.[0];
+  if (!bare) return null;
+  const value = bare === "true" ? true : bare === "false" ? false : /^[+-]?\d+(\.\d+)?$/.test(bare) ? Number(bare) : bare;
+  return { value, end: i + bare.length };
+}
+
+/** `{ name = "x", version = "1", ... }` の 1 行(manifest.toml の package)を key の object にする。読めなければ null。 */
+function readInlineTable(line) {
+  const open = line.indexOf("{");
+  if (open < 0) return null;
+  const table = {};
+  let i = open + 1;
+  for (;;) {
+    while (/[\s,]/.test(line[i] ?? "")) i += 1;
+    if (line[i] === "}") return table;
+    const key = line.slice(i).match(/^[A-Za-z0-9_-]+/)?.[0];
+    if (!key) return null;
+    i += key.length;
+    while (line[i] === " " || line[i] === "\t") i += 1;
+    if (line[i] !== "=") return null;
+    const read = readTomlValue(line, i + 1);
+    if (read === null) return null;
+    table[key] = read.value;
+    i = read.end;
+  }
+}
+
+/** package の `gleam.toml` の `[yumemi]` の表。`kit`・`gear`(真偽)・`from`(文字)・`targets`(文字の並び)だけを、あるものだけ返す。 */
+function yumemiTable(tomlFile) {
+  let text;
+  try { text = fs.readFileSync(tomlFile, "utf8"); } catch (_error) { return {}; }
+  const table = {};
+  let inTable = false;
+  for (const line of text.split(/\r?\n/)) {
+    const header = line.match(/^\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$/);
+    if (header) {
+      inTable = header[1] === "yumemi" && !/^\s*\[\[/.test(line);
+      continue;
+    }
+    if (!inTable) continue;
+    const key = line.match(/^\s*([A-Za-z0-9_-]+)\s*=/);
+    if (!key) continue;
+    const read = readTomlValue(line, line.indexOf("=") + 1);
+    if (read === null) continue;
+    const { value } = read;
+    if ((key[1] === "kit" || key[1] === "gear") && typeof value === "boolean") table[key[1]] = value;
+    else if (key[1] === "from" && typeof value === "string") table.from = value;
+    else if (key[1] === "targets" && Array.isArray(value) && value.every((item) => typeof item === "string")) table.targets = value;
+  }
+  return table;
+}
+
+/**
+ * lock(`<dir>/manifest.toml`)の全 package を `{name, version, source, path?, repo?, commit?, yumemi}` の並びで返す(lock の順)。
+ * `source` は "hex" | "git" | "local"。`path` は local の package の dir(lock の相対を `dir` 基準の絶対にしたもの)、
+ * `repo`・`commit` は git の package。`yumemi` はその package の `gleam.toml` の `[yumemi]` の表(`kit`・`gear`・`from`・`targets`、
+ * 書いたものだけ)。`gleam.toml` は local なら `path`、hex・git なら `<dir>/build/packages/<name>/` にある物を読む(無ければ空の表)。
+ * lock が無い・読めないなら []。kit の検査(K1・K2)と gear の検査(第 53・55 条)はこの 1 つの読みに乗る。
+ */
+export function locked_packages(dir) {
+  let text;
+  try { text = fs.readFileSync(path.join(dir, "manifest.toml"), "utf8"); } catch (_error) { return []; }
+  const found = [];
+  let inPackages = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*packages\s*=\s*\[/.test(line)) {
+      inPackages = true;
+      if (!/^\s*packages\s*=\s*\[\s*\{/.test(line)) continue;
+    } else if (inPackages && /^\s*\]/.test(line)) {
+      inPackages = false;
+      continue;
+    } else if (!inPackages || !/^\s*\{/.test(line)) {
+      continue;
+    }
+    const entry = readInlineTable(line);
+    if (entry === null || typeof entry.name !== "string") continue;
+    const source = entry.source === "git" || entry.source === "local" ? entry.source : "hex";
+    const locked = { name: entry.name, version: typeof entry.version === "string" ? entry.version : "", source };
+    let tomlDir = path.join(dir, "build/packages", entry.name);
+    if (source === "local" && typeof entry.path === "string") {
+      locked.path = path.resolve(dir, entry.path);
+      tomlDir = locked.path;
+    }
+    if (source === "git") {
+      if (typeof entry.repo === "string") locked.repo = entry.repo;
+      if (typeof entry.commit === "string") locked.commit = entry.commit;
+    }
+    locked.yumemi = yumemiTable(path.join(tomlDir, "gleam.toml"));
+    found.push(locked);
+  }
+  return found;
+}
+
 /** manifest.toml の yumemi の行の版。lock が無い・yumemi の行が無いなら ""。 */
 export function locked_yumemi(dir) {
-  let text;
-  try { text = fs.readFileSync(path.join(dir, "manifest.toml"), "utf8"); } catch (_error) { return ""; }
-  const match = text.match(/\{ name = "yumemi", version = "([^"]+)"/);
-  return match ? match[1] : "";
+  return locked_packages(dir).find((locked) => locked.name === "yumemi")?.version ?? "";
 }
 
 /**
