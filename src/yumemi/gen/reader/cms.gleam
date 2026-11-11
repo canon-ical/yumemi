@@ -21,7 +21,8 @@ import yumemi/gen/reader/server as server_reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
 
-/// Service の `pub const requires` の 1 項(`Declared` / `Consented` / `ConsentedFor`)。
+/// Service の `pub const requires` の 1 項(`Declared` / `Consented` / `ConsentedFor`、0.16.0 の `Challenged`)。
+/// `Challenged` は `kind` を持たない(`action` は読まず、生成が入る便 B8 まで構成子の名だけで止める)。
 pub type Requirement {
   Requirement(service: String, constructor: String, kind: String)
 }
