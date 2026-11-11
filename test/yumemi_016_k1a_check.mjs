@@ -68,6 +68,13 @@ const unreadableOf = (locked, name) => locked.find((entry) => entry.name === nam
     thrown = error;
   }
   check("P1-4 broken \\u escape: no exception; the lock comes back unreadable with the reason", thrown === null && broken.length === 1 && /壊れた \\u/.test(broken[0].unreadable ?? ""), `${thrown} ${JSON.stringify(broken)}`);
+  // lock の file が在るのに読めない形は、空の lock(K1 が何も見ない)にしない(柏木 k1a ゲート 2)
+  const tables = lockOf("aot", ['[[packages]]', 'name = "houdini"', 'version = "1.0.0"', 'build_tools = ["gleam"]', "requirements = []", 'source = "hex"', 'outer_checksum = "AA"', ""].join("\n"));
+  check("lock file: [[packages]] instead of packages = [ … ] comes back as one unreadable lock, not an empty one", tables.length === 1 && tables[0].name === "" && /packages = \[ … \] が無い/.test(tables[0].unreadable ?? ""), JSON.stringify(tables));
+  const asDir = path.join(work, "lock", "asdir");
+  fs.mkdirSync(path.join(asDir, "manifest.toml"), { recursive: true });
+  const dirLock = ffi.locked_packages(asDir);
+  check("lock file: a manifest.toml that cannot be opened comes back as one unreadable lock, not an empty one", dirLock.length === 1 && dirLock[0].name === "" && /manifest\.toml が読めない/.test(dirLock[0].unreadable ?? ""), JSON.stringify(dirLock));
 }
 
 // ── 生成器の kit の段(`--kit <dir>`)──────────────────────────────────────────────

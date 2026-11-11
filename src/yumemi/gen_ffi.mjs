@@ -780,20 +780,26 @@ const LOCK_SOURCES = ["hex", "git", "local"];
  * `repo`・`commit` は git の package。`yumemi` はその package の `gleam.toml` の `[yumemi]` の表(`kit`・`gear`・`from`・`home`・`targets`、
  * 書いたものだけ)。`gleam.toml` は local なら `path`、hex・git なら `<dir>/build/packages/<name>/` にある物を読む。
  * **読めない物は落とさず、`unreadable`(理由)を持つ要素として返す**(K1 が止める ── Y0 の柏木 P1-3 の fail open を閉じた)。
- * lock の file そのものが読めなければ、名の無い 1 つの `unreadable`。lock が無いなら []。
+ * lock の file そのものが読めなければ(在るのに開けない、`packages = [ … ]` が無い ── `[[packages]]` の形を含む)、名の無い
+ * 1 つの `unreadable`。lock が無いなら []。
  */
 export function locked_packages(dir) {
+  const unreadableLock = (reason) => [{ name: "", version: "", source: "", requirements: [], yumemi: {}, dependencies: [], yumemiRequirement: "", unreadable: `manifest.toml が読めない: ${reason}` }];
   let text;
-  try { text = fs.readFileSync(path.join(dir, "manifest.toml"), "utf8"); } catch (_error) { return []; }
+  try { text = fs.readFileSync(path.join(dir, "manifest.toml"), "utf8"); } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    return unreadableLock(error?.code ?? String(error));
+  }
   let packages;
   try {
     const tables = readTomlTables(text);
     packages = tables[""].packages;
-    if (packages === undefined) return [];
+    // gleam が書く lock は package が無くても `packages = []` を持つ。無い lock を空として通さない
+    if (packages === undefined) throw new TomlUnreadable("packages = [ … ] が無い(lock は gleam が書いた形のまま置く)");
     if (!Array.isArray(packages)) throw new TomlUnreadable("packages が配列でない");
   } catch (error) {
     if (!(error instanceof TomlUnreadable)) throw error;
-    return [{ name: "", version: "", source: "", requirements: [], yumemi: {}, dependencies: [], yumemiRequirement: "", unreadable: `manifest.toml が読めない: ${error.message}` }];
+    return unreadableLock(error.message);
   }
   return packages.map((entry, index) => {
     const name = typeof entry?.name === "string" ? entry.name : "";

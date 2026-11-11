@@ -436,16 +436,19 @@ fn form_notes(name: String, dir: String, units: List(Unit)) -> List(Note) {
         <> ": kit が面の形を持っている(第 49 条、Page・Layout・Block・Component・shell・門はアプリの面に置き、kit は値を受けて el.Element を返す部品の関数・Style・逃げ道を持つ)",
       )
     })
+  // 置き場は units でなく src の全部の module で見る(`source.load` は `src/gen/` の生成の印のある file を読まずに外すので、
+  // 印を手で書いた module が ★ の条文の外に出る。kit の生成物は `src/<kit>/gen/` の下だけ)
+  let #(_, modules) = module_names(dir)
   let placed =
-    units
-    |> list.filter(fn(unit) {
-      unit.path != name && !string.starts_with(unit.path, name <> "/")
+    modules
+    |> list.filter(fn(module) {
+      module != name && !string.starts_with(module, name <> "/")
     })
-    |> list.map(fn(unit) {
+    |> list.map(fn(module) {
       conflict(
         name
         <> "/src/"
-        <> unit.path
+        <> module
         <> ".gleam: kit の module が src/"
         <> name
         <> "/ の外にある(第 49 条、Gleam の module の名は package をまたいで 1 つの空間なので、kit の module は src/<kit の名>/… に置く)",

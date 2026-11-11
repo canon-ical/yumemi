@@ -9150,7 +9150,7 @@ pub fn surface_notes(
   front: reader_front.Front,
 ) -> List(stop.Note) {
   let #(raw_notes, raw_files, raw_rules) = raw_css_notes(package, front)
-  let #(escape_notes, escapes) = escape_notes(package)
+  let #(escape_notes, escapes) = escape_notes(package, True)
   let all_calls =
     list.fold(package.units, 0, fn(total, unit) {
       total
@@ -9277,13 +9277,17 @@ fn valid_escape_name(name: String) -> Bool {
   }
 }
 
-/// 第 5・6 条:`src/escapes/` の外の `.mjs`、逃げ道の名の形、`mount` の export。
-fn escape_notes(package: face.Package) -> #(List(stop.Note), List(String)) {
+/// 第 5・6 条:`src/escapes/` の外の `.mjs`、逃げ道の名の形、`mount` の export。`skip_gen` なら面の `src/gen/`(生成器の
+/// 出力先)を外す。kit の生成物は `src/<kit>/gen/escapes.gleam` だけなので、kit の `src/gen/` の `.mjs` は外さずに止める。
+fn escape_notes(
+  package: face.Package,
+  skip_gen: Bool,
+) -> #(List(stop.Note), List(String)) {
   // 0.16.0:`src/escapes/` の下の dir は `lib/`(補助の JS、`mount` を求めず行数を数える)だけ。他の dir の下の .mjs は外と同じに止める
   let outside =
     mjs_files(package.path <> "/src", "")
     |> list.filter(fn(path) {
-      !string.starts_with(path, "gen/")
+      !{ skip_gen && string.starts_with(path, "gen/") }
       && case string.split(path, "/") {
         ["escapes", _] | ["escapes", "lib", _] -> False
         _ -> True
@@ -9384,7 +9388,7 @@ fn static_src_notes(package: face.Package) -> List(stop.Note) {
 
 /// kit の `gleam.toml` と `src/` に当てる第 2・5・6 条(0.16.0)。`package` は kit を面と同じ形にしたもの。
 pub fn kit_package_notes(package: face.Package) -> List(stop.Note) {
-  list.append(lustre_notes(package), escape_notes(package).0)
+  list.append(lustre_notes(package), escape_notes(package, False).0)
 }
 
 /// `src/escapes/lib/*.mjs`(補助の JS)の file の数と行の数。
