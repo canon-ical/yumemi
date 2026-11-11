@@ -45,3 +45,7 @@ branch `impl/016-c3`、基点 `83fb233`(release/0.16.0 の brief commit)。真�
 - `now` は `creds.now()`(test 用)、無ければ `new Date()`。Lambda の時計のずれは扱っていない
 - root の `gleam test` の 3 件(上記、Hex の rate limit 2 件+ブラウザの jitter 1 件)は、この便の変更の外。Hex の rate limit が解けた環境で再実行した結果は見ていない
 - 柏木のゲート 2 はこの session では通していない(贄川が起こす)
+
+## ゲート 2(柏木、2026-11-12)
+
+P0 無し。P1 6 件・P2 3 件は `briefs/gate2-yumemi-016-c3.md`。P1-1(AWS の誤りの message に session token が出る道)・P1-2(`code`・`status` の無い素の例外)・P1-3(410 の `GoneException` が header 頼み)は、口を呼ぶ便 C4a の BRIEF に入れて先に直す(鷹野[PDM])。P1-4(query の `+`・`*`・`%7E`・`//`・`user-agent` で botocore と違う)は B11a の presign の便で直す。
