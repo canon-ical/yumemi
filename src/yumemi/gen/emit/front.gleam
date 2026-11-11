@@ -24,6 +24,8 @@ import yumemi/gen/emit/root
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/face
 import yumemi/gen/glance_util as g
+import yumemi/gen/kit/guide
+import yumemi/gen/kit/lock as kit_lock
 import yumemi/gen/model
 import yumemi/gen/naming
 import yumemi/gen/raw_css
@@ -109,7 +111,7 @@ pub fn emit(
         model_,
         hashes,
         interactive_state_css(model_, live),
-        escape_names(package) != [],
+        escape_names(package) != [] || kit_escape_points(package) != [],
       ),
     ),
     gate_file(app, back_units, package, model_, hashes),
@@ -162,10 +164,12 @@ pub fn emit(
   // 0.12:数える口の送り手。門が `pageview` を宣言した面は、Component が無くても client.mjs を出す
   let pageview_client = pageview_client_text(app, back_units, package, model_)
   let escapes = escape_names(package)
+  // 0.16.0:面が依存する kit の逃げ道を全部束ねる(DOM の名は `<kit>.<name>`)
+  let kit_escapes = kit_escape_points(package)
   let live_client = live_client_text(app, package, model_)
   let island_files = case
     placeable_components(model_, live),
-    escapes,
+    list.append(escapes, list.map(kit_escapes, fn(pair) { pair.1 })),
     model_.shell.head.service_worker,
     pageview_client <> live_client
   {
@@ -178,6 +182,7 @@ pub fn emit(
           model_,
           live,
           escapes,
+          kit_escapes,
           hashes,
           navigation(app, back_units, package, model_),
         )
@@ -1438,11 +1443,18 @@ fn navigation(
   #(routes, csp)
 }
 
+/// 面が依存する kit の逃げ道の (kit, 名)。
+fn kit_escape_points(package: face.Package) -> List(#(String, String)) {
+  kit_lock.kit_escapes(package.path)
+  |> list.flat_map(fn(pair) { list.map(pair.1, fn(name) { #(pair.0, name) }) })
+}
+
 fn client_text(
   face_name: String,
   front: reader_front.Front,
   targets: List(LiveTarget),
   escapes: List(String),
+  kit_escapes: List(#(String, String)),
   hashes: hash.Hashes,
   navigation: #(List(String), String),
 ) -> String {
@@ -1467,12 +1479,19 @@ fn client_text(
       hash.entry(hashes)
       <> string.inspect(front.components)
       <> string.join(escapes, ",")
+      <> case kit_escapes {
+        [] -> ""
+        _ -> string.inspect(kit_escapes)
+      }
       <> string.inspect(targets),
     ),
   )
   <> "\n"
   <> "import { start as startInteractive } from \"__YUMEMI_BUILD__/yumemi/yumemi/front/interactive.mjs\";\n"
-  <> case front_has_live(front), escapes {
+  <> case
+    front_has_live(front),
+    list.append(escapes, list.map(kit_escapes, fn(pair) { pair.1 }))
+  {
     True, _ ->
       "import { block as liveBlock, start as startLive } from \"__YUMEMI_BUILD__/yumemi/yumemi/front/live_block.mjs\";\n"
     // 0.14.1:`Live` の無い面も逃げ道に `yumemi.block` を渡す。札・socket の runtime は読まない(`block.mjs` だけ)
@@ -1490,6 +1509,19 @@ fn client_text(
       <> ".mjs\";\n"
     }),
   )
+  <> string.concat(
+    list.map(kit_escapes, fn(pair) {
+      "import { mount as kit_"
+      <> pair.0
+      <> "__"
+      <> pair.1
+      <> " } from \"__YUMEMI_BUILD__/"
+      <> pair.0
+      <> "/escapes/"
+      <> pair.1
+      <> ".mjs\";\n"
+    }),
+  )
   <> "\n"
   <> "startInteractive({\n"
   <> "  components: "
@@ -1497,11 +1529,19 @@ fn client_text(
   <> ",\n"
   <> "  escapes: { "
   <> string.join(
-    list.map(escapes, fn(name) { name <> ": escape_" <> name }),
+    list.append(
+      list.map(escapes, fn(name) { name <> ": escape_" <> name }),
+      list.map(kit_escapes, fn(pair) {
+        quoted(pair.0 <> "." <> pair.1) <> ": kit_" <> pair.0 <> "__" <> pair.1
+      }),
+    ),
     ", ",
   )
   <> " },\n"
-  <> case front_has_live(front), escapes {
+  <> case
+    front_has_live(front),
+    list.append(escapes, list.map(kit_escapes, fn(pair) { pair.1 }))
+  {
     True, _ -> "  yumemi: { block: liveBlock },\n"
     False, [_, ..] -> "  yumemi: { block: yumemiBlock },\n"
     False, [] -> ""
@@ -1510,7 +1550,10 @@ fn client_text(
   <> hooks
   <> ",\n"
   <> "});\n"
-  <> case front_has_live(front), escapes {
+  <> case
+    front_has_live(front),
+    list.append(escapes, list.map(kit_escapes, fn(pair) { pair.1 }))
+  {
     False, [_, ..] -> "startBlock();\n"
     _, _ -> ""
   }
@@ -9125,7 +9168,52 @@ pub fn surface_notes(
         _ -> False
       }
     })
-  let line = case escapes, raw_files, to_service, all_calls {
+  // 0.16.0:面が依存する kit の逃げ道(種は束ねた数)と、補助の JS(`src/escapes/lib/`)。どちらも無ければ行は今までの字のまま
+  let kit_escapes = kit_lock.kit_escapes(package.path)
+  let kit_kinds =
+    list.fold(kit_escapes, 0, fn(total, pair) { total + list.length(pair.1) })
+  let #(lib_files, lib_lines) = escape_lib_lines(package.path)
+  // か所は、面の ★ から逃げ道を持つ kit の module を呼んだ所の数(design.v0 の「辿るのが重ければ」の落とし方)
+  let kit_calls =
+    list.fold(package.units, 0, fn(total, unit) {
+      total
+      + list.count(unit_references(unit), fn(found) {
+        list.any(kit_escapes, fn(pair) {
+          found == pair.0 || string.starts_with(found, pair.0 <> "/")
+        })
+      })
+    })
+  let kit_part = case kit_kinds {
+    0 -> ""
+    _ ->
+      "、kit の escape "
+      <> int.to_string(kit_kinds)
+      <> " 種 "
+      <> int.to_string(kit_calls)
+      <> " か所("
+      <> string.join(
+        list.map(kit_escapes, fn(pair) {
+          pair.0 <> " " <> int.to_string(list.length(pair.1)) <> " 種"
+        }),
+        "・",
+      )
+      <> ")"
+  }
+  let lib_part = case lib_files {
+    0 -> ""
+    _ ->
+      "、補助の JS "
+      <> int.to_string(lib_files)
+      <> " file "
+      <> int.to_string(lib_lines)
+      <> " 行"
+  }
+  let line = case
+    escapes,
+    raw_files,
+    to_service,
+    all_calls + kit_kinds + lib_files
+  {
     [], 0, 0, 0 -> []
     _, _, _, _ -> [
       stop.Note(
@@ -9137,7 +9225,10 @@ pub fn surface_notes(
           <> int.to_string(all_calls)
           <> " か所(うち interactive Component の中 "
           <> int.to_string(component_calls)
-          <> ")、生の CSS "
+          <> ")"
+          <> kit_part
+          <> lib_part
+          <> "、生の CSS "
           <> int.to_string(raw_files)
           <> " file "
           <> int.to_string(raw_rules)
@@ -9188,10 +9279,15 @@ fn valid_escape_name(name: String) -> Bool {
 
 /// 第 5・6 条:`src/escapes/` の外の `.mjs`、逃げ道の名の形、`mount` の export。
 fn escape_notes(package: face.Package) -> #(List(stop.Note), List(String)) {
+  // 0.16.0:`src/escapes/` の下の dir は `lib/`(補助の JS、`mount` を求めず行数を数える)だけ。他の dir の下の .mjs は外と同じに止める
   let outside =
     mjs_files(package.path <> "/src", "")
     |> list.filter(fn(path) {
-      !string.starts_with(path, "escapes/") && !string.starts_with(path, "gen/")
+      !string.starts_with(path, "gen/")
+      && case string.split(path, "/") {
+        ["escapes", _] | ["escapes", "lib", _] -> False
+        _ -> True
+      }
     })
     |> list.map(fn(path) {
       stop.Note(
@@ -9199,7 +9295,9 @@ fn escape_notes(package: face.Package) -> #(List(stop.Note), List(String)) {
         text: package.name
           <> "/src/"
           <> path
-          <> ": src/escapes/ の外に .mjs がある(第 5 条、JS は名前付きの逃げ道 src/escapes/<name>.mjs に置く)",
+          <> ": src/escapes/ の外に .mjs がある(第 5 条、JS は名前付きの逃げ道 src/escapes/<name>.mjs に置く)。"
+          <> guide.steps()
+          <> "。補助の JS は src/escapes/lib/ に置く",
       )
     })
   let entries = case simplifile.read_directory(package.path <> "/src/escapes") {
@@ -9284,6 +9382,45 @@ fn static_src_notes(package: face.Package) -> List(stop.Note) {
   })
 }
 
+/// kit の `gleam.toml` と `src/` に当てる第 2・5・6 条(0.16.0)。`package` は kit を面と同じ形にしたもの。
+pub fn kit_package_notes(package: face.Package) -> List(stop.Note) {
+  list.append(lustre_notes(package), escape_notes(package).0)
+}
+
+/// `src/escapes/lib/*.mjs`(補助の JS)の file の数と行の数。
+pub fn escape_lib_lines(dir: String) -> #(Int, Int) {
+  case simplifile.read_directory(dir <> "/src/escapes/lib") {
+    Ok(entries) ->
+      entries
+      |> list.filter(fn(entry) { string.ends_with(entry, ".mjs") })
+      |> list.fold(#(0, 0), fn(acc, entry) {
+        case simplifile.read(dir <> "/src/escapes/lib/" <> entry) {
+          Ok(text) -> #(acc.0 + 1, acc.1 + line_count(text))
+          Error(_) -> #(acc.0 + 1, acc.1)
+        }
+      })
+    Error(_) -> #(0, 0)
+  }
+}
+
+@external(javascript, "../../gen_ffi.mjs", "line_count")
+fn line_count(text: String) -> Int
+
+/// kit の `src/<kit>/gen/escapes.gleam`(0.16.0、第 50 条で作り直して比べる):逃げ道ごとに
+/// `<yumemi-escape name="<kit>.<name>">` を出す関数。面の `src/gen/escapes.gleam` と同じ形。
+pub fn kit_escapes_text(kit: String, names: List(String)) -> String {
+  header(kit <> "/src/escapes/*.mjs", digest.short(string.join(names, ",")))
+  <> "
+import yumemi/front/el
+"
+  <> string.concat(list.map(names, fn(name) { "
+/// kit の逃げ道 src/escapes/" <> name <> ".mjs(DOM の名は " <> kit <> "." <> name <> ")。子は JS が無いときに見える代わりの中身。
+" <> "pub fn " <> name <> "(attributes: List(el.Attribute), fallback: List(el.Element)) -> el.Element {
+" <> "  el.escape_point(" <> quoted(kit <> "." <> name) <> ", attributes, fallback)
+}
+" }))
+}
+
 /// `src/gen/escapes.gleam`:逃げ道ごとに `<yumemi-escape name>` を出す関数。
 fn escapes_text(package: face.Package, names: List(String)) -> String {
   header(
@@ -9306,12 +9443,16 @@ fn lustre_dependency_notes(
   package: face.Package,
   front: reader_front.Front,
 ) -> List(stop.Note) {
+  let _ = front
+  lustre_notes(package)
+}
+
+fn lustre_notes(package: face.Package) -> List(stop.Note) {
   case simplifile.read(package.path <> "/gleam.toml") {
     Ok(toml) -> {
       let found =
         direct_dependencies(toml)
         |> list.filter(fn(name) { name == "lustre" || name == "sketch_lustre" })
-      let _ = front
       case found {
         [] -> []
         names -> [

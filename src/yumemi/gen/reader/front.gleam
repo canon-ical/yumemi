@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import yumemi/gen/glance_util as g
+import yumemi/gen/kit/guide
 import yumemi/gen/model
 import yumemi/gen/naming
 import yumemi/gen/source.{type Unit}
@@ -4633,6 +4634,39 @@ fn is_internal_reference(path: String, name: String) -> Bool {
   }
 }
 
+/// kit の module に ★ の記述面の条文(第 1・3・4・7・8・23〜25 条)を当てる(0.16.0)。`kit` は kit の名。
+pub fn kit_unit_notes(kit: String, unit: Unit) -> List(stop.Note) {
+  surface_unit_notes(kit, unit)
+}
+
+/// 第 49 条(kit の形)の Gleam の側:kit の module が `el.static_src`・`el.static_sheet` を使う、
+/// または `css.Token` を字の literal で書く(アプリの CSS の変数の名を知ることになる)。
+pub fn kit_form_uses(unit: Unit) -> List(String) {
+  let module = g.in_order(unit.module)
+  let statics =
+    references(module)
+    |> list.filter_map(fn(found) {
+      case found {
+        #("yumemi/front/el", "static_src") -> Ok("el.static_src")
+        #("yumemi/front/el", "static_sheet") -> Ok("el.static_sheet")
+        _ -> Error(Nil)
+      }
+    })
+  let tokens =
+    call_sites(module)
+    |> list.filter_map(fn(call) {
+      case call.module, call.name, call.arguments {
+        "yumemi/front/css", "Token", [value] ->
+          case g.string_value(value) {
+            Some(literal) -> Ok("css.Token(\"" <> literal <> "\")")
+            None -> Error(Nil)
+          }
+        _, _, _ -> Error(Nil)
+      }
+    })
+  list.unique(list.append(statics, tokens))
+}
+
 fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
   let module = g.in_order(unit.module)
   let where = face <> "/" <> unit.path
@@ -4675,7 +4709,10 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
     |> list.map(fn(name) {
       conflict(
         "★ が `@external` を書いている(第 4 条、FFI は src/escapes/<name>.mjs の逃げ道で置く): "
-        <> name,
+        <> name
+        <> "。"
+        <> guide.steps()
+        <> "。依存先の package に書いても第 46・48 条で止まる",
       )
     })
   // 第 3 条:yumemi の @internal を呼ばない
@@ -4688,7 +4725,10 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
         "yumemi の @internal の口を呼んでいる(第 3 条): "
         <> last_segment(found.0)
         <> "."
-        <> found.1,
+        <> found.1
+        <> "。"
+        <> guide.steps()
+        <> "。kit の中でも同じ条で止まる",
       )
     })
   let calls = call_sites(module)

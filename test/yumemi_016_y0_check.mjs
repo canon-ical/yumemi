@@ -16,6 +16,9 @@ const ffi = await import(pathToFileURL(path.join(gleamBuild, "gen_ffi.mjs")).hre
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${detail}`}`);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// 0.16.0 K1a:`locked_packages` は requirements・dependencies・yumemiRequirement も返す。Y0 の比べは期待の key だけを見る
+const pick = (a, b) => (a === undefined || a === null ? a : Object.fromEntries(Object.keys(b).map((key) => [key, a[key]])));
+const samePicked = (a, b) => Array.isArray(b) ? Array.isArray(a) && a.length === b.length && b.every((item, index) => same(pick(a[index], item), item)) : same(pick(a, b), b);
 
 function run(command, args, cwd, log) {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 300000 });
@@ -128,7 +131,7 @@ fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(pa
   const kitLocked = locked.find((entry) => entry.name === "kit_git");
   check(
     "(a) locked_packages: the git kit is source git with repo, commit and its [yumemi] table",
-    kitLocked !== undefined && same(kitLocked, { name: "kit_git", version: "0.1.0", source: "git", repo: "file://" + kit, commit, yumemi: { kit: true, from: "file://origin@abc" } }),
+    kitLocked !== undefined && samePicked(kitLocked, { name: "kit_git", version: "0.1.0", source: "git", repo: "file://" + kit, commit, yumemi: { kit: true, from: "file://origin@abc" } }),
     JSON.stringify(kitLocked),
   );
   const stdlib = locked.find((entry) => entry.name === "gleam_stdlib");
@@ -157,7 +160,7 @@ fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(pa
   check("(b) absolute path dependency: yumemi/gen exits 0", gen.status === 0 && gen.text.includes("runtime build and esbuild PASS"), `exit ${gen.status}: ${gen.text.slice(-800)}`);
   check("(b) absolute path dependency: the source face's gleam.toml and manifest.toml are not rewritten", fs.readFileSync(path.join(face, "gleam.toml"), "utf8") === before && fs.readFileSync(path.join(face, "manifest.toml"), "utf8") === manifestBefore);
   const kitLocked = ffi.locked_packages(face).find((entry) => entry.name === "kit_local");
-  check("(b) locked_packages: the path kit is source local with the absolute path and its [yumemi] table", kitLocked !== undefined && same(kitLocked, { name: "kit_local", version: "0.1.0", source: "local", path: kit, yumemi: { kit: true } }), JSON.stringify(kitLocked));
+  check("(b) locked_packages: the path kit is source local with the absolute path and its [yumemi] table", kitLocked !== undefined && samePicked(kitLocked, { name: "kit_local", version: "0.1.0", source: "local", path: kit, yumemi: { kit: true } }), JSON.stringify(kitLocked));
 }
 
 // ── (c) 相対 path の path 依存で lock の無い面 ───────────────────────────────────
@@ -233,9 +236,10 @@ fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(pa
     { name: "hex_gear", version: "1.2.3", source: "hex", yumemi: { gear: true } },
     { name: "git_gear", version: "2.0.0", source: "git", repo: "https://example.com/a,b.git", commit: "deadbeef", yumemi: { gear: true, targets: ["workers", "lambda"] } },
     { name: "local_gear", version: "0.0.1", source: "local", path: path.resolve(dir, "../local_gear"), yumemi: { gear: true, kit: false, targets: [], from: "ssh://x@y/z.git@0123" } },
-    { name: "plain", version: "1.0.0", source: "local", path: "/nowhere/plain", yumemi: {} },
+    // 0.16.0 K1a:`gleam.toml` の無い package は `yumemi: {}` に落とさず、読めない理由を持つ(柏木 P1-3)
+    { name: "plain", version: "1.0.0", source: "local", path: "/nowhere/plain", yumemi: {}, unreadable: "/nowhere/plain/gleam.toml が無い" },
   ];
-  check("locked_packages: every package of a hand-written lock in lock order with source, path, repo, commit and the [yumemi] table (kit, gear, from, targets)", same(locked, expected), JSON.stringify(locked));
+  check("locked_packages: every package of a hand-written lock in lock order with source, path, repo, commit and the [yumemi] table (kit, gear, from, targets)", samePicked(locked, expected), JSON.stringify(locked));
   check("locked_packages: no lock gives an empty list; locked_yumemi gives the empty string for no lock and for no yumemi row", same(ffi.locked_packages(path.join(work, "nowhere")), []) && ffi.locked_yumemi(path.join(work, "nowhere")) === "" && ffi.locked_yumemi(dir) === "");
 }
 
