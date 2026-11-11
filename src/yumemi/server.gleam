@@ -26,6 +26,21 @@
 ////   通す Service の名。主体を切り替える前に読む口(店の面の `/switch` が並べる、party の持つ店の主体)だけを書く
 ////   (gate-1 r2。framework の JS は Service の名を知らない)
 ////
+//// 0.16.0 の語(指し先と B1〜B15)の宣言の型は、下の「0.16.0」の節に先に置く(便 D0)。生成と runtime は語ごとの便で入り、
+//// まだ入っていない語を宣言したアプリは、生成器が exit 1(「生成器の不足:0.16.0 の便 <名> で入る」)で止める。
+////
+//// - `pub const targets: List(Target)` ── 指し先。無ければ `[Workers]` と読み、生成物は 0.15.0 と同じ
+//// - `pub const verbs: List(ManualVerb)` ── 手書きの SQL の verb の口(B2)。`reads` には `Read`(B1)も書ける
+//// - `pub const wakes: List(Wake)` ── 行ごとの時刻の起床(B5)
+//// - `pub const quotas: List(Quota)` ── 人ごと・暦日ごとの回数の天井(B6)
+//// - `pub const before: List(Before)` ── 入口の前段(B7)
+//// - `pub const challenge: Challenge` ── 人の確かめの業者(B8)。要件は `yumemi/require` の `Challenged`
+//// - `pub const systems: List(System)` ── アプリの間の読みの入口(B10)。呼ぶ側は connector の `SystemCall`
+//// - `pub const blobs: Blobs` ── 媒体の置き場と認可(B11)
+//// - `pub const seals: List(Seal)` ── `Sealed` の持ち主ごとの鍵(B12)。鍵の替えは cron の `Rekey`
+//// - `pub const failures: List(Failure)` ── 失敗の符号と status、制約名と符号(B13)
+//// - `pub const intake: List(Intake)` ── 入力の形と入口の検査(B15)
+////
 //// framework の JS が app に求めるもの(npm の依存と `db/queries/framework/**` の SQL)は README を見よ。
 ////
 //// Service は名(module の名、`article_publish`)で指す ── Service の値は型引数が Service ごとに違い、
@@ -99,6 +114,29 @@ pub type Job {
   EachDue(service: String, query: String)
   /// hook が Args を作り、Service を 1 回呼ぶ(期間の計算など、宣言から導けない行)。
   Hooked(service: String, hook: String)
+  /// 起床の予定の時刻から窓を計算して Args の欄に入れ、Service を 1 回呼ぶ(B14、0.16.0)。`Hooked` の期間の計算を宣言にしたもの。
+  /// 叩き台の `window: Window` 1 つを `windows: List(Window)` にした ── musearch の rollup は 1 つの Args に前日・前月・
+  /// 保持の境の 3 欄を入れるので、窓が欄ごとに要る。欄の名は `Window` の `arg` が持つ
+  Windowed(service: String, windows: List(Window))
+  /// `Seal` の前の鍵で包んだ DEK を今の鍵で包み直す(B12b、0.16.0)。`seal` は `seals` の `name`
+  Rekey(seal: String)
+}
+
+/// `Windowed` の Args の 1 欄(B14、0.16.0)。`arg` は Service の Args の欄の名、`zone` は暦の区切りの時刻帯(`Asia/Tokyo`)。
+/// 叩き台の 3 つに `HoursBefore`・`ScheduledAt` を足した ── musearch の `hooks.mjs` 1〜56 の掃除の境(`ttl_hours` 前、起床の時刻)も
+/// 同じ hook で作っていて、これが無いと 1〜56 が消えない。
+pub type Window {
+  /// 予定の時刻の前日(`Date`)
+  PreviousDay(arg: String, zone: String)
+  /// 予定の時刻が月の 1 日なら前月の 1 日(`Some(Date)`)、それ以外は `None`。欄の型は `Option(Date)`
+  PreviousMonth(arg: String, zone: String)
+  /// 予定の時刻の `months` か月前の同じ時刻(`DateTime`、月末は月の最終日に寄せる)。叩き台の `n` を `months` にし、
+  /// 月の数え方が時刻帯に依るので `zone` を足した
+  MonthsBefore(arg: String, months: Int, zone: String)
+  /// 予定の時刻の `hours` 時間前(`DateTime`)
+  HoursBefore(arg: String, hours: Int)
+  /// 予定の時刻そのもの(`DateTime`)
+  ScheduledAt(arg: String)
 }
 
 pub type Cron {
@@ -139,6 +177,10 @@ pub type Port {
   Fetch(name: String, module: String, js: String, arity: Int)
   /// ★ の JS の純関数
   Pure(name: String, module: String, js: String, arity: Int)
+  /// 別のアプリの読みの入口(`systems`)の口を呼ぶ(B10、0.16.0)。`system` は呼ぶ先の入口の名、`method` はその口の名。
+  /// Workers は service binding、Lambda は env `<SYSTEM>_URL` へ署名付きの POST(Read の境界)。叩き台の名は `System` だが、
+  /// 入口の宣言の型 `System` の構成子と同じ module に並ぶので `SystemCall` にした
+  SystemCall(name: String, system: String, method: String)
 }
 
 /// Entity の器と列の写像(WGy r3、鷹野の裁定)。`entity` は Entity の module 名(`muse_setting_spec`)、
@@ -184,6 +226,31 @@ pub type ManualRead {
     returns: String,
     imports: List(String),
     hook: String,
+  )
+  /// 行の写しを生成器が `returns` の型から書く読み(B1、0.16.0)。`ManualRead` から `hook` を外した形で、同じ `reads` に並ぶ
+  /// ── 写せない欄に当たったら `ManualRead` に戻す道を 1 行の書き替えで残すため、別の const にしない
+  Read(
+    service: String,
+    query: String,
+    args: List(#(String, String)),
+    returns: String,
+    imports: List(String),
+  )
+}
+
+/// 手書きの SQL の verb の口(B2、0.16.0、`pub const verbs: List(ManualVerb)`)。SQL は `db/queries/<service>/<query>.sql`(★)。
+/// 生成器が引数の並べ替え・値型の写し・`at` と新しい id の差し込みを書き、`src/gen/verbs/<service>.gleam` に型付きの口 `<name>` を出す。
+/// `args` は `#(名, 型)` の並びで、型に `"yumemi.At"`・`"yumemi.NewKey"` を書けば runtime が入れる。`lock: True` の文は
+/// transaction の先頭に置く(1 つの Service に 2 つは exit 4)。`checks` は同じ transaction に積む確かめの文の query の名。
+/// const の名を `manual_verbs` にしないのは、ER の外の module の `manual_verbs`(手書きの verb の名の表)と取り違えるため
+pub type ManualVerb {
+  ManualVerb(
+    service: String,
+    name: String,
+    query: String,
+    args: List(#(String, String)),
+    lock: Bool,
+    checks: List(String),
   )
 }
 
@@ -240,6 +307,15 @@ pub type BrowserCookie {
 /// `max_age_days` は申告の有効期間(cookie の `max_age_days` 以下)。cookie が有効でも申告が期間より古ければ「申告なし」。
 pub type Declaration {
   Declaration(kind: String, claim: String, max_age_days: Int)
+  /// session の主体が同意 `consent`(`consents` の名)を持てば、申告 `kind` を満たしたと読み、browser の cookie に申告を
+  /// 焼き直す(B9、0.16.0)。叩き台は `Declaration` に `consent: Option(String)` を足す形だが、欄を足すと今の
+  /// `Declaration(kind:, claim:, max_age_days:)` が型の誤りで落ちるので、構成子を分けて `consent` を必須の字にした
+  ConsentDeclaration(
+    kind: String,
+    claim: String,
+    max_age_days: Int,
+    consent: String,
+  )
 }
 
 /// 画像の variant の表(`pub const media: Media`、0.12)。`path` は配る口の頭(`/media`)、`theme_background` は頁の色の
@@ -257,4 +333,114 @@ pub type Fit {
   ScaleDown
   Cover
   Contain
+}
+
+// ── 0.16.0 ──────────────────────────────────────────────────────────────────
+// 宣言の型だけを便 D0 で先に置く。生成と runtime は語ごとの便で入る(design.v0「便の割り」)。
+
+/// 指し先(`pub const targets: List(Target)`)。無ければ `[Workers]` と読む。
+pub type Target {
+  Workers
+  /// `faces` は入口を ★ の module にする面だけを書く(書かない面は生成の `src/gen/shell.mjs`)
+  Lambda(faces: List(FaceEntry))
+}
+
+pub type FaceEntry {
+  /// 面の入口を ★ の module にする(無ければ生成の `src/gen/shell.mjs`)。`face` は面(= 入口)の名、`module` は面の `src/`
+  /// からの道(拡張子無し)
+  FaceEntry(face: String, module: String)
+}
+
+/// 行ごとの時刻の起床(B5、`pub const wakes: List(Wake)`)。列挙の読み `<service>/<query>`(穴 `$1` = 起床の時刻)の
+/// 行ごとに Service を 1 回呼ぶ ── `EachDue` と同じ読みを、FW の決め打ちの毎分の式で回す。式を書かせないのは、粒度
+/// (1 分)を FW が持ち、指し先ごとの式の写し(第 59 条)を利用者に背負わせないため
+pub type Wake {
+  Wake(service: String, query: String)
+}
+
+/// 回数の天井(B6、`pub const quotas: List(Quota)`)。`services` の要求を、人ごと・暦日ごとに数え、超えたら 429
+/// `quota_exceeded`。`party` は session の party ごとの上限、`browser` は browser の印ごとの上限(party の無い要求)、
+/// `zone` は暦日の区切りの時刻帯。上限は叩き台どおり `Int` で、0 は「その主体には使わせない」
+pub type Quota {
+  Quota(
+    name: String,
+    services: List(String),
+    party: Int,
+    browser: Int,
+    zone: String,
+  )
+}
+
+/// 入口の前段(B7、`pub const before: List(Before)`)。dispatch の前に宣言の順で呼ぶ ★ の関数
+/// `(request, x) => Promise<Request|Response>`。`hook` は `hooks` の名(★ の関数の置き場は `hooks` が持つ)
+pub type Before {
+  Before(hook: String)
+}
+
+/// 人の確かめの業者(B8、`pub const challenge: Challenge`)。要件は `yumemi/require` の `Challenged(action)`。
+/// `field` は要求の本文で token を運ぶ欄の名、`secret` は siteverify の鍵を持つ秘密の env の名、`provider` は業者を選ぶ
+/// env の名(値は `turnstile` / `recaptcha`)。業者を宣言でなく env で選ぶのは、指し先ごとに値を替えるため(第 62 条)
+pub type Challenge {
+  Challenge(field: String, secret: String, provider: String)
+}
+
+/// アプリの間の読みの入口(B10、`pub const systems: List(System)`)。主体は Staff でなく入口そのもので、`AppSystem` と同じ並び。
+/// `name` は入口の名(呼ぶ側の `SystemCall` の `system`)
+pub type System {
+  System(name: String, methods: List(SystemMethod))
+}
+
+/// 入口の口 1 つ。`name` は口の名、`service` は呼ぶ読みの Service、`fields` は返す欄(Service の Out の欄の名)。
+/// 欄を絞るのは、入口が別のアプリへ渡すものを宣言で見えるようにするため
+pub type SystemMethod {
+  SystemMethod(name: String, service: String, fields: List(String))
+}
+
+/// 媒体の置き場と認可(B11、`pub const blobs: Blobs`)。`store` は置き場の env の名(Workers は R2 の binding、Lambda は
+/// S3 の bucket の名)、`record_party` は上げた party を記録するか、`orphan_hours` は行に付かない媒体を消すまでの時間、
+/// `access` は対象ごとの認可の読み
+pub type Blobs {
+  Blobs(
+    store: String,
+    record_party: Bool,
+    orphan_hours: Int,
+    access: List(BlobAccess),
+  )
+}
+
+/// 鍵が `prefix` で始まる媒体は、読みの Service `service` の allow が通ったときだけ配る。鍵の頭で分けるのは、今の媒体の
+/// 鍵が `<prefix>/<uuid>.<ext>` の形で(musearch `post/`)、対象の種類が鍵の頭に出ているため
+pub type BlobAccess {
+  BlobAccess(prefix: String, service: String)
+}
+
+/// `Sealed` の持ち主ごとの鍵(B12a、`pub const seals: List(Seal)`)。`kek` は今の KEK の秘密の env の名、`previous` は
+/// 替える前の KEK(替えの間だけ書く)、`dek` は DEK の持ち方。鍵の替えは cron の `Rekey(seal: name)`
+pub type Seal {
+  Seal(name: String, kek: String, previous: Option(String), dek: SealKey)
+}
+
+/// DEK の持ち方。叩き台は `PerOwner` だけで、今の `for_staff`(KEK で直に封じる)は宣言を要らないので構成子を足さない
+pub type SealKey {
+  /// Entity `entity`(module 名)の行ごとに DEK を持ち、KEK で包む。AAD は runtime が Entity の名と行の鍵から組む
+  PerOwner(entity: String)
+}
+
+/// 失敗の符号と status(B13、`pub const failures: List(Failure)`)。
+pub type Failure {
+  /// 符号 `code` の失敗を HTTP の status `status` で返す
+  Status(code: String, status: Int)
+  /// DB の制約名 `name` の違反を符号 `code` の失敗に写す
+  Constraint(name: String, code: String)
+}
+
+/// 入力の形と入口の検査(B15、`pub const intake: List(Intake)`)。叩き台は置き場を決めていない。3 つとも「入口が Service の
+/// 前にする扱いの上書き」なので 1 つの const に並べた
+pub type Intake {
+  /// Service `service` の Args の `Option(_)` の欄で、空の字 `''` を `None` と読む(B15a)
+  EmptyIsNone(service: String)
+  /// Service `service` の冪等の記録を外す(`enabled: False`、B15b)。`True` は既定と同じ
+  Idempotent(service: String, enabled: Bool)
+  /// 入口 `entry`(`entry.entries` の名)が受ける origin の表を env `env` から読む(B15b)
+  Origins(entry: String, env: String)
 }

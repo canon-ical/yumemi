@@ -17,6 +17,7 @@ import yumemi/gen/emit/http as http_emit
 import yumemi/gen/glance_util as g
 import yumemi/gen/model
 import yumemi/gen/reader/gate
+import yumemi/gen/reader/server as server_reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
 
@@ -163,6 +164,9 @@ fn requirement_notes(app: model.App, units: List(Unit)) -> List(Note) {
       ]
       "Declared", kind -> declaration_note(app, kind, where)
       "Consented", kind | "ConsentedFor", kind -> consent_note(app, kind, where)
+      "Challenged", _ -> [
+        server_reader.pending_note(where <> " の Challenged", "B8"),
+      ]
       constructor, _ -> [
         Note(
           stop.Conflict,
