@@ -80,3 +80,11 @@
 - `EmptyIsNone` を Args に `Option` の無い Service に宣言したときの扱い(何もしない。止めない)
 - 全体の `gleam test` を 1 回で `no failures` にすること(Hex の制限と、負荷の下の jitter・workerd の check の揺れで、5 件が毎回別の理由で落ちうる)
 - ゲート 2(柏木)
+
+## ゲート 2(柏木 Opus 5.5 xhigh、2026-11-12)
+
+P0 無し。P2 1 件は柏木が直した(`2861e51`、record の中の値型の失敗の `field` に欄の道)。P1 3 件は `briefs/gate2-yumemi-016-b15a.md`。
+
+- P1-2 の裁定(鷹野[PDM]):(a) を採る。live の GET の送りの patch を、空の `List(record)` で `[]` を送る形に直してから入れ、committed fixture の `client.mjs` を取り直す。束ねた framework の JS は版とともに変わる(README の 0.11.15 の先例)。B15b の便で入れる
+- P1-1:record と見る型の判定を、live の `record_type` と back で 1 つの関数にまとめる。B15b の便で
+- P1-3:`EmptyIsNone` では musearch の `http_hooks.mjs:54`(`Option(List(Int))` の要素の `''`)と `argsBefore` の既定値・削除の書き替えは消えない。追随便 U-B15 の範囲は、その便の BRIEF で決める
