@@ -199,7 +199,7 @@ pub fn clause_58_empty_and_twice_test() {
   let none = fn(_) { False }
   article("[]", none)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets が空 ── 指し先を 1 つ以上書く(Workers だけなら targets の const を消す。無ければ [Workers] と読む)",
+    "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets が空 ── 指し先を 1 つ以上書く(Workers だけなら [server.Workers]。const を消すと 0.15.0 の生成物に戻り、build.mjs と health も消える)",
   ])
   article("[server.Workers, server.Workers]", none)
   |> should.equal([
