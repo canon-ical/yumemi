@@ -1,5 +1,6 @@
 //// GENERATED from service declarations / entry.gleam / server.gleam [sha256:54f6b8da8abb] — 手で編集しない
 import { validateWho } from '../../yumemi/yumemi/server/contracts.mjs';
+import './names.mjs';
 
 import * as note_create from '../service/note_create.mjs';
 import * as root_note_create from './root/note_create.mjs';

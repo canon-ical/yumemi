@@ -2,9 +2,12 @@
 // `validateWho` は registry の読み込み時に Service の allow を検める。`foldable` は**生成器が生成時に**
 // Service の source を読んで registry の `folded` に焼くための判定で、実行時には呼ばない。
 // 子の payload に使ってよいのは commit の値・Args・root(`it.<欄>`、commit の前に確定している)だけ(WGy で root を足した)。
+// Who の名は codec の名の表で引く(0.16.0、`constructor.name` は束ね方で変わる)。
+import { typeName } from './codec.mjs';
+
 export function validateWho(clauses) {
- const names=clauses.map(c=>c.who.constructor.name);
- if(names.includes('System')&&names.some(x=>x!=='System'))throw new Error('System must not be mixed with human Who');
+ const names=clauses.map(c=>typeName(c.who));
+ if(names.includes('system')&&names.some(x=>x!=='system'))throw new Error('System must not be mixed with human Who');
 }
 export function foldable(source,kinds) {
  if(/\bstep\.read\s*\(/m.test(source))return false;
