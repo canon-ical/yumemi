@@ -693,7 +693,8 @@ function restIsBlank(text, index) {
 
 /**
  * TOML の file を表ごとの `key = value` に読む(`[table]` の見出しと、その下の key。値は `readTomlValue`、複数行の配列も読む)。
- * `{ "<table>": { key: value } }`(見出しの前は "")。`[[x]]` の表は `"[[x]]"` の名で最後の 1 つ。読めなければ `TomlUnreadable`。
+ * `{ "<table>": { key: value } }`(見出しの前は "")。見出しの名は key の quote と `.` の前後の空白を外して `.` でつなぐ
+ * (`[dependencies."x"]`・`[dependencies . x]` は `dependencies.x`)。`[[x]]` の表は `"[[x]]"` の名で最後の 1 つ。読めなければ `TomlUnreadable`。
  */
 function readTomlTables(text) {
   const tables = { "": {} };
@@ -703,13 +704,23 @@ function readTomlTables(text) {
     i = skipBlank(text, i);
     if (i >= text.length) break;
     if (text[i] === "[") {
-      const line = text.slice(i).match(/^\[(\[?)\s*([^\]]+?)\s*\]\]?/);
-      if (!line) throw new TomlUnreadable(`表の見出しが読めない(${JSON.stringify(text.slice(i, i + 30))})`);
-      const name = line[1] ? `[[${line[2]}]]` : line[2];
-      if (!line[1] && Object.hasOwn(tables, name)) throw new TomlUnreadable(`[${name}] が 2 回ある`);
+      // 見出しも Gleam と同じに読む(quote 付きの key を別の名にすると、path 依存が [dependencies] の外に出て hex に落ちる)
+      const array = text[i + 1] === "[";
+      const keys = [];
+      let j = i + (array ? 2 : 1);
+      for (;;) {
+        const { key, end } = readTomlKey(text, skipBlank(text, j, false));
+        keys.push(key);
+        j = skipBlank(text, end, false);
+        if (text[j] !== ".") break;
+        j += 1;
+      }
+      if (text[j] !== "]" || (array && text[j + 1] !== "]")) throw new TomlUnreadable(`表の見出しが読めない(${JSON.stringify(text.slice(i, i + 30))})`);
+      const name = array ? `[[${keys.join(".")}]]` : keys.join(".");
+      if (!array && Object.hasOwn(tables, name)) throw new TomlUnreadable(`[${name}] が 2 回ある`);
       tables[name] = {};
       current = tables[name];
-      i += line[0].length;
+      i = j + (array ? 2 : 1);
       if (!restIsBlank(text, i)) throw new TomlUnreadable(`[${name}] の行に余りがある`);
       continue;
     }
@@ -726,7 +737,7 @@ function readTomlTables(text) {
   return tables;
 }
 
-/** package の `gleam.toml` を読む。`{ name, kit, yumemi, dependencies, yumemiRequirement }`。読めなければ `TomlUnreadable`。 */
+/** package の `gleam.toml` を読む。`{ name, kit, yumemi, dependencies, yumemiRequirement, tables }`。読めなければ `TomlUnreadable`。 */
 function readPackageToml(tomlFile) {
   let text;
   try { text = fs.readFileSync(tomlFile, "utf8"); } catch (_error) {
@@ -755,7 +766,7 @@ function readPackageToml(tomlFile) {
   const dependencies = Object.keys(tables.dependencies ?? {});
   for (const table of Object.keys(tables)) {
     const sub = table.match(/^dependencies\.(.+)$/)?.[1];
-    if (sub !== undefined) dependencies.push(sub.replace(/^"(.*)"$/, "$1"));
+    if (sub !== undefined) dependencies.push(sub);
   }
   const requirement = tables.dependencies?.yumemi ?? tables["dependencies.yumemi"];
   const yumemiRequirement = requirement === undefined
@@ -769,7 +780,7 @@ function readPackageToml(tomlFile) {
           : typeof requirement === "object" && requirement !== null && typeof requirement.version === "string"
             ? requirement.version
             : (() => { throw new TomlUnreadable("[dependencies] の yumemi が読めない"); })();
-  return { name, kit: yumemi.kit === true, yumemi, dependencies, yumemiRequirement };
+  return { name, kit: yumemi.kit === true, yumemi, dependencies, yumemiRequirement, tables };
 }
 
 const LOCK_SOURCES = ["hex", "git", "local"];
@@ -860,9 +871,8 @@ export function unlocked_packages(dir) {
     if (!(error instanceof TomlUnreadable)) throw error;
     return [{ name: "", version: "", source: "", requirements: [], yumemi: {}, dependencies: [], yumemiRequirement: "", unreadable: error.message }];
   }
-  const walk = (packageDir, names) => {
-    let tables;
-    try { tables = readTomlTables(fs.readFileSync(path.join(packageDir, "gleam.toml"), "utf8")); } catch (_error) { tables = {}; }
+  // 読めた `gleam.toml` の表から辿る(読み直して読めなければ hex に落とす向きを作らない)
+  const walk = (packageDir, { tables, dependencies: names }) => {
     for (const name of names) {
       if (seen.has(name)) continue;
       seen.add(name);
@@ -874,7 +884,7 @@ export function unlocked_packages(dir) {
           const toml = readPackageToml(path.join(local, "gleam.toml"));
           found.push({ ...base, source: "local", path: local, requirements: toml.dependencies, yumemi: toml.yumemi, dependencies: toml.dependencies, yumemiRequirement: toml.yumemiRequirement });
           // yumemi の側の依存は yumemi の版が受け持つ(lock が無いと Hex の閉包は見えない)ので、path を辿るのは yumemi の外だけ
-          if (name !== "yumemi") walk(local, toml.dependencies);
+          if (name !== "yumemi") walk(local, toml);
         } catch (error) {
           if (!(error instanceof TomlUnreadable)) throw error;
           found.push({ ...base, source: "local", path: local, unreadable: error.message });
@@ -886,7 +896,7 @@ export function unlocked_packages(dir) {
       }
     }
   };
-  walk(dir, root.dependencies);
+  walk(dir, root);
   return found;
 }
 

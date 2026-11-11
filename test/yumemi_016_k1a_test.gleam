@@ -545,7 +545,7 @@ pub fn lock_reading_is_fail_closed_on_every_shape_test() {
 }
 
 pub fn an_unreadable_lock_file_is_not_an_empty_lock_test() {
-  all_ok(check_lines("lock file: "), 2)
+  all_ok(check_lines("lock file: "), 3)
 }
 
 pub fn kit_stage_entry_exits_like_the_face_generation_test() {

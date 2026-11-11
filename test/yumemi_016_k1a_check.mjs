@@ -75,6 +75,13 @@ const unreadableOf = (locked, name) => locked.find((entry) => entry.name === nam
   fs.mkdirSync(path.join(asDir, "manifest.toml"), { recursive: true });
   const dirLock = ffi.locked_packages(asDir);
   check("lock file: a manifest.toml that cannot be opened comes back as one unreadable lock, not an empty one", dirLock.length === 1 && dirLock[0].name === "" && /manifest\.toml が読めない/.test(dirLock[0].unreadable ?? ""), JSON.stringify(dirLock));
+  // lock の無い面:quote 付き・空白入りの見出しの path 依存を、許しの表の名の hex に落とさない(Gleam はどちらも path 依存と読む)
+  const bare = path.join(work, "lock", "bare");
+  write(path.join(bare, "face/gleam.toml"), ['name = "face"', 'version = "1.0.0"', "", '[dependencies."gleam_json"]', 'path = "../json"', "", "[ dependencies . gleam_time ]", 'path = "../time"', ""].join("\n"));
+  write(path.join(bare, "json/gleam.toml"), 'name = "gleam_json"\nversion = "9.0.0"\n');
+  write(path.join(bare, "time/gleam.toml"), 'name = "gleam_time"\nversion = "9.0.0"\n');
+  const unlocked = ffi.unlocked_packages(path.join(bare, "face"));
+  check("lock file: no lock, [dependencies.\"x\"] and [ dependencies . x ] path dependencies come back as local, not hex", unlocked.length === 2 && unlocked.every((entry) => entry.source === "local" && entry.unreadable === undefined), JSON.stringify(unlocked));
 }
 
 // ── 生成器の kit の段(`--kit <dir>`)──────────────────────────────────────────────

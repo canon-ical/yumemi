@@ -19,7 +19,8 @@ for (const name of ["admin", "console", "muse_editor", "muse_link", "www"]) {
   const unreadable = pkgs.filter((p) => p.unreadable !== "").map((p) => `${p.name}(${p.unreadable})`);
   const notes = kit.face_notes(pkg).toArray().map((n) => n.text);
   const k = (c) => notes.filter((t) => t.includes(c));
-  const art56 = front.kit_package_notes(pkg).toArray().map((n) => n.text);
+  // 第 2・5・6 条は kit の形で当てるので、面の段(surface_notes)と同じに面の src/gen/(生成器の出力先)の .mjs を外して数える
+  const art56 = front.kit_package_notes(pkg).toArray().map((n) => n.text).filter((t) => !t.startsWith(`${name}/src/gen/`));
   console.log(`== ${name}: lock ${pkgs.length} packages [${pkgs.map((p) => p.name + ":" + p.source).join(" ")}]`);
   console.log(`   yumemi side: ${side.join(" ")}`);
   console.log(`   unreadable: ${unreadable.length} ${unreadable.join(" ")}`);
