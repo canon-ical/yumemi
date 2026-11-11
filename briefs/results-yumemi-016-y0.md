@@ -54,3 +54,7 @@ check の 19 件の中身:(a) 8 件(`gleam deps download` で lock、`yumemi/gen
 - 面の外の package(path 依存の kit)が持つ**さらに別の path 依存**(kit の gleam.toml の相対 path)。Gleam が kit の位置基準で解く物なので temp build でも崩れないはずだが、(b)(c) の kit は依存が hex だけで、走らせていない
 - `gen/fixtures/` の 42 app の比べは、article・cms 以外の app は面を持たない(束ねを通らない)ので、temp build の道は article と cms の面だけが通った
 - Hex の rate limit は環境の事象。`gleam test` は 3 回目で通ったが、連続で回すと本便の check を含む生成器を走らせる複数の test が落ちうる(本便の check は最大 5 回のやり直しで耐える作りだが、既存の 3 test は耐えない)
+
+## ゲート 2(柏木、2026-11-12)
+
+P0 無し。P1 6 件は `briefs/gate2-yumemi-016-y0.md`。P1-3(`locked_packages` が読めない物を黙って `hex` や `{}` に落とす fail open)は、kit の K1・K2 と gear の G1 が載る前に直す ── その便の BRIEF に入れる(鷹野[PDM])。P1-1・P1-2(path の絶対化の取りこぼし、どれも build が落ちて黙っては通らない)・P1-4〜6 も同じ便で拾う。
