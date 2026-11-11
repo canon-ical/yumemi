@@ -32,7 +32,21 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
       use hooks <- result.try(items(module, "hooks", hook_of))
       use connectors <- result.try(items(module, "connectors", connector_of))
       use storage <- result.try(items(module, "storage", storage_of))
-      use reads <- result.try(items(module, "reads", manual_read_of))
+      use read_rows <- result.try(items(module, "reads", manual_read_of))
+      let reads =
+        list.filter_map(read_rows, fn(row) {
+          case row {
+            HandRead(read) -> Ok(read)
+            TypedRead(_) -> Error(Nil)
+          }
+        })
+      let generated_reads =
+        list.filter_map(read_rows, fn(row) {
+          case row {
+            TypedRead(read) -> Ok(read)
+            HandRead(_) -> Error(Nil)
+          }
+        })
       use roots <- result.try(items(module, "roots", root_shape_of))
       use roles <- result.try(items(module, "attached_roles", attached_role_of))
       use browser <- result.try(browser_of(module))
@@ -42,6 +56,17 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
         }),
       )
       use media <- result.try(media_of(module))
+      use targets <- result.try(items(module, "targets", target_of))
+      use verbs <- result.try(items(module, "verbs", manual_verb_of))
+      use wakes <- result.try(items(module, "wakes", wake_of))
+      use quotas <- result.try(items(module, "quotas", quota_of))
+      use before <- result.try(items(module, "before", before_of))
+      use challenge <- result.try(single(module, "challenge", challenge_of))
+      use systems <- result.try(items(module, "systems", system_of))
+      use blobs <- result.try(single(module, "blobs", blobs_of))
+      use seals <- result.try(items(module, "seals", seal_of))
+      use failures <- result.try(items(module, "failures", failure_of))
+      use intake <- result.try(items(module, "intake", intake_of))
       use subject_free <- result.try(
         items(module, "subject_free", fn(item) {
           g.string_value(item) |> option.to_result("String の literal でない")
@@ -66,6 +91,18 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
           media: media,
           counted: [],
           live_reads: [],
+          targets: targets,
+          generated_reads: generated_reads,
+          verbs: verbs,
+          wakes: wakes,
+          quotas: quotas,
+          before: before,
+          challenge: challenge,
+          systems: systems,
+          blobs: blobs,
+          seals: seals,
+          failures: failures,
+          intake: intake,
         ),
         attached: attached,
       ))
@@ -89,6 +126,25 @@ fn items(
           })
         glance.Public, _ -> Error(name <> " が List の literal でない")
         glance.Private, _ -> Error(name <> " が pub でない")
+      }
+  }
+}
+
+/// 1 つの値の const(`pub const challenge: Challenge` など)。無ければ None。
+fn single(
+  module: glance.Module,
+  name: String,
+  each: fn(glance.Expression) -> Result(a, String),
+) -> Result(option.Option(a), String) {
+  case g.find_constant(module, name) {
+    None -> Ok(None)
+    Some(constant) ->
+      case constant.publicity {
+        glance.Public ->
+          each(constant.value)
+          |> result.map(Some)
+          |> result.map_error(fn(detail) { name <> ": " <> detail })
+        glance.Private -> Error(name <> " が pub でない")
       }
   }
 }
@@ -260,9 +316,26 @@ fn declaration_of(
       use kind <- result.try(text(expression, "kind"))
       use claim <- result.try(text(expression, "claim"))
       use days <- result.try(integer(expression, "max_age_days"))
-      Ok(model.Declaration(kind: kind, claim: claim, max_age_days: days))
+      Ok(model.Declaration(
+        kind: kind,
+        claim: claim,
+        max_age_days: days,
+        consent: None,
+      ))
     }
-    _ -> Error("Declaration でない項")
+    Some("ConsentDeclaration") -> {
+      use kind <- result.try(text(expression, "kind"))
+      use claim <- result.try(text(expression, "claim"))
+      use days <- result.try(integer(expression, "max_age_days"))
+      use consent <- result.try(text(expression, "consent"))
+      Ok(model.Declaration(
+        kind: kind,
+        claim: claim,
+        max_age_days: days,
+        consent: Some(consent),
+      ))
+    }
+    _ -> Error("Declaration / ConsentDeclaration でない項")
   }
 }
 
@@ -368,7 +441,55 @@ fn job_of(expression: glance.Expression) -> Result(model.CronJob, String) {
       use hook <- result.try(text(expression, "hook"))
       Ok(model.HookedJob(service: service, hook: hook))
     }
-    _ -> Error("EachDue / Hooked でない項")
+    Some("Windowed") -> {
+      use service <- result.try(text(expression, "service"))
+      use windows <- result.try(case g.labelled(expression, "windows") {
+        Some(glance.List(elements: elements, rest: None, ..)) ->
+          list.try_map(elements, window_of)
+        _ -> Error("windows が List の literal でない")
+      })
+      Ok(model.WindowedJob(service: service, windows: windows))
+    }
+    Some("Rekey") -> {
+      use seal <- result.try(text(expression, "seal"))
+      Ok(model.RekeyJob(seal: seal))
+    }
+    _ -> Error("EachDue / Hooked / Windowed / Rekey でない項")
+  }
+}
+
+fn window_of(expression: glance.Expression) -> Result(model.Window, String) {
+  let arg = fn() { text(expression, "arg") }
+  case g.ctor_name(expression) {
+    Some("PreviousDay") -> {
+      use arg <- result.try(arg())
+      use zone <- result.try(text(expression, "zone"))
+      Ok(model.PreviousDay(arg: arg, zone: zone))
+    }
+    Some("PreviousMonth") -> {
+      use arg <- result.try(arg())
+      use zone <- result.try(text(expression, "zone"))
+      Ok(model.PreviousMonth(arg: arg, zone: zone))
+    }
+    Some("MonthsBefore") -> {
+      use arg <- result.try(arg())
+      use months <- result.try(integer(expression, "months"))
+      use zone <- result.try(text(expression, "zone"))
+      Ok(model.MonthsBefore(arg: arg, months: months, zone: zone))
+    }
+    Some("HoursBefore") -> {
+      use arg <- result.try(arg())
+      use hours <- result.try(integer(expression, "hours"))
+      Ok(model.HoursBefore(arg: arg, hours: hours))
+    }
+    Some("ScheduledAt") -> {
+      use arg <- result.try(arg())
+      Ok(model.ScheduledAt(arg: arg))
+    }
+    _ ->
+      Error(
+        "PreviousDay / PreviousMonth / MonthsBefore / HoursBefore / ScheduledAt でない窓",
+      )
   }
 }
 
@@ -453,7 +574,13 @@ fn port_of(
       use arity <- result.try(integer(expression, "arity"))
       Ok(model.PurePort(name: name, module: module, js: js, arity: arity))
     }
-    _ -> Error("Call / Send / Enqueue / Fetch / Pure でない口")
+    Some("SystemCall") -> {
+      use name <- result.try(text(expression, "name"))
+      use system <- result.try(text(expression, "system"))
+      use method <- result.try(text(expression, "method"))
+      Ok(model.SystemPort(name: name, system: system, method: method))
+    }
+    _ -> Error("Call / Send / Enqueue / Fetch / Pure / SystemCall でない口")
   }
 }
 
@@ -548,9 +675,13 @@ fn root_shape_of(
   }
 }
 
-fn manual_read_of(
-  expression: glance.Expression,
-) -> Result(model.ManualRead, String) {
+/// `reads` の 1 項。`ManualRead`(行の写しは ★)と `Read`(行の写しを生成器が書く、B1)が並ぶ。
+type ReadRow {
+  HandRead(model.ManualRead)
+  TypedRead(model.Read)
+}
+
+fn manual_read_of(expression: glance.Expression) -> Result(ReadRow, String) {
   case g.ctor_name(expression) {
     Some("ManualRead") -> {
       use service <- result.try(text(expression, "service"))
@@ -559,16 +690,270 @@ fn manual_read_of(
       use returns <- result.try(text(expression, "returns"))
       use imports <- result.try(texts(expression, "imports"))
       use hook <- result.try(text(expression, "hook"))
-      Ok(model.ManualRead(
+      Ok(
+        HandRead(model.ManualRead(
+          service: service,
+          query: query,
+          args: args,
+          returns: returns,
+          imports: imports,
+          hook: hook,
+        )),
+      )
+    }
+    Some("Read") -> {
+      use service <- result.try(text(expression, "service"))
+      use query <- result.try(text(expression, "query"))
+      use args <- result.try(pairs(expression, "args"))
+      use returns <- result.try(text(expression, "returns"))
+      use imports <- result.try(texts(expression, "imports"))
+      Ok(
+        TypedRead(model.Read(
+          service: service,
+          query: query,
+          args: args,
+          returns: returns,
+          imports: imports,
+        )),
+      )
+    }
+    _ -> Error("ManualRead / Read でない項")
+  }
+}
+
+// ── 0.16.0 の語(便 D0)──────────────────────────────────────────────────────
+
+fn target_of(expression: glance.Expression) -> Result(model.Target, String) {
+  case g.ctor_name(expression) {
+    Some("Workers") -> Ok(model.WorkersTarget)
+    Some("Lambda") -> {
+      use faces <- result.try(case g.labelled(expression, "faces") {
+        Some(glance.List(elements: elements, rest: None, ..)) ->
+          list.try_map(elements, face_entry_of)
+        _ -> Error("Lambda.faces が List の literal でない")
+      })
+      Ok(model.LambdaTarget(faces: faces))
+    }
+    _ -> Error("Workers / Lambda でない項")
+  }
+}
+
+fn face_entry_of(
+  expression: glance.Expression,
+) -> Result(model.FaceEntry, String) {
+  case g.ctor_name(expression) {
+    Some("FaceEntry") -> {
+      use face <- result.try(text(expression, "face"))
+      use module <- result.try(text(expression, "module"))
+      Ok(model.FaceEntry(face: face, module: module))
+    }
+    _ -> Error("FaceEntry でない項")
+  }
+}
+
+fn manual_verb_of(
+  expression: glance.Expression,
+) -> Result(model.ManualVerb, String) {
+  case g.ctor_name(expression) {
+    Some("ManualVerb") -> {
+      use service <- result.try(text(expression, "service"))
+      use name <- result.try(text(expression, "name"))
+      use query <- result.try(text(expression, "query"))
+      use args <- result.try(pairs(expression, "args"))
+      use lock <- result.try(boolean(expression, "lock"))
+      use checks <- result.try(texts(expression, "checks"))
+      Ok(model.ManualVerb(
         service: service,
+        name: name,
         query: query,
         args: args,
-        returns: returns,
-        imports: imports,
-        hook: hook,
+        lock: lock,
+        checks: checks,
       ))
     }
-    _ -> Error("ManualRead でない項")
+    _ -> Error("ManualVerb でない項")
+  }
+}
+
+fn wake_of(expression: glance.Expression) -> Result(model.Wake, String) {
+  case g.ctor_name(expression) {
+    Some("Wake") -> {
+      use service <- result.try(text(expression, "service"))
+      use query <- result.try(text(expression, "query"))
+      Ok(model.Wake(service: service, query: query))
+    }
+    _ -> Error("Wake でない項")
+  }
+}
+
+fn quota_of(expression: glance.Expression) -> Result(model.Quota, String) {
+  case g.ctor_name(expression) {
+    Some("Quota") -> {
+      use name <- result.try(text(expression, "name"))
+      use services <- result.try(texts(expression, "services"))
+      use party <- result.try(integer(expression, "party"))
+      use browser <- result.try(integer(expression, "browser"))
+      use zone <- result.try(text(expression, "zone"))
+      Ok(model.Quota(
+        name: name,
+        services: services,
+        party: party,
+        browser: browser,
+        zone: zone,
+      ))
+    }
+    _ -> Error("Quota でない項")
+  }
+}
+
+fn before_of(expression: glance.Expression) -> Result(String, String) {
+  case g.ctor_name(expression) {
+    Some("Before") -> text(expression, "hook")
+    _ -> Error("Before でない項")
+  }
+}
+
+fn challenge_of(
+  expression: glance.Expression,
+) -> Result(model.Challenge, String) {
+  case g.ctor_name(expression) {
+    Some("Challenge") -> {
+      use field <- result.try(text(expression, "field"))
+      use secret <- result.try(text(expression, "secret"))
+      use provider <- result.try(text(expression, "provider"))
+      Ok(model.Challenge(field: field, secret: secret, provider: provider))
+    }
+    _ -> Error("Challenge でない")
+  }
+}
+
+fn system_of(expression: glance.Expression) -> Result(model.System, String) {
+  case g.ctor_name(expression) {
+    Some("System") -> {
+      use name <- result.try(text(expression, "name"))
+      use methods <- result.try(case g.labelled(expression, "methods") {
+        Some(glance.List(elements: elements, rest: None, ..)) ->
+          list.try_map(elements, fn(item) {
+            case g.ctor_name(item) {
+              Some("SystemMethod") -> {
+                use method <- result.try(text(item, "name"))
+                use service <- result.try(text(item, "service"))
+                use fields <- result.try(texts(item, "fields"))
+                Ok(model.SystemMethod(
+                  name: method,
+                  service: service,
+                  fields: fields,
+                ))
+              }
+              _ -> Error("SystemMethod でない項")
+            }
+          })
+        _ -> Error("methods が List の literal でない")
+      })
+      Ok(model.System(name: name, methods: methods))
+    }
+    _ -> Error("System でない項")
+  }
+}
+
+fn blobs_of(expression: glance.Expression) -> Result(model.Blobs, String) {
+  case g.ctor_name(expression) {
+    Some("Blobs") -> {
+      use store <- result.try(text(expression, "store"))
+      use record_party <- result.try(boolean(expression, "record_party"))
+      use orphan_hours <- result.try(integer(expression, "orphan_hours"))
+      use access <- result.try(case g.labelled(expression, "access") {
+        Some(glance.List(elements: elements, rest: None, ..)) ->
+          list.try_map(elements, fn(item) {
+            case g.ctor_name(item) {
+              Some("BlobAccess") -> {
+                use prefix <- result.try(text(item, "prefix"))
+                use service <- result.try(text(item, "service"))
+                Ok(model.BlobAccess(prefix: prefix, service: service))
+              }
+              _ -> Error("BlobAccess でない項")
+            }
+          })
+        _ -> Error("access が List の literal でない")
+      })
+      Ok(model.Blobs(
+        store: store,
+        record_party: record_party,
+        orphan_hours: orphan_hours,
+        access: access,
+      ))
+    }
+    _ -> Error("Blobs でない")
+  }
+}
+
+fn seal_of(expression: glance.Expression) -> Result(model.Seal, String) {
+  case g.ctor_name(expression) {
+    Some("Seal") -> {
+      use name <- result.try(text(expression, "name"))
+      use kek <- result.try(text(expression, "kek"))
+      use previous <- result.try(case g.labelled(expression, "previous") {
+        Some(item) ->
+          case g.ctor_name(item), g.args(item) {
+            Some("None"), _ -> Ok(None)
+            Some("Some"), [inner] ->
+              g.string_value(inner)
+              |> option.map(Some)
+              |> option.to_result("previous は Some(<字>) / None")
+            _, _ -> Error("previous は Some(<字>) / None")
+          }
+        None -> Error("previous が無い")
+      })
+      use dek <- result.try(case g.labelled(expression, "dek") {
+        Some(item) ->
+          case g.ctor_name(item) {
+            Some("PerOwner") -> {
+              use entity <- result.try(text(item, "entity"))
+              Ok(model.PerOwner(entity: entity))
+            }
+            _ -> Error("dek は PerOwner")
+          }
+        None -> Error("dek が無い")
+      })
+      Ok(model.Seal(name: name, kek: kek, previous: previous, dek: dek))
+    }
+    _ -> Error("Seal でない項")
+  }
+}
+
+fn failure_of(expression: glance.Expression) -> Result(model.Failure, String) {
+  case g.ctor_name(expression) {
+    Some("Status") -> {
+      use code <- result.try(text(expression, "code"))
+      use status <- result.try(integer(expression, "status"))
+      Ok(model.StatusFailure(code: code, status: status))
+    }
+    Some("Constraint") -> {
+      use name <- result.try(text(expression, "name"))
+      use code <- result.try(text(expression, "code"))
+      Ok(model.ConstraintFailure(name: name, code: code))
+    }
+    _ -> Error("Status / Constraint でない項")
+  }
+}
+
+fn intake_of(expression: glance.Expression) -> Result(model.Intake, String) {
+  case g.ctor_name(expression) {
+    Some("EmptyIsNone") -> {
+      use service <- result.try(text(expression, "service"))
+      Ok(model.EmptyIsNone(service: service))
+    }
+    Some("Idempotent") -> {
+      use service <- result.try(text(expression, "service"))
+      use enabled <- result.try(boolean(expression, "enabled"))
+      Ok(model.Idempotent(service: service, enabled: enabled))
+    }
+    Some("Origins") -> {
+      use entry <- result.try(text(expression, "entry"))
+      use env <- result.try(text(expression, "env"))
+      Ok(model.Origins(entry: entry, env: env))
+    }
+    _ -> Error("EmptyIsNone / Idempotent / Origins でない項")
   }
 }
 
@@ -721,22 +1106,34 @@ pub fn notes(app: model.App) -> List(stop.Note) {
     list.flat_map(app.server.cron, fn(cron) {
       list.filter_map(cron.jobs, fn(job) {
         let #(service, hook) = case job {
-          model.EachDue(service: service, ..) -> #(service, None)
+          model.EachDue(service: service, ..)
+          | model.WindowedJob(service: service, ..) -> #(Some(service), None)
           model.HookedJob(service: service, hook: hook) -> #(
-            service,
+            Some(service),
             Some(hook),
           )
+          // 鍵の替えは Service を呼ばない。`seal` の照合は生成と一緒に便 B12b が入れる
+          model.RekeyJob(..) -> #(None, None)
         }
-        case list.contains(services, service), hook {
-          False, _ ->
-            Ok("cron " <> cron.schedule <> " の Service が無い: " <> service)
-          True, Some(name) ->
-            case list.contains(hook_names, name) {
-              True -> Error(Nil)
-              False ->
-                Ok("cron " <> cron.schedule <> " の hook が hooks に無い: " <> name)
+        case service {
+          None -> Error(Nil)
+          Some(service) ->
+            case list.contains(services, service), hook {
+              False, _ ->
+                Ok("cron " <> cron.schedule <> " の Service が無い: " <> service)
+              True, Some(name) ->
+                case list.contains(hook_names, name) {
+                  True -> Error(Nil)
+                  False ->
+                    Ok(
+                      "cron "
+                      <> cron.schedule
+                      <> " の hook が hooks に無い: "
+                      <> name,
+                    )
+                }
+              True, None -> Error(Nil)
             }
-          True, None -> Error(Nil)
         }
       })
     })
@@ -839,6 +1236,112 @@ pub fn notes(app: model.App) -> List(stop.Note) {
   |> list.map(fn(text) {
     stop.Note(class: stop.Conflict, text: "server.gleam: " <> text)
   })
+  |> list.append(pending_notes(app))
+}
+
+/// 0.16.0 の語のうち、宣言の型と読みだけが入り、生成がまだ入っていないもの(便 D0)。宣言したアプリは exit 1 で止め、
+/// 語と、生成が入る便の名(design.v0「便の割り ── yumemi 0.16.0 の便」)を名指しする ── 黙って通すと、宣言が何も起こさない。
+/// 語の便が生成を入れたら、その語の行をここから外す。
+pub fn pending_notes(app: model.App) -> List(stop.Note) {
+  let server = app.server
+  let lambda =
+    list.any(server.targets, fn(target) {
+      case target {
+        model.LambdaTarget(..) -> True
+        model.WorkersTarget -> False
+      }
+    })
+  let face_entries =
+    list.any(server.targets, fn(target) {
+      case target {
+        model.LambdaTarget(faces: [_, ..]) -> True
+        _ -> False
+      }
+    })
+  let jobs = list.flat_map(server.cron, fn(cron) { cron.jobs })
+  let windowed =
+    list.any(jobs, fn(job) {
+      case job {
+        model.WindowedJob(..) -> True
+        _ -> False
+      }
+    })
+  let rekey =
+    list.any(jobs, fn(job) {
+      case job {
+        model.RekeyJob(..) -> True
+        _ -> False
+      }
+    })
+  let system_ports =
+    list.any(server.connectors, fn(connector) {
+      list.any(connector.ports, fn(port) {
+        case port {
+          model.SystemPort(..) -> True
+          _ -> False
+        }
+      })
+    })
+  let consent = case server.browser {
+    Some(browser) ->
+      list.any(browser.declarations, fn(d) { option.is_some(d.consent) })
+    None -> False
+  }
+  let empty_is_none =
+    list.any(server.intake, fn(row) {
+      case row {
+        model.EmptyIsNone(..) -> True
+        _ -> False
+      }
+    })
+  let intake_b =
+    list.any(server.intake, fn(row) {
+      case row {
+        model.EmptyIsNone(..) -> False
+        _ -> True
+      }
+    })
+  [
+    #(server.targets != [], "targets", "C2"),
+    #(lambda, "targets の Lambda", "C4b"),
+    #(face_entries, "targets の FaceEntry", "C8"),
+    #(server.generated_reads != [], "reads の Read", "B1a"),
+    #(server.verbs != [], "verbs(ManualVerb)", "B2a"),
+    #(
+      list.any(server.verbs, fn(verb) { verb.lock || verb.checks != [] }),
+      "verbs の lock・checks",
+      "B2b",
+    ),
+    #(server.wakes != [], "wakes(Wake)", "B5"),
+    #(server.quotas != [], "quotas(Quota)", "B6"),
+    #(server.before != [], "before(Before)", "B7"),
+    #(option.is_some(server.challenge), "challenge(Challenge)", "B8"),
+    #(consent, "browser.declarations の ConsentDeclaration", "B9"),
+    #(server.systems != [], "systems(System)", "C9"),
+    #(system_ports, "connectors の SystemCall", "C9"),
+    #(option.is_some(server.blobs), "blobs(Blobs)", "B11a"),
+    #(server.seals != [], "seals(Seal)", "B12a"),
+    #(rekey, "cron の Rekey", "B12b"),
+    #(server.failures != [], "failures(Failure)", "B13"),
+    #(windowed, "cron の Windowed", "B14"),
+    #(empty_is_none, "intake の EmptyIsNone", "B15a"),
+    #(intake_b, "intake の Idempotent・Origins", "B15b"),
+  ]
+  |> list.filter_map(fn(row) {
+    let #(declared, word, flight) = row
+    case declared {
+      True -> Ok(pending_note("server.gleam: " <> word, flight))
+      False -> Error(Nil)
+    }
+  })
+}
+
+/// 「生成器の不足:0.16.0 の便 <名> で入る」の 1 行(exit 1)。`where` は宣言の置き場と語。要件の `Challenged` も使う。
+pub fn pending_note(where: String, flight: String) -> stop.Note {
+  stop.Note(
+    class: stop.NotImplemented,
+    text: where <> " を宣言した ── 生成器の不足:0.16.0 の便 " <> flight <> " で入る",
+  )
 }
 
 /// `InSchema`・`Derived`(0.14.5)と `ReadFrom`(0.14.6)の宣言の食い違い。名の無い Entity / Property は `unknown_storage` が言うので、

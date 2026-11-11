@@ -1162,8 +1162,10 @@ fn job_name(job: model.CronJob) -> String {
   case job {
     model.EachDue(service: service, query: query) ->
       camel(verb_of(service) <> "_" <> query)
-    model.HookedJob(service: service, ..) ->
+    model.HookedJob(service: service, ..)
+    | model.WindowedJob(service: service, ..) ->
       camel(verb_of(service) <> "_" <> first_word(service))
+    model.RekeyJob(seal: seal) -> camel("rekey_" <> seal)
   }
 }
 
@@ -1209,7 +1211,8 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
                   )
                 None -> Error(Nil)
               }
-            model.EachDue(..) -> Error(Nil)
+            model.EachDue(..) | model.WindowedJob(..) | model.RekeyJob(..) ->
+              Error(Nil)
           }
         })
         |> list.unique
@@ -1243,6 +1246,8 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> "(at,record.module,c);\n"
               <> " await cron.hooked({record,args,db,env,at,invoke:invokeImpl});\n"
               <> " return report;\n}\n"
+            // 0.16.0 の B14・B12b の仕事は、生成が入るまで reader が exit 1 で止める(便 D0)
+            model.WindowedJob(..) | model.RekeyJob(..) -> ""
           }
         })
       #(
@@ -1577,6 +1582,8 @@ fn port_text(port: model.ConnectorPort) -> String {
       <> string.join(list.map(names, fn(item) { item <> ": " <> item }), ", ")
       <> ") -> r"
     }
+    // 0.16.0 の B10 の口は、生成が入るまで reader が exit 1 で止める(便 D0)
+    model.SystemPort(..) -> ""
   }
 }
 

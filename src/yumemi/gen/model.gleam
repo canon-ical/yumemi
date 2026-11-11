@@ -425,6 +425,19 @@ pub type ServerAlias {
 pub type CronJob {
   EachDue(service: String, query: String)
   HookedJob(service: String, hook: String)
+  /// `Windowed`(B14、0.16.0)。生成は便 B14
+  WindowedJob(service: String, windows: List(Window))
+  /// `Rekey`(B12b、0.16.0)。生成は便 B12b
+  RekeyJob(seal: String)
+}
+
+/// `server.Window`(B14)。`arg` は Args の欄の名。
+pub type Window {
+  PreviousDay(arg: String, zone: String)
+  PreviousMonth(arg: String, zone: String)
+  MonthsBefore(arg: String, months: Int, zone: String)
+  HoursBefore(arg: String, hours: Int)
+  ScheduledAt(arg: String)
 }
 
 pub type Cron {
@@ -455,6 +468,8 @@ pub type ConnectorPort {
   EnqueuePort(name: String, kind: String)
   FetchPort(name: String, module: String, js: String, arity: Int)
   PurePort(name: String, module: String, js: String, arity: Int)
+  /// `SystemCall`(B10、0.16.0)。生成は便 C9
+  SystemPort(name: String, system: String, method: String)
 }
 
 /// `server.reads` の 1 行(手書きの SQL の読み)。
@@ -467,6 +482,105 @@ pub type ManualRead {
     imports: List(String),
     hook: String,
   )
+}
+
+/// `server.reads` の `Read`(B1、0.16.0)。行の写しを生成器が書く読み。生成は便 B1a
+pub type Read {
+  Read(
+    service: String,
+    query: String,
+    args: List(#(String, String)),
+    returns: String,
+    imports: List(String),
+  )
+}
+
+/// `server.verbs` の 1 行(B2、0.16.0)。生成は便 B2a・B2b
+pub type ManualVerb {
+  ManualVerb(
+    service: String,
+    name: String,
+    query: String,
+    args: List(#(String, String)),
+    lock: Bool,
+    checks: List(String),
+  )
+}
+
+/// `server.targets` の 1 行(0.16.0)。宣言が無ければ `Server.targets` は `[]`(= `[Workers]` と読む)
+pub type Target {
+  WorkersTarget
+  LambdaTarget(faces: List(FaceEntry))
+}
+
+pub type FaceEntry {
+  FaceEntry(face: String, module: String)
+}
+
+/// `server.wakes`(B5)
+pub type Wake {
+  Wake(service: String, query: String)
+}
+
+/// `server.quotas`(B6)
+pub type Quota {
+  Quota(
+    name: String,
+    services: List(String),
+    party: Int,
+    browser: Int,
+    zone: String,
+  )
+}
+
+/// `server.challenge`(B8)。要件の `Challenged` は Service の `requires` から読む(reader/cms)
+pub type Challenge {
+  Challenge(field: String, secret: String, provider: String)
+}
+
+/// `server.systems`(B10)
+pub type System {
+  System(name: String, methods: List(SystemMethod))
+}
+
+pub type SystemMethod {
+  SystemMethod(name: String, service: String, fields: List(String))
+}
+
+/// `server.blobs`(B11)
+pub type Blobs {
+  Blobs(
+    store: String,
+    record_party: Bool,
+    orphan_hours: Int,
+    access: List(BlobAccess),
+  )
+}
+
+pub type BlobAccess {
+  BlobAccess(prefix: String, service: String)
+}
+
+/// `server.seals`(B12a)
+pub type Seal {
+  Seal(name: String, kek: String, previous: Option(String), dek: SealKey)
+}
+
+pub type SealKey {
+  PerOwner(entity: String)
+}
+
+/// `server.failures`(B13)
+pub type Failure {
+  StatusFailure(code: String, status: Int)
+  ConstraintFailure(name: String, code: String)
+}
+
+/// `server.intake`(B15)
+pub type Intake {
+  EmptyIsNone(service: String)
+  Idempotent(service: String, enabled: Bool)
+  Origins(entry: String, env: String)
 }
 
 /// `server.roots` の 1 行(root の形の上書き)。
@@ -521,6 +635,31 @@ pub type Server {
     /// 札を出す読みの Service の名(0.14.1)。どこかの面の Page で `Live` に置かれた Block の読み。`src/server.gleam`
     /// の宣言でなく、生成器が面の Page から足す(`counted` と同じ)
     live_reads: List(String),
+    // ── 0.16.0 の語(便 D0 が読みだけを置く。生成は語ごとの便)──
+    /// 指し先(`targets`)。宣言が無ければ `[]` で、`[Workers]` と読む
+    targets: List(Target),
+    /// `reads` の `Read`(B1)。`ManualRead` は `reads` に残す
+    generated_reads: List(Read),
+    /// `verbs`(B2)
+    verbs: List(ManualVerb),
+    /// `wakes`(B5)
+    wakes: List(Wake),
+    /// `quotas`(B6)
+    quotas: List(Quota),
+    /// `before`(B7)
+    before: List(String),
+    /// `challenge`(B8)
+    challenge: Option(Challenge),
+    /// `systems`(B10)
+    systems: List(System),
+    /// `blobs`(B11)
+    blobs: Option(Blobs),
+    /// `seals`(B12a)
+    seals: List(Seal),
+    /// `failures`(B13)
+    failures: List(Failure),
+    /// `intake`(B15)
+    intake: List(Intake),
   )
 }
 
@@ -584,8 +723,14 @@ pub type BrowserCookie {
   )
 }
 
+/// `consent` は `ConsentDeclaration` の同意の名(B9、0.16.0)。`Declaration` なら None
 pub type Declaration {
-  Declaration(kind: String, claim: String, max_age_days: Int)
+  Declaration(
+    kind: String,
+    claim: String,
+    max_age_days: Int,
+    consent: Option(String),
+  )
 }
 
 pub fn empty_server() -> Server {
@@ -607,6 +752,18 @@ pub fn empty_server() -> Server {
     media: None,
     counted: [],
     live_reads: [],
+    targets: [],
+    generated_reads: [],
+    verbs: [],
+    wakes: [],
+    quotas: [],
+    before: [],
+    challenge: None,
+    systems: [],
+    blobs: None,
+    seals: [],
+    failures: [],
+    intake: [],
   )
 }
 

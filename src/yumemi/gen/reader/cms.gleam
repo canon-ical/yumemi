@@ -17,10 +17,12 @@ import yumemi/gen/emit/http as http_emit
 import yumemi/gen/glance_util as g
 import yumemi/gen/model
 import yumemi/gen/reader/gate
+import yumemi/gen/reader/server as server_reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
 
-/// Service の `pub const requires` の 1 項(`Declared` / `Consented` / `ConsentedFor`)。
+/// Service の `pub const requires` の 1 項(`Declared` / `Consented` / `ConsentedFor`、0.16.0 の `Challenged`)。
+/// `Challenged` は `kind` を持たない(`action` は読まず、生成が入る便 B8 まで構成子の名だけで止める)。
 pub type Requirement {
   Requirement(service: String, constructor: String, kind: String)
 }
@@ -163,6 +165,9 @@ fn requirement_notes(app: model.App, units: List(Unit)) -> List(Note) {
       ]
       "Declared", kind -> declaration_note(app, kind, where)
       "Consented", kind | "ConsentedFor", kind -> consent_note(app, kind, where)
+      "Challenged", _ -> [
+        server_reader.pending_note(where <> " の Challenged", "B8"),
+      ]
       constructor, _ -> [
         Note(
           stop.Conflict,
