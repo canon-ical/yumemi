@@ -1,5 +1,7 @@
 // yumemi yumemi/server ── cron の回し方(WGy、0.11.1)。式と仕事の表は app の生成物 `gen/shell.mjs` /
 // `gen/cron_runtime.mjs` が `src/server.gleam` の `cron` から書く。
+// 0.16.0:`env` は env か指し先の `Target`(`target.mjs`)。env の字は `t.vars` で読み、sweep へはそのまま渡す(sweep が包む)。
+import { targetOf } from './target/workers.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 
@@ -41,12 +43,13 @@ export async function rollupPageviews({db,run,at=new Date().toISOString()}) {
 }
 
 /**
- * 冪等キーの古い行を消す(0.13)。保持期間は env `IDEMPOTENCY_RETENTION_HOURS`(正の数、既定 24)。
+ * 冪等キーの古い行を消す(0.13)。保持期間は env `IDEMPOTENCY_RETENTION_HOURS`(正の数、既定 24、`t.vars` で読む)。
  * 生成の `shell.mjs` の scheduled が式によらず起動のたびに呼ぶ。期間を過ぎた後の再投稿は新しい要求になる。
  */
 export const defaultIdempotencyHours=24;
 export async function purgeIdempotency({db,env,run,at=new Date().toISOString()}) {
- const hours=Number(env?.IDEMPOTENCY_RETENTION_HOURS)>0?Number(env.IDEMPOTENCY_RETENTION_HOURS):defaultIdempotencyHours;
+ const raw=env==null?undefined:targetOf(env).vars('IDEMPOTENCY_RETENTION_HOURS');
+ const hours=Number(raw)>0?Number(raw):defaultIdempotencyHours;
  const before=new Date(Date.parse(at)-hours*3600*1000).toISOString();
  await run(db,'framework/idempotency_sweep',[before]);
 }

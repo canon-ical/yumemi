@@ -36,11 +36,16 @@
 // 発行・回転・取り消しは `issueGrant` / `refreshGrant` / `revokeGrant`(`AppSystem` の `grant_issue` ほかが呼ぶ)。
 // access の寿命は 1 時間(grant の期限を越えない)、grant の期限は呼び手(IdP の `policy.session_seconds`)が渡す。
 //
+// 指し先(0.16.0、yumemi-016-c1):秘密は `Target` の `secret` で読む(`SECRET_HMAC`・`Sealed` の鍵)。state の `target`
+// (入口が置く)が無ければ state の env から Workers の Target を組む(cron の仕事・0.15.0 の呼び方)。★ の `x` には
+// `x.after`(応答の後の仕事、待つ所が無ければ待たずに流す)・`x.secret`・`x.vars` を足す。`x.env` は残す。
+//
 // audit(0.15.0):`framework/audit_entry` が SQL に在れば(生成の既定)、段ごとの 1 行に入口の名・媒体
 // (`session`・`api_key`・`mcp`)・client の id を足す。無ければ今までの `framework/audit`。
 import * as step from '../step.mjs';
 import { value as secretValue } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
+import { targetOf } from './target/workers.mjs';
 
 export function runtime(spec) {
  const { SQL, c } = spec;
@@ -81,10 +86,10 @@ export function runtime(spec) {
   const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
  }
+ // `env` は env か Target(`AppSystem` と ★ は env を渡す)
  async function labeledHmac(env,label,plain) {
-  const getter=env?.SECRET_HMAC?.get;
-  if(typeof getter!=='function') throw new Error('HMAC key is missing');
-  const raw=String(await getter());
+  const raw=await targetOf(env).secret('SECRET_HMAC');
+  if(raw===null) throw new Error('HMAC key is missing');
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(raw),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(String(label)+String(plain))));
   return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -419,7 +424,9 @@ export function runtime(spec) {
     case 'ja': params.push(json(values[a])); break;
     case 'jf': params.push(json(input[a])); break;
     case 'sealed': {
-     const sealed=await seal(input[a],await x.env[b].get());
+     const kek=await x.secret(b);
+     if(kek===null) throw new Error('sealing key is missing');
+     const sealed=await seal(input[a],kek);
      x.memo.sealed={...x.memo.sealed,[a]:sealed};
      params.push(sealed.hex);
      break;
@@ -456,10 +463,13 @@ export function runtime(spec) {
   const pending=[];
   let committed=Boolean(state.eventId);
   let ordinal=0;
+  const t=state.target??targetOf(state.env,state.execution);
   const x={c,state,at,seed,env:state.env,db,pending,statement,
    nextId:()=>seededId(seed,ordinal++),
    seededId,run:(key,params)=>run(db,key,params),
-   apiKeyHmac:plain=>apiKeyHmac(state.env,plain),claimHmac:plain=>claimHmac(state.env,plain),
+   apiKeyHmac:plain=>apiKeyHmac(t,plain),claimHmac:plain=>claimHmac(t,plain),
+   after:work=>{ if(t.after) t.after(work); else Promise.resolve(work).catch(()=>{}); },
+   secret:name=>t.secret(name),vars:name=>t.vars(name),
    memo:{}};
   const created=[];
   const ctx={pending,root,async stage(name,input) {

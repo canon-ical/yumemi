@@ -1,7 +1,12 @@
 // yumemi yumemi/server ── outbox の送り(sweep)と受け(consume)(WGy、0.11.1)。
 // 0.11.6:sweep は行を送る前に `framework/outbox_claim`(条件付き UPDATE)で取る。重なった sweep は同じ行を
-// 取れず、送らない。`recording(db)` は要求の中で outbox へ INSERT する文が commit されたかを数える(fetch の口が使う)。
+// 取れず、送らない。0.16.0:送りは指し先の `outbox.send`(`Target`、Workers は binding `OUTBOX`)。`sweep(db, t)` /
+// `consume(message, db, t)` の `t` は Target か env(0.15.0 の生成物の scheduled・cron は env を渡す。env なら Workers の
+// Target に包む)。指し先に `outbox` が無ければ sweep は行を取らずに返す(行は残り、配達の口のある sweep が送る)。
+// `recording(db)` は要求の中で outbox へ INSERT する文が commit されたかを数える(fetch の口が使う)。
 import { strip } from './read_retry.mjs';
+import { envOf } from './target.mjs';
+import { targetOf } from './target/workers.mjs';
 
 // outbox へ INSERT する文か(生成の outbox_parent / outbox_child も、手書きの SQL の `WITH … INSERT` も)。
 // 注釈と文字列の中の字は数えない。引用識別子(`"framework"."outbox"`)は見ない
@@ -31,19 +36,23 @@ export function recording(db) {
 //   module 名前空間。生成物どうしが循環して import するので、中身は呼ばれた時に読む
 export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
  const run=(...args)=>runtime.run(...args);
- async function sweep(db,env) {
+ async function sweep(db,target) {
+  const t=targetOf(target);
+  if(!t.outbox) return 0;
   const rows=await run(db,'framework/outbox_sweep',[kinds]);
   let sent=0;
   for(const row of rows) {
    // 送る前に sent_at を進める。先に取った sweep があれば 0 行で、この sweep は送らない
    const claimed=await run(db,'framework/outbox_claim',[row.id]);
    if(!claimed?.length) continue;
-   await env.OUTBOX.send({id:row.id});
+   await t.outbox.send({id:row.id});
    sent++;
   }
   return sent;
  }
- async function consume(message,db,env,connectors) {
+ async function consume(message,db,target,connectors) {
+  const t=targetOf(target);
+  const env=t[envOf];
   const row=(await run(db,'framework/outbox_get',[message.id]))[0];
   const { invoke, loadRoot, makeContext, step } = runtime;
   const byName = registry.byName;
@@ -64,7 +73,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
   if(consumer) {
    const baseRecord=byName[consumer.base];
    const resolved=consumer.party?{party:consumer.party}:null;
-   const state={record:baseRecord,args,db,env,connectors,resolved,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed:crypto.randomUUID(),eventId:row.id};
+   const state={record:baseRecord,args,db,env,target:t,connectors,resolved,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed:crypto.randomUUID(),eventId:row.id};
    await loadRoot(state);
    const loaded=state.root;
    state.record=record;
@@ -73,7 +82,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
    const context=makeContext(state);
    return step.interpret(record.module.logic(state.actor,state.root,args),context);
   }
-  await invoke({record,args,db,env,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed:crypto.randomUUID(),eventId:row.id});
+  await invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed:crypto.randomUUID(),eventId:row.id});
  }
  return { sweep, consume };
 }
