@@ -15,15 +15,20 @@ class None {}
 class Some { constructor(value) { this[0] = value; } }
 class Args { constructor(...fields) { this.fields = fields; } }
 class Meta { constructor(tags, memo, inner, size) { this.tags = tags; this.memo = memo; this.inner = inner; this.size = size; } }
-class Inner { constructor(on, note) { this.on = on; this.note = note; } }
+class Inner { constructor(on, note, label) { this.on = on; this.note = note; this.label = label; } }
 const c = {
   tag: (value) => value?.tag, None, Some, toList: (items) => items,
-  checked: (value) => value, parse: (_scalar, value) => value, scalar: {},
+  // 生成の codec と同じく、値型の parse が落ちると値型の名を `field` に入れて投げる
+  checked: (value) => value, scalar: {},
+  parse: (scalar, value) => {
+    if (value === "bad") throw Object.assign(new Error("invalid_argument"), { status: 400, field: scalar });
+    return value;
+  },
   encode: (value) => value ?? null,
 };
 
 const path = "service/note_create";
-const inner = ["record", path, "Inner", [["on", ["bool"]], ["note", ["option", ["text"]]]]];
+const inner = ["record", path, "Inner", [["on", ["bool"]], ["note", ["option", ["text"]]], ["label", ["option", ["scalar", "label"]]]]];
 const meta = ["record", path, "Meta", [["tags", ["list", ["text"]]], ["memo", ["option", ["text"]]], ["inner", inner], ["size", ["integer"]]]];
 const args = {
   note_create: [["note", ["option", ["text"]]], ["meta", meta], ["extra", ["option", meta]], ["many", ["list", inner]]],
@@ -94,6 +99,8 @@ async function record() {
   await bad("POST: an array for a record is invalid at the field", { meta: [] }, "meta");
   await bad("POST: null for a required record is invalid at the field", { meta: null }, "meta");
   await bad("POST: a bad item of List(record) is invalid at the field path", { many: [{ on: 1 }] }, "many.on");
+  await bad("POST: a value type whose parse fails inside a record names the field path", { meta: { ...good, inner: { on: true, label: "bad" } } }, "meta.inner.label");
+  await bad("POST: a value type whose parse fails in List(record) names the field path", { many: [{ on: true, label: "bad" }] }, "many.label");
   // GET の query は JSON の本文を 1 つの欄に持つ
   got = await get(h, "note_create", { note: "x", meta: JSON.stringify(good), extra: JSON.stringify(good), many: JSON.stringify([{ on: true, note: "k" }]) });
   check("GET: a record in the query is read from JSON", got.status === 200 && got.args[1] instanceof Meta && got.args[1].inner.on === true && got.args[2] instanceof Some && got.args[3].length === 1 && got.args[3][0] instanceof Inner, got);

@@ -179,7 +179,8 @@ export function http(spec) {
     if(typeof ctor!=='function') invalid(field);
     return new ctor(...d.map(([key,item])=>{
      try { return decodeArg(item,raw[key],field+'.'+key,s,empty); }
-     catch(error) { if(error.message==='invalid_argument') error.nested=true; throw error; }
+     // 値型の parse(`c.parse`)は値型の名を `field` に入れて投げるので、欄の道で上書きしてから印を立てる
+     catch(error) { if(error.message==='invalid_argument'&&!error.nested) { error.field=field+'.'+key; error.nested=true; } throw error; }
     }));
    }
    case 'scalar': if(typeof raw!=='string') invalid(field); return c.parse(a,raw);
