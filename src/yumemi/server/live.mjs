@@ -13,13 +13,13 @@
 // - 鍵の差し替え:札を作るのは今の鍵だけ、確かめは今の鍵と前の鍵(`YUMEMI_LIVE_KEY_PREVIOUS`、任意、同じ形)
 // - 期限:socket の口は確かめた札の `exp` と party を DO への内部の要求に載せ、DO は socket ごとに持つ。期限の来た
 //   socket は DO の alarm が閉じ、`publish()` も期限の過ぎた socket には送らず閉じる(張った後も期限が上限)
-// - 合図:書きの Service の commit の後に、入口が `waitUntil` で DO `YumemiLive`(binding `YUMEMI_LIVE`、
+// - 合図:書きの Service の commit の後に、入口が `t.after`(Workers は `waitUntil`)で DO `YumemiLive`(binding `YUMEMI_LIVE`、
 //   `idFromName(<宛先>)`)の `publish()` を呼ぶ。応答は待たず、落ちても応答は変わらない(log に 1 行)
-// - binding が無ければ札も合図も無い(live を使わない app)。binding が在って鍵が無い・短い・読めないときも札と合図は
+// - 指し先(0.16.0 の `Target`)の `signal` が無ければ札も合図も無い(live を使わない app。Workers は binding `YUMEMI_LIVE`
+//   が無いとき、`target/workers.mjs`)。鍵は `t.secret` で読む。binding が在って鍵が無い・短い・読めないときも札と合図は
 //   無く、`live.key_missing` を 1 行出す(0.13.2 の `IDEMPOTENCY_HASH_KEY` と同じ形の鍵、黙って鍵無しに落ちない)
 const keyName='YUMEMI_LIVE_KEY';
 const previousKeyName='YUMEMI_LIVE_KEY_PREVIOUS';
-const bindingName='YUMEMI_LIVE';
 // 鍵の最短の長さ(字)。短い鍵は総当たりで割れるので、無いのと同じに断る
 const keyMin=32;
 // 札の期限(秒)
@@ -37,21 +37,12 @@ function unbase64(raw) {
  try { return Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0)); } catch { return null; }
 }
 
-/** binding `YUMEMI_LIVE` が在るか(DO の namespace の形)。 */
-export function bound(env) {
- const ns=env?.[bindingName];
- return Boolean(ns)&&typeof ns.idFromName==='function'&&typeof ns.get==='function';
-}
-
-/** env の鍵。Secret Store の binding(`.get()` が字を返す)か、素の字の secret。`{key}` か `{missing}`。 */
-export async function keyOf(env,name=keyName) {
- const binding=env?.[name];
- if(binding===undefined||binding===null||binding==='') return {missing:'absent'};
+/** 指し先の鍵(`t.secret`、0.16.0)。`{key}` か `{missing}`(`absent` 無い・`short` 短い・`unreadable` 読めない)。 */
+export async function keyOf(t,name=keyName) {
  let value;
- try { value=typeof binding==='string'?binding:typeof binding.get==='function'?await binding.get():undefined; }
+ try { value=await t.secret(name); }
  catch { return {missing:'unreadable'}; }
- if(value===null||value==='') return {missing:'absent'};
- if(typeof value!=='string') return {missing:'unreadable'};
+ if(value===null) return {missing:'absent'};
  if(value.length<keyMin) return {missing:'short'};
  let key=keys.get(value);
  if(!key) {
@@ -67,10 +58,10 @@ export async function keyOf(env,name=keyName) {
  * 確かめに使う鍵の並び(今の鍵、在れば前の鍵)。今の鍵が無ければ `{missing}`。前の鍵が在って使えない(短い・読めない)
  * ときは 1 行出して今の鍵だけ。
  */
-export async function verifyingKeys(env,service) {
- const current=await keyOf(env);
+export async function verifyingKeys(t,service) {
+ const current=await keyOf(t);
  if(current.missing) return current;
- const previous=await keyOf(env,previousKeyName);
+ const previous=await keyOf(t,previousKeyName);
  if(previous.key) return {keys:[current.key,previous.key]};
  if(previous.missing!=='absent') keyLog(previous.missing,service,previousKeyName);
  return {keys:[current.key]};
@@ -146,18 +137,12 @@ export function socketRequest(verified) {
 export const expHeader='x-yumemi-live-exp';
 export const partyHeader='x-yumemi-live-party';
 
-/** 宛先の DO の stub。 */
-export function stub(env,to) {
- const ns=env[bindingName];
- return ns.get(ns.idFromName(to));
-}
-
-/** 合図。鍵を確かめてから DO の `publish()` を呼ぶ。落ちても投げず、log に 1 行。 */
-export async function publish(env,to,service) {
+/** 合図。鍵を確かめてから指し先の `signal.publish` を呼ぶ。落ちても投げず、log に 1 行。 */
+export async function publish(t,to,service) {
  try {
-  const current=await keyOf(env);
+  const current=await keyOf(t);
   if(current.missing) { keyLog(current.missing,service); return; }
-  await stub(env,to).publish();
+  await t.signal.publish(to);
  } catch(error) {
   try { console.error(JSON.stringify({yumemi:'live.publish_failed',service:service??null,name:error?.name??null})); } catch {}
  }

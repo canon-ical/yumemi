@@ -30,8 +30,8 @@
 //
 // 合図(0.14):`live`(生成の registry の表、Service -> [Entity, root の行の id の列])に在る読みの Service が通れば、
 // 応答に札の header `x-yumemi-live` を付ける(表の読みは面の Page で `Live` に置かれた Block の読みだけ、0.14.1。
-// 表に無い読みは header ごと無い)。書きの Service が commit したら、応答の後に(`execution.waitUntil`)
-// 宛先の DO `YumemiLive` へ合図する。入口の prefix + `/_yumemi/live` の GET は socket の口で、札の署名・期限・
+// 表に無い読みは header ごと無い)。書きの Service が commit したら、応答の後に(`t.after`、Workers は `waitUntil`)
+// 宛先へ合図する(`t.signal`、Workers は DO `YumemiLive`)。入口の prefix + `/_yumemi/live` の GET は socket の口で、札の署名・期限・
 // session の party(party の無い札は browser の印)・`Origin` を見てから、札の期限と party を載せて DO へ渡す(外れは
 // 403、理由を log に 1 行)。DO は期限の来た socket を閉じる。札・合図は `live.mjs`。
 //
@@ -41,10 +41,14 @@
 // 3(飛ばす ── cookie を読まないので CSRF は無い)・5・6(OAuth の Bearer を `framework.grant` の 1 文で引く)だけで、
 // 7・8・9・10 は HTTP と同じ `subject` / `decode` / `judge` / `execute` を呼ぶ。応答の写しだけが JSON-RPC になる。
 // 媒体(`s.medium`:session・api_key・mcp)と入口・client は audit の列へ(runtime の finish)。
+//
+// 指し先(0.16.0、yumemi-016-c1):秘密・応答の後の仕事・流量・合図は `s.target`(`target.mjs` の `Target`、`targetIn(s)` で読む)だけを読む。
+// 入力に `target` が無ければ(0.15.0 の呼び方・test)env と execution から Workers の Target を組む(`targetOf`)。
 import * as framework_entry from '../entry.mjs';
 import * as mcp from './mcp.mjs';
 import * as color from '../front/color.mjs';
 import * as live from './live.mjs';
+import { targetOf } from './target/workers.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
@@ -53,6 +57,9 @@ const idempotencyHashKeyPrevious='IDEMPOTENCY_HASH_KEY_PREVIOUS';
 const idempotencyHashKeyMin=32;
 // 鍵の値 -> 取り込んだ鍵(の Promise)。isolate の中で使い回す。差し替えの間は今と前の 2 つで、増えすぎたら捨てる
 const idempotencyHashKeys=new Map();
+
+// 要求の指し先。入口(`host`)を通らず段を直に呼ぶ道(★ の port・test)でも、初めて読んだときに組んで置く
+const targetIn=s=>s.target??=targetOf(s.env,s.execution,{rateLimiter:s.rateLimiter});
 
 export function http(spec) {
  const { c, registry, attached } = spec;
@@ -73,7 +80,12 @@ export function http(spec) {
  }
  const base64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
  const bytes=raw=>Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0));
- async function browserKey(env) { const value=await env[bc.binding].get(); return crypto.subtle.importKey('raw',encoder.encode(value),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']); }
+ // browser の鍵(`t.secret`)。無ければ投げる(署名は 503、確かめは印なし)。`env` は env か Target(★ は env を渡す)
+ async function browserKey(env) {
+  const value=await targetOf(env).secret(bc.binding);
+  if(value===null) throw new Error('browser key is missing');
+  return crypto.subtle.importKey('raw',encoder.encode(value),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+ }
  // payload は `{id, <申告の claim>: 時刻, ..}`。`claims` は申告の claim の名 -> 時刻(印だけなら空)
  async function signBrowser(env,id,claims={}) {
   if(!bc) throw new Error('browser の宣言が無い');
@@ -121,12 +133,10 @@ export function http(spec) {
  async function applyApiRateLimit(s) {
   const limit=apiKeyLimit(s.entry);
   if(!Number.isFinite(limit)||limit<=0) return;
-  const binding=s.rateLimiter??s.env?.RATELIMITS??s.env?.API_RATE_LIMIT??s.env?.ratelimits;
-  if(!binding||typeof binding.limit!=='function') return;
-  let result;
-  try { result=await binding.limit({key:s.apiKeyDigest}); }
+  let allowed;
+  try { allowed=await targetIn(s).limit('api_key',s.apiKeyDigest,limit); }
   catch(error) { throw Object.assign(new Error('upstream_unavailable',{cause:error}),{status:503,connector:'rate_limit'}); }
-  if(result===false||result?.success===false) fail('rate_limited',429);
+  if(!allowed) fail('rate_limited',429);
  }
 
  // ── Args の decode(型の語彙)───────────────────────────────────────────
@@ -345,7 +355,7 @@ export function http(spec) {
  });
  const browser=check('resolve',4,async s=>{
   if(hook('early')?.(s)) {s.earlyResponse=emptyResponse(s,202);return;}
-  s.browser=bc?await verifyBrowser(s.env,s.cookies[bc.cookie],s.at):null;
+  s.browser=bc?await verifyBrowser(targetIn(s),s.cookies[bc.cookie],s.at):null;
  });
  const admit=check('resolve',5,async s=>{
   s.medium=isApiKeyEntry(s.entry)?'api_key':'session';
@@ -353,7 +363,7 @@ export function http(spec) {
    const authorization=s.request.headers.get('authorization')??'';
    const match=new RegExp('^Bearer ('+spec.apiKeyPattern+')$').exec(authorization);
    if(!match) fail('unauthorized',401);
-   s.apiKeyDigest=await spec.runtime.apiKeyHmac(s.env,match[1]);
+   s.apiKeyDigest=await spec.runtime.apiKeyHmac(targetIn(s),match[1]);
    await applyApiRateLimit(s);
    return;
   }
@@ -485,7 +495,7 @@ export function http(spec) {
      declared[kind]=true;
      await spec.runtime.run(s.db,'framework/browser',[id,s.at,kind]);
     }
-    s.setCookies.push(browserSetCookie(s,await signBrowser(s.env,id,claims)));
+    s.setCookies.push(browserSetCookie(s,await signBrowser(targetIn(s),id,claims)));
     return response(s,{declared});
    }
    if(roleOf(s.record.name,'read_session')) {
@@ -530,33 +540,34 @@ export function http(spec) {
  // 表に在る読みの Service が通ったら札を作って `s.liveToken` に置く(`response` が 200 の応答に header で付ける)。binding が
  // 無ければ何もしない。鍵が無ければ札を付けず 1 行。API key の入口には付けない(socket の口が無い)
  async function liveIssue(s) {
-  if(effectOf(s)!=='read'||!live.bound(s.env)||isApiKeyEntry(s.entry)) return;
+  if(effectOf(s)!=='read'||!targetIn(s).signal||isApiKeyEntry(s.entry)) return;
   const to=live.destination(spec.live,s.record.name,s.row);
   if(!to) return;
   try {
-   const current=await live.keyOf(s.env);
+   const current=await live.keyOf(targetIn(s));
    if(current.missing) { live.keyLog(current.missing,s.record.name); return; }
    // session の無い読みは browser の印に結ぶ。印の無い読みには札を付けない(誰でも使える札にしない)
    s.liveToken=await live.issue(current.key,to,s.resolved?.party==null?null:String(s.resolved.party),s.browser?.id??null,Math.floor(Date.parse(s.at)/1000))??undefined;
   } catch { live.keyLog('unreadable',s.record.name); }
  }
  // 書きの Service の transaction が commit していたら、応答の後に宛先へ合図する(業務の失敗の応答では撃たない)。
- // 1 要求で 1 回。binding か `waitUntil` が無ければ撃たない。鍵の確かめと DO の呼びは `waitUntil` の中で、落ちても投げない
+ // 1 要求で 1 回。`t.signal` か `t.after` が無ければ撃たない(Workers は binding か `waitUntil` が無いとき)。鍵の確かめと
+ // 合図は `t.after` の中で、落ちても投げない
  function livePublish(s,outcome) {
   try {
-   if(!s.liveCommitted||s.livePublished||effectOf(s)!=='write'||!live.bound(s.env)) return;
+   if(!s.liveCommitted||s.livePublished||effectOf(s)!=='write'||!targetIn(s).signal) return;
    if(outcome instanceof spec.runtime.step.Fail) return;
    const to=live.destination(spec.live,s.record.name,s.row);
-   if(!to||typeof s.execution?.waitUntil!=='function') return;
+   if(!to||!targetIn(s).after) return;
    s.livePublished=true;
-   s.execution.waitUntil(live.publish(s.env,to,s.record.name));
+   targetIn(s).after(live.publish(targetIn(s),to,s.record.name));
   } catch {}
  }
  // socket の口。upgrade・binding・鍵・Origin・札(署名・期限・party)を見て、通れば宛先の DO へ要求を渡す
  async function liveSocket(s) {
   if((s.request.headers.get('upgrade')??'').toLowerCase()!=='websocket') return liveRefused(s,'upgrade');
-  if(!live.bound(s.env)) return liveRefused(s,'binding');
-  const current=await live.verifyingKeys(s.env,null);
+  if(!targetIn(s).signal) return liveRefused(s,'binding');
+  const current=await live.verifyingKeys(targetIn(s),null);
   if(current.missing) { live.keyLog(current.missing,null); return liveRefused(s,'key'); }
   // Origin は面の host(この入口の host)だけ。cross-site の WebSocket の乗っ取りを塞ぐ。★ の origin の hook が在ればその値
   const expected=hook('origin')?.(s)??'https://'+s.url.host;
@@ -564,7 +575,7 @@ export function http(spec) {
   const verified=await live.verify(current.keys,s.url.searchParams.get('token'),s.resolved?.party==null?null:String(s.resolved.party),s.browser?.id??null,Math.floor(Date.parse(s.at)/1000));
   if(!verified.to) return liveRefused(s,verified.reason);
   // 札の期限と party を DO へ渡す(DO が期限で閉じる。張った後も札の期限が上限)
-  return live.stub(s.env,verified.to).fetch(live.socketRequest(verified));
+  return targetIn(s).signal.accept(s.request,verified);
  }
  // 外れは 403。理由を 1 行(札・鍵・宛先の値は出さない)
  function liveRefused(s,reason) {
@@ -595,7 +606,7 @@ export function http(spec) {
   const key=s.request.headers.get('idempotency-key');
   if(key===null||!s.record?.module||c.tag(s.record.module.effect)!=='write') return null;
   if(typeof key!=='string'||!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
-  const current=await idempotencyHashKeyOf(s.env,idempotencyHashKey);
+  const current=await idempotencyHashKeyOf(targetIn(s),idempotencyHashKey);
   if(current.missing) {
    idempotencyKeyLog(s,idempotencyHashKey,current.missing);
    return idempotencyUnkeyed;
@@ -608,7 +619,7 @@ export function http(spec) {
    if(typeof stored!=='string') return false;
    if(stored===hash) return true;
    if(stored.startsWith(hmacMark)) {
-    const previous=await idempotencyHashKeyOf(s.env,idempotencyHashKeyPrevious);
+    const previous=await idempotencyHashKeyOf(targetIn(s),idempotencyHashKeyPrevious);
     if(previous.key) return stored===await hmacHash(previous.key,input);
     if(previous.missing!=='absent') idempotencyKeyLog(s,idempotencyHashKeyPrevious,previous.missing);
     return false;
@@ -625,16 +636,13 @@ export function http(spec) {
   const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(text)));
   return hmacMark+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
  }
- // env の鍵。Secret Store の binding(`.get()` が字を返す)か、素の字の secret。`{key}` か `{missing}`
- // (`absent` 無い・`short` 32 字より短い・`unreadable` `.get()` が落ちた・字でない)
- async function idempotencyHashKeyOf(env,name) {
-  const binding=env?.[name];
-  if(binding===undefined||binding===null||binding==='') return {missing:'absent'};
+ // 指し先の鍵(`t.secret`、0.16.0)。`{key}` か `{missing}`
+ // (`absent` 無い・`short` 32 字より短い・`unreadable` 読めない ── Workers は `.get()` が落ちた・字でない)
+ async function idempotencyHashKeyOf(t,name) {
   let value;
-  try { value=typeof binding==='string'?binding:typeof binding.get==='function'?await binding.get():null; }
+  try { value=await t.secret(name); }
   catch { return {missing:'unreadable'}; }
-  if(value===null||value===undefined||value==='') return {missing:'absent'};
-  if(typeof value!=='string') return {missing:'unreadable'};
+  if(value===null) return {missing:'absent'};
   if(value.length<idempotencyHashKeyMin) return {missing:'short'};
   let key=idempotencyHashKeys.get(value);
   if(!key) {
@@ -734,7 +742,7 @@ export function http(spec) {
  }
  async function mintBrowser(s) {
   s.browser={id:newBrowserId(),claims:{},declared:{}};
-  s.setCookies.push(browserSetCookie(s,await signBrowser(s.env,s.browser.id)));
+  s.setCookies.push(browserSetCookie(s,await signBrowser(targetIn(s),s.browser.id)));
  }
  async function pageview(s) {
   const config=s.pageview;

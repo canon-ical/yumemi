@@ -5,10 +5,13 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { recording } from './outbox.mjs';
 import { expHeader, partyHeader } from './live.mjs';
+import { workersTarget } from './target/workers.mjs';
 
 /**
  * fetch と queue。fetch が 202 を返したか、outbox へ INSERT する文を commit したら(status によらず、
- * 生成の書きも手書きの SQL も)、outbox を送る(同じ invocation の waitUntil)。書きの無い要求では送らない。
+ * 生成の書きも手書きの SQL も)、outbox を送る(同じ invocation の `t.after` = waitUntil)。書きの無い要求では送らない。
+ * 0.16.0:指し先の `Target`(`target/workers.mjs` の `workersTarget(env, execution)`)を dispatch(`target`)・sweep・
+ * consume に渡す。dispatch には env と execution も今までどおり渡す(★ の hook が `s.env` を読む)。
  */
 export function handlers({ dispatch, database, observe, sweep, consume }) {
  let invocation=0;
@@ -16,15 +19,17 @@ export function handlers({ dispatch, database, observe, sweep, consume }) {
   async fetch(request,env,execution) {
    const db=database(env,observe);
    const writes=recording(db);
+   const target=workersTarget(env,execution);
    let response;
-   try {response=await dispatch({request,env,db:writes.db,invocation:++invocation,execution});}
-   finally {if(response?.status===202||writes.wrote()) execution.waitUntil(sweep(db,env));}
+   try {response=await dispatch({request,env,db:writes.db,invocation:++invocation,execution,target});}
+   finally {if(response?.status===202||writes.wrote()) target.after(sweep(db,target));}
    return response;
   },
-  async queue(batch,env) {
+  async queue(batch,env,execution) {
    const db=database(env,observe);
+   const target=workersTarget(env,execution);
    for(const message of batch.messages) {
-    try {await consume(message.body,db,env);message.ack();}
+    try {await consume(message.body,db,target);message.ack();}
     catch {message.retry();}
    }
   },
