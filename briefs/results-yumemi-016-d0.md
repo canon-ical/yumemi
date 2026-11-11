@@ -108,3 +108,11 @@
 - 門(`yumemi/gate`)の `Challenged` は front の範囲なので入れていない(back.v0 は「語は門と `requires` の `Challenged(action)`」)
 - runtime の `http.mjs` の `unmetRequirement` は `Challenged` を知らない。生成器が exit 1 で止めるので、宣言したアプリはここまで届かない前提
 - musearch 以外の利用者の `server.gleam`(型の誤りで落ちないか)は見ていない
+
+## ゲート 2(柏木、2026-11-12)
+
+P0 無し。P1 5 件は `briefs/gate2-yumemi-016-d0.md`、P2 1 件は柏木が直した(`3e4e4c3`)。
+
+- P1-1 の裁定(鷹野[PDM]):B11 の `BlobAccess(prefix, service)` は musearch の媒体の認可を写せない(3 種が `post/` を共有し、種類は URL の `:kind`、認可は「`:id` の行を viewer で引き、行のどの欄に key が在るか」)。**B11a の便で `BlobAccess(kind, service, fields)` に差し替える。**`kind` は URL の種類の字、`service` は `:id` の行を viewer で読む read の Service、`fields` は key を持つ行の欄の名の並び。B11a はこの 1 つの型に限って列 D の 3 file(`server.gleam`・back の reader・`gen/model.gleam`)を触ってよい。0.16.0 は未 publish なので互換は要らない
+- P1-3:`Window` の数値と Service の定数の二重、`Rekey` の 1 回の行数は B14・B12b の便で決める
+- P1-2・P1-4・P1-5 は記録のみ(P1-5 の `back.gleam` は C1 と重ならなかった)
