@@ -24,6 +24,7 @@ import yumemi/gen/emit/root
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Service}
 import yumemi/gen/naming
+import yumemi/gen/reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop
 
@@ -79,6 +80,21 @@ pub fn text(
         }
       })
     })
+  let empty_none =
+    list.filter_map(app.server.intake, fn(row) {
+      case row {
+        model.EmptyIsNone(service: name) -> Ok(name)
+        _ -> Error(Nil)
+      }
+    })
+    |> list.unique
+  let empty_missing =
+    list.filter(empty_none, fn(name) {
+      !list.any(app.services, fn(service) { service.module == name })
+    })
+    |> list.map(fn(name) {
+      "http: intake の EmptyIsNone(service: \"" <> name <> "\")の Service が無い"
+    })
   let attached_names =
     list.map(app.attached, fn(route) { naming.snake(route.name) })
   let framework_attached =
@@ -99,9 +115,10 @@ pub fn text(
       <> " が hooks に無い"
     })
   let notes =
-    list.map(list.append(missing, port_missing), fn(text) {
-      stop.Note(class: stop.Conflict, text: text)
-    })
+    list.map(
+      list.append(list.append(missing, port_missing), empty_missing),
+      fn(text) { stop.Note(class: stop.Conflict, text: text) },
+    )
   let enum_modules =
     rows
     |> list.flat_map(fn(row) {
@@ -316,6 +333,13 @@ pub fn text(
       "const subjectFree=[",
       string.join(list.map(app.server.subject_free, quoted), ","),
       "];\n",
+      case empty_none {
+        [] -> ""
+        names ->
+          "const emptyIsNone=["
+          <> string.join(list.map(names, quoted), ",")
+          <> "];\n"
+      },
       "const keyPattern=",
       case list.contains(hook_names, "api_key_pattern") {
         True -> "h_apiKeyPattern"
@@ -327,6 +351,11 @@ pub fn text(
       case mcp_enabled {
         True -> ",mcpTools"
         False -> ""
+      },
+      // 空の字を None と読む Service(0.16.0 B15a)。`intake` の宣言が無い app の生成物は変えない
+      case empty_none {
+        [] -> ""
+        _ -> ",emptyIsNone"
       },
       "});\n",
     ])
@@ -409,14 +438,16 @@ fn arg_type(
   case list.contains(hooks, specific), list.contains(hooks, general) {
     True, _ -> Ok(#("['hook'," <> quoted(specific) <> "]", []))
     _, True -> Ok(#("['hook'," <> quoted(general) <> "]", []))
-    _, _ -> shape_type(app, units, service, arg.type_)
+    _, _ -> shape_type(app, units, "service/" <> service.module, [], arg.type_)
   }
 }
 
+/// `home` は module を書かない型(`module: None`)の置き場の path、`trail` は今辿っている record の `<path>.<名>`(再帰を止める)。
 fn shape_type(
   app: App,
   units: List(Unit),
-  service: Service,
+  home: String,
+  trail: List(String),
   shape: model.TypeShape,
 ) -> Result(#(String, List(String)), String) {
   case shape {
@@ -426,11 +457,23 @@ fn shape_type(
       parameters: [inner],
     )
     | model.NamedShape(module: None, name: "Option", parameters: [inner]) -> {
-      use #(text, modules) <- result_try(shape_type(app, units, service, inner))
+      use #(text, modules) <- result_try(shape_type(
+        app,
+        units,
+        home,
+        trail,
+        inner,
+      ))
       Ok(#("['option'," <> text <> "]", modules))
     }
     model.NamedShape(module: None, name: "List", parameters: [inner]) -> {
-      use #(text, modules) <- result_try(shape_type(app, units, service, inner))
+      use #(text, modules) <- result_try(shape_type(
+        app,
+        units,
+        home,
+        trail,
+        inner,
+      ))
       Ok(#("['list'," <> text <> "]", modules))
     }
     model.NamedShape(module: None, name: "Int", ..) -> Ok(#("['integer']", []))
@@ -460,11 +503,11 @@ fn shape_type(
           case path, name {
             "ledger_store", "LedgerStoreId" | "ledger", "LedgerStoreId" ->
               Ok(#("['scalar','ledger_store_id']", []))
-            _, _ -> enum_type(units, path, name)
+            _, _ -> custom_type(app, units, trail, path, name)
           }
       }
     model.NamedShape(module: None, name: name, ..) ->
-      enum_type(units, "service/" <> service.module, name)
+      custom_type(app, units, trail, home, name)
     model.TupleShape(_) -> Error("組")
   }
 }
@@ -487,6 +530,77 @@ fn value_type(
     Ok(model.ValueType(backing: model.IntValue, ..)) ->
       Ok(#("['int'," <> quoted(scalar) <> "]", []))
     _ -> Ok(#("['scalar'," <> quoted(scalar) <> "]", []))
+  }
+}
+
+/// custom type -> payload の無い構成子だけの sum は `enum`、構成子が 1 つで欄が全部名付きの record は
+/// `['record', module, 構成子の名, [[欄, 型の語彙]…]]`(0.16.0 B15a)。それ以外の sum は導けない。
+fn custom_type(
+  app: App,
+  units: List(Unit),
+  trail: List(String),
+  path: String,
+  name: String,
+) -> Result(#(String, List(String)), String) {
+  let record = case list.find(units, fn(unit) { unit.path == path }) {
+    Ok(unit) ->
+      case g.find_custom_type(unit.module, name) {
+        Some(glance.CustomType(
+          opaque_: False,
+          parameters: [],
+          variants: [variant],
+          ..,
+        )) ->
+          case
+            variant.fields != []
+            && list.all(variant.fields, fn(field) {
+              option.is_some(g.variant_field_label(field))
+            })
+          {
+            True -> Ok(#(unit, variant))
+            False -> Error(Nil)
+          }
+        _ -> Error(Nil)
+      }
+    Error(_) -> Error(Nil)
+  }
+  case record {
+    Error(_) -> enum_type(units, path, name)
+    Ok(#(unit, variant)) -> {
+      let key = path <> "." <> name
+      case list.contains(trail, key) {
+        True -> Error(key <> " は自分を欄に持つ record")
+        False -> {
+          let fields =
+            list.try_map(variant.fields, fn(field) {
+              let label = case g.variant_field_label(field) {
+                Some(label) -> label
+                None -> ""
+              }
+              let shape =
+                reader.shape_in(unit.module, g.variant_field_type(field))
+              case shape_type(app, units, path, [key, ..trail], shape) {
+                Ok(#(text, modules)) ->
+                  Ok(#("[" <> quoted(label) <> "," <> text <> "]", modules))
+                Error(detail) -> Error(key <> "." <> label <> ": " <> detail)
+              }
+            })
+          use fields <- result_try(fields)
+          Ok(
+            #(
+              "['record',"
+                <> quoted(path)
+                <> ","
+                <> quoted(variant.name)
+                <> ",["
+                <> string.join(list.map(fields, fn(field) { field.0 }), ",")
+                <> "]]",
+              [path, ..list.flat_map(fields, fn(field) { field.1 })],
+            ),
+          )
+        }
+      }
+    }
   }
 }
 

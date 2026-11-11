@@ -76,6 +76,14 @@ fn module_of_type(annotation: glance.Type, imports: Imports) -> Option(String) {
   }
 }
 
+/// `module` の中に書かれた型の注釈 -> `TypeShape`(import は `module` のものを引く)。別 module の record の欄の型を読む(0.16.0 B15a)
+pub fn shape_in(
+  module: glance.Module,
+  annotation: glance.Type,
+) -> model.TypeShape {
+  type_shape(annotation, imports_of(module))
+}
+
 fn type_shape(annotation: glance.Type, imports: Imports) -> model.TypeShape {
   case annotation {
     glance.NamedType(name: name, module: module, parameters: parameters, ..) ->
