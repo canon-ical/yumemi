@@ -86,3 +86,7 @@ outbox(1 か所):`outbox.mjs:48` → `t.outbox.send({id})`
 - runtime に env を直に読む所がまだ残る:`http.mjs` の `COOKIE_DOMAIN`(`sessionCookie`・`browserSetCookie`)・`ISOLATE_MARKER`・入口の host(`s.env[<NAME>_HOST]`)、`mcp.mjs:38` の認可サーバー、`driver.mjs` の `database(env)`、cron の `invoke({env})`。brief の数(秘密 5・waitUntil 2・流量 1・合図 2・outbox 1)の外なので替えていない。`vars` へ寄せるのは C2 以降
 - 生成の `shell.mjs` の scheduled の `execution.waitUntil`(`back.gleam:1293`・`:1348`・`:1354`・`:1361`)は生成物を変えないため残した
 - `limit` の `name` と `perMinute` は Workers では使わない(binding の設定が持つ)。Lambda の数え方(C2)との突き合わせはしていない
+
+## ゲート 2(柏木、2026-11-12)
+
+P0 無し。P1 6 件は `briefs/gate2-yumemi-016-c1.md`。P1-1(`waitUntil` の無い execution で `target.after` が null になり、`finally` で応答が潰れる)・P1-2(MCP の Bearer と `AppSystem` が env を包み直して `SECRET_HMAC` を読む)・P1-4(runtime の 4 module が `target/workers.mjs` を import し、Lambda の束に入る)は C2・C4a の BRIEF に入れる。P1-3(`SECRET_HMAC` と browser の鍵に最短長の検査が無い)も同じ便で 32 字の検査を足す(鷹野[PDM])。
