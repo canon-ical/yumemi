@@ -1287,13 +1287,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
       list.any(browser.declarations, fn(d) { option.is_some(d.consent) })
     None -> False
   }
-  let empty_is_none =
-    list.any(server.intake, fn(row) {
-      case row {
-        model.EmptyIsNone(..) -> True
-        _ -> False
-      }
-    })
   let intake_b =
     list.any(server.intake, fn(row) {
       case row {
@@ -1324,7 +1317,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
     #(rekey, "cron の Rekey", "B12b"),
     #(server.failures != [], "failures(Failure)", "B13"),
     #(windowed, "cron の Windowed", "B14"),
-    #(empty_is_none, "intake の EmptyIsNone", "B15a"),
     #(intake_b, "intake の Idempotent・Origins", "B15b"),
   ]
   |> list.filter_map(fn(row) {

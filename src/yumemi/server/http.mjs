@@ -142,7 +142,11 @@ export function http(spec) {
  // ── Args の decode(型の語彙)───────────────────────────────────────────
  // `['scalar', name]` 値型、`['int', name]` 整数の値型(query の数字の綴りも受ける)、`['bool']`、`['integer']`、
  // `['date' | 'datetime' | 'time']`、`['blob']`、`['cursor']`、`['enum', module, [値…]]`、`['option', 型]`、
- // `['list', 型]`、`['text']`(素の String)、`['key']`(Entity の鍵)、`['hook', 名]`(★ の decoder)
+ // `['list', 型]`、`['text']`(素の String)、`['key']`(Entity の鍵)、`['hook', 名]`(★ の decoder)、
+ // `['record', module, 構成子の名, [[欄, 型]…]]`(0.16.0 B15a。JSON の object を受け、欄を型の順に読んで構成子へ渡す。
+ // 欄の型は同じ語彙 ── `Option`・`List`・値型・入れ子の record。読めない欄は `field` に `欄.欄` の道を入れた invalid_argument)
+ // `emptyIsNone`(0.16.0 B15a、`intake` の `EmptyIsNone`)に名の在る Service は、`Option(_)` に来た空の字 `''` を None と読む
+ // (欄の中の record の `Option` も)。無い Service の `''` は今までどおり Some('')
  function integerRaw(raw,field) {
   const value=typeof raw==='number'?raw:typeof raw==='string'&&/^-?(?:0|[1-9][0-9]*)$/.test(raw)?Number(raw):NaN;
   if(!Number.isSafeInteger(value)) invalid(field);
@@ -150,18 +154,34 @@ export function http(spec) {
  }
  // GET の query から来た欄(0.11.2 H2)は綴りが文字列 ── `bool` は `true` / `false`、`float` は数の綴りを読む。
  // body(POST / PUT / DELETE の JSON)から来た欄は今までどおり JSON の型で読む。
+ function hasRecord(type) {
+  return type[0]==='record'||((type[0]==='option'||type[0]==='list')&&hasRecord(type[1]));
+ }
  function queryRaw(type,raw) {
   if(typeof raw!=='string') return raw;
   const head=type[0]==='option'?type[1][0]:type[0];
+  // record(と record を持つ List)は JSON の本文を 1 つの欄に持つ。読めない綴りはそのまま(decode が invalid_argument にする)
+  if(head==='record'||(head==='list'&&hasRecord(type[0]==='option'?type[1][1]:type[1]))) {
+   try { return JSON.parse(raw); } catch { return raw; }
+  }
   if(head==='bool') return raw==='true'?true:raw==='false'?false:raw;
   if(head==='float'&&/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?$/.test(raw)) return Number(raw);
   return raw;
  }
- function decodeArg(type,raw,field,s) {
-  const [head,a,b]=type;
+ function decodeArg(type,raw,field,s,empty=false) {
+  const [head,a,b,d]=type;
   switch(head) {
-   case 'option': return raw===undefined||raw===null?new c.None():new c.Some(decodeArg(a,raw,field,s));
-   case 'list': if(!Array.isArray(raw)) invalid(field); return c.toList(raw.map(item=>decodeArg(a,item,field,s)));
+   case 'option': return raw===undefined||raw===null||(empty&&raw==='')?new c.None():new c.Some(decodeArg(a,raw,field,s,empty));
+   case 'list': if(!Array.isArray(raw)) invalid(field); return c.toList(raw.map(item=>decodeArg(a,item,field,s,empty)));
+   case 'record': {
+    if(raw===null||typeof raw!=='object'||Array.isArray(raw)) invalid(field);
+    const ctor=spec.modules[a]?.[b];
+    if(typeof ctor!=='function') invalid(field);
+    return new ctor(...d.map(([key,item])=>{
+     try { return decodeArg(item,raw[key],field+'.'+key,s,empty); }
+     catch(error) { if(error.message==='invalid_argument') error.nested=true; throw error; }
+    }));
+   }
    case 'scalar': if(typeof raw!=='string') invalid(field); return c.parse(a,raw);
    case 'int': return c.checked(c.scalar[a].parse(integerRaw(raw,field)),field);
    case 'integer': return integerRaw(raw,field);
@@ -185,7 +205,7 @@ export function http(spec) {
    case 'hook': {
     const decode=hook(a);
     if(!decode) throw new Error('arg decoder hook is missing: '+a);
-    return decode(raw,{c,s,fail,invalid,decodeArg:(t,r)=>decodeArg(t,r,field,s)});
+    return decode(raw,{c,s,fail,invalid,decodeArg:(t,r)=>decodeArg(t,r,field,s,empty)});
    }
   }
   throw new Error('invalid arg type: '+head);
@@ -195,9 +215,10 @@ export function http(spec) {
   const types=spec.args[record.name]??record.args??(record.fields??[]).map(key=>[key,c.scalar[key]?['scalar',key]:['text']]);
   const before=hook('args_before');
   if(before) before(record.name,raw,{c,s,fail,invalid});
+  const empty=(spec.emptyIsNone??[]).includes(record.name);
   return types.map(([key,type])=>{
-   try { return decodeArg(type,s.queryKeys?.has(key)?queryRaw(type,raw[key]):raw[key],key,s); }
-   catch(error) { if(error.message==='invalid_argument') error.field=key; throw error; }
+   try { return decodeArg(type,s.queryKeys?.has(key)?queryRaw(type,raw[key]):raw[key],key,s,empty); }
+   catch(error) { if(error.message==='invalid_argument'&&!error.nested) error.field=key; throw error; }
   });
  }
 
