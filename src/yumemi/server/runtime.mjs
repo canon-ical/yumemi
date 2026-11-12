@@ -223,8 +223,11 @@ export function runtime(spec) {
  function connectorFailureDiagnostic(name,cause) {
   const connector=spec.connectorNames?.[name]??name;
   const diagnostic={component:'connector_failure',connector,name:safeErrorKind(cause),frames:safeStack(cause)};
+  // status は Error の `status`(aws の口は `sqs SendMessage failed (403): …` で持つ)から取る。持たない口の
+  // `<名> fetch failed (NNN)` の message だけ、今までどおり字から拾う
   const reason=/^([\w.]+) fetch failed \((\d{3})\)$/.exec(String(cause?.message??''));
-  if(reason) { diagnostic.reason='http_status'; diagnostic.status=Number(reason[2]); }
+  const status=Number.isInteger(cause?.status)&&cause.status>=100&&cause.status<=599?cause.status:reason?Number(reason[2]):null;
+  if(status!==null) { diagnostic.reason='http_status'; diagnostic.status=status; }
   return diagnostic;
  }
 
@@ -504,7 +507,10 @@ export function runtime(spec) {
    const size=pageSize(entry,input);
    const rows=await run(db,entry.key,await readParams(entry,input,state,x));
    return decodeRows(entry.out,rows,entry.keyset,size);
-  },relation:relationCapability(db,state),async call(name,input) {
+  },relation:relationCapability(db,state),async newId(scalar) {
+   // 通し番号は verb の `auto_key` と同じ(`x.nextId`)── 別に数えると同じ id が 2 度出る
+   return c.parse(scalar,await x.nextId());
+  },async call(name,input) {
    try {
     if(state.connectors?.[name]) return await state.connectors[name](input);
     const connector=spec.connectors[name];

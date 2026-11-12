@@ -7,3 +7,6 @@ export const read = (ctx, name, input) => ctx.read(name, input);
 export const read_of = (ctx, owner, name, input) => ctx.read(name, input, owner);
 export const call = (ctx, name, input) => ctx.call(name, input);
 export const enqueue = (ctx, kind, input) => ctx.enqueue(kind, input);
+// `new_<entity>()`(0.16.0、B3):この要求の通し番号(verb の `auto_key` の id と同じ列)から次の id を作る。
+// 引数は値型の名(`gen/key.gleam` が書く、`scalar` の key)。名の無い ctx(★ の Durable Object・test の偽の ctx)は無い
+export const new_id = (ctx, scalar) => ctx.newId(scalar);

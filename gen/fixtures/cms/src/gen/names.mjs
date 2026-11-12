@@ -1,5 +1,4 @@
 //// GENERATED from entity / service / entry.gleam の import と src/gen の型 [sha256:6a5b1b1c95d8] — 手で編集しない
-import { named } from '../../yumemi/yumemi/server/codec.mjs';
 import * as $entity$article from '../entity/article.mjs';
 import * as $entity$category from '../entity/category.mjs';
 import * as $entity$staff from '../entity/staff.mjs';
@@ -37,4 +36,4 @@ import * as $service$article_retract from '../service/article_retract.mjs';
 import * as $service$page_resolve from '../service/page_resolve.mjs';
 import * as $service$widget_list from '../service/widget_list.mjs';
 
-named($entity$article, $entity$category, $entity$staff, $entity$tag, $entry, $gen$allow$article, $gen$draft$article, $gen$draft$category, $gen$draft$staff, $gen$draft$tag, $gen$face, $gen$phase, $gen$query, $gen$query$field, $gen$query$from, $gen$root$article_blob_save, $gen$root$article_create, $gen$root$article_list, $gen$root$article_publish, $gen$root$article_read, $gen$root$article_retract, $gen$root$page_resolve, $gen$root$widget_list, $gen$types$body, $gen$types$category_name, $gen$types$slug, $gen$types$tag_name, $gen$types$title, $service$article_blob_save, $service$article_create, $service$article_list, $service$article_publish, $service$article_read, $service$article_retract, $service$page_resolve, $service$widget_list);
+export const modules = [$entity$article, $entity$category, $entity$staff, $entity$tag, $entry, $gen$allow$article, $gen$draft$article, $gen$draft$category, $gen$draft$staff, $gen$draft$tag, $gen$face, $gen$phase, $gen$query, $gen$query$field, $gen$query$from, $gen$root$article_blob_save, $gen$root$article_create, $gen$root$article_list, $gen$root$article_publish, $gen$root$article_read, $gen$root$article_retract, $gen$root$page_resolve, $gen$root$widget_list, $gen$types$body, $gen$types$category_name, $gen$types$slug, $gen$types$tag_name, $gen$types$title, $service$article_blob_save, $service$article_create, $service$article_list, $service$article_publish, $service$article_read, $service$article_retract, $service$page_resolve, $service$widget_list];

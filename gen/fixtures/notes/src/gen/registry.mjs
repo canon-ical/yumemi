@@ -1,6 +1,7 @@
 //// GENERATED from service declarations / entry.gleam / server.gleam [sha256:54f6b8da8abb] — 手で編集しない
 import { validateWho } from '../../yumemi/yumemi/server/contracts.mjs';
-import './names.mjs';
+import { named as $named } from '../../yumemi/yumemi/server/codec.mjs';
+import { modules as $modules } from './names.mjs';
 
 import * as note_create from '../service/note_create.mjs';
 import * as root_note_create from './root/note_create.mjs';
@@ -12,6 +13,8 @@ import * as note_list from '../service/note_list.mjs';
 import * as root_note_list from './root/note_list.mjs';
 import * as note_read from '../service/note_read.mjs';
 import * as root_note_read from './root/note_read.mjs';
+
+$named(...$modules);
 
 export const registry = [
   { name: 'note_create', module: note_create, root: root_note_create, method: 'POST', path: '/api/notes', fields: ['title', 'body'], folded: null, entry: 'api' },

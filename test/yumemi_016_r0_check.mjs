@@ -128,6 +128,41 @@ try {
 }
 check("bundle: nothing logged as unavailable", !logged.some((line) => line.includes("request.unavailable")), logged);
 
+// ── `"sideEffects": false` を写した束(0.16.0 B3、R0 のゲート 2 の P1-1)───────────────────────────────────────────
+// app の package.json が side effect 無しと言うと、束ね手は「名を使わない import」を落とす。registry が `names.mjs` の
+// export の `modules` を使う形なら、型の名の表は落とされない。写し方:app の build の module を全部 `sideEffects: false` で解く。
+const pure = path.join(work, "bundle-pure.mjs");
+const warnings = [];
+const sideEffectsFalse = {
+  name: "side-effects-false",
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, async (args) => {
+      if (args.pluginData === "pure" || args.kind === "entry-point") return null;
+      const resolved = await build.resolve(args.path, { resolveDir: args.resolveDir, kind: args.kind, importer: args.importer, pluginData: "pure" });
+      if (resolved.errors.length || resolved.external) return resolved;
+      return { ...resolved, sideEffects: false };
+    });
+  },
+};
+const pureResult = await esbuild.build({ entryPoints: [entry], bundle: true, minify: true, keepNames: false, format: "esm", platform: "node", external: ["cloudflare:workers"], outfile: pure, logLevel: "silent", plugins: [sideEffectsFalse] });
+warnings.push(...pureResult.warnings.map((warning) => warning.text));
+check("bundle(sideEffects false): esbuild keeps the names import (no 'Ignoring this import' warning)", !warnings.some((text) => text.includes("Ignoring this import")), warnings);
+{
+  const logs = [];
+  console.error = (...args) => logs.push(args.join(" "));
+  try {
+    const { dispatch: pureDispatch } = await import(pathToFileURL(pure).href);
+    const response = await pureDispatch({ request: new Request(`https://api.test/api/notes/${id}`), env: { API_HOST: "api.test" }, db, invocation: 1, execution: { waitUntil() {} } });
+    const body = await response.text();
+    check("bundle(sideEffects false): the bundle loads and the read Service answers 200 (the name table survives)", response.status === 200 && JSON.parse(body).title === "minified", { status: response.status, body });
+  } catch (cause) {
+    check("bundle(sideEffects false): the bundle loads and the read Service answers 200 (the name table survives)", false, String(cause).slice(0, 300));
+  } finally {
+    console.error = error;
+  }
+  check("bundle(sideEffects false): nothing logged as unavailable", !logs.some((line) => line.includes("request.unavailable")), logs);
+}
+
 // ── typeName ──────────────────────────────────────────────────────────────────
 try {
   const { typeName, named } = await import(pathToFileURL(path.join(gleamBuild, "server/codec.mjs")).href);

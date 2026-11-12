@@ -38,3 +38,9 @@ pub fn type_names_come_from_the_table_test() {
     7,
   )
 }
+
+/// B3(R0 のゲート 2 の P1-1):`"sideEffects": false` を写した束でも、registry が `names.mjs` の `modules` を使うので
+/// 型の名の表が落とされない(名を使わない `import './names.mjs'` は落とされ、読み込みの時に `unnamed_type` で落ちた)
+pub fn names_survive_a_side_effects_false_bundle_test() {
+  all_ok(lines_with("bundle(sideEffects false): "), 3)
+}
