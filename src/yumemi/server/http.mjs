@@ -761,8 +761,8 @@ export function http(spec) {
   console.error('yumemi pageview: event dropped',s.entry?.name??null,error);
  }
  const textField=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max?value:null;
- // path は URL の pathname だけ(0.16.0 B15b)── `?`・`#` を持つ event は数えない(送り手の `pageview.mjs` は pathname を送るので
- // 持たない。Service の `Path` の値型は `?`・`#` を通すので、受け口で落とす)
+ // path は URL の pathname だけ(0.16.0 B15b)── `path` に `?`・`#` を持つ event は数えず、`referrer_path` に持てばその欄だけ落とす
+ // (送り手の `pageview.mjs` は pathname を送るので持たない。Service の `Path` の値型は `?`・`#` を通すので、受け口で落とす)
  const pathField=value=>{const v=textField(value,2048);return v&&v.startsWith('/')&&!v.startsWith('//')&&!/[\\?#\u0000-\u001f]/.test(v)?v:null;};
  // 宣言した欄だけを取り出す。id は常に。形の外れた欄は落とし、必須の欄(id・kind・path)が外れたら null
  function pageviewEvent(config,raw) {

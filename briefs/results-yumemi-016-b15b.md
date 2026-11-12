@@ -108,11 +108,11 @@
 
 > **`Idempotent` (0.16.0).** `server.Idempotent(service: "key_issue", enabled: False)` in `pub const intake` turns the idempotency record off for that Service: a request with `Idempotency-Key` (or the MCP argument `_idempotency_key`) runs as if it had no key — nothing is looked up and nothing is stored, so a response that must be shown once (a secret, a claim code) is never replayed. `enabled: True` is the default. A name that is not a Service, a read Service, or both `True` and `False` for one Service is exit 4.
 
-> **`Origins` (0.16.0).** `server.Origins(entry: "admin", env: "ADMIN_ORIGINS")` makes the Origin check of that entry's writes (and of its live socket) accept only the origins listed in the variable — separated by commas or spaces; an item without a scheme is read as a host (`admin.example.com` → `https://admin.example.com`), so a `<NAME>_HOST` variable can be named directly. Without the declaration an entry accepts every host of the App, as before. An empty or missing variable refuses every write. An unknown entry, two declarations for one entry, or an API key entry is exit 4.
+> **`Origins` (0.16.0).** `server.Origins(entry: "admin", env: "ADMIN_ORIGINS")` makes the Origin check of that entry's writes (and of its live socket) accept only the origins listed in the variable — separated by commas or spaces; an item without a scheme is read as a host (`admin.example.com` → `https://admin.example.com`), so a `<NAME>_HOST` variable can be named directly. Without the declaration an entry accepts every host of the App, as before. An empty or missing variable refuses every write and every live socket of that entry. An unknown entry, two declarations for one entry, or an API key entry is exit 4.
 
 数える口の節:
 
-> The receiver drops an event whose `path` or `referrer_path` contains `?` or `#` (0.16.0) — the sender always sends a pathname.
+> The receiver drops an event whose `path` contains `?` or `#`, and drops such a `referrer_path` from the event (0.16.0) — the sender always sends a pathname.
 
 `browser` の節(柏木 wave1 の P2、`README.md:624` の「a Secret Store binding」の直しと合わせて):
 
