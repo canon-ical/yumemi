@@ -87,9 +87,10 @@ pub fn manual_reads(
 
 /// 手書きの SQL の読みの口(WGy r3)。型は宣言の綴りのまま、行の写しは runtime が hook へ渡す。
 /// `merge`(`Read` の在る Service、B1a)は import の行を module ごとに 1 行へ束ねる ── 写しの表の型の import と
-/// 宣言の `imports`・生成の import が同じ module を 2 度入れない。`Read` の無い Service も、同じ module が 2 度出る
-/// ときは束ねる(B1b、B1a のゲート 2 の P1-2 ── 全部の読みを `ManualRead` に戻すと Duplicate import で build が落ちた。
-/// 2 度出る import は今も build が落ちるので、build の通る app の生成物は変わらない)。
+/// 宣言の `imports`・生成の import が同じ module を 2 度入れない。`Read` の無い Service も、同じ module を同じ名で 2 度
+/// 入れるときは束ねる(B1b、B1a のゲート 2 の P1-2 ── 全部の読みを `ManualRead` に戻すと Duplicate import で build が
+/// 落ちた。同じ名の 2 行は今も build が落ちるので、build の通る app の生成物は変わらない。別名の違う 2 行は Gleam が
+/// 警告で通すので束ねない)。
 fn with_manual(
   file: File,
   service: model.Service,
@@ -199,12 +200,13 @@ fn with_manual(
   )
 }
 
-/// 同じ module の import が 2 行以上あるか
+/// 同じ module を同じ名で入れる import が 2 行以上あるか
 fn twice(lines: List(String)) -> Bool {
   merged(lines) |> list.length < list.length(lines)
 }
 
-/// `import <module>[.{…}][ as <名>]` の行を module ごとに 1 行へ(`typed_read.merge_imports`、第 68 条の文言と同じ束ね)
+/// `import <module>[.{…}][ as <名>]` の行を module と入る名の組ごとに 1 行へ(`typed_read.merge_imports`、第 68 条の
+/// 文言と同じ束ね)
 fn merged(lines: List(String)) -> List(String) {
   lines
   |> list.map(fn(line) { string.drop_start(line, string.length("import ")) })

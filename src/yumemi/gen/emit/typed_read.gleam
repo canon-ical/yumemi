@@ -890,8 +890,8 @@ fn after_word(
   }
 }
 
-/// SELECT の列の並びの終わり(深さ 0 の FROM ほかの語か `;`)まで。`last` は直前の深さ 0 の語 ── `IS [NOT] DISTINCT FROM`
-/// の FROM では終わらない(B1a のゲート 2 の P1-3)
+/// SELECT の列の並びの終わり(深さ 0 の FROM ほかの語か `;`)まで。`last` は直前の深さ 0 の語か記号 ── `IS [NOT] DISTINCT
+/// FROM` の FROM では終わらない(B1a のゲート 2 の P1-3)。`SELECT DISTINCT * FROM` は `*` が挟まるので終わる
 fn until_end(
   items: List(#(String, Int)),
   kept: List(#(String, Int)),
@@ -914,7 +914,15 @@ fn until_end(
             True -> list.reverse(kept)
             False -> until_end(rest, [item, ..kept], found)
           }
-        Error(_) -> until_end(rest, [item, ..kept], last)
+        Error(_) -> {
+          let last = case
+            item.1 == 0 && !is_space(item.0) && !word_char(item.0)
+          {
+            True -> item.0
+            False -> last
+          }
+          until_end(rest, [item, ..kept], last)
+        }
       }
   }
 }
@@ -983,14 +991,14 @@ fn column_of(text: String, quoted: List(String)) -> Column {
             None -> Unnamed(text)
           }
         [_, _, ..], [before, name] ->
-          case string.lowercase(before) == "as", count >= 3 {
-            True, True ->
+          // `'字' AS 名` は `lex` が字を外すので `AS 名` の 2 塊になる
+          case string.lowercase(before) == "as" {
+            True ->
               case identifier(name) {
                 True -> Named(unquote(name, quoted))
                 False -> Unnamed(text)
               }
-            True, False -> Unnamed(text)
-            False, _ ->
+            False ->
               case
                 identifier(name)
                 && !list.contains(not_labels, string.lowercase(name))
@@ -1650,8 +1658,9 @@ fn back(app: App, read: model.Read) -> String {
   <> "\", …) を足し ★ に書く)"
 }
 
-/// import の行の中身(`<module>[.{…}][ as <名>]`)を module ごとに 1 行へ(最初に出た順、名は和、別名は最初のもの)。
-/// `{…}` の中の `as`(`type Note as N`)は名の側に残す。`emit/reads` の口の import の束ねも引く
+/// import の行の中身(`<module>[.{…}][ as <名>]`)を、module と入る名(別名か道の末尾)の組ごとに 1 行へ(最初に出た順、
+/// 名は和)。同じ module を同じ名で 2 度入れると Gleam の build が落ちるが、別名の違う 2 行は警告で通るので束ねない
+/// (束ねると片方の名が消える)。`{…}` の中の `as`(`type Note as N`)は名の側に残す。`emit/reads` の口の import の束ねも引く
 pub fn merge_imports(lines: List(String)) -> List(String) {
   let parsed =
     list.map(lines, fn(line) {
@@ -1673,11 +1682,19 @@ pub fn merge_imports(lines: List(String)) -> List(String) {
         alias,
       )
     })
+  let bound = fn(item: #(String, List(String), List(String))) {
+    case item.2, list.last(string.split(item.0, "/")) {
+      [alias, ..], _ -> #(item.0, alias)
+      [], Ok(last) -> #(item.0, last)
+      [], Error(_) -> #(item.0, item.0)
+    }
+  }
   parsed
-  |> list.map(fn(item) { item.0 })
+  |> list.map(bound)
   |> list.unique
-  |> list.map(fn(module) {
-    let same = list.filter(parsed, fn(item) { item.0 == module })
+  |> list.map(fn(key) {
+    let module = key.0
+    let same = list.filter(parsed, fn(item) { bound(item) == key })
     let names = list.flat_map(same, fn(item) { item.1 }) |> list.unique
     let alias = list.flat_map(same, fn(item) { item.2 })
     module

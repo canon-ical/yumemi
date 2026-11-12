@@ -8,7 +8,7 @@ import gleam/string
 import gleeunit/should
 import simplifile
 import yumemi/gen as yumemi_gen
-import yumemi/gen/emit/typed_read.{Named, Unnamed}
+import yumemi/gen/emit/typed_read.{Named, Star, Unnamed}
 import yumemi/gen/stop.{type Note}
 
 @external(javascript, "./yumemi_016_b1b_test_ffi.mjs", "b1b_check")
@@ -353,5 +353,26 @@ pub fn quoted_names_test() {
     Named("it's"),
     Named("p--q"),
     Named("we\"ird"),
+  ])
+}
+
+/// 基点(B1a)で通っていた形:`SELECT DISTINCT *` は `*`(FROM で切る)、字に AS を付けた列はその名(柏木のゲート 2 の P2)
+pub fn distinct_star_and_literal_alias_test() {
+  names("SELECT DISTINCT * FROM t WHERE a IS DISTINCT FROM b")
+  |> should.equal([Star])
+  names("SELECT 'note' AS kind, $$x$$ AS raw, n.id FROM t")
+  |> should.equal([Named("kind"), Named("raw"), Named("id")])
+}
+
+/// import の束ねは module と入る名の組ごと ── 同じ名の 2 行(build が落ちる)は 1 行へ、別名の違う行(警告で通る)は
+/// 束ねずに残す(柏木のゲート 2 の P2)
+pub fn merge_imports_keeps_other_aliases_test() {
+  typed_read.merge_imports([
+    "entity/note", "entity/note.{type Note}", "entity/note as n",
+    "gleam/option.{type Option}", "gleam/option.{None, Some}",
+  ])
+  |> should.equal([
+    "entity/note.{type Note}", "entity/note as n",
+    "gleam/option.{type Option, None, Some}",
   ])
 }
