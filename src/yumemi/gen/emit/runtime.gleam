@@ -3,7 +3,8 @@
 ////
 //// - root:root の Entity(`emit/root`)と ★ の root の SQL の `-- root:` の契約(穴の並び)
 //// - actor:Service の主体(allow の who)から
-//// - verb:生成の verb の穴の並び(`emit/verb.runtime_table`)。手書きの verb は ★ hook `stage_manual`
+//// - verb:生成の verb の穴の並び(`emit/verb.runtime_table`)と `server.verbs` の口(`emit/manual_verb.runtime_table`、
+////   名は `<service>/<name>`)。手書きの verb は ★ hook `stage_manual`
 //// - 読み:生成の読みの穴(Args の型・`-- allow:` の契約・keyset)と戻りの形。手書きの SQL の読みは宣言の hook
 //// - connector:`server.connectors` の `Call` / `Send` の口は ★ hook `call_<op>`
 //// - outbox:queue の kind の payload、受け手へ送る consumer(`Send` の口を持つ)は commit を解釈の境にする
@@ -14,6 +15,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import yumemi/gen/emit/accepted
+import yumemi/gen/emit/manual_verb
 import yumemi/gen/emit/root
 import yumemi/gen/emit/types.{type File}
 import yumemi/gen/emit/typing
@@ -149,6 +151,7 @@ pub fn text(
       "};\n",
       "const verbs={\n",
       verb.runtime_table(app)
+        |> list.append(manual_verb.runtime_table(app))
         |> list.map(fn(row) { " " <> row.0 <> ":" <> row.1 <> ",\n" })
         |> string.concat,
       "};\n",

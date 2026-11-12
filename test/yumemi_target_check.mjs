@@ -120,7 +120,7 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
   const plainBinding = await caught(() => rt.apiKeyHmac({ SECRET_HMAC: { put() {} } }, "plain"));
   check("runtime: SECRET_HMAC absent still throws 'HMAC key is missing' (fail closed); a binding without .get() is unreadable (503 target)",
     missing?.message === "HMAC key is missing" && plainBinding?.code === "secret_unreadable", [String(missing), String(plainBinding)]);
-  const digests = await Promise.all([rt.apiKeyHmac({ SECRET_HMAC: { get: async () => "hmac-secret" } }, "plain"), rt.apiKeyHmac({ SECRET_HMAC: "hmac-secret" }, "plain"), rt.apiKeyHmac(workersTarget({ SECRET_HMAC: "hmac-secret" }), "plain")]);
+  const digests = await Promise.all([rt.apiKeyHmac({ SECRET_HMAC: { get: async () => "hmac-secret-for-the-target-check-32+" } }, "plain"), rt.apiKeyHmac({ SECRET_HMAC: "hmac-secret-for-the-target-check-32+" }, "plain"), rt.apiKeyHmac(workersTarget({ SECRET_HMAC: "hmac-secret-for-the-target-check-32+" }), "plain")]);
   check("runtime: SECRET_HMAC from .get(), from a string, and through a Target give the same digest", /^[0-9a-f]{64}$/.test(digests[0]) && digests.every((d) => d === digests[0]), digests);
 
   const runs = [];

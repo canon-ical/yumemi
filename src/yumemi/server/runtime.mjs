@@ -10,7 +10,8 @@
 // - `roots`: service -> { sql, params, values }。params は root の SQL の穴(`-- root:` の契約)、values は
 //   Root の欄の並び(`entity:<module>` / `phase:<module>` / `version` / `carried:<name>`、末尾の at と seed は機関が足す)
 // - `actors`: service -> { kind: 'direct' | 'sum' | 'party' | 'system' | 'any', ... }
-// - `verbs`: 生成の verb -> async (input, x) => { key, params, created?, before? }
+// - `verbs`: 生成の verb -> async (input, x) => { key, params, created?, before? }。`server.verbs` の口(B2a)も
+//   `<service>/<name>` の名で同じ表に入り、同じ `stageVerb` が積む(`at` は要求の at、`id` は `x.nextId` の通し番号)
 // - `manualVerbs`: 手書きの verb の名の集合と ★ hook(`stage(name, input, x)`)
 // - `reads`: `<service>/<name>` -> { key, params(input, x), decode(rows, x) } または { hook }
 // - `connectors`: 口の名 -> async (input, x)(★ の実装)。`state.connectors[name]` が在ればそちらが勝つ
@@ -46,6 +47,9 @@ import * as step from '../step.mjs';
 import { value as secretValue } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
 import { targetOf } from './target/env.mjs';
+
+// `SECRET_HMAC` が短いときの警告を出したか(isolate に 1 つ。`runtime(spec)` を何度呼んでも 1 度)
+const shortHmac={warned:false};
 
 export function runtime(spec) {
  const { SQL, c } = spec;
@@ -86,10 +90,16 @@ export function runtime(spec) {
   const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
  }
- // `env` は env か Target(`AppSystem` と ★ は env を渡す)
+ // `env` は env か Target(`AppSystem` と ★ は env を渡す)。鍵が 32 字より短くても断らない ── 断ると鍵を
+ // 替えるしかなく、保存した HMAC の像(API key・MCP の grant・claim code)が全部引けなくなる。isolate ごとに 1 度だけ
+ // 名と長さの警告を 1 行出す(値は出さない、B15b のゲート 2 の P1-2。印は module の `shortHmac`)
  async function labeledHmac(env,label,plain) {
   const raw=await targetOf(env).secret('SECRET_HMAC');
   if(raw===null) throw new Error('HMAC key is missing');
+  if(String(raw).length<32&&!shortHmac.warned) {
+   shortHmac.warned=true;
+   try { console.warn(JSON.stringify({component:'secret_short',name:'SECRET_HMAC',length:String(raw).length,minimum:32})); } catch {}
+  }
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(raw),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(String(label)+String(plain))));
   return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -226,7 +236,9 @@ export function runtime(spec) {
   // status は Error の `status`(aws の口は `sqs SendMessage failed (403): …` で持つ)から取る。持たない口の
   // `<名> fetch failed (NNN)` の message だけ、今までどおり字から拾う
   const reason=/^([\w.]+) fetch failed \((\d{3})\)$/.exec(String(cause?.message??''));
-  const status=Number.isInteger(cause?.status)&&cause.status>=100&&cause.status<=599?cause.status:reason?Number(reason[2]):null;
+  // 取るのは失敗の status(400〜599)だけ。aws の口の `read_failed` は 2xx の応答の status を持つ(C4a)
+  const failed=value=>Number.isInteger(value)&&value>=400&&value<=599;
+  const status=failed(cause?.status)?cause.status:reason&&failed(Number(reason[2]))?Number(reason[2]):null;
   if(status!==null) { diagnostic.reason='http_status'; diagnostic.status=status; }
   return diagnostic;
  }
