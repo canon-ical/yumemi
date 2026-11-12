@@ -2,7 +2,7 @@
 import { handlers, appSystem, durableObject } from '../../yumemi/yumemi/server/worker.mjs';
 import { health } from '../../yumemi/yumemi/server/health.mjs';
 import { build } from './build.mjs';
-import { purgeIdempotency, takeLease, sweepLeases } from '../../yumemi/yumemi/server/cron.mjs';
+import { purgeIdempotency, takeLease, sweepLeases, sweepCounters } from '../../yumemi/yumemi/server/cron.mjs';
 import { scheduledAt } from '../../yumemi/yumemi/server/seed.mjs';
 import { database } from '../../yumemi/yumemi/server/driver.mjs';
 import { dispatch } from './entry/http.mjs';
@@ -21,6 +21,7 @@ export default {
   if(!await takeLease({db,run,cron:controller.cron,at})) return;
   execution.waitUntil(purgeIdempotency({db,env,run,at}));
   execution.waitUntil(sweepLeases({db,run,at}));
+  execution.waitUntil(sweepCounters({db,run,at}));
   execution.waitUntil(sweep(db,env));
  }
 };

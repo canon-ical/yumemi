@@ -197,7 +197,6 @@ pub fn declaration_stops_every_word_test() {
   |> should.equal([
     line("targets の FaceEntry", "C8"),
     line("wakes(Wake)", "B5"),
-    line("quotas(Quota)", "B6"),
     line("before(Before)", "B7"),
     line("blobs(Blobs)", "B11a"),
     line("seals(Seal)", "B12a"),
@@ -207,8 +206,8 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が消え、14 → 8
-  list.length(notes) |> should.equal(8)
+  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が消え、14 → 7
+  list.length(notes) |> should.equal(7)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -236,7 +235,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const quotas: List(server.Quota) = [server.Quota(name: \"q\", services: [], party: 1, browser: 0, zone: \"UTC\")]",
-      [line("quotas(Quota)", "B6")],
+      // 便 B6 で回数の天井が入り、止まらない(services の空は第 71 条、生成器の notes)
+      [],
     ),
     #(
       "pub const before: List(server.Before) = [server.Before(hook: \"early\")]",

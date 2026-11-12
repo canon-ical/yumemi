@@ -145,6 +145,8 @@ pub fn text(
       })
         |> string.concat,
       hook_imports,
+      // `Read` の returns がアプリの record(B1b)なら、その module(構成子の class)
+      typed_read.runtime_imports(app, units),
     ])
   let body =
     string.concat([
@@ -169,7 +171,7 @@ pub fn text(
       },
       "};\n",
       "const reads={\n",
-      reads_text(app, queries),
+      reads_text(app, units, queries),
       "};\n",
       "const readAliases={\n",
       read_aliases(app, units),
@@ -495,7 +497,11 @@ fn bool(value: Bool) -> String {
 
 // ── 読み ────────────────────────────────────────────────────────────────────
 
-fn reads_text(app: App, queries: List(#(String, String))) -> String {
+fn reads_text(
+  app: App,
+  units: List(Unit),
+  queries: List(#(String, String)),
+) -> String {
   let generated =
     app.services
     |> list.flat_map(fn(service) {
@@ -515,7 +521,9 @@ fn reads_text(app: App, queries: List(#(String, String))) -> String {
       <> camel(read.hook)
       <> "},\n"
     })
-  string.concat(list.flatten([generated, manual, typed_read.runtime_rows(app)]))
+  string.concat(
+    list.flatten([generated, manual, typed_read.runtime_rows(app, units)]),
+  )
 }
 
 fn read_row(

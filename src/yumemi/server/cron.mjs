@@ -109,3 +109,15 @@ export async function sweepLeases({db,run,at=new Date().toISOString()}) {
  const before=new Date(Date.parse(at)-leaseRetentionDays*24*3600*1000).toISOString();
  await run(db,'framework/cron_lease_sweep',[before]);
 }
+
+/**
+ * 古い数えの窓を消す(0.16.0、yumemi-016-b6)。窓の始まりが `at` の 2 日より前の行(`framework/counter_sweep`)。いちばん長い
+ * 窓は回数の天井の暦日で、始まりから終わりまでは夏時刻の日でも 25 時間 ── 2 日より前に始まった窓はどの時刻帯でも閉じている
+ * (今の窓を消すと数えが 0 に戻り、天井の 2 倍まで通る)。1 分の窓(Lambda の流量)も同じ表なので同じ起床で消える。
+ * 生成の scheduled が冪等キーの掃除(`purgeIdempotency`)と同じ起床で呼ぶ(`server.quotas` か `Lambda` を宣言した app)。
+ */
+export const counterRetentionDays=2;
+export async function sweepCounters({db,run,at=new Date().toISOString()}) {
+ const before=new Date(Date.parse(at)-counterRetentionDays*24*3600*1000).toISOString();
+ await run(db,'framework/counter_sweep',[before]);
+}

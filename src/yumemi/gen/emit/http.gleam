@@ -15,6 +15,7 @@
 //// - emptyIsNone / idempotencyOff / origins:`intake` の宣言(0.16.0 B15)。宣言の無い app には書かない
 //// - failures:`failures` の宣言(0.16.0 B13)。符号 -> status、Service -> 符号 -> status、制約名 -> 符号。宣言の無い app には書かない
 //// - challenge:`challenge` の宣言(0.16.0 B8)。欄の名・秘密の名・業者を選ぶ env の名。宣言の無い app には書かない
+//// - quotas:`quotas` の宣言(0.16.0 B6)。名・対象の Service・party と browser の上限・時刻帯。宣言の無い app には書かない
 //// - hooks:業務の行(`args_before` / `api_encode` / `failure_status` / `failure` / `respond` / `route_skip` /
 ////   `origin` / `early` / `judge` / `raw_body` / `attached_args` / `external_id` / `db_error` / `write_gate`)
 
@@ -454,6 +455,10 @@ pub fn text(
           <> quoted(challenge.provider)
           <> "};\n"
       },
+      case app.server.quotas {
+        [] -> ""
+        rows -> "const quotas=" <> quotas_js(rows) <> ";\n"
+      },
       "const keyPattern=",
       case list.contains(hook_names, "api_key_pattern") {
         True -> "h_apiKeyPattern"
@@ -490,9 +495,37 @@ pub fn text(
         None -> ""
         Some(_) -> ",challenge"
       },
+      // 回数の天井(0.16.0 B6)。宣言が無い app の生成物は変えない
+      case app.server.quotas {
+        [] -> ""
+        _ -> ",quotas"
+      },
       "});\n",
     ])
   #(header <> imports <> body, notes)
+}
+
+/// `quotas` の表(0.16.0 B6)。並びは宣言の順(`http.mjs` の `quota` が順に数え、超えた天井で止める)。名・Service・上限・
+/// 時刻帯の形は第 71 条が見てある
+fn quotas_js(rows: List(model.Quota)) -> String {
+  "["
+  <> string.join(
+    list.map(rows, fn(row) {
+      "{name:"
+      <> quoted(row.name)
+      <> ",services:["
+      <> string.join(list.map(row.services, quoted), ",")
+      <> "],party:"
+      <> int.to_string(row.party)
+      <> ",browser:"
+      <> int.to_string(row.browser)
+      <> ",zone:"
+      <> quoted(row.zone)
+      <> "}"
+    }),
+    ",",
+  )
+  <> "]"
 }
 
 /// `failures` の表(0.16.0 B13)。`status` は符号 -> status、`services` は Service -> 符号 -> status(`ServiceStatus`、
