@@ -599,7 +599,12 @@ pub fn spec_js(app: App, units: List(Unit)) -> String {
           <> quoted(access.service)
           <> ",fields:["
           <> string.join(list.map(access.fields, quoted), ",")
-          <> "]}"
+          <> "]"
+          <> case app.server.edge {
+            Some(_) -> ",id:" <> quoted(id_kind(app, units, access.service))
+            None -> ""
+          }
+          <> "}"
         }),
         ",",
       )
@@ -741,9 +746,7 @@ fn edge_notes(app: App) -> List(Note) {
             case env_name(item.1) {
               True -> Error(Nil)
               False ->
-                Ok(
-                  item.0 <> " \"" <> item.1 <> "\" が [A-Z][A-Z0-9_]* でない",
-                )
+                Ok(item.0 <> " \"" <> item.1 <> "\" が [A-Z][A-Z0-9_]* でない")
             }
           }),
           case edge.cache {
@@ -1003,6 +1006,56 @@ fn record_labels(
         }
         _ -> None
       }
+  }
+}
+
+/// 媒体の path の `<id>`(読みの Service の Args の 1 つ目の欄)の列の SQL の型(B11c r2 ── ゲート 2 の P0-1)。`edge` を
+/// 宣言した app の `access` に `id` として載せ、runtime は縁の key・tag・purge の id をこの型の正規の綴りに揃える
+/// (`seal.mjs` の `canonicalKey`)。uuid の値型・`Int`・`Range`・uuid の key を指す `Key` の外は `text`(字のまま)
+fn id_kind(app: App, units: List(Unit), service: String) -> String {
+  case record_labels(units, service, "Args") {
+    Some([#(_, shape), ..]) -> shape_kind(app, shape)
+    _ -> "text"
+  }
+}
+
+fn shape_kind(app: App, shape: model.TypeShape) -> String {
+  case shape {
+    model.NamedShape(module: None, name: "Int", ..) -> "integer"
+    model.NamedShape(
+      module: Some("yumemi/er"),
+      name: "Key",
+      parameters: [model.NamedShape(name: entity, ..)],
+    ) ->
+      case model.entity_by_name(app.entities, entity) {
+        Some(found) ->
+          case
+            found.key_columns,
+            list.find(found.fields, fn(field) {
+              field.column == found.key_column
+            })
+          {
+            [_], Ok(field) -> verb.sql_type_field(app, field)
+            _, _ -> "text"
+          }
+        None -> "text"
+      }
+    model.NamedShape(module: Some(path), ..) ->
+      case
+        string.starts_with(path, "gen/types/"),
+        list.find(app.value_types, fn(value) {
+          value.name == string.drop_start(path, 10)
+        })
+      {
+        True, Ok(value_type) ->
+          case value_type.spec {
+            "Uuid" -> "uuid"
+            "Range" -> "integer"
+            _ -> "text"
+          }
+        _, _ -> "text"
+      }
+    _ -> "text"
   }
 }
 

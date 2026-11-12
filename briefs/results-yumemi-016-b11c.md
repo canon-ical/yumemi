@@ -114,3 +114,48 @@ BRIEF の 2 は「Lambda は CloudFront のキャッシュと `CreateInvalidatio
 ## DDL
 
 無し。
+
+---
+
+## r2 ── P0-1 縁の key・tag・purge を正規の綴りに揃える(真壁、claude-opus-5-5、--p0、2026-11-13)
+
+BRIEF r2(`19c0b89`)。柏木のゲート 2 の P0-1 だけを直した。P1 は直していない。
+
+### 直したこと
+
+| # | 項 | どこで |
+|---|---|---|
+| 1 | 縁の key(Workers の `edgeUrl`)・`cache-tag`・purge の tag と path の id を、`<id>` の列の型の正規の綴りで作る。★ の `x.blobs.purge` に渡された id も同じ関数で揃える | `edge.mjs` の `edgeId(access, kind, id)`(B12a の `seal.mjs` の `canonicalKey` をそのまま使う ── 移さず import)。`http.mjs` の検査 2 が `s.media.id` を正規の綴りにする(`edgeUrl`・`edgePut`・`recheck` はそれを使う)。`purgeRows` は `access` を受けて行の id を揃える(`blobs.mjs` が `config.access` を渡す) |
+| 2 | Lambda:path の kind と id の区間が `encodeURIComponent(正規の綴り)` と同じ字のときだけ `s-maxage`。他は private で縁に置かない(読み直しもしない) | `http.mjs` の `s.media.canonical` と `mediaRead` の `cache`(`front` の縁だけに掛ける。Workers は key を正規の綴りに作り直すので、綴りが違っても置く) |
+| 3 | 生成:`edge` を宣言した app の `blobs.access` の各行に `id:'<SQL の型>'`(読みの Service の Args の 1 つ目の欄の型 ── Uuid の値型は `uuid`、`Int`・`Range` は `integer`、`Key(E)` は E の key の列の型、他は `text`) | `emit/blobs.gleam` の `id_kind`・`shape_kind`。`edge` の無い app は出さない(B11a・B11b の生成物と commit した fixture は変わらない ── `undeclared_app_has_no_edge_test` が fixture との一致で縛る) |
+
+- 列の型を path の Args の欄の型から取ったのは、`<id>` が入るのがその欄で、その欄の型が SQL の比較の cast(`::uuid`)を決めるため。`text` の列は字のまま(大文字と小文字は別の行)
+- `edgeId` は `access` に `id` の無い kind を字のままにする(`canonicalKey` の `default`)
+
+### 走らせた test(この便の module と触った所だけ)
+
+| module | 結果 | 出力 |
+|---|---|---|
+| `yumemi_016_b11c_test` | 12 passed, 0 failures(r1 の 10 に `access_carries_id_kind_test`・`canonical_test` を足した) | `build/r2-yumemi_016_b11c_test.txt` |
+| `yumemi_016_b11a_test`(`http.mjs`・`blobs.mjs` を触った) | 14 passed, 0 failures | `build/r2-yumemi_016_b11a_test.txt` |
+| `yumemi_016_b11b_test`(`blobs.mjs`) | 10 passed, 0 failures | `build/r2-yumemi_016_b11b_test.txt` |
+| `yumemi_016_b12a_test`(`seal.mjs` を import した) | 15 passed, 0 failures | `build/r2-yumemi_016_b12a_test.txt` |
+
+check `canonical`(`test/yumemi_016_b11c_check.mjs`)の 9 件。偽の Cloudflare は渡した偽の Cache API から `cache-tag` の合う物を消す(Cloudflare の purge by tag の決まり、柏木の再現と同じ組み方):
+
+- Workers:大文字の uuid で読んだ物が小文字の id の key と tag で置かれる/小文字・`%6Eote`・`%30f8f…` の綴りが同じ 1 つの物に hit する/★ の小文字の purge で消える/非表示の後は 3 つの綴りとも 404 で縁から返らない/★ が大文字で渡しても小文字の tag/`id` の無い kind は字のまま
+- Lambda:大文字の id・百分率の id・百分率の kind は `private, max-age=60` で `x-yumemi-edge` 無し/小文字の正規の path だけ `s-maxage=86400` で読み直しも 1 回だけ/★ が大文字で purge しても invalidation は小文字の path
+- 直す前の `http.mjs`・`edge.mjs`・`blobs.mjs`(`9ffe01c`)に戻して同じ check を回すと 9 件中 8 件が NG(「非表示の後」は大文字の URL が `[200, 縁から]` ── P0 の再現)。戻して直した版で全部 ok
+
+`gleam format` を `emit/blobs.gleam` と `test/yumemi_016_b11c_test.gleam` に当てた(r1 の 2 か所の折り返しも変わった)。
+
+### 確かめていないこと(r2)
+
+- 生成器の `id_kind` で `Int`・`Range`・`Key(E)` の枝は test で回していない(`text` と `uuid` だけ)
+- Args の 1 つ目の欄が `String` で列が `uuid` の app(Service の Args と Entity の key の型が違う)は `text` になり、揃えない。生成器はその食い違いを止めていない
+- CloudFront が百分率の綴りを key で揃えるかは確かめていない(揃えても揃えなくても、正規でない綴りは private にしたので縁に載らない)
+- P1(柏木の補足)は直していない
+
+### DDL(r2)
+
+無し。

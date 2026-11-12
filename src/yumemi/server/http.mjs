@@ -84,7 +84,7 @@ import * as live from './live.mjs';
 import { targetOf } from './target/env.mjs';
 import { takeCount, giveCount, dayStart } from './counter.mjs';
 import { mediaPath, partPath, storeOf, guarded, portBlobs, claimBlobs, declareSweep, validKey, verifyPart } from './blobs.mjs';
-import { cacheOf, transformOf, edgeTag, edgePaths, edgeVersion } from './edge.mjs';
+import { cacheOf, transformOf, edgeTag, edgePaths, edgeVersion, edgeId } from './edge.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
@@ -438,7 +438,10 @@ export function http(spec) {
     if(!Object.hasOwn(edge.variants,name)) fail('not_found',404);
     variant={name,...edge.variants[name]};
    }
-   s.media={access,key:parts[2],kind:parts[0],id:parts[1],variant};
+   // id は列の型の正規の綴り(縁の key・tag・purge を ★ の purge と同じ字に、B11c r2 ── ゲート 2 の P0-1)。`canonical` は要求の
+   // path の kind と id の区間がその綴りの符号そのものか(前の CloudFront は届いた path のままで持つので、Lambda はそのときだけ置く)
+   const id=edgeId(blobs.access,parts[0],parts[1]);
+   s.media={access,key:parts[2],kind:parts[0],id,variant,canonical:match[1]===encodeURIComponent(parts[0])&&match[2]===encodeURIComponent(id)};
    s.record=record;
    s.pathArgs={[types[0][0]]:match[2]};
    // 縁のキャッシュ(B11c):関数の中の縁(Workers の Cache API)に在れば、session・DB・置き場を通さずに返す。縁に在るのは
@@ -787,9 +790,11 @@ export function http(spec) {
   const {object,exact}=s.media.variant?await variantOf(s,store,key,s.media.variant):{object:await store.get(key),exact:true};
   if(!object) return hidden();
   // 縁に置くのは、session も印も API key も Set-Cookie も無い要求が読めた媒体だけ(誰が読んでも同じ答え)。人の確かめを要る
-  // Service と、variant の代わりに原本を配った応答は置かない。置いた後の読み直しが要るので、応答の後の仕事の無い指し先も置かない
+  // Service と、variant の代わりに原本を配った応答は置かない。置いた後の読み直しが要るので、応答の後の仕事の無い指し先も置かない。
+  // 前の縁(CloudFront)は届いた path で持つので、kind と id が正規の綴りでない path は置かない(purge の path が届かない)
   const t=targetIn(s);
-  const cache=exact&&blobs.edge?.cache&&t.after&&publicViewer(s)?cacheOf(t,blobs.edge.cache.env):null;
+  const edged=exact&&blobs.edge?.cache&&t.after&&publicViewer(s)?cacheOf(t,blobs.edge.cache.env):null;
+  const cache=edged&&(!edged.front||s.media.canonical)?edged:null;
   const headers=mediaHeaders(s,object.contentType,object.size,object.etag);
   if(!exact) headers.set('x-yumemi-variant','original');
   if(cache) {
@@ -847,7 +852,8 @@ export function http(spec) {
  function publicViewer(s) {
   return !s.resolved&&!s.browser&&!isApiKeyEntry(s.entry)&&!s.setCookies.length&&!challengeOf(s.record);
  }
- // 縁の物の URL(入口の origin と path、variant の名と置き方の版)。kind・id・key の区間は符号にし直して揃える
+ // 縁の物の URL(入口の origin と path、variant の名と置き方の版)。kind・id・key の区間は符号にし直して揃える(id は列の型の
+ // 正規の綴り ── 大文字の uuid で読んでも小文字の行の tag と同じ物に置く)
  function edgeUrl(s) {
   const {kind,id,key,variant}=s.media;
   const path=[kind,id,...key.split('/')].map(encodeURIComponent).join('/');

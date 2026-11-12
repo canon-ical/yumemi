@@ -13,6 +13,10 @@
 //   (`<env>_DISTRIBUTION`)と `transform: null`。
 // `health`:`edge` を宣言した app の Lambda の health の本文に `dropped`。Workers と宣言の無い app の本文は変わらない。
 // `sweep`:掃除は原本と一緒に variant も消す。
+// `canonical`(r2、ゲート 2 の P0-1):uuid の列の行は大文字の id・百分率で符号化した kind や id でも同じ行が読める。Workers は縁の
+//   key と tag を正規の綴り(小文字)で作り、★ の小文字の id の purge(偽の Cloudflare が tag で縁から消す)で消え、非表示の後は
+//   どの綴りでも 404。★ が大文字で渡しても同じ tag。Lambda は正規の綴りの path にだけ s-maxage を付け、他は private(CloudFront は
+//   届いた path で持つ)。purge の path も小文字。
 const out = [];
 const check = (name, ok, detail) => out.push((ok ? "ok " : "NG ") + name + (ok ? "" : " " + JSON.stringify(detail)));
 
@@ -98,13 +102,14 @@ function fakeCaches() {
   };
 }
 
-/** 偽の Cloudflare の purge の API */
-function fakeCloudflare({ fail = false } = {}) {
+/** 偽の Cloudflare の purge の API。`caches` を渡すと、その縁から `cache-tag` の合う物を消す(Cloudflare の purge by tag の決まり) */
+function fakeCloudflare({ fail = false, caches = null } = {}) {
   const calls = [];
   return {
     calls,
     async fetch(url, init) {
       calls.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+      if (caches && !fail) for (const [key, value] of [...caches.store]) if (JSON.parse(init.body).tags.includes(value.headers.get("cache-tag"))) caches.store.delete(key);
       return new Response(JSON.stringify({ success: !fail }), { status: fail ? 500 : 200 });
     },
   };
@@ -151,10 +156,11 @@ const admin = { name: "admin", prefix: "/api/admin", credential: null };
 const variants = { thumb: { width: 320, height: null, fit: "scale-down" }, card: { width: 640, height: 480, fit: "cover" } };
 const edgeOf = (cache = { env: "MEDIA_CACHE", seconds: 86400 }, images = "IMAGES") => ({ images, cache, variants });
 const blobsOf = (edge) => ({ store: "MEDIA", recordParty: false, orphanHours: 24, ...(edge ? { edge } : {}),
-  access: [{ kind: "note", service: "note_media", fields: ["images"] }, { kind: "secret", service: "note_private", fields: ["images"] }, { kind: "human", service: "note_challenged", fields: ["images"] }] });
+  access: [{ kind: "note", service: "note_media", fields: ["images"], ...(edge ? { id: "uuid" } : {}) }, { kind: "secret", service: "note_private", fields: ["images"] }, { kind: "human", service: "note_challenged", fields: ["images"] }] });
 
-// 行の表(Service の返り)。`hidden` に入れた id の行は欄が空(非表示にした行)
-function build({ edge = edgeOf(), tgt }) {
+// 行の表(Service の返り)。`hidden` に入れた id の行は欄が空(非表示にした行)。id は小文字にして引く(uuid の列の `::uuid` の比較)。
+// `rows` は ★ の口 `hide` が purge に渡す行
+function build({ edge = edgeOf(), tgt, rows = [{ kind: "note", id: "n 1" }, { kind: "note", id: "n2" }] }) {
   const events = [];
   const hidden = new Set();
   // `flip` の id の行は、1 回目の読みの後に非表示になる(読みと縁に置く間の並んだ非表示の写し)
@@ -165,14 +171,14 @@ function build({ edge = edgeOf(), tgt }) {
     statement: (key, params) => ({ key, sql: "SQL:" + key, params }),
     invoke: async (s) => {
       events.push({ name: "invoke", service: s.record.name });
-      const id = s.args?.fields?.[0];
+      const id = String(s.args?.fields?.[0]).toLowerCase();
       if (hidden.has(id)) return new Done({ images: [] });
       if (flip.delete(id)) hidden.add(id);
       return new Done({ images: ["post/1.png", "post/doc.pdf"] });
     },
     resolveSession: async () => null,
   };
-  const ports = { hide: async (s, x) => x.response(s, { purged: await x.blobs.purge([{ kind: "note", id: "n 1" }, { kind: "note", id: "n2" }]) }) };
+  const ports = { hide: async (s, x) => x.response(s, { purged: await x.blobs.purge(rows) }) };
   const h = http({
     c, registry: [media, privateMedia, challenged], attached: [port], Ok, Error: Er, hosts: { api: "API_HOST", admin: "ADMIN_HOST" }, runtime, roles: {}, ports,
     accepted: {}, args: {}, modules: {}, phaseGates: {}, blobs: blobsOf(edge),
@@ -378,8 +384,8 @@ async function cache() {
 // ── purge ────────────────────────────────────────────────────────────────────
 
 async function purge() {
-  const run = async (tgt, edge = edgeOf()) => {
-    const app = build({ edge, tgt });
+  const run = async (tgt, edge = edgeOf(), rows = undefined) => {
+    const app = build({ edge, tgt, ...(rows ? { rows } : {}) });
     const request = new Request("https://api.app.test/api/hide", { method: "POST" });
     const s = { request, url: new URL(request.url), target: tgt.t, trace: [], setCookies: [], pathArgs: {}, entry, entries: [entry, admin], hosts: ["api.app.test"], at: "2026-11-13T03:00:00.000Z", db: {}, resolved: null, browser: null, cookies: {} };
     for (const stage of [app.h.route, app.h.subject, app.h.decode, app.h.judge]) { const passed = await stage(s); if (passed instanceof Er) return { status: passed[0].status, text: await passed[0].text() }; }
@@ -408,6 +414,76 @@ async function purge() {
   const noedge = workersOf();
   const edgeless = await run(noedge, null);
   check("purge: without the setting (Lambda distribution, Workers zone) or without edge nothing is sent and 0 rows are purged", [nogot, wgot, edgeless].every((r) => r.status === 200 && JSON.parse(r.text).purged === 0) && lnone.cloudfront.calls.length === 0 && wnone.cloudflare.calls.length === 0 && noedge.cloudflare.calls.length === 0, [nogot, wgot, edgeless]);
+}
+
+// ── canonical(r2)────────────────────────────────────────────────────────────
+
+const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const UPPER = UUID.toUpperCase();
+// `0` を %30、`note` の `n` を %6E にした綴り(decode すれば同じ行)
+const ENCODED_ID = "%30" + UUID.slice(1);
+const ENCODED_KIND = "%6Eote";
+
+/** ★ の口 `hide` を走らせる(`rows` を purge に渡す) */
+async function hide(app, tgt) {
+  const request = new Request("https://api.app.test/api/hide", { method: "POST" });
+  const s = { request, url: new URL(request.url), target: tgt.t, trace: [], setCookies: [], pathArgs: {}, entry, entries: [entry, admin], hosts: ["api.app.test"], at: "2026-11-13T03:00:00.000Z", db: {}, resolved: null, browser: null, cookies: {} };
+  for (const stage of [app.h.route, app.h.subject, app.h.decode, app.h.judge]) { const passed = await stage(s); if (passed instanceof Er) return { status: passed[0].status, text: await passed[0].text() }; }
+  const value = await app.h.execute(s);
+  return { status: value.status, text: await value.text() };
+}
+
+async function canonical() {
+  const caches = fakeCaches();
+  const w = workersOf({ caches, cloudflare: fakeCloudflare({ caches }) });
+  await seed(w.binding);
+  const app = build({ tgt: w, rows: [{ kind: "note", id: UUID }] });
+  const upper = await send(app, { path: path(`note/${UPPER}/post/1.png`) });
+  await drain(w);
+  const kept = [...w.caches.store.entries()];
+  check("canonical: Workers puts an upper-case uuid read under the lower-case id (key and tag)", upper.status === 200 && upper.headers.get("x-yumemi-edge") === "miss" && kept.length === 1 && kept[0][0] === `https://api.app.test/api/_yumemi/media/note/${UUID}/post/1.png?y=1&v=` && kept[0][1].headers.get("cache-tag") === (await edgeTag("note", UUID)), kept.map(([k, v]) => [k, v.headers.get("cache-tag")]));
+  const lower = await send(app, { path: path(`note/${UUID}/post/1.png`) });
+  const encoded = await send(app, { path: path(`${ENCODED_KIND}/${ENCODED_ID}/post/1.png`) });
+  await drain(w);
+  check("canonical: the lower-case and the percent-encoded spellings hit the same edge entry (one entry in all)", lower.early && lower.headers.get("x-yumemi-edge") === "hit" && encoded.early && encoded.headers.get("x-yumemi-edge") === "hit" && w.caches.store.size === 1, { lower: lower.headers.get("x-yumemi-edge"), encoded: encoded.headers.get("x-yumemi-edge"), size: w.caches.store.size });
+  // 持ち主が行を非表示にし、★ が DB の小文字の id で purge する
+  app.hidden.add(UUID);
+  const purged = await hide(app, w);
+  check("canonical: the ★ purge with the lower-case id reaches the entry put by the upper-case read", purged.status === 200 && JSON.parse(purged.text).purged === 1 && w.caches.store.size === 0 && JSON.stringify(w.cloudflare.calls.at(-1).body.tags) === JSON.stringify([await edgeTag("note", UUID)]), { purged, size: w.caches.store.size });
+  const after = await Promise.all([`note/${UPPER}/post/1.png`, `note/${UUID}/post/1.png`, `${ENCODED_KIND}/${ENCODED_ID}/post/1.png`].map((rest) => send(app, { path: path(rest) })));
+  check("canonical: after the purge every spelling of the hidden row is 404, none from the edge", after.every((r) => r.status === 404 && !r.early), after.map((r) => [r.status, r.early]));
+
+  // ★ が大文字で渡しても、置いた物と同じ小文字の tag
+  const caches2 = fakeCaches();
+  const w2 = workersOf({ caches: caches2, cloudflare: fakeCloudflare({ caches: caches2 }) });
+  await seed(w2.binding);
+  const app2 = build({ tgt: w2, rows: [{ kind: "note", id: UPPER }] });
+  await send(app2, { path: path(`note/${UUID}/post/1.png`) });
+  await drain(w2);
+  const upperPurge = await hide(app2, w2);
+  check("canonical: a ★ purge with the upper-case id uses the same lower-case tag and removes the entry", upperPurge.status === 200 && w2.caches.store.size === 0 && JSON.stringify(w2.cloudflare.calls.at(-1).body.tags) === JSON.stringify([await edgeTag("note", UUID)]), { size: w2.caches.store.size, calls: w2.cloudflare.calls });
+  // id の型を宣言しない kind(text の列)は字のまま
+  const caches3 = fakeCaches();
+  const w3 = workersOf({ caches: caches3 });
+  const app3 = build({ tgt: w3, rows: [{ kind: "secret", id: UPPER }] });
+  await hide(app3, w3);
+  check("canonical: a kind without a uuid id keeps the id as written in the tag", JSON.stringify(w3.cloudflare.calls.at(-1)?.body.tags) === JSON.stringify([await edgeTag("secret", UPPER)]), w3.cloudflare.calls);
+
+  // Lambda:正規の綴りの path にだけ s-maxage
+  const l = lambdaOf();
+  await seed(l.binding);
+  const lapp = build({ tgt: l, rows: [{ kind: "note", id: UPPER }] });
+  const reads = {};
+  for (const [name, rest] of [["upper", `note/${UPPER}/post/1.png`], ["encodedId", `note/${ENCODED_ID}/post/1.png`], ["encodedKind", `${ENCODED_KIND}/${UUID}/post/1.png`], ["lower", `note/${UUID}/post/1.png`]]) {
+    const answer = await send(lapp, { path: path(rest) });
+    reads[name] = [answer.status, answer.headers.get("cache-control"), answer.headers.get("x-yumemi-edge")];
+  }
+  await drain(l);
+  const invokes = lapp.events.filter((e) => e.name === "invoke").length;
+  check("canonical: Lambda gives no s-maxage to an upper-case id or a percent-encoded id or kind (private, not on the edge)", ["upper", "encodedId", "encodedKind"].every((name) => reads[name][0] === 200 && reads[name][1] === "private, max-age=60" && reads[name][2] === null), reads);
+  check("canonical: Lambda gives s-maxage only to the canonical path, and only that one is rechecked", reads.lower[1] === "public, max-age=60, s-maxage=86400" && reads.lower[2] === "miss" && invokes === 5, { reads, invokes });
+  const lpurged = await hide(lapp, l);
+  check("canonical: a Lambda purge with the upper-case id invalidates the lower-case paths (the only ones CloudFront keeps)", lpurged.status === 200 && JSON.stringify(l.cloudfront.calls.at(-1)?.paths) === JSON.stringify([`/api/_yumemi/media/note/${UUID}/*`, `/api/admin/_yumemi/media/note/${UUID}/*`]), l.cloudfront.calls.at(-1)?.paths);
 }
 
 // ── targets ──────────────────────────────────────────────────────────────────
@@ -471,7 +547,7 @@ async function sweep() {
 }
 
 const which = process.argv[2];
-const runs = { variant, cache, purge, targets, health: healthBody, sweep };
+const runs = { variant, cache, purge, targets, health: healthBody, sweep, canonical };
 if (!runs[which]) throw new Error("unknown check: " + which);
 await runs[which]();
 console.log(out.join("\n"));

@@ -12,6 +12,7 @@
 // - 縁に置く媒体(`http.mjs`):session も印も API key も無い閲覧者が、Service の門と欄の照合を通って読めた媒体だけ。応答に
 //   Set-Cookie が載る要求も置かない。置いた後に同じ読みをもう一度走らせ、読めなくなっていれば消す(並んだ非表示の取りこぼし)
 import { TargetError } from './target.mjs';
+import { canonicalKey } from './seal.mjs';
 
 /** 変換の出力(WebP、品質 80)。musearch `media_runtime.mjs` の variant と同じ */
 export const variantType='image/webp';
@@ -34,6 +35,16 @@ export function imagesTransform(binding) {
    return {body:new Uint8Array(await response.arrayBuffer()),contentType:variantType};
   },
  };
+}
+
+/**
+ * 行の id を列の型の正規の綴り(DB が返す字)に揃える(B11c r2 ── ゲート 2 の P0-1)。`access` は生成の `blobs.access`、`id` は
+ * 媒体の path の `<id>` の列の SQL の型(`edge` を宣言した app だけが持つ。無ければ字のまま)。uuid の列は大文字でも同じ行が
+ * 読めるので、縁の key・tag・purge を要求や ★ の綴りのままにすると、★ の purge が別の綴りで置いた物に届かない
+ */
+export function edgeId(access,kind,id) {
+ const found=Array.isArray(access)?access.find(a=>a.kind===kind):null;
+ return canonicalKey(found?.id??'text',id);
 }
 
 /** 縁の物の tag(行ごと)。`kind`・`id` の字を tag に持ち込まない(SHA-256 の先頭 32 桁) */
@@ -98,13 +109,14 @@ export function transformOf(t,binding) {
 /**
  * 行の媒体を縁から消す(★ の口の `x.blobs.purge`)。`rows` は `[{kind, id}]`、`prefixes` は入口の prefix の並び。Workers は
  * 行の tag、Lambda は行の path の頭(入口ごと)。purge の設定が無い指し先は何もしない(縁に置いていない)。返りは消した行の数。
+ * id は `access` の列の型で正規の綴りに揃えてから tag と path にする(縁に置くときと同じ綴り)。
  */
-export async function purgeRows(t,edge,prefixes,mediaPath,rows) {
+export async function purgeRows(t,edge,prefixes,mediaPath,rows,access) {
  const cache=edge?.cache?cacheOf(t,edge.cache.env):null;
  if(!cache) return 0;
  const list=(Array.isArray(rows)?rows:[rows]).map(row=>{
   if(typeof row?.kind!=='string'||!row.kind||row.id===undefined||row.id===null||String(row.id)==='') throw Object.assign(new Error('purge rows must be [{kind, id}]'),{code:'invalid_purge',status:null});
-  return {kind:row.kind,id:String(row.id)};
+  return {kind:row.kind,id:edgeId(access,row.kind,String(row.id))};
  });
  if(!list.length) return 0;
  await cache.purge({

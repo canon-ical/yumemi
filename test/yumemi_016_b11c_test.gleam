@@ -14,7 +14,8 @@ const fixture = "gen/fixtures/blobs"
 
 const imports = "import gleam/option.{None}"
 
-const edge = "import gleam/option.{None, Some}
+const edge =
+  "import gleam/option.{None, Some}
 
 pub const edge: server.Edge = server.Edge(
   images: Some(\"IMAGES\"),
@@ -118,6 +119,40 @@ pub fn edge_is_generated_test() {
   |> should.equal([])
 }
 
+/// `edge` を宣言した app の `access` は `<id>`(読みの Service の Args の 1 つ目の欄)の列の型を `id` に持つ(B11c r2 ── ゲート 2 の
+/// P0-1、runtime が縁の key・tag・purge の id を正規の綴りに揃える)。Pattern の slug は `text`、Uuid の値型にすると `uuid`。
+pub fn access_carries_id_kind_test() {
+  let #(code, _, files) = generated(fixture, with_edge(edge))
+  code |> should.equal(0)
+  string.contains(
+    text_of(files, "src/gen/http_runtime.mjs"),
+    "access:[{kind:'article',service:'article_media',fields:['images'],id:'text'}]",
+  )
+  |> should.be_true
+  let #(code, _, files) =
+    generated(
+      fixture,
+      list.append(with_edge(edge), [
+        #(
+          "src/types.gleam",
+          "import yumemi/spec.{type Spec, Markdown, Pattern, Text}",
+          "import yumemi/spec.{type Spec, Markdown, Text, Uuid}",
+        ),
+        #(
+          "src/types.gleam",
+          "pub const slug: Spec = Pattern(min: 1, max: 64, regex: \"^[a-z0-9]+(-[a-z0-9]+)*$\")",
+          "pub const slug: Spec = Uuid",
+        ),
+      ]),
+    )
+  code |> should.equal(0)
+  string.contains(
+    text_of(files, "src/gen/http_runtime.mjs"),
+    "access:[{kind:'article',service:'article_media',fields:['images'],id:'uuid'}]",
+  )
+  |> should.be_true
+}
+
 /// Workers だけの app は警告の行を出さない。`cache` の無い `edge` は env の表に何も足さない。
 pub fn workers_only_edge_has_no_warning_test() {
   let #(code, lines, files) =
@@ -147,20 +182,27 @@ pub fn clause_86_test() {
       generated(fixture, list.append(with_edge(declaration), extra))
     #(code, lines_with(lines, "第 86 条"))
   }
-  let decl = fn(images, cache) {
-    "import gleam/option.{None, Some}
+  let decl = fn(images, cache) { "import gleam/option.{None, Some}
 
-pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> cache <> ")"
-  }
+pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> cache <> ")" }
   let prefix = "server.gleam: [第 86 条 媒体の変換と縁のキャッシュ] edge の "
-  note(decl("Some(\"images\")", "Some(server.EdgeCache(env: \"MEDIA_CACHE\", seconds: 59))"), [])
+  note(
+    decl(
+      "Some(\"images\")",
+      "Some(server.EdgeCache(env: \"MEDIA_CACHE\", seconds: 59))",
+    ),
+    [],
+  )
   |> should.equal(
     #(4, [
       "[exit 4 宣言の矛盾] " <> prefix <> "images \"images\" が [A-Z][A-Z0-9_]* でない",
       "[exit 4 宣言の矛盾] " <> prefix <> "cache の seconds が 60〜2592000(30 日)の外",
     ]),
   )
-  note(decl("None", "Some(server.EdgeCache(env: \"9X\", seconds: 2592001))"), [])
+  note(
+    decl("None", "Some(server.EdgeCache(env: \"9X\", seconds: 2592001))"),
+    [],
+  )
   |> should.equal(
     #(4, [
       "[exit 4 宣言の矛盾] " <> prefix <> "cache の env \"9X\" が [A-Z][A-Z0-9_]* でない",
@@ -169,12 +211,22 @@ pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> 
   )
   // `media` の無い app の `images`、`blobs` の無い app の `edge`(`blobs` の宣言を名を替えて外す)
   note(decl("Some(\"IMAGES\")", "None"), [
-    #("src/server.gleam", "pub const media: server.Media", "const unused_media: server.Media"),
+    #(
+      "src/server.gleam",
+      "pub const media: server.Media",
+      "const unused_media: server.Media",
+    ),
   ]).1
-  |> list.any(fn(line) { string.contains(line, "images を書いたのに media の variant が無い") })
+  |> list.any(fn(line) {
+    string.contains(line, "images を書いたのに media の variant が無い")
+  })
   |> should.be_true
   note(decl("None", "None"), [
-    #("src/server.gleam", "pub const blobs: server.Blobs", "const unused_blobs: server.Blobs"),
+    #(
+      "src/server.gleam",
+      "pub const blobs: server.Blobs",
+      "const unused_blobs: server.Blobs",
+    ),
   ]).1
   |> list.any(fn(line) { string.contains(line, "blobs が無い") })
   |> should.be_true
@@ -192,7 +244,11 @@ pub fn undeclared_app_has_no_edge_test() {
   |> should.be_false
   lines_with(lines, "edge") |> should.equal([])
   list.each(
-    ["src/gen/http_runtime.mjs", "src/gen/targets.json", "src/gen/shell.lambda.mjs"],
+    [
+      "src/gen/http_runtime.mjs",
+      "src/gen/targets.json",
+      "src/gen/shell.lambda.mjs",
+    ],
     fn(path) {
       let assert Ok(committed) = simplifile.read(fixture <> "/" <> path)
       #(path, text_of(files, path)) |> should.equal(#(path, committed))
@@ -212,6 +268,10 @@ pub fn cache_test() {
 
 pub fn purge_test() {
   all_ok("purge")
+}
+
+pub fn canonical_test() {
+  all_ok("canonical")
 }
 
 pub fn targets_test() {

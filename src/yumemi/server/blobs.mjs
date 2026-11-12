@@ -240,7 +240,7 @@ export function portBlobs(config,s,t,run) {
    await pending(key);
    await store().abortMultipart(key,upload);
   },
-  purge:rows=>purgeRows(t,config.edge,s.entries.map(entry=>entry.prefix),mediaPath,rows),
+  purge:rows=>purgeRows(t,config.edge,s.entries.map(entry=>entry.prefix),mediaPath,rows,config.access),
  };
 }
 
