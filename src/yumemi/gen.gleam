@@ -26,6 +26,7 @@ import yumemi/gen/emit/draft
 import yumemi/gen/emit/entry
 import yumemi/gen/emit/front as front_emit
 import yumemi/gen/emit/hash
+import yumemi/gen/emit/manual_verb
 import yumemi/gen/emit/phase
 import yumemi/gen/emit/query
 import yumemi/gen/emit/reads
@@ -254,6 +255,7 @@ fn generate_with_faces(
       ),
     )
   let hashes = hash.of(units)
+  let app_queries = sql_files(app_dir <> "/db/queries")
   let allow_usages = allow_reader.read(units)
   let entry_output = entry.emit(app, hashes)
   let lock =
@@ -297,6 +299,9 @@ fn generate_with_faces(
       reader.missing_key_notes(units),
       reader.entry_notes(app),
       server_reader.notes(app),
+      // 0.16.0:手書きの verb の口(第 63 条)と生成の key.gleam の名(第 64 条)。宣言の無い app は 1 行も出さない
+      manual_verb.notes(app, app_queries),
+      reader.key_name_notes(app),
       targets.notes(
         app,
         list.map(discovered.packages, fn(package) {
@@ -335,12 +340,12 @@ fn generate_with_faces(
       sql.emit(app, hashes),
       phase.emit(app, hashes.entities),
       verb.emit(app, hashes),
+      manual_verb.emit(app, hashes),
       verb.sql(app, hashes),
       root.emit(app, hashes),
       allow_emit.emit(app, allow_usages, units),
     ])
-  let back_output =
-    back.emit(app, units, hashes, sql_files(app_dir <> "/db/queries"), made)
+  let back_output = back.emit(app, units, hashes, app_queries, made)
   let notes = list.append(notes, back_output.notes)
   let diagnostics = case notes {
     [] -> []

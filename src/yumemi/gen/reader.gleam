@@ -506,6 +506,93 @@ pub fn missing_key_notes(units: List(Unit)) -> List(stop.Note) {
   })
 }
 
+/// 第 64 条 生成の key.gleam の名(exit 4、B3 のゲート 2 の P1-5)。`src/gen/key.gleam` は key が値型 1 つの
+/// Entity ごとに `<entity>(id)` を、key が Uuid のものに `new_<entity>()` を書き、`entity/<entity>`・`yumemi/er`・
+/// (Uuid があれば)`yumemi/io`・key の値型の `gen/types/<型>` を import する。関数の名か import の名が重なる形を
+/// 名指しする(Entity `x` と `new_x`、Entity の module の名 `er`・`io`・key の値型の module の名)。
+/// 生成の判定は `emit/back.keyed_entities` と同じ
+pub fn key_name_notes(app: App) -> List(stop.Note) {
+  let keyed =
+    list.filter_map(app.entities, fn(entity) {
+      case entity.key_type {
+        Some(model.NamedShape(module: Some(path), name: name, parameters: [])) ->
+          case string.starts_with(path, "gen/types/") {
+            False -> Error(Nil)
+            True ->
+              case model.value_type_by_name(app.value_types, name) {
+                Some(model.ValueType(backing: model.StringValue, spec: spec, ..)) ->
+                  Ok(#(
+                    entity.module,
+                    string.drop_start(path, 10),
+                    spec == "Uuid",
+                  ))
+                _ -> Error(Nil)
+              }
+          }
+        _ -> Error(Nil)
+      }
+    })
+  let mintable = list.any(keyed, fn(item) { item.2 })
+  let functions =
+    list.flat_map(keyed, fn(item) {
+      let #(module, _, uuid) = item
+      case uuid {
+        True -> [#(module, module), #("new_" <> module, module)]
+        False -> [#(module, module)]
+      }
+    })
+    |> list.append(case mintable {
+      True -> [#("seeded_new_id", "")]
+      False -> []
+    })
+  let imports =
+    list.flatten([
+      list.map(keyed, fn(item) { #(item.0, "entity/" <> item.0) }),
+      [#("er", "yumemi/er")],
+      case mintable {
+        True -> [#("io", "yumemi/io")]
+        False -> []
+      },
+      list.map(keyed, fn(item) { #(item.1, "gen/types/" <> item.1) })
+        |> list.unique,
+    ])
+  let clash = fn(pairs: List(#(String, String)), word: String) {
+    pairs
+    |> list.map(fn(pair) { pair.0 })
+    |> list.unique
+    |> list.filter_map(fn(name) {
+      let owners =
+        pairs
+        |> list.filter(fn(pair) { pair.0 == name })
+        |> list.map(fn(pair) { pair.1 })
+        |> list.unique
+      case owners {
+        [_, _, ..] ->
+          Ok(stop.Note(
+            class: stop.Conflict,
+            text: "src/gen/key.gleam: [第 64 条 生成の key.gleam の名] "
+              <> word
+              <> " "
+              <> name
+              <> " が重なる("
+              <> string.join(
+              list.map(owners, fn(owner) {
+                case owner {
+                  "" -> "生成の FFI の口"
+                  _ -> owner
+                }
+              }),
+              "・",
+            )
+              <> ")── Entity の module の名を替える",
+          ))
+        _ -> Error(Nil)
+      }
+    })
+  }
+  list.append(clash(functions, "関数の名"), clash(imports, "import の名"))
+}
+
 fn key_properties(
   key_fn: glance.Function,
   where: String,

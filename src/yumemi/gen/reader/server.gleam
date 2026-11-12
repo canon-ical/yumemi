@@ -1304,7 +1304,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
     #(lambda, "targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.generated_reads != [], "reads の Read", "B1a"),
-    #(server.verbs != [], "verbs(ManualVerb)", "B2a"),
     #(
       list.any(server.verbs, fn(verb) { verb.lock || verb.checks != [] }),
       "verbs の lock・checks",

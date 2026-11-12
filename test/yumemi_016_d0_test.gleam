@@ -198,7 +198,6 @@ pub fn declaration_stops_every_word_test() {
     line("targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     line("targets の FaceEntry", "C8"),
     line("reads の Read", "B1a"),
-    line("verbs(ManualVerb)", "B2a"),
     line("verbs の lock・checks", "B2b"),
     line("wakes(Wake)", "B5"),
     line("quotas(Quota)", "B6"),
@@ -216,7 +215,7 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(17)
+  list.length(notes) |> should.equal(16)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -236,7 +235,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const verbs: List(server.ManualVerb) = [server.ManualVerb(service: \"note_edit\", name: \"touch\", query: \"touch\", args: [], lock: False, checks: [])]",
-      [line("verbs(ManualVerb)", "B2a")],
+      // 便 B2a で生成が入り、lock・checks の無い ManualVerb は止まらない(口の宣言の止めは第 63 条、生成器の notes)
+      [],
     ),
     #(
       "pub const wakes: List(server.Wake) = [server.Wake(service: \"note_edit\", query: \"due\")]",
