@@ -3,6 +3,7 @@
 //// 読めない形は `Error(<名指し>)` で返し、reader が exit 4 にする ── 黙って落とすと口が消える。
 
 import glance
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -292,6 +293,14 @@ fn browser_of(
             text(value, label) |> result.map_error(fn(e) { "browser: " <> e })
           }
           use cookie <- result.try(named("cookie"))
+          // 門と shell は session の読みの `Set-Cookie` をこの名で絞って頁へ通す(016-f2)── session の cookie と同じ名だと
+          // session の延長・消去の行まで頁に載る
+          use <- bool.guard(
+            cookie == "session",
+            Error(
+              "browser: cookie の名 \"session\" は session の cookie と同じ名(第 72 条)",
+            ),
+          )
           use key_binding <- result.try(named("key_binding"))
           use days <- result.try(
             integer(value, "max_age_days")
@@ -1326,21 +1335,10 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
         _ -> False
       }
     })
-  let system_ports =
-    list.any(server.connectors, fn(connector) {
-      list.any(connector.ports, fn(port) {
-        case port {
-          model.SystemPort(..) -> True
-          _ -> False
-        }
-      })
-    })
   [
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.wakes != [], "wakes(Wake)", "B5"),
     #(server.before != [], "before(Before)", "B7"),
-    #(server.systems != [], "systems(System)", "C9"),
-    #(system_ports, "connectors の SystemCall", "C9"),
     #(option.is_some(server.blobs), "blobs(Blobs)", "B11a"),
     #(server.seals != [], "seals(Seal)", "B12a"),
     #(rekey, "cron の Rekey", "B12b"),

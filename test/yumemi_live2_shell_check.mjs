@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const work = path.join(root, "build", "live2-fx");
@@ -59,6 +60,7 @@ const liveTable = (text) => (text.match(/export const live = \{[^]*?\};\n/) ?? [
 const copyTable = liveTable(fs.readFileSync(path.join(app, "src/gen/registry.mjs"), "utf8"));
 const fixtureTable = liveTable(fs.readFileSync(path.join(root, "gen/fixtures/article/src/gen/registry.mjs"), "utf8"));
 check("registry: the live table lists the Live Block's read (article_read) and no other read", readText.includes(publicClause) && copyTable.includes("  article_read: ['article', 'id'],\n") && !fixtureTable.includes("article_read:") && copyTable.replace("  article_read: ['article', 'id'],\n", "") === fixtureTable, `${copyTable} / ${fixtureTable}`);
+primeFingerprint(path.join(app, "public"));
 const buildStatus = run("gleam", ["build", "--target", "javascript"], path.join(app, "public"), "build.txt");
 check("face: the generated Gleam (loader with live_article) compiles", buildStatus === 0, fs.readFileSync(path.join(work, "build.txt"), "utf8").slice(-600));
 if (buildStatus !== 0) {

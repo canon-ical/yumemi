@@ -1551,7 +1551,8 @@ fn client_text(
   {
     True, [] -> "  yumemi: { block: liveBlock },\n"
     True, [_, ..] -> "  yumemi: { block: liveBlock, upload: yumemiUpload },\n"
-    False, [_, ..] -> "  yumemi: { block: yumemiBlock, upload: yumemiUpload },\n"
+    False, [_, ..] ->
+      "  yumemi: { block: yumemiBlock, upload: yumemiUpload },\n"
     False, [] -> ""
   }
   <> "  "
@@ -4595,12 +4596,13 @@ fn shell_text(
     Some(_) -> ",failure.gleam"
     None -> ""
   }
+  let cookie = passed_cookie(app)
   js_header(
     package.name
       <> "/src/{gen/route.gleam,gen/load/**,pages/**,layout.gleam,shell.gleam"
       <> failure_source
       <> "}",
-    digest.short(hash.entry(hashes) <> source_hash),
+    digest.short(hash.entry(hashes) <> source_hash <> cookie_hash(cookie)),
   )
   <> "\n\n"
   <> shell_imports(decoder_services, front)
@@ -4626,6 +4628,25 @@ fn shell_text(
       // 0.12 段 C:interactive Component の `when` の枝を隠す規則(SSR の頁の `<style>` にも出す)
       <> state_css,
   )
+  |> shell_holds_cookies(cookie)
+}
+
+/// 016-f2:shell が自分で session を読んだ(門が読んでいない)ときも、browser の cookie の行を門に預ける(`gate.serve` が
+/// 頁の応答へ足す)。None は前のままの字。
+fn shell_holds_cookies(text: String, cookie: Option(String)) -> String {
+  case cookie {
+    None -> text
+    Some(_) ->
+      string.replace(
+        text,
+        "          if (response.ok) session = await response.json();\n",
+        "          if (response.ok) {\n"
+          <> "            // 本文が読めたら、焼き直しの browser の cookie の行を門に預ける(016-f2、`gate.serve` が頁の応答へ足す)\n"
+          <> "            session = await response.json();\n"
+          <> "            gate.holdBrowserCookies(request, response);\n"
+          <> "          }\n",
+      )
+  }
 }
 
 fn gate_file(
@@ -4636,6 +4657,7 @@ fn gate_file(
   hashes: hash.Hashes,
 ) -> File {
   let #(gate, _) = read_gate(app, back_units, package, front)
+  let cookie = passed_cookie(app)
   let input_hash =
     digest.short(
       hash.entry(hashes)
@@ -4648,11 +4670,12 @@ fn gate_file(
       <> case front.failure {
         Some(_) -> "failure"
         None -> ""
-      },
+      }
+      <> cookie_hash(cookie),
     )
   File(
     path: package.name <> "/src/gen/gate.mjs",
-    text: gate_emit.text_failure(
+    text: gate_emit.text_cookies(
       js_header(
         package.name
           <> "/src/{gate.gleam,pages/**} and src/{entry,server}.gleam",
@@ -4662,8 +4685,34 @@ fn gate_file(
       front_route_paths(front),
       front_has_door(front),
       option.is_some(front.failure),
+      cookie,
     ),
   )
+}
+
+/// 門と shell が session の読みの応答から頁の応答へ通す cookie の名(016-f2)。`ConsentDeclaration` を宣言した app の
+/// browser の cookie の名だけ ── session の読みが browser の `Set-Cookie` を返すのは同意の焼き直し(B9)だけなので、
+/// 宣言しない app は None で、門と shell の字は前のまま。
+fn passed_cookie(app: model.App) -> Option(String) {
+  case app.server.browser {
+    Some(browser) ->
+      case
+        list.any(browser.declarations, fn(declaration) {
+          option.is_some(declaration.consent)
+        })
+      {
+        True -> Some(browser.cookie)
+        False -> None
+      }
+    None -> None
+  }
+}
+
+fn cookie_hash(cookie: Option(String)) -> String {
+  case cookie {
+    Some(name) -> "browser-cookie:" <> name
+    None -> ""
+  }
 }
 
 fn read_gate(

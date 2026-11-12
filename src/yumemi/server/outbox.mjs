@@ -37,6 +37,9 @@ export function recording(db) {
 //   読む session の party(app の `server.roots` の `QueueParty`)。無ければ party 無しで読む
 // - `registry`(byName)/ `codec` / `runtime`(run・invoke・loadRoot・makeContext・step)は app の生成物の
 //   module 名前空間。生成物どうしが循環して import するので、中身は呼ばれた時に読む
+/** root の行が無い(`runtime.mjs` の `loadRoot` の `not_found`)。cron の `eachDue` も同じ判定で行を飛ばす */
+export const missingRoot=error=>error?.message==='not_found'&&error?.status===404;
+
 export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
  const run=(...args)=>runtime.run(...args);
  async function sweep(db,target) {
@@ -78,15 +81,42 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
    const baseRecord=byName[consumer.base];
    const resolved=consumer.party?{party:consumer.party}:null;
    const state={record:baseRecord,args,db,env,target:t,connectors,resolved,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id};
-   await loadRoot(state);
-   const loaded=state.root;
-   state.record=record;
-   state.root=new record.root.Root(loaded[consumer.field],loaded.phase,loaded.at,loaded.seed);
-   state.actor=consumer.actor();
-   const context=makeContext(state);
-   return step.interpret(record.module.logic(state.actor,state.root,args),context);
+   return settled(row,async()=>{
+    await loadRoot(state);
+    const loaded=state.root;
+    state.record=record;
+    state.root=new record.root.Root(loaded[consumer.field],loaded.phase,loaded.at,loaded.seed);
+    state.actor=consumer.actor();
+    const context=makeContext(state);
+    return step.interpret(record.module.logic(state.actor,state.root,args),context);
+   });
   }
-  await invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id});
+  await settled(row,()=>invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id}));
+  // 業務の失敗(logic の Fail・`step.reject`・PostgreSQL の RAISE の P0001)で終わった受けは、行を done にして log を 1 行出し、
+  // 投げない(0.16.0、yumemi-016-c9 ── 鷹野の裁定)。Queue は ack し、sweep は送り直さない(前は Queue の retry と毎時の sweep で
+  // 回り続け、決まった seed の下では断りの行の主キーがぶつかって 503 → DLQ を毎時くり返した)。`reject` は断りの verb と
+  // 同じ transaction で done を入れる(`runtime.mjs`)ので、ここの done は 0 行の UPDATE。root の行が消えている受け(`loadRoot` の
+  // `not_found`)も業務の失敗に数える(r2、鷹野の裁定 ── 前は 404 が retry → DLQ → 毎時の sweep を繰り返した)。DB・connector の
+  // 失敗は今までどおり投げて再試行に回す。verb の CAS の負け(`framework.require_rows(…,'conflict')` の P0001 の `conflict`)は
+  // 業務の失敗に数えず投げる(r3、鷹野の裁定 ── 同時の書きで負けた受けを捨てない。retry で新しい root から読み直す。cron の
+  // `eachDue` が `conflict` を次の起床に残すのと揃える)
+  async function settled(row,work) {
+   let outcome;
+   try { outcome=await work(); }
+   catch(error) {
+    if(missingRoot(error)) { await failed(row,'not_found',null); return undefined; }
+    if(error?.code!=='P0001'||error.message==='conflict') throw error;
+    await failed(row,'P0001',typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)?error.message:null);
+    return undefined;
+   }
+   const Fail=runtime.step?.Fail;
+   if(Fail&&outcome instanceof Fail) await failed(row,'fail',null);
+   return outcome;
+  }
+  async function failed(row,reason,code) {
+   await run(db,'framework/outbox_done',[row.id]);
+   try { console.error(JSON.stringify({yumemi:'outbox.failed',kind:row.kind,id:row.id,reason,code})); } catch {}
+  }
  }
  return { sweep, consume };
 }

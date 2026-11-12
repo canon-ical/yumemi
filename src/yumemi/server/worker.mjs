@@ -1,11 +1,12 @@
 // yumemi yumemi/server ── Cloudflare の adapter(WGy、0.11.1)。app の生成物 `gen/shell.mjs` が
-// fetch / queue の口と、AppSystem(service binding の RPC)、Durable Object の class をここから作る。
+// fetch / queue の口と、AppSystem(service binding の RPC)、B10 の入口(0.16.0)、Durable Object の class をここから作る。
 // cron の式ごとの分岐(scheduled)は `src/server.gleam` の `cron` から生成物に書く。
 // 合図の器 `YumemiLive`(0.14)も生成の `shell.mjs` が export する(binding `YUMEMI_LIVE` を足した app だけが使う)。
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { recording } from './outbox.mjs';
 import { expHeader, partyHeader } from './live.mjs';
 import { workersTarget } from './target/workers.mjs';
+import { appMethods, rpcResult } from './system.mjs';
 
 // 生成の `shell.mjs` の scheduled が cron の仕事へ渡す Target を組む口(0.16.0、yumemi-016-c4a)
 export { workersTarget };
@@ -17,13 +18,18 @@ export { workersTarget };
  * consume に渡す。dispatch には env と execution も今までどおり渡す(★ の hook が `s.env` を読む)。
  * `health`(0.16.0、`server.targets` を宣言した app の生成の `shell.mjs` だけが渡す)は `health.mjs` の口で、
  * `<prefix>/_yumemi/health` の GET を dispatch の前に答える。
+ * `system`(0.16.0、yumemi-016-c9 r2。`systems` か `Lambda` を宣言した app の生成の `shell.mjs` だけが渡す)は `system.mjs` の
+ * `systemHttp` が返す口で、B10 の入口と `AppSystem` の `POST <prefix>/_yumemi/system/<名>/<口>` を health の次に答える
+ * (Lambda の呼ぶ側から Workers の呼ばれる側へ届く。service binding の RPC はそのまま)。
  */
-export function handlers({ dispatch, database, observe, sweep, consume, health }) {
+export function handlers({ dispatch, database, observe, sweep, consume, health, system }) {
  let invocation=0;
  return {
   async fetch(request,env,execution) {
    const answered=health?await health(request,()=>database(env,observe)):null;
    if(answered) return answered;
+   const called=system?await system(request,workersTarget(env,execution)):null;
+   if(called) return called;
    const db=database(env,observe);
    const writes=recording(db);
    const target=workersTarget(env,execution);
@@ -48,34 +54,28 @@ export function handlers({ dispatch, database, observe, sweep, consume, health }
 /**
  * auth の Worker が service binding で呼ぶ口(session の発行・失効・読み)。
  * 0.15.0:MCP の口を持つ app は grant の口も出す(`grant_subjects` / `grant_issue` / `grant_refresh` / `grant_revoke`、IdP の認可サーバーが
- * 呼ぶ)。`mcpEntries` は MCP の入口の名 -> 主体にできる kind の並び(`AnySubject` なら null)。入口でない名・入口の
- * subject の集合の外の kind は断る(同意の画面で選べるのは入口の subject の集合に入る kind だけ)。
+ * 呼ぶ)。口の中身は `system.mjs` の `appMethods`(0.16.0、yumemi-016-c9 ── Lambda の殻は同じ口を署名付きの HTTP で答える)。
  */
-export function appSystem({ database, observe, issueSession, revokeParty, resolveSession, run, grantSubjects, issueGrant, refreshGrant, revokeGrant, mcpEntries }) {
- const grants=()=>{ if(!issueGrant||!mcpEntries) throw new Error('この app に MCP の入口が無い'); };
- const kindsOf=entry=>{
-  if(!Object.hasOwn(mcpEntries,entry)) throw new Error('MCP の入口でない: '+entry);
-  return mcpEntries[entry];
- };
- return class AppSystem extends WorkerEntrypoint {
-  // 同意の画面で選ばせる主体(`[{kind, id, name?}]`)。その party の主体のうち、入口の subject の集合に入る kind のもの
-  async grant_subjects(party,entry) {grants();return grantSubjects(database(this.env,observe),party,kindsOf(entry));}
-  async grant_issue(party,entry,subject_kind,subject_id,client,credential_version,expires_at) {
-   grants();
-   const kinds=kindsOf(entry);
-   if(kinds&&!kinds.includes(subject_kind)) throw new Error('入口の subject の集合の外: '+subject_kind);
-   return issueGrant(database(this.env,observe),this.env,{party,entry,subject_kind,subject_id,client,credential_version,expires_at});
-  }
-  async grant_refresh(refresh_token,expires_at) {grants();return refreshGrant(database(this.env,observe),this.env,refresh_token,expires_at);}
-  async grant_revoke(value) {grants();return revokeGrant(database(this.env,observe),this.env,value);}
-  async session(party,expires_at,credential_version) {return issueSession(database(this.env,observe),party,expires_at,credential_version);}
-  async revoke(party,floor) {return revokeParty(database(this.env,observe),party,floor);}
-  async revoke_session(id) {await run(database(this.env,observe),'framework/session_revoke',[id]);}
-  async session_read(id) {
-   const value=await resolveSession(database(this.env,observe),id,new Date().toISOString());
-   return value?{party:value.party}:null;
-  }
- };
+export function appSystem(deps) {
+ const methods=appMethods(deps);
+ class AppSystem extends WorkerEntrypoint {}
+ for(const name of Object.keys(methods(null))) {
+  Object.defineProperty(AppSystem.prototype,name,{value(...args){return methods(this.env)[name](...args);},writable:true,configurable:true});
+ }
+ return AppSystem;
+}
+
+/**
+ * アプリの間の読みの入口(B10、0.16.0、yumemi-016-c9)。`server.systems` の 1 つを `WorkerEntrypoint` にする。呼ぶ側は service
+ * binding の RPC で `<口>(input)` を呼ぶ。`methods` は `system.mjs` の `systemMethods` が返す口の表を組む関数。返りは 200 の
+ * 本文、4xx は `{error, status}`、5xx は投げ(`rpcResult`)。
+ */
+export function systemEntrypoint(methods,system,names) {
+ class Entry extends WorkerEntrypoint {}
+ for(const name of names) {
+  Object.defineProperty(Entry.prototype,name,{async value(input){return rpcResult(await methods(system,this.env,workersTarget(this.env,this.ctx))[name](input));},writable:true,configurable:true});
+ }
+ return Entry;
 }
 
 /** Durable Object の class。実装は ★ の adapter が持ち、`methods` の名だけを RPC として外へ出す。 */

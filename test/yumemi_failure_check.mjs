@@ -9,6 +9,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -121,6 +122,7 @@ fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(pa
 const genStatus = run(process.execPath, [runner, app, app], root, "gen.txt");
 const genLog = fs.readFileSync(path.join(work, "gen.txt"), "utf8");
 check("generator: the face with a failure page generates with stop code 0", genStatus === 0 && genLog.includes("停止コード: 0"), genLog.slice(-600));
+primeFingerprint(path.join(app, "public"));
 const buildStatus = run("gleam", ["build", "--target", "javascript"], path.join(app, "public"), "build.txt");
 check("face: the generated Gleam (gen/load/failure.gleam) compiles", buildStatus === 0, fs.readFileSync(path.join(work, "build.txt"), "utf8").slice(-800));
 if (buildStatus !== 0) {

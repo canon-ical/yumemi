@@ -9,8 +9,10 @@ import { dispatch } from './entry/http.mjs';
 import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';
 import { listArticle } from './cron_runtime.mjs';
 import { sweep,consume } from './queue_runtime.mjs';
+import { systemHttp, httpSystems, appMethods } from '../../yumemi/yumemi/server/system.mjs';
 const observe=event=>console.log(JSON.stringify({component:'database',...event}));
-const worker=handlers({dispatch,database,observe,sweep,consume,health:health({build,target:'workers',prefixes:['/api','/api/admin']})});
+const system=systemHttp({prefixes:['/api','/api/admin'],systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:null,names:[]})});
+const worker=handlers({dispatch,database,observe,sweep,consume,health:health({build,target:'workers',prefixes:['/api','/api/admin']}),system});
 export default {
  fetch: worker.fetch,
  queue: worker.queue,

@@ -38,7 +38,8 @@ fs.writeFileSync(path.join(gendir, "entry/http.mjs"), `export async function dis
  if(new URL(s.request.url).pathname==='/api/redirect') return new Response(null,{status:302,headers:{location:'/api/next'}});
  return new Response('{"ok":true}',{status:200,headers:{'content-type':'application/json'}});}\n`);
 // 起床の鍵(yumemi-016-c5)は毎回取れる(1 回だけ走らせる振る舞いは yumemi_016_c5_check.mjs が見る)
-fs.writeFileSync(path.join(gendir, "runtime.mjs"), `export async function run(db,name,params){globalThis.c4b.run.push(name);return name==='framework/cron_lease_take'?[{'?column?':1}]:[];}\n`);
+// AppSystem の HTTP の口(yumemi-016-c9)が session の口も import する
+fs.writeFileSync(path.join(gendir, "runtime.mjs"), `export async function run(db,name,params){globalThis.c4b.run.push(name);return name==='framework/cron_lease_take'?[{'?column?':1}]:[];}\nexport async function issueSession(){}\nexport async function resolveSession(){}\nexport async function revokeParty(){}\n`);
 fs.writeFileSync(path.join(gendir, "cron_runtime.mjs"), `export async function listArticle(db,t){const c=globalThis.c4b;c.jobs.push({job:'listArticle',t});if(c.jobThrows)throw new Error('job failed with a value 9876');}\n`);
 fs.writeFileSync(path.join(gendir, "queue_runtime.mjs"), `export async function sweep(db,t){globalThis.c4b.sweep.push(t);return 0;}
 export async function consume(body,db,t){globalThis.c4b.consume.push(body.id);if(body.id==='bad')throw new Error('consume failed');}\n`);

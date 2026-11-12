@@ -1,6 +1,6 @@
 {
   "yumemi": "0.16.0",
-  "input": "c1a3c3aaafa8",
+  "input": "7a603b386741",
   "targets": [
     "workers",
     "lambda"
@@ -121,6 +121,20 @@
       "kind": "secret",
       "by": "framework",
       "source": "CloudFront が origin へ付ける x-yumemi-origin-secret の値"
+    },
+    {
+      "name": "YUMEMI_APP_SYSTEM_KEY",
+      "kind": "secret",
+      "by": "framework",
+      "source": "AppSystem の HTTP(<prefix>/_yumemi/system/app/…、IdP が呼ぶ)の署名の HMAC の鍵(32 字以上)",
+      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
+    },
+    {
+      "name": "YUMEMI_APP_SYSTEM_KEY_PREVIOUS",
+      "kind": "secret",
+      "by": "framework",
+      "source": "上の署名の前の鍵(任意、差し替えの間だけ受ける)",
+      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
     }
   ],
   "crons": [],

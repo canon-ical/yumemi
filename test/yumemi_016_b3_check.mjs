@@ -12,6 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { registerHooks } from "node:module";
+import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -243,6 +244,7 @@ check("generate: gen/key.gleam has new_note() next to note(id), and operations_f
   key.includes("pub fn new_note() -> fn(Context) -> Promise(NoteId)") && key.includes("pub fn note(id: NoteId) -> Key(note.Note)")
   && fs.readFileSync(path.join(app, "src/gen/operations_ffi.mjs"), "utf8").includes("export { new_id }"));
 
+primeFingerprint(app);
 let built = run("gleam", ["build", "--target", "javascript"], app, "build.txt");
 for (let attempt = 0; attempt < 5 && built.status !== 0 && /rate limit|Hex API/i.test(built.text); attempt += 1) {
   spawnSync("sleep", [String(20 * (attempt + 1))]);

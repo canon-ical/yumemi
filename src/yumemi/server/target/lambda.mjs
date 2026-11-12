@@ -155,14 +155,18 @@ const drained=stream=>new Promise(resolve=>{
  * `at` は Scheduler の予定の時刻を分に切り捨てて ISO の ms 付きに揃えた字(Workers の `scheduledTime` と同じ字、yumemi-016-c5 r2)。生成の
  * scheduled は async で、起床の鍵を取れなければ空の仕事を返す(`Lambda` を宣言した app の殻)。
  * DB は `database(x.env, observe)` で、`x.env` は Target の字だけの写し。dispatch には env の欄にも同じ写しを渡す。
+ * `system`(yumemi-016-c9)は `system.mjs` の `systemHttp` が返す口で、`AppSystem` と B10 の入口の
+ * `POST <prefix>/_yumemi/system/<名>/<口>` を health の次、dispatch の前に答える(答えない要求には null)。
  */
-export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled}) {
+export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled,system}) {
  let invocation=0;
  return {
   async fetch(request,t) {
    const env=t[envOf];
    const answered=health?await health(request,()=>database(env,observe)):null;
    if(answered) return answered;
+   const called=system?await system(request,t):null;
+   if(called) return called;
    const db=database(env,observe);
    const writes=recording(db);
    let response;

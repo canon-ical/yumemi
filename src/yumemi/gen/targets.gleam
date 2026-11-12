@@ -17,6 +17,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import yumemi/gen/emit/system
 import yumemi/gen/emit/verb
 import yumemi/gen/model.{type App}
 import yumemi/gen/naming
@@ -469,19 +470,26 @@ pub fn env_names(app: App) -> List(#(String, String)) {
 /// 秘密(Lambda の殻は秘密を Secrets Manager から読む)。`targets.json` の env の表が使う(yumemi-016-c4b)。宣言があるときだけ
 /// FW が決め打ちの名で読む env(`challenge` の試験の印、0.16.0 B8)も足す ── 名は決まっているので第 62 条は見ない。
 pub fn env_rows(app: App) -> List(#(String, String, String)) {
-  list.append(declared_env_rows(app), case app.server.challenge {
-    Some(_) -> [
-      #(
-        "challenge の試験の印(任意、1 のときだけ業者の公開の試験用の秘密を認める。本番に置かない)",
-        "YUMEMI_CHALLENGE_TEST",
-        "vars",
-      ),
-    ]
-    None -> []
-  })
+  list.flatten([
+    declared_env_rows(app),
+    // 入口ごとの鍵と、呼ぶ先の入口の prefix までの URL と鍵(B10、yumemi-016-c9。r2 で鍵を入口ごとに分けた)
+    system.env_rows(app),
+    case app.server.challenge {
+      Some(_) -> [
+        #(
+          "challenge の試験の印(任意、1 のときだけ業者の公開の試験用の秘密を認める。本番に置かない)",
+          "YUMEMI_CHALLENGE_TEST",
+          "vars",
+        ),
+      ]
+      None -> []
+    },
+  ])
 }
 
-fn declared_env_rows(app: App) -> List(#(String, String, String)) {
+/// `env_rows` のうち B10(`systems`・`SystemCall`)と FW の決め打ちの名(B8 の `YUMEMI_CHALLENGE_TEST`)の外の宣言が読む名。
+/// 第 69 条が名から作る env・binding の名との重なりを見る(yumemi-016-c9 r3)
+pub fn declared_env_rows(app: App) -> List(#(String, String, String)) {
   let server = app.server
   list.flatten([
     list.map(app.entries, fn(entry) {
