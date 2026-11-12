@@ -39,6 +39,7 @@ import yumemi/gen/emit/system as system_emit
 import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types
 import yumemi/gen/emit/verb
+import yumemi/gen/emit/wake as wake_emit
 import yumemi/gen/face
 import yumemi/gen/gear
 import yumemi/gen/kit
@@ -347,6 +348,8 @@ fn generate_with_faces(
       gear.notes(app, app_dir),
       // 0.16.0:入口の前段(第 74・75 条、yumemi-016-b7)。`before` を宣言しない app は ★ を読まず 1 行も出さない
       before_emit.notes(app, app_dir),
+      // 0.16.0:行ごとの時刻の起床(第 80・81 条、yumemi-016-b5)。`wakes` を宣言しない app は 1 行も出さない
+      wake_emit.notes(app, app_queries),
       cms.notes(app, units),
       collision_notes,
       root.notes(app),

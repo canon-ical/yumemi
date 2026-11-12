@@ -196,7 +196,6 @@ pub fn declaration_stops_every_word_test() {
   pending(units)
   |> should.equal([
     line("targets の FaceEntry", "C8"),
-    line("wakes(Wake)", "B5"),
     line("seals(Seal)", "B12a"),
     line("cron の Rekey", "B12b"),
     line("cron の Windowed", "B14"),
@@ -204,8 +203,8 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が、便 B7 で before の行が消え、14 → 5
-  list.length(notes) |> should.equal(5)
+  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が、便 B7 で before の行が、便 B5 で wakes の行が消え、14 → 4
+  list.length(notes) |> should.equal(4)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -229,7 +228,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const wakes: List(server.Wake) = [server.Wake(service: \"note_edit\", query: \"due\")]",
-      [line("wakes(Wake)", "B5")],
+      // 便 B5 で毎分の式の EachDue が入り、止まらない(Service・SQL の照合は第 80・81 条、生成器の notes)
+      [],
     ),
     #(
       "pub const quotas: List(server.Quota) = [server.Quota(name: \"q\", services: [], party: 1, browser: 0, zone: \"UTC\")]",
