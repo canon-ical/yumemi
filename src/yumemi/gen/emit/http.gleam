@@ -13,6 +13,7 @@
 //// - pageviews:面の門の数える口(0.12)。入口の名 -> `{only, fields, sink}`。`ToService` の sink は Service が
 ////   印を root に運ぶか(`Carried(.., "browser", ..)`)を `browser` に持つ ── 運ばない Service では印の cookie を焼かない
 //// - emptyIsNone / idempotencyOff / origins:`intake` の宣言(0.16.0 B15)。宣言の無い app には書かない
+//// - failures:`failures` の宣言(0.16.0 B13)。符号 -> status、Service -> 符号 -> status、制約名 -> 符号。宣言の無い app には書かない
 //// - hooks:業務の行(`args_before` / `api_encode` / `failure_status` / `failure` / `respond` / `route_skip` /
 ////   `origin` / `early` / `judge` / `raw_body` / `attached_args` / `external_id` / `db_error` / `write_gate`)
 
@@ -159,6 +160,9 @@ pub fn text(
           }
       }
     })
+  // 失敗の符号と status・制約名と符号(0.16.0 B13、`failures`)の止め(第 65 条)と、数える口の Service の route(第 66 条)
+  let failure_notes = failure_notes(app)
+  let counted_route_notes = counted_route_notes(app)
   let attached_names =
     list.map(app.attached, fn(route) { naming.snake(route.name) })
   let framework_attached =
@@ -186,6 +190,8 @@ pub fn text(
         empty_missing,
         idempotent_notes,
         origin_notes,
+        failure_notes,
+        counted_route_notes,
       ]),
       fn(text) { stop.Note(class: stop.Conflict, text: text) },
     )
@@ -427,6 +433,10 @@ pub fn text(
           )
           <> "};\n"
       },
+      case app.server.failures {
+        [] -> ""
+        rows -> "const failures=" <> failures_js(rows) <> ";\n"
+      },
       "const keyPattern=",
       case list.contains(hook_names, "api_key_pattern") {
         True -> "h_apiKeyPattern"
@@ -453,9 +463,242 @@ pub fn text(
         [] -> ""
         _ -> ",origins"
       },
+      // 失敗の符号と status・制約名と符号(0.16.0 B13)。宣言が無い app の生成物は変えない
+      case app.server.failures {
+        [] -> ""
+        _ -> ",failures"
+      },
       "});\n",
     ])
   #(header <> imports <> body, notes)
+}
+
+/// `failures` の表(0.16.0 B13)。`status` は符号 -> status、`services` は Service -> 符号 -> status(`ServiceStatus`、
+/// `status` より先に効く)、`constraints` は DB の制約名 -> 符号。並びは宣言の順。名と符号の形は第 65 条が見てある
+fn failures_js(rows: List(model.Failure)) -> String {
+  let status =
+    list.filter_map(rows, fn(row) {
+      case row {
+        model.StatusFailure(code: code, status: status) ->
+          Ok(quoted(code) <> ":" <> int.to_string(status))
+        _ -> Error(Nil)
+      }
+    })
+  let pairs =
+    list.filter_map(rows, fn(row) {
+      case row {
+        model.ServiceStatusFailure(service: service, code: code, status: status) ->
+          Ok(#(service, quoted(code) <> ":" <> int.to_string(status)))
+        _ -> Error(Nil)
+      }
+    })
+  let services =
+    pairs
+    |> list.map(fn(pair) { pair.0 })
+    |> list.unique
+    |> list.map(fn(service) {
+      quoted(service)
+      <> ":{"
+      <> string.join(
+        list.filter_map(pairs, fn(pair) {
+          case pair.0 == service {
+            True -> Ok(pair.1)
+            False -> Error(Nil)
+          }
+        }),
+        ",",
+      )
+      <> "}"
+    })
+  let constraints =
+    list.filter_map(rows, fn(row) {
+      case row {
+        model.ConstraintFailure(name: name, code: code) ->
+          Ok(quoted(name) <> ":" <> quoted(code))
+        _ -> Error(Nil)
+      }
+    })
+  "{status:{"
+  <> string.join(status, ",")
+  <> "},services:{"
+  <> string.join(services, ",")
+  <> "},constraints:{"
+  <> string.join(constraints, ",")
+  <> "}}"
+}
+
+/// 第 65 条 失敗の符号と status の宣言(exit 4):status が 400〜599 の外、`ServiceStatus` の Service が無い、同じ符号の
+/// `Status` が 2 つ・同じ (Service, 符号) の `ServiceStatus` が 2 つ・同じ名の `Constraint` が 2 つ、符号が業務の失敗の綴り
+/// (`[a-z][a-z0-9_]*`、runtime が業務の失敗と読む形)でない、制約名が SQL の素の識別子でない・63 byte を超える。
+fn failure_notes(app: App) -> List(String) {
+  let rows = app.server.failures
+  let services = list.map(app.services, fn(service) { service.module })
+  let twice = fn(keys: List(a)) {
+    list.filter(keys, fn(key) {
+      list.length(list.filter(keys, fn(other) { other == key })) > 1
+    })
+    |> list.unique
+  }
+  let status_codes =
+    list.filter_map(rows, fn(row) {
+      case row {
+        model.StatusFailure(code: code, ..) -> Ok(code)
+        _ -> Error(Nil)
+      }
+    })
+  let service_codes =
+    list.filter_map(rows, fn(row) {
+      case row {
+        model.ServiceStatusFailure(service: service, code: code, ..) ->
+          Ok(#(service, code))
+        _ -> Error(Nil)
+      }
+    })
+  let constraint_names =
+    list.filter_map(rows, fn(row) {
+      case row {
+        model.ConstraintFailure(name: name, ..) -> Ok(name)
+        _ -> Error(Nil)
+      }
+    })
+  let each =
+    list.flat_map(rows, fn(row) {
+      let #(declared, code, status) = case row {
+        model.StatusFailure(code: code, status: status) -> #(
+          "Status(code: \"" <> code <> "\")",
+          code,
+          Some(status),
+        )
+        model.ServiceStatusFailure(service: service, code: code, status: status) -> #(
+          "ServiceStatus(service: \""
+            <> service
+            <> "\", code: \""
+            <> code
+            <> "\")",
+          code,
+          Some(status),
+        )
+        model.ConstraintFailure(name: name, code: code) -> #(
+          "Constraint(name: \"" <> name <> "\")",
+          code,
+          None,
+        )
+      }
+      let declared = "http: failures の " <> declared
+      list.flatten([
+        case status {
+          Some(status) if status < 400 || status > 599 -> [
+            declared
+            <> "の status "
+            <> int.to_string(status)
+            <> " が 400〜599 の外(第 65 条)",
+          ]
+          _ -> []
+        },
+        case word(code, "abcdefghijklmnopqrstuvwxyz") {
+          True -> []
+          False -> [
+            declared
+            <> "の符号 \""
+            <> code
+            <> "\" が [a-z][a-z0-9_]* でない(第 65 条、業務の失敗の綴り)",
+          ]
+        },
+        case row {
+          model.ServiceStatusFailure(service: service, ..) ->
+            case list.contains(services, service) {
+              True -> []
+              False -> [declared <> "の Service が無い(第 65 条)"]
+            }
+          model.ConstraintFailure(name: name, ..) ->
+            case
+              word(name, "abcdefghijklmnopqrstuvwxyz_"),
+              string.byte_size(name) > 63
+            {
+              False, _ -> [
+                declared <> "の制約名が SQL の素の識別子でない(第 65 条)",
+              ]
+              // PostgreSQL は識別子を 63 byte で切る。`error.constraint` が切った名で来て宣言の名と一致しない
+              True, True -> [
+                declared
+                <> "の制約名が 63 byte を超える(第 65 条、PostgreSQL は識別子を 63 byte で切る)",
+              ]
+              True, False -> []
+            }
+          model.StatusFailure(..) -> []
+        },
+      ])
+    })
+  list.flatten([
+    each,
+    list.map(twice(status_codes), fn(code) {
+      "http: failures の Status(code: \"" <> code <> "\")が 2 つ以上ある(第 65 条)"
+    }),
+    list.map(twice(service_codes), fn(pair) {
+      "http: failures の ServiceStatus(service: \""
+      <> pair.0
+      <> "\", code: \""
+      <> pair.1
+      <> "\")が 2 つ以上ある(第 65 条)"
+    }),
+    list.map(twice(constraint_names), fn(name) {
+      "http: failures の Constraint(name: \"" <> name <> "\")が 2 つ以上ある(第 65 条)"
+    }),
+  ])
+}
+
+/// 頭が `heads` の 1 字、残りが小文字・数字・`_` の名。
+fn word(name: String, heads: String) -> Bool {
+  case string.to_graphemes(name) {
+    [] -> False
+    [first, ..rest] ->
+      string.contains(heads, first)
+      && list.all(rest, fn(char) {
+        string.contains("abcdefghijklmnopqrstuvwxyz0123456789_", char)
+      })
+  }
+}
+
+/// 第 66 条 数える口の Service は route を持たない(exit 4):門の `pageview` が `ToService` で指す Service を、`routes` の
+/// `Route` / `RouteVia` か `aliases` の別名が名指している。数える口の Service は受け口(`<prefix>/_yumemi/pageviews`)だけが
+/// 呼び、runtime は route の表から引かない(受け口の bot・先読み・origin の検査を迂回させない)。`Internal` は口を作らない
+/// 宣言なので止めない。
+fn counted_route_notes(app: App) -> List(String) {
+  app.server.counted
+  |> list.filter_map(fn(counted) {
+    case counted.sink {
+      model.ServiceSink(service) -> Ok(#(counted.face, service))
+      _ -> Error(Nil)
+    }
+  })
+  |> list.flat_map(fn(pair) {
+    let #(face, service) = pair
+    let tail =
+      "が門の pageview("
+      <> face
+      <> ")の数える口の Service "
+      <> service
+      <> " を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)"
+    list.append(
+      list.filter_map(app.server.routes, fn(route) {
+        case route {
+          model.OverrideRoute(service: name, method: method, path: path, ..)
+            if name == service
+          -> Ok("http: routes の " <> method <> " " <> path <> " " <> tail)
+          _ -> Error(Nil)
+        }
+      }),
+      list.filter_map(app.server.aliases, fn(alias) {
+        case alias {
+          model.ServiceAlias(name: name, service: target, ..)
+            if target == service
+          -> Ok("http: aliases の " <> name <> " " <> tail)
+          _ -> Error(Nil)
+        }
+      }),
+    )
+  })
+  |> list.unique
 }
 
 fn quoted(text: String) -> String {

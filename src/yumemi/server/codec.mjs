@@ -47,7 +47,9 @@ export function typeName(value) {
  }
  const name=names.get(type);
  if(name!==undefined) return name;
- const fields=value!=null&&typeof value==='object'?Object.keys(value).join(','):'';
+ // 欄の名は Gleam の値(prelude の CustomType の構成子)のときだけ書く。★ の素の object の key はデータのことがある
+ // (0.16.0 B13 ── B15b のゲート 2 P1-4)
+ const fields=value instanceof prelude.CustomType?Object.keys(value).join(','):value!=null&&typeof value==='object'?'not a Gleam value':'';
  throw Object.assign(new Error(`yumemi: the type of ${value===null?'null':typeof value==='object'?`a value of class '${type?.name??'?'}' (fields: ${fields||'none'})`:typeof value} is not in the codec's name table; regenerate the app (src/gen/names.mjs lists the app's modules) or pass a declared value`),{code:'unnamed_type'});
 }
 

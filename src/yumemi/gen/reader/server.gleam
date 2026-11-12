@@ -940,12 +940,22 @@ fn failure_of(expression: glance.Expression) -> Result(model.Failure, String) {
       use status <- result.try(integer(expression, "status"))
       Ok(model.StatusFailure(code: code, status: status))
     }
+    Some("ServiceStatus") -> {
+      use service <- result.try(text(expression, "service"))
+      use code <- result.try(text(expression, "code"))
+      use status <- result.try(integer(expression, "status"))
+      Ok(model.ServiceStatusFailure(
+        service: service,
+        code: code,
+        status: status,
+      ))
+    }
     Some("Constraint") -> {
       use name <- result.try(text(expression, "name"))
       use code <- result.try(text(expression, "code"))
       Ok(model.ConstraintFailure(name: name, code: code))
     }
-    _ -> Error("Status / Constraint でない項")
+    _ -> Error("Status / ServiceStatus / Constraint でない項")
   }
 }
 
@@ -1319,7 +1329,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
     #(option.is_some(server.blobs), "blobs(Blobs)", "B11a"),
     #(server.seals != [], "seals(Seal)", "B12a"),
     #(rekey, "cron の Rekey", "B12b"),
-    #(server.failures != [], "failures(Failure)", "B13"),
     #(windowed, "cron の Windowed", "B14"),
   ]
   |> list.filter_map(fn(row) {

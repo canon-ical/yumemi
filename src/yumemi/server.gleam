@@ -430,6 +430,8 @@ pub type SealKey {
 pub type Failure {
   /// 符号 `code` の失敗を HTTP の status `status` で返す
   Status(code: String, status: Int)
+  /// Service `service` の符号 `code` の失敗だけを status `status` で返す。同じ符号の `Status` より先に効く
+  ServiceStatus(service: String, code: String, status: Int)
   /// DB の制約名 `name` の違反を符号 `code` の失敗に写す
   Constraint(name: String, code: String)
 }

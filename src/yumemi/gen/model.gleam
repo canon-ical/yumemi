@@ -573,6 +573,7 @@ pub type SealKey {
 /// `server.failures`(B13)
 pub type Failure {
   StatusFailure(code: String, status: Int)
+  ServiceStatusFailure(service: String, code: String, status: Int)
   ConstraintFailure(name: String, code: String)
 }
 

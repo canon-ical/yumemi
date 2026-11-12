@@ -35,7 +35,7 @@ pub fn minified_bundle_reads_and_routes_without_names_test() {
 pub fn type_names_come_from_the_table_test() {
   all_ok(
     lines_with("typeName: ") |> list.append(lines_with("validateWho: ")),
-    7,
+    8,
   )
 }
 
