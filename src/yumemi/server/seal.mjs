@@ -34,6 +34,25 @@ function fail(code,status=503) {
 export const wrapAad=(seal,owner)=>seal+'_key\n'+owner;
 export const valueAad=(entity,owner,row)=>entity+'\n'+owner+'\n'+row;
 
+/// 持ち主・行の鍵を、DB が返す字に揃える(`kind` は列の SQL の型)。読みの decoder は DB の字で AAD を組むので、書きも同じ字で
+/// AAD と DEK の引きをする ── 入力の字のままだと、大文字の uuid で封じた値と DEK は小文字の行の字で開かない。
+/// uuid は小文字の 8-4-4-4-12、integer は 10 進(`-0` は `0`)、他(text)は入力の字のまま。揃えられない字はそのまま(DB が断る)
+export function canonicalKey(kind,raw) {
+ const text=String(raw);
+ switch(kind) {
+  case 'uuid': {
+   const digits=text.replace(/^\{(.*)\}$/,'$1').replace(/-/g,'').toLowerCase();
+   if(!/^[0-9a-f]{32}$/.test(digits)) return text;
+   return [digits.slice(0,8),digits.slice(8,12),digits.slice(12,16),digits.slice(16,20),digits.slice(20)].join('-');
+  }
+  case 'integer': case 'bigint': case 'smallint': {
+   const n=/^\s*[+-]?[0-9]+\s*$/.test(text)?Number(text):NaN;
+   return Number.isSafeInteger(n)?String(n===0?0:n):text;
+  }
+  default: return text;
+ }
+}
+
 // ── 封じる形(版 1 byte + nonce 12 + 暗号文と tag 16)──
 
 async function sealBytes(key,plain,aad) {

@@ -18,7 +18,7 @@ const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${typeof detail === "string" ? detail : JSON.stringify(detail)}`}`);
 
 const { runtime } = await load("server/runtime.mjs");
-const { sealedOwner, sealForOwner, openOut, SealedValue } = await load("server/seal.mjs");
+const { sealedOwner, sealForOwner, openOut, SealedValue, canonicalKey } = await load("server/seal.mjs");
 const { forOwner } = await load("sealed_ffi.mjs");
 const { targetOf } = await load("server/target/env.mjs");
 const { lambda } = await load("server/target/lambda.mjs");
@@ -204,8 +204,8 @@ async function stage() {
   const db = fakeDb();
   const verbs = {
     // 生成の `gen/runtime.mjs` の create_message と同じ形(fixture gen/fixtures/seals)。本文の穴は id の後に封じる
-    create_message: { key: "verb/create_message", tuple: false, params: [["owner_sealed", "body", ["chat", "message", "chat"]], ["id"], ["f", "chat", null]] },
-    create_chat_note: { key: "verb/create_message", tuple: false, params: [["id"], ["owner_sealed", "body", ["chat", "chat", null]]] },
+    create_message: { key: "verb/create_message", tuple: false, params: [["owner_sealed", "body", ["chat", "message", "chat", "uuid", "uuid"]], ["id"], ["f", "chat", null]] },
+    create_chat_note: { key: "verb/create_message", tuple: false, params: [["id"], ["owner_sealed", "body", ["chat", "chat", null, "uuid", "uuid"]]] },
   };
   const rt = runtime({ SQL, c, manualVerbs: { names: new Set() }, verbs, roots: {}, actors: {}, seals });
   const ctx = rt.makeContext({ record: { name: "message_send" }, db, target: t, at: "2026-11-13T00:00:00Z", seed: "seed-1", env: {} });
@@ -223,6 +223,68 @@ async function stage() {
   const ctx2 = noKek.makeContext({ record: { name: "message_send" }, db: emptyDb, target: workers({}), at: "2026-11-13T00:00:00Z", seed: "seed-2", env: {} });
   const error = await rejects(() => ctx2.stage("create_message", { chat: { key: CHAT1 }, body: forOwner("x") }));
   check("kek: without the KEK the write stops with 503 seal_kek_missing and makes no DEK row", error?.code === "seal_kek_missing" && error?.status === 503 && !emptyDb.calls.some((c) => c.key === "framework/seal_chat_put"), { code: error?.code, calls: emptyDb.calls.map((c) => c.key) });
+}
+
+// ── 持ち主・行の鍵を DB の返す字に揃える(r2、ゲート 2 の P0-1)──────────────────────
+/** uuid の列の偽の DB(musearch の `framework.chat_key`):引きは大文字と小文字を区別せず、行は小文字の字で持つ */
+function uuidColumnDb() {
+  const db = fakeDb();
+  const query = db.query;
+  db.query = (sql, params, key) => query(sql, [String(params[0]).toLowerCase(), ...params.slice(1)], key);
+  return db;
+}
+async function canonical() {
+  const t = workers({ KEK_A: kekA });
+  const UPPER = "ABCDEF12-3456-4ABC-8DEF-0123456789AB";
+  const lower = UPPER.toLowerCase();
+  const verbs = { create_message: { key: "verb/create_message", tuple: false, params: [["id"], ["f", "chat", null], ["owner_sealed", "body", ["chat", "message", "chat", "uuid", "uuid"]]] } };
+  for (const [label, makeDb] of [["text column", () => fakeDb()], ["uuid column", uuidColumnDb]]) {
+    const db = makeDb();
+    const rt = runtime({ SQL, c, manualVerbs: { names: new Set() }, verbs, roots: {}, actors: {}, seals });
+    const ctx = rt.makeContext({ record: { name: "message_send" }, db, target: t, at: "2026-11-13T00:00:00Z", seed: "seed-case", env: {} });
+    // 最初の封じが大文字の uuid、次が小文字(柏木の probe_poison と同じ順)
+    await ctx.stage("create_message", { chat: { key: UPPER }, body: forOwner("first upper") });
+    await ctx.stage("create_message", { chat: { key: lower }, body: forOwner("then lower") });
+    const [up, low] = ctx.pending.filter((o) => o.key === "verb/create_message");
+    check(`canonical (${label}): the DEK row is keyed by the lowercase chat id, one row for both spellings`, db.rows.size === 1 && db.rows.has(lower), [...db.rows.keys()]);
+    check(`canonical (${label}): the chat column still gets the input text (the DB casts it to uuid)`, up.params[1] === UPPER && low.params[1] === lower);
+    // 読みの decoder は DB の返す字(小文字)で AAD を組む
+    const open = (raw, row) => opened(t, db, raw, lower, row).catch((error) => `threw ${error?.code ?? error}`);
+    const first = await open(up.params[2], up.params[0]);
+    check(`canonical (${label}): a value written with an uppercase uuid opens with the lowercase row text`, first === "first upper", first);
+    const second = await open(low.params[2], low.params[0]);
+    check(`canonical (${label}): a later lowercase write opens with the same DEK`, second === "then lower", second);
+    // 1 つの読みで両方の行を返しても開く(悪い行が 1 つで全体が 503 にならない)
+    const both = [sealedOwner(up.params[2], "chat", "message", lower, up.params[0]), sealedOwner(low.params[2], "chat", "message", lower, low.params[0])];
+    await openOut({ SQL, db, t, seals }, both);
+    check(`canonical (${label}): one read returning both rows opens both`, both[0].value === "first upper" && both[1].value === "then lower");
+  }
+  // 古い token(列の型が無い)は字のまま ── 今の小文字の暗号文はそのまま開く
+  const plainVerbs = { create_message: { key: "verb/create_message", tuple: false, params: [["id"], ["f", "chat", null], ["owner_sealed", "body", ["chat", "message", "chat"]]] } };
+  const db = fakeDb();
+  const rt = runtime({ SQL, c, manualVerbs: { names: new Set() }, verbs: plainVerbs, roots: {}, actors: {}, seals });
+  const ctx = rt.makeContext({ record: { name: "message_send" }, db, target: t, at: "2026-11-13T00:00:00Z", seed: "seed-old", env: {} });
+  await ctx.stage("create_message", { chat: { key: CHAT2 }, body: forOwner("lowercase as before") });
+  const op = ctx.pending.find((o) => o.key === "verb/create_message");
+  check("canonical: a lowercase uuid seals and opens as before", (await opened(t, db, op.params[2], CHAT2, op.params[0])) === "lowercase as before" && db.rows.has(CHAT2));
+  const t2 = workers({ KEK_A: fixture.kek });
+  const fixedDb = fakeDb(new Map([[fixture.owner, { dek: fixture.dek, key_id: fixture.key_id }]]));
+  check("canonical: the committed fixture owner is already canonical (lowercase), so the fixed ciphertext keeps opening", canonicalKey("uuid", fixture.owner) === fixture.owner && (await opened(t2, fixedDb, fixture.body, fixture.owner, fixture.row, fixture.entity)) === fixture.plain);
+  // 型ごとの字
+  const cases = [
+    ["uuid", UPPER, lower],
+    ["uuid", `{${UPPER}}`, lower],
+    ["uuid", UPPER.replace(/-/g, ""), lower],
+    ["uuid", "not-a-uuid", "not-a-uuid"],
+    ["integer", "-0", "0"],
+    ["integer", "+7", "7"],
+    ["integer", 42, "42"],
+    ["integer", "x7", "x7"],
+    ["text", "AbC", "AbC"],
+    [undefined, "AbC", "AbC"],
+  ];
+  const wrong = cases.filter(([kind, raw, want]) => canonicalKey(kind, raw) !== want).map(([kind, raw, want]) => ({ kind, raw, want, got: canonicalKey(kind, raw) }));
+  check("canonical: canonicalKey lowercases uuid, writes integers in decimal, and leaves text as typed", wrong.length === 0, wrong);
 }
 
 // ── previous の鍵 ──────────────────────────────────────────────────────────────
@@ -308,7 +370,7 @@ async function kek() {
 }
 
 const which = process.argv[2];
-const table = { owner, aad, allow, stage, previous, lambda: lambdaTarget, fixed, kek };
+const table = { owner, aad, allow, stage, previous, lambda: lambdaTarget, fixed, kek, canonical };
 try {
   if (!table[which]) throw new Error("unknown check " + which);
   await table[which]();

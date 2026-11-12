@@ -105,7 +105,7 @@ pub fn seals_are_generated_test() {
   string.contains(runtime, "...labels,seals});") |> should.be_true
   string.contains(
     runtime,
-    "params:[['id'],['f','chat',null],['owner_sealed','body',['chat','message','chat']]]",
+    "params:[['id'],['f','chat',null],['owner_sealed','body',['chat','message','chat','uuid','uuid']]]",
   )
   |> should.be_true
   let codec = text_of(files, "src/gen/codec.mjs")
@@ -123,6 +123,34 @@ pub fn seals_are_generated_test() {
   string.contains(targets, "\"KEK_A_PREV\"") |> should.be_true
   // `for_staff` の KEK の名(鍵の型から作る名)に持ち主ごとの欄を混ぜない
   string.contains(targets, "\"KEK\"") |> should.be_false
+}
+
+/// 穴の token の持ち主・行の鍵の列の型は Entity の key の型から(r2:runtime が DB の返す字に揃える)。uuid の外は字のまま。
+pub fn owner_kind_follows_key_type_test() {
+  let #(code, _, files) =
+    generated(fixture, [
+      #(
+        "src/types.gleam",
+        "Pattern, Text, Uuid}",
+        "Pattern, Range, Text, Uuid}",
+      ),
+      #(
+        "src/types.gleam",
+        "pub const chat_id: Spec = Uuid",
+        "pub const chat_id: Spec = Range(1, 1000000)",
+      ),
+      #(
+        "src/types.gleam",
+        "pub const message_id: Spec = Uuid",
+        "pub const message_id: Spec = Pattern(1, 40, \"^[A-Za-z0-9-]+$\")",
+      ),
+    ])
+  code |> should.equal(0)
+  text_of(files, "src/gen/runtime.mjs")
+  |> string.contains(
+    "['owner_sealed','body',['chat','message','chat','integer','text']]",
+  )
+  |> should.be_true
 }
 
 /// commit した fixture の生成物は、生成し直した字と 1 字も違わない。
@@ -301,4 +329,8 @@ pub fn fixed_test() {
 
 pub fn kek_test() {
   all_ok("kek")
+}
+
+pub fn canonical_test() {
+  all_ok("canonical")
 }

@@ -50,7 +50,7 @@
 import * as step from '../step.mjs';
 import { value as secretValue } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
-import { sealForOwner, openOut } from './seal.mjs';
+import { sealForOwner, openOut, canonicalKey } from './seal.mjs';
 import { targetOf } from './target/env.mjs';
 
 // `SECRET_HMAC` が短いときの警告を出したか(isolate に 1 つ。`runtime(spec)` を何度呼んでも 1 度)
@@ -496,12 +496,13 @@ export function runtime(spec) {
     default: throw new Error('invalid verb param: '+kind);
    }
   }
-  for(const [index,prop,[sealName,entity,ownerProp]] of owned) {
+  for(const [index,prop,[sealName,entity,ownerProp,ownerKind,rowKind]] of owned) {
    const sealDecl=spec.seals?.[sealName];
    if(!sealDecl||id===null) throw new Error('invalid sealed owner: '+name);
-   const owner=ownerProp===null?id:c.encode(input[ownerProp]);
+   // 持ち主・行の鍵は列の型で DB が返す字に揃える(読みの decoder の AAD と同じ字)
+   const owner=canonicalKey(ownerKind,ownerProp===null?id:c.encode(input[ownerProp]));
    // KEK は Target の `secret` だけで読む(`x.secret` は Target の secret)
-   params[index]=await sealForOwner({SQL,db:x.state.unclaimedDb??x.db,t:{secret:x.secret},seal:sealDecl,entity,owner,row:id,request:input[prop]});
+   params[index]=await sealForOwner({SQL,db:x.state.unclaimedDb??x.db,t:{secret:x.secret},seal:sealDecl,entity,owner,row:canonicalKey(rowKind,id),request:input[prop]});
   }
   const out={key:verb.key,params};
   if(verb.before) out.before=verb.before.map(([key,tokens])=>({key,params:tokens.map(([kind,a,b])=>kind==='f'?encodeValue(input[a],b):encodeValue(values[a],b))}));

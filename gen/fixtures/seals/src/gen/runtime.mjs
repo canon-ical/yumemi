@@ -43,7 +43,7 @@ const verbs={
  create_chat:{key:'verb/create_chat',tuple:false,params:[['id'],['f','title','title']],created:['chat','ChatCreated',['id','title'],'chat_id']},
  update_chat_title:{key:'verb/update_chat_title',tuple:true,params:[['a',0,'chat_id'],['a',1,'title']]},
  delete_chat:{key:'verb/delete_chat',tuple:false,params:[['a',0,'chat_id']]},
- create_message:{key:'verb/create_message',tuple:false,params:[['id'],['f','chat',null],['owner_sealed','body',['chat','message','chat']]],created:['message','MessageCreated',['id','chat','body'],'message_id']},
+ create_message:{key:'verb/create_message',tuple:false,params:[['id'],['f','chat',null],['owner_sealed','body',['chat','message','chat','uuid','uuid']]],created:['message','MessageCreated',['id','chat','body'],'message_id']},
  update_message_body:{key:'verb/update_message_body',tuple:true,params:[['a',0,'message_id'],['a',1,null]]},
  delete_message:{key:'verb/delete_message',tuple:false,params:[['a',0,'message_id']]},
  create_staff:{key:'verb/create_staff',tuple:false,params:[['id'],['f','name',null],['f','email',null]],created:['staff','StaffCreated',['id','name','email'],null]},

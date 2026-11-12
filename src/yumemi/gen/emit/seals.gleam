@@ -186,8 +186,13 @@ pub fn spec_js(app: App) -> String {
   }
 }
 
-/// verb の穴の 3 つ目(`[seal, Entity, 持ち主の prop | null]`)
-pub fn token_js(app: App, entity: Entity) -> String {
+/// verb の穴の 3 つ目(`[seal, Entity, 持ち主の prop | null, 持ち主の列の型, 行の鍵の列の型]`)。`kind` は Property の名から
+/// 列の SQL の型。runtime は型で持ち主・行の鍵を DB が返す字に揃えてから AAD と DEK の引きに使う(uuid は小文字)
+pub fn token_js(
+  app: App,
+  entity: Entity,
+  kind: fn(String) -> String,
+) -> String {
   case seal_of(app, entity) {
     Ok(#(seal, owner)) ->
       "["
@@ -199,6 +204,10 @@ pub fn token_js(app: App, entity: Entity) -> String {
         Some(prop) -> quoted(prop)
         None -> "null"
       }
+      <> ","
+      <> quoted(kind(option.unwrap(owner, entity.key_prop)))
+      <> ","
+      <> quoted(kind(entity.key_prop))
       <> "]"
     Error(_) -> "null"
   }

@@ -2712,7 +2712,12 @@ fn create_row(
                     js_array([
                       js_text("owner_sealed"),
                       js_text(prop),
-                      seals.token_js(app, entity),
+                      seals.token_js(app, entity, fn(prop) {
+                        case model.field_for_prop(entity, prop) {
+                          Some(owner) -> sql_type_field(app, owner)
+                          None -> "text"
+                        }
+                      }),
                     ]),
                   )
                 False ->

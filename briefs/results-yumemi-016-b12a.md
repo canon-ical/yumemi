@@ -117,3 +117,71 @@
 - workerd・Lambda の実機。Lambda は `lambda()` の殻と Secrets Manager の偽の fetch まで
 - root の `gleam test` の全体(検収の形どおり流していない)
 - B7・B11b との merge(`yumemi_016_d0_test.gleam` は B7 と同じ所を触る)
+
+## r2 ── ゲート 2 の P0-1(持ち主の鍵を DB の返す字に揃える)
+
+真壁 r2(claude-opus-5-5、--p0)。BRIEF `BRIEF-yumemi-016-b12a-r2.md`。
+
+### 直したこと
+
+- `seal.mjs` に `canonicalKey(kind, raw)` を足した。列の SQL の型で、DB が返す字に揃える:
+  - `uuid`:小文字の 8-4-4-4-12(`{..}` と hyphen 無しの 32 字も同じ字へ)。uuid の形でない字はそのまま(DB が断る)
+  - `integer`(`bigint`・`smallint` も):10 進の字(`-0` → `0`、`+7` → `7`)
+  - 他(`text` など)と型が無いとき:入力の字のまま
+- `runtime.mjs` の `owner_sealed` の段:持ち主(`ownerProp` の値、または自分の行の `id`)と行の鍵(`id`)を `canonicalKey` に通してから
+  `sealForOwner` に渡す。AAD(`valueAad`・`wrapAad`)と `framework/seal_<name>_get/put` の穴は揃えた字になる。値の行の列(`['f','chat',..]`)
+  は今までどおり入力の字(DB が `::uuid` で揃える)
+- 生成器:穴の token の 3 つ目を `[seal, Entity, 持ち主の prop | null, 持ち主の列の型, 行の鍵の列の型]` にした(`seals.token_js` が
+  `kind` を受け、`verb.gleam` が `model.field_for_prop` → `sql_type_field` で列の型を渡す)。関係の欄は相手の key の型(fixture の
+  Message の `chat` は `uuid`)
+- fixture `gen/fixtures/seals` を CLI(`gleam run -m yumemi/gen -- gen/fixtures/seals gen/fixtures/seals`)で生成し直した。差は
+  `runtime.mjs` の `create_message` の token(`['chat','message','chat','uuid','uuid']`)と、生成物の hash を含む `input`
+  (`build.mjs`・`targets.json`)だけ。宣言しない app の生成物は変わらない(token は `Sealed(String, OwnerKey)` の欄にだけ出る)
+
+### uuid 以外の key の型
+
+- text の列(`Pattern`・`Text` など):DB は入れた字のまま返す。食い違いは起きない
+- integer の列(`Range`):`validInteger` は先頭の 0 と `+` を断るが `-0` は通す(min が 0 以下のとき)。DB は `0` を返すので同じ食い違いが
+  起き得る ── 同じ手(`canonicalKey('integer', ..)`)で揃えた
+- 古い形の token(列の型が無い)は揃えない(今までどおり)
+
+### 互換
+
+- 今の小文字の暗号文:小文字の uuid は `canonicalKey` で変わらないので、AAD も DEK の引きも同じ字。固定の暗号文
+  `test/fixtures/seal_b12a.json` はそのまま開く(`fixed` と `canonical` の check)
+
+### test(足した・直した)
+
+- `yumemi_016_b12a_check.mjs canonical`(13 件):
+  - text の列の偽の DB と uuid の列の偽の DB(引きが大文字小文字を区別しない、musearch の `framework.chat_key` の形)の両方で、
+    最初の封じが大文字の uuid、次が小文字 → DEK の行は小文字の字で 1 行、どちらの値も小文字の行の字で開く、1 つの読みで両方開く
+  - 小文字の uuid は前と同じに封じて開く、固定の暗号文の持ち主は既に正規の字で開く、`canonicalKey` の型ごとの字
+- `stage` の check の token を新しい形にした
+- `yumemi_016_b12a_test.gleam`:`seals_are_generated_test` の token の字を直し、`owner_kind_follows_key_type_test`(`chat_id` を `Range`、
+  `message_id` を `Pattern` にすると token が `'integer','text'`)と `canonical_test` を足した
+- 直す前の runtime で落ちることを確かめた:build 済みの `runtime.mjs` だけ `canonicalKey` を外して `canonical` を回すと
+  `NG ... DEK row is keyed by the lowercase chat id ── ["ABCDEF12-...","abcdef12-..."]` と `threw sealed_open`。戻して 13 ok
+
+### 走らせた test(r2)
+
+`gleam build --target javascript` の後、`node build/parent/run-module.mjs <module>`(出力は `build/r2_<module>.txt`):
+
+- `yumemi_016_b12a_test`:15 passed, 0 failures
+- `yumemi_016_d0_test`:7 passed, 0 failures
+- `yumemi_gen_test`:224 passed, 0 failures
+- `yumemi_016_c2_test`:11 passed, 0 failures
+
+### DDL
+
+無し(`framework.<seal>_key` の DDL は r1 のまま、字も変わらない)
+
+### 直さなかったもの
+
+- ゲート 2 の P1 1〜5 と P2(BRIEF どおり)
+- `seals.gleam`・`yumemi_016_b12a_test.gleam` の `gleam format` の差(r1 の行。r2 で触った hunk には差が無い)
+
+### 確かめていないこと(r2)
+
+- 本物の Postgres(uuid の列の比較と、decoder が受ける `r.<列>` の字が小文字であること)は偽の DB と driver の既知の振る舞いまで
+- date・timestamptz など、他の型の key の持ち主(key に使う形を見ていない。揃えずに字のまま)
+- 既に大文字の字で入った DEK・暗号文の行の救い(r1 は未 merge で、そうした行は無い前提)
