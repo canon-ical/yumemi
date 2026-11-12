@@ -6,26 +6,38 @@
 //// 型の字は「写しの表」(`slot_of`)で Gleam の型と DB の値型に引く。`yumemi.At` は要求の `at`、`yumemi.NewKey` は
 //// `new_<entity>()` と同じ通し番号の列(`x.nextId`)の新しい id で、どちらも口の引数に出さない。
 ////
+//// B2b:`Key(<Entity>)`(生成の key の在る Entity の `er.Key`、DB へは key の字)と `List(<表の型>)`(jsonb の穴 `['ja']`)を
+//// 表に足す。`lock: True` の口は runtime が transaction の先頭(先に積んだ lock の後、他の文の前)に置く。`checks` の名は
+//// 同じ Service の ★ query `db/queries/<service>/<名>.sql` で、口の文の直後に確かめの文として積む。確かめが 0 行か、
+//// どこかの行の 1 列目が偽・NULL なら、`framework.require_rows` が `<名>` を RAISE(P0001)して transaction ごと取り消し、
+//// 要求は業務の失敗 `<名>` になる(status は B13 の `failures` の表、無ければ 422)。確かめの穴は口と同じ値の先頭から
+//// その SQL が使う `$n` の数だけ。
+////
 //// 第 63 条 手書きの verb の口(exit 4、SQL の file が無いのは exit 3):`service` が宣言に無い、同じ Service に
-//// 同じ `name` が 2 つ、`args` の型の字が写しの表に無い、名が Gleam の名でない・口の中の名と重なる。
-//// `lock`・`checks` は B2b(`reader/server.pending_notes`)。宣言の無い app は 1 行も出さず、生成物も変えない。
+//// 同じ `name` が 2 つ、`args` の型の字が写しの表に無い、名が Gleam の名でない・口の中の名と重なる。B2b で
+//// 足したもの:1 つの Service に `lock: True` が 2 つ、`checks` の名が符号にならない・SQL が無い(exit 3)・口の穴より
+//// 多い `$n`、`query`・`checks` が生成の SQL(`-- GENERATED`)や root の 1 文(`root.sql`)を指す、生成の口の module で
+//// unqualified な型の名・module の名が重なる。宣言の無い app は 1 行も出さず、生成物も変えない。
 
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import yumemi/gen/digest
 import yumemi/gen/emit/hash
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/model.{type App}
 import yumemi/gen/stop.{type Note, Note}
 
-/// 引数 1 つの写し。`Arg` は口の引数(Gleam の型・import・encode の値型の名)、`At`・`NewKey` は runtime が入れる
+/// 引数 1 つの写し。`Arg` は口の引数(Gleam の型・import・encode の値型の名・jsonb の穴か)、`At`・`NewKey` は
+/// runtime が入れる
 pub type Slot {
   Arg(
     name: String,
     gleam: String,
     imports: List(#(String, String)),
     scalar: Option(String),
+    json: Bool,
   )
   At
   NewKey
@@ -45,35 +57,88 @@ const reserved = [
   "opaque", "panic", "pub", "test", "todo", "type", "use",
 ]
 
-/// 写しの表。型の字 -> 引数の写し。表に無ければ Error
+/// 写しの表。型の字 -> 引数の写し。表に無ければ Error。`Key(<Entity>)` は Entity の型名なら通す(生成の key の在る
+/// Entity かは第 63 条が `keyed` で見る)
 pub fn slot_of(app: App, name: String, type_: String) -> Result(Slot, Nil) {
   case type_ {
     "yumemi.At" -> Ok(At)
     "yumemi.NewKey" -> Ok(NewKey)
     _ ->
-      case
-        string.starts_with(type_, "Option(") && string.ends_with(type_, ")")
-      {
-        True -> {
-          let inner = string.drop_end(string.drop_start(type_, 7), 1)
-          case base(app, inner) {
-            Ok(#(gleam, imports, scalar)) ->
+      case wrapped(type_, "Option(") {
+        Ok(inner) ->
+          case plain(app, inner) {
+            Ok(#(gleam, imports, scalar, json)) ->
               Ok(Arg(
                 name: name,
                 gleam: "Option(" <> gleam <> ")",
                 imports: [#("gleam/option", "Option"), ..imports],
                 scalar: scalar,
+                json: json,
               ))
             Error(_) -> Error(Nil)
           }
-        }
-        False ->
-          case base(app, type_) {
-            Ok(#(gleam, imports, scalar)) ->
-              Ok(Arg(name: name, gleam: gleam, imports: imports, scalar: scalar))
+        Error(_) ->
+          case plain(app, type_) {
+            Ok(#(gleam, imports, scalar, json)) ->
+              Ok(Arg(
+                name: name,
+                gleam: gleam,
+                imports: imports,
+                scalar: scalar,
+                json: json,
+              ))
             Error(_) -> Error(Nil)
           }
       }
+  }
+}
+
+/// `<head>…)` の中身
+fn wrapped(type_: String, head: String) -> Result(String, Nil) {
+  case string.starts_with(type_, head) && string.ends_with(type_, ")") {
+    True ->
+      Ok(string.drop_end(string.drop_start(type_, string.length(head)), 1))
+    False -> Error(Nil)
+  }
+}
+
+/// `List(…)` は jsonb の穴(中身は 1 つの型、Option と List の入れ子は無し)
+fn plain(
+  app: App,
+  type_: String,
+) -> Result(#(String, List(#(String, String)), Option(String), Bool), Nil) {
+  case wrapped(type_, "List(") {
+    Ok(inner) ->
+      case one_type(app, inner) {
+        Ok(#(gleam, imports, _)) ->
+          Ok(#("List(" <> gleam <> ")", imports, None, True))
+        Error(_) -> Error(Nil)
+      }
+    Error(_) ->
+      case one_type(app, type_) {
+        Ok(#(gleam, imports, scalar)) -> Ok(#(gleam, imports, scalar, False))
+        Error(_) -> Error(Nil)
+      }
+  }
+}
+
+/// `Key(<Entity>)` は `yumemi/er.Key` と `entity/<module>` の型。DB へは key の字(`er.key` に入れた字)を渡す
+fn one_type(
+  app: App,
+  type_: String,
+) -> Result(#(String, List(#(String, String)), Option(String)), Nil) {
+  case wrapped(type_, "Key(") {
+    Ok(inner) ->
+      case list.find(app.entities, fn(entity) { entity.type_name == inner }) {
+        Ok(entity) ->
+          Ok(#(
+            type_,
+            [#("yumemi/er", "Key"), #("entity/" <> entity.module, inner)],
+            None,
+          ))
+        Error(_) -> Error(Nil)
+      }
+    Error(_) -> base(app, type_)
   }
 }
 
@@ -100,15 +165,30 @@ fn base(
   }
 }
 
-/// 写しの表の型の字(第 63 条の文言に並べる)
-fn table_text(app: App) -> String {
+/// 写しの表の型の字(第 63 条の文言に並べる)。`keyed` は生成の key の在る Entity の型名
+fn table_text(app: App, keyed: List(String)) -> String {
   list.flatten([
     ["String", "Int", "Float", "Bool"],
     list.map(framework_types, fn(row) { row.0 }),
     list.map(app.value_types, fn(value) { value.type_name }),
+    list.map(keyed, fn(name) { "Key(" <> name <> ")" }),
   ])
   |> string.join("・")
-  <> "(Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
+  <> "(List(…)・Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
+}
+
+/// 型の字に出る `Key(<Entity>)` の Entity がどれも生成の key の在る Entity か
+fn keys_known(type_: String, keyed: List(String)) -> Bool {
+  case string.split(type_, "Key(") {
+    [_, ..rest] ->
+      list.all(rest, fn(part) {
+        case string.split_once(part, ")") {
+          Ok(#(name, _)) -> list.contains(keyed, name)
+          Error(_) -> False
+        }
+      })
+    [] -> True
+  }
 }
 
 fn slots(app: App, verb: model.ManualVerb) -> List(Slot) {
@@ -138,28 +218,66 @@ pub fn emit(app: App, hashes: hash.Hashes) -> List(File) {
   })
 }
 
+/// 生成の口の module の import(module, unqualified な型の名)
+fn service_imports(
+  app: App,
+  verbs: List(model.ManualVerb),
+) -> List(#(String, String)) {
+  verbs
+  |> list.flat_map(fn(verb) {
+    list.flat_map(visible(slots(app, verb)), fn(slot) {
+      case slot {
+        Arg(imports: imports, ..) -> imports
+        _ -> []
+      }
+    })
+  })
+  |> list.append([
+    #("yumemi/io", "Context"),
+    #("yumemi/io", "Promise"),
+    #("yumemi/verb", "Verb"),
+  ])
+  |> list.unique
+}
+
+/// 口の module の入力の hash:Service(と types・entities)の hash に、その Service の `server.verbs` の行を足す
+/// (B2a のゲート 2 の P1-4。宣言を替えれば hash が変わる)
+fn verbs_hash(service_hash: String, verbs: List(model.ManualVerb)) -> String {
+  digest.short(
+    service_hash
+    <> "\n"
+    <> string.join(
+      list.map(verbs, fn(verb) {
+        string.join(
+          [
+            verb.service,
+            verb.name,
+            verb.query,
+            string.join(
+              list.map(verb.args, fn(arg) { arg.0 <> ":" <> arg.1 }),
+              ",",
+            ),
+            case verb.lock {
+              True -> "lock"
+              False -> ""
+            },
+            string.join(verb.checks, ","),
+          ],
+          "|",
+        )
+      }),
+      "\n",
+    ),
+  )
+}
+
 fn one(
   app: App,
   service: String,
   verbs: List(model.ManualVerb),
   input_hash: String,
 ) -> File {
-  let imports =
-    verbs
-    |> list.flat_map(fn(verb) {
-      list.flat_map(visible(slots(app, verb)), fn(slot) {
-        case slot {
-          Arg(imports: imports, ..) -> imports
-          _ -> []
-        }
-      })
-    })
-    |> list.append([
-      #("yumemi/io", "Context"),
-      #("yumemi/io", "Promise"),
-      #("yumemi/verb", "Verb"),
-    ])
-    |> list.unique
+  let imports = service_imports(app, verbs)
   let modules =
     imports
     |> list.map(fn(pair) { pair.0 })
@@ -213,10 +331,12 @@ fn one(
     })
   File(
     path: "src/gen/verbs/" <> service <> ".gleam",
-    text: "//// GENERATED from server.verbs("
+    text: "//// GENERATED from service."
+      <> service
+      <> " + server.verbs("
       <> service
       <> ") [sha256:"
-      <> input_hash
+      <> verbs_hash(input_hash, verbs)
       <> "] — 手で編集しない\n\n"
       <> string.concat(import_lines)
       <> "\n@external(javascript, \"../operations_ffi.mjs\", \"stage\")\n"
@@ -231,14 +351,23 @@ fn key(verb: model.ManualVerb) -> String {
 }
 
 /// runtime の verb の表の行(`emit/runtime` の `verbs` に足す)。穴の並びは `args` の順、
-/// 口の引数は `['a', 何番目, 値型]`、`At` は `['at']`、`NewKey` は `['id']`(`x.nextId`)
-pub fn runtime_table(app: App) -> List(#(String, String)) {
+/// 口の引数は `['a', 何番目, 値型]`(`List(…)` は `['ja', 何番目]`)、`At` は `['at']`、`NewKey` は `['id']`(`x.nextId`)。
+/// `lock: True` は `lock:true`、`checks` は `checks:[['<service>/<名>','<名>',穴の数]]`(宣言の無い口は B2a の行のまま)。
+/// `queries` は app の `db/queries/**`(確かめの SQL の `$n` を数える)
+pub fn runtime_table(
+  app: App,
+  queries: List(#(String, String)),
+) -> List(#(String, String)) {
   list.map(app.server.verbs, fn(verb) {
     let slots = slots(app, verb)
     let #(params, _) =
       list.fold(slots, #([], 0), fn(carry, slot) {
         let #(params, index) = carry
         case slot {
+          Arg(json: True, ..) -> #(
+            ["['ja'," <> int.to_string(index) <> "]", ..params],
+            index + 1,
+          )
           Arg(scalar: scalar, ..) -> #(
             [
               "['a',"
@@ -258,6 +387,36 @@ pub fn runtime_table(app: App) -> List(#(String, String)) {
         }
       })
     let tuple = list.length(visible(slots)) > 1
+    let lock = case verb.lock {
+      True -> ",lock:true"
+      False -> ""
+    }
+    let checks = case verb.checks {
+      [] -> ""
+      names ->
+        ",checks:["
+        <> string.join(
+          list.map(names, fn(name) {
+            let holes = case
+              list.key_find(queries, verb.service <> "/" <> name)
+            {
+              Ok(text) -> int.min(placeholders(text), list.length(slots))
+              Error(_) -> 0
+            }
+            "['"
+            <> verb.service
+            <> "/"
+            <> name
+            <> "','"
+            <> name
+            <> "',"
+            <> int.to_string(holes)
+            <> "]"
+          }),
+          ",",
+        )
+        <> "]"
+    }
     #(
       "'" <> key(verb) <> "'",
       "{key:'"
@@ -271,107 +430,309 @@ pub fn runtime_table(app: App) -> List(#(String, String)) {
       }
         <> ",params:["
         <> string.join(list.reverse(params), ",")
-        <> "]}",
+        <> "]"
+        <> lock
+        <> checks
+        <> "}",
     )
+  })
+}
+
+/// SQL の字に出る `$n` の最大(無ければ 0)。字の中の `$n` も数える(確かめの SQL の穴は先頭から詰めて書く)
+pub fn placeholders(sql: String) -> Int {
+  string.split(sql, "$")
+  |> list.drop(1)
+  |> list.fold(0, fn(top, part) {
+    let digits =
+      part
+      |> string.to_graphemes
+      |> list.take_while(fn(char) { string.contains("0123456789", char) })
+      |> string.concat
+    case int.parse(digits) {
+      Ok(n) -> int.max(top, n)
+      Error(_) -> top
+    }
   })
 }
 
 // ── 第 63 条 ────────────────────────────────────────────────────────────────
 
-/// 第 63 条。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)
-pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
+/// 第 63 条。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)、`keyed` は生成の key の在る Entity の型名
+/// (`emit/back.keyed_entities`、生成の key.gleam と同じ判定)
+pub fn notes(
+  app: App,
+  app_queries: List(#(String, String)),
+  keyed: List(String),
+) -> List(Note) {
   let services = list.map(app.services, fn(service) { service.module })
-  list.flat_map(app.server.verbs, fn(verb) {
-    let label =
-      "verbs の ManualVerb(service: \""
-      <> verb.service
-      <> "\", name: \""
-      <> verb.name
-      <> "\")"
-    let known = list.contains(services, verb.service)
-    let twice =
-      list.count(app.server.verbs, fn(other) {
-        other.service == verb.service && other.name == verb.name
-      })
-      > 1
-    let names = list.map(verb.args, fn(arg) { arg.0 })
-    list.flatten([
-      case known {
-        True -> []
-        False -> [
-          conflict(
-            label
-            <> " の Service が宣言に無い ── service は src/service/ の module の名で書く",
-          ),
-        ]
-      },
-      case twice {
-        True -> [
-          conflict(label <> " が同じ Service に 2 つある ── 口の名は Service の中で 1 つ"),
-        ]
-        False -> []
-      },
-      case usable(verb.name) {
-        True -> []
-        False -> [
-          conflict(
-            label
-            <> " の name が口の名に使えない ── 小文字・数字・_ の Gleam の名で、Gleam の予約語と ctx・stage・verb でないもの",
-          ),
-        ]
-      },
-      case
-        known
-        && !list.any(app_queries, fn(pair) {
-          pair.0 == verb.service <> "/" <> verb.query
+  let per_verb =
+    list.flat_map(app.server.verbs, fn(verb) {
+      let label =
+        "verbs の ManualVerb(service: \""
+        <> verb.service
+        <> "\", name: \""
+        <> verb.name
+        <> "\")"
+      let known = list.contains(services, verb.service)
+      let twice =
+        list.count(app.server.verbs, fn(other) {
+          other.service == verb.service && other.name == verb.name
         })
-      {
-        True -> [
-          Note(
-            class: stop.Missing,
-            text: clause()
-              <> label
-              <> " の SQL が無い: db/queries/"
-              <> verb.service
-              <> "/"
-              <> verb.query
-              <> ".sql ── $1 から args の並びの順に穴を書いて置く",
-          ),
-        ]
-        False -> []
-      },
-      list.filter_map(verb.args, fn(arg) {
-        case slot_of(app, arg.0, arg.1) {
-          Ok(_) -> Error(Nil)
-          Error(_) ->
-            Ok(conflict(
+        > 1
+      let names = list.map(verb.args, fn(arg) { arg.0 })
+      list.flatten([
+        case known {
+          True -> []
+          False -> [
+            conflict(
               label
-              <> " の args の "
-              <> arg.0
-              <> " の型 \""
-              <> arg.1
-              <> "\" が写しの表に無い ── 書ける型: "
-              <> table_text(app),
-            ))
-        }
-      }),
-      list.filter_map(verb.args, fn(arg) {
+              <> " の Service が宣言に無い ── service は src/service/ の module の名で書く",
+            ),
+          ]
+        },
+        case twice {
+          True -> [
+            conflict(label <> " が同じ Service に 2 つある ── 口の名は Service の中で 1 つ"),
+          ]
+          False -> []
+        },
+        case usable(verb.name) {
+          True -> []
+          False -> [
+            conflict(
+              label
+              <> " の name が口の名に使えない ── 小文字・数字・_ の Gleam の名で、Gleam の予約語と ctx・stage・verb でないもの",
+            ),
+          ]
+        },
         case
-          usable(arg.0) && list.count(names, fn(name) { name == arg.0 }) == 1
+          known
+          && !list.any(app_queries, fn(pair) {
+            pair.0 == verb.service <> "/" <> verb.query
+          })
         {
-          True -> Error(Nil)
-          False ->
-            Ok(conflict(
+          True -> [
+            Note(
+              class: stop.Missing,
+              text: clause()
+                <> label
+                <> " の SQL が無い: db/queries/"
+                <> verb.service
+                <> "/"
+                <> verb.query
+                <> ".sql ── $1 から args の並びの順に穴を書いて置く",
+            ),
+          ]
+          False -> []
+        },
+        list.filter_map(verb.args, fn(arg) {
+          case slot_of(app, arg.0, arg.1), keys_known(arg.1, keyed) {
+            Ok(_), True -> Error(Nil)
+            _, _ ->
+              Ok(conflict(
+                label
+                <> " の args の "
+                <> arg.0
+                <> " の型 \""
+                <> arg.1
+                <> "\" が写しの表に無い ── 書ける型: "
+                <> table_text(app, keyed),
+              ))
+          }
+        }),
+        list.filter_map(verb.args, fn(arg) {
+          case
+            usable(arg.0) && list.count(names, fn(name) { name == arg.0 }) == 1
+          {
+            True -> Error(Nil)
+            False ->
+              Ok(conflict(
+                label
+                <> " の args の名 "
+                <> arg.0
+                <> " が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・stage・verb でないもの",
+              ))
+          }
+        })
+          |> list.unique,
+        // B2b:lock は 1 つの Service に 1 つ
+        case
+          verb.lock
+          && list.count(app.server.verbs, fn(other) {
+            other.service == verb.service && other.lock
+          })
+          > 1
+        {
+          True -> [
+            conflict(
               label
-              <> " の args の名 "
-              <> arg.0
-              <> " が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・stage・verb でないもの",
+              <> " の lock: True が同じ Service に 2 つある ── transaction の先頭に置く文は Service の中で 1 つ",
+            ),
+          ]
+          False -> []
+        },
+        case known {
+          True ->
+            foreign(label <> " の query", verb.service, verb.query, app_queries)
+          False -> []
+        },
+        list.flat_map(verb.checks, fn(name) {
+          let place = "db/queries/" <> verb.service <> "/" <> name <> ".sql"
+          case gleam_name(name), known {
+            False, _ -> [
+              conflict(
+                label
+                <> " の checks の名 \""
+                <> name
+                <> "\" が失敗の符号にならない ── 小文字・数字・_ の名(確かめが落ちたときの業務の失敗の符号になる)",
+              ),
+            ]
+            True, False -> []
+            True, True ->
+              case list.key_find(app_queries, verb.service <> "/" <> name) {
+                Error(_) -> [
+                  Note(
+                    class: stop.Missing,
+                    text: clause()
+                      <> label
+                      <> " の checks の SQL が無い: "
+                      <> place
+                      <> " ── 口と同じ $1… を先頭から使い、確かめる行を返す文を置く",
+                  ),
+                ]
+                Ok(text) ->
+                  list.append(
+                    foreign(
+                      label <> " の checks",
+                      verb.service,
+                      name,
+                      app_queries,
+                    ),
+                    case placeholders(text) > list.length(verb.args) {
+                      True -> [
+                        conflict(
+                          label
+                          <> " の checks の "
+                          <> place
+                          <> " が $"
+                          <> int.to_string(placeholders(text))
+                          <> " を使う ── 確かめの穴は口の args の並び("
+                          <> int.to_string(list.length(verb.args))
+                          <> " 個)の先頭から",
+                        ),
+                      ]
+                      False -> []
+                    },
+                  )
+              }
+          }
+        }),
+      ])
+    })
+  list.append(per_verb, clashes(app, services))
+}
+
+/// `query`・`checks` が ★ の SQL でない:生成の SQL(1 行目が `-- GENERATED`)か root の 1 文(`root.sql`)を指す
+fn foreign(
+  what: String,
+  service: String,
+  query: String,
+  app_queries: List(#(String, String)),
+) -> List(Note) {
+  let generated = case list.key_find(app_queries, service <> "/" <> query) {
+    Ok(text) -> string.starts_with(string.trim_start(text), "-- GENERATED")
+    Error(_) -> False
+  }
+  case query == "root", generated {
+    True, _ -> [
+      conflict(
+        what
+        <> " \""
+        <> query
+        <> "\" が root の 1 文(db/queries/"
+        <> service
+        <> "/root.sql)を指す ── 手書きの verb の文は別の file に書く",
+      ),
+    ]
+    False, True -> [
+      conflict(
+        what
+        <> " \""
+        <> query
+        <> "\" が生成の SQL(db/queries/"
+        <> service
+        <> "/"
+        <> query
+        <> ".sql の 1 行目が -- GENERATED)を指す ── 生成の SQL は生成器が書き替える。★ の file に書く",
+      ),
+    ]
+    False, False -> []
+  }
+}
+
+/// 生成の口の module(`src/gen/verbs/<service>.gleam`)で unqualified な型の名か module の名が重なる形(build で落ちる)
+fn clashes(app: App, services: List(String)) -> List(Note) {
+  app.server.verbs
+  |> list.map(fn(verb) { verb.service })
+  |> list.unique
+  |> list.filter(fn(service) { list.contains(services, service) })
+  |> list.sort(string.compare)
+  |> list.flat_map(fn(service) {
+    let imports =
+      service_imports(
+        app,
+        list.filter(app.server.verbs, fn(verb) { verb.service == service }),
+      )
+    let modules =
+      imports
+      |> list.map(fn(pair) { pair.0 })
+      |> list.unique
+    let overlap = fn(pairs: List(#(String, String)), word: String) {
+      pairs
+      |> list.map(fn(pair) { pair.0 })
+      |> list.unique
+      |> list.sort(string.compare)
+      |> list.filter_map(fn(name) {
+        let owners =
+          pairs
+          |> list.filter(fn(pair) { pair.0 == name })
+          |> list.map(fn(pair) { pair.1 })
+          |> list.unique
+          |> list.sort(string.compare)
+        case owners {
+          [_, _, ..] ->
+            Ok(conflict(
+              "verbs の Service \""
+              <> service
+              <> "\" の生成の口 src/gen/verbs/"
+              <> service
+              <> ".gleam で"
+              <> word
+              <> " "
+              <> name
+              <> " が重なる("
+              <> string.join(owners, "・")
+              <> ")── 値型・Entity の名を替えるか、重なる型を別の Service の口に分ける",
             ))
+          _ -> Error(Nil)
         }
       })
-        |> list.unique,
-    ])
+    }
+    list.append(
+      overlap(list.map(imports, fn(pair) { #(pair.1, pair.0) }), "型の名"),
+      overlap(
+        list.map(modules, fn(module) { #(last(module), module) }),
+        "module の名",
+      ),
+    )
   })
+}
+
+fn last(path: String) -> String {
+  case list.last(string.split(path, "/")) {
+    Ok(name) -> name
+    Error(_) -> path
+  }
 }
 
 fn usable(text: String) -> Bool {

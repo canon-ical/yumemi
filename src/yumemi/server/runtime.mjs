@@ -11,7 +11,10 @@
 //   Root の欄の並び(`entity:<module>` / `phase:<module>` / `version` / `carried:<name>`、末尾の at と seed は機関が足す)
 // - `actors`: service -> { kind: 'direct' | 'sum' | 'party' | 'system' | 'any', ... }
 // - `verbs`: 生成の verb -> async (input, x) => { key, params, created?, before? }。`server.verbs` の口(B2a)も
-//   `<service>/<name>` の名で同じ表に入り、同じ `stageVerb` が積む(`at` は要求の at、`id` は `x.nextId` の通し番号)
+//   `<service>/<name>` の名で同じ表に入り、同じ `stageVerb` が積む(`at` は要求の at、`id` は `x.nextId` の通し番号)。
+//   B2b:`lock:true` の口の文は transaction の先頭(先に積んだ lock の後、他の文の前)に置く。`checks:[[key,符号,穴の数]]`
+//   は口の文の直後に積む確かめの文で、確かめの SQL を `framework.require_rows` で包む(0 行か 1 列目が偽・NULL の行が
+//   あれば符号を RAISE して transaction ごと取り消し、要求は業務の失敗 `<符号>`)
 // - `manualVerbs`: 手書きの verb の名の集合と ★ hook(`stage(name, input, x)`)
 // - `reads`: `<service>/<name>` -> { key, params(input, x), decode(rows, x) } または { hook }
 // - `connectors`: 口の名 -> async (input, x)(★ の実装)。`state.connectors[name]` が在ればそちらが勝つ
@@ -425,6 +428,16 @@ export function runtime(spec) {
   }
   return params;
  }
+ // 確かめの文(B2b の `checks`)。★ の SQL を副問い合わせに包み、0 行か 1 列目が偽・NULL の行があれば符号を RAISE
+ // (P0001)── transaction ごと取り消し、入口は業務の失敗 `<符号>` にする。符号は宣言で `[a-z][a-z0-9_]*` に限ってある
+ function checkStatement(key,code,params) {
+  const inner=String(SQL[key]??'').trim().replace(/;\s*$/,'');
+  if(!inner) throw new Error('check SQL is missing: '+key);
+  const sql="SELECT framework.require_rows(CASE WHEN count(*)>0 AND bool_and(to_jsonb(checked.ok) IS NOT NULL AND to_jsonb(checked.ok)<>'false'::jsonb) THEN 1 ELSE 0 END,'"+code+"')\nFROM (\n"+inner+"\n) AS checked(ok)";
+  return {key,sql,params};
+ }
+ // lock の文の後、他の文の前の位置(lock が無ければ先頭)
+ const afterLocks=pending=>{ const index=pending.findIndex(operation=>!operation.lock); return index<0?pending.length:index; };
  // verb: 表の穴の並び(`params`)を input から作る
  async function stageVerb(name,verb,input,x) {
   const values=verb.tuple?[...input]:[input];
@@ -495,7 +508,12 @@ export function runtime(spec) {
    for(const before of out.before??[]) pending.push(statement(before.key,before.params));
    const operation=statement(out.key,out.params);
    if(out.created!==undefined) { operation.created=out.created; if(out.orderFill) operation.orderFill=out.orderFill; created.push(out); }
-   pending.push(operation);
+   const checks=(verb.checks??[]).map(([key,code,holes])=>checkStatement(key,code,out.params.slice(0,holes)));
+   if(verb.lock) {
+    operation.lock=true;
+    for(const check of checks) check.lock=true;
+    pending.splice(afterLocks(pending),0,operation,...checks);
+   } else pending.push(operation,...checks);
    if(out.subject&&out.party===state.resolved?.party) ctx.onboard=out.subject;
    return out.created;
   },async read(name,input,owner) {
@@ -570,7 +588,8 @@ export function runtime(spec) {
     recording=await keyed.encode(outcome);
     [recording,marks]=await orderMarked(pending,keyed,outcome,recording);
     const fills=marks.map(mark=>statement(mark.operation.orderFill.key,[keyed.party,keyed.key,mark.quoted,mark.operation.orderFill.id,mark.placeholder]));
-    pending.unshift(statement('framework/idempotency_record',[keyed.party,keyed.key,keyed.hash,JSON.stringify(recording),at]));
+    // lock の文(B2b)があればその後ろ ── lock は transaction の最初の文のまま
+    pending.splice(afterLocks(pending),0,statement('framework/idempotency_record',[keyed.party,keyed.key,keyed.hash,JSON.stringify(recording),at]));
     pending.push(...fills);
    }
    if(ctx.onboard) pending.push(statement('framework/session_onboard',[state.resolved.id,state.resolved.party,ctx.onboard]));

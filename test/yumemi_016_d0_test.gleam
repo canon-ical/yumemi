@@ -197,7 +197,6 @@ pub fn declaration_stops_every_word_test() {
   |> should.equal([
     line("targets の FaceEntry", "C8"),
     line("reads の Read", "B1a"),
-    line("verbs の lock・checks", "B2b"),
     line("wakes(Wake)", "B5"),
     line("quotas(Quota)", "B6"),
     line("before(Before)", "B7"),
@@ -213,7 +212,8 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(14)
+  // 便 B2b で verbs の lock・checks の行が消え、14 → 13
+  list.length(notes) |> should.equal(13)
   stop.worst(notes) |> should.equal(1)
 }
 

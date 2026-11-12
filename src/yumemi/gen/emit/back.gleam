@@ -788,7 +788,7 @@ fn subject_file(app: App, input: String) -> List(File) {
 }
 
 /// key が値型 1 つ(`gen/types/<id>`、文字列の値)の Entity ── `#(Entity, 値型の path, 値型の型名, Uuid か)`。
-fn keyed_entities(app: App) -> List(#(Entity, String, String, Bool)) {
+pub fn keyed_entities(app: App) -> List(#(Entity, String, String, Bool)) {
   list.filter_map(app.entities, fn(entity) {
     case entity.key_type {
       Some(model.NamedShape(module: Some(path), name: name, parameters: [])) ->

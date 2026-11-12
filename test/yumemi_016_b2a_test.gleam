@@ -154,7 +154,7 @@ pub fn type_not_in_the_table_test() {
       ]),
     ])
   let table =
-    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody(Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
+    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note)(List(…)・Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
   clause(notes, "63")
   |> should.equal([
     c63
@@ -203,8 +203,8 @@ pub fn names_that_break_the_mouth_test() {
   ])
 }
 
-/// `lock`・`checks` は B2b の待ちの行のまま(この便では外さない)
-pub fn lock_and_checks_still_wait_for_b2b_test() {
+/// `lock`・`checks` は便 B2b で入り、待ちの行は出ない(SQL の無い `checks` の止めは第 63 条、`yumemi_016_b2b_test`)
+pub fn lock_and_checks_no_longer_wait_test() {
   let notes =
     generate("lock", [
       verbs([
@@ -215,9 +215,7 @@ pub fn lock_and_checks_still_wait_for_b2b_test() {
   notes
   |> list.filter(fn(note) { string.contains(note.text, "B2") })
   |> list.map(fn(note) { stop.line(note) })
-  |> should.equal([
-    "[exit 1 生成器の不足] server.gleam: verbs の lock・checks を宣言した ── 生成器の不足:0.16.0 の便 B2b で入る",
-  ])
+  |> should.equal([])
 }
 
 const entity_template =

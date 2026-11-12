@@ -509,33 +509,29 @@ pub fn missing_key_notes(units: List(Unit)) -> List(stop.Note) {
 /// 第 64 条 生成の key.gleam の名(exit 4、B3 のゲート 2 の P1-5)。`src/gen/key.gleam` は key が値型 1 つの
 /// Entity ごとに `<entity>(id)` を、key が Uuid のものに `new_<entity>()` を書き、`entity/<entity>`・`yumemi/er`・
 /// (Uuid があれば)`yumemi/io`・key の値型の `gen/types/<型>` を import する。関数の名か import の名が重なる形を
-/// 名指しする(Entity `x` と `new_x`、Entity の module の名 `er`・`io`・key の値型の module の名)。
-/// 生成の判定は `emit/back.keyed_entities` と同じ
-pub fn key_name_notes(app: App) -> List(stop.Note) {
+/// 名指しする(Entity `x` と `new_x`、Entity の module の名 `er`・`io`・key の値型の module の名)。B2b で key の値型の
+/// 型の名(`Key`、Uuid があれば `Context`・`Promise`)が framework の型と重なる形を足した。`keyed` は生成の判定
+/// `emit/back.keyed_entities` の結果(`#(Entity, 値型の path, 値型の型名, Uuid か)`、B2a のゲート 2 の P1-2)。
+/// key.gleam は `server.gleam` を宣言した app にしか出さないので、宣言の無い app は見ない(P2-1)
+pub fn key_name_notes(
+  app: App,
+  keyed: List(#(Entity, String, String, Bool)),
+) -> List(stop.Note) {
+  case app.server.declared {
+    False -> []
+    True -> key_names(keyed)
+  }
+}
+
+fn key_names(keyed: List(#(Entity, String, String, Bool))) -> List(stop.Note) {
   let keyed =
-    list.filter_map(app.entities, fn(entity) {
-      case entity.key_type {
-        Some(model.NamedShape(module: Some(path), name: name, parameters: [])) ->
-          case string.starts_with(path, "gen/types/") {
-            False -> Error(Nil)
-            True ->
-              case model.value_type_by_name(app.value_types, name) {
-                Some(model.ValueType(backing: model.StringValue, spec: spec, ..)) ->
-                  Ok(#(
-                    entity.module,
-                    string.drop_start(path, 10),
-                    spec == "Uuid",
-                  ))
-                _ -> Error(Nil)
-              }
-          }
-        _ -> Error(Nil)
-      }
+    list.map(keyed, fn(item) {
+      #({ item.0 }.module, string.drop_start(item.1, 10), item.3, item.2)
     })
   let mintable = list.any(keyed, fn(item) { item.2 })
   let functions =
     list.flat_map(keyed, fn(item) {
-      let #(module, _, uuid) = item
+      let #(module, _, uuid, _) = item
       case uuid {
         True -> [#(module, module), #("new_" <> module, module)]
         False -> [#(module, module)]
@@ -556,7 +552,7 @@ pub fn key_name_notes(app: App) -> List(stop.Note) {
       list.map(keyed, fn(item) { #(item.1, "gen/types/" <> item.1) })
         |> list.unique,
     ])
-  let clash = fn(pairs: List(#(String, String)), word: String) {
+  let clash = fn(pairs: List(#(String, String)), word: String, fix: String) {
     pairs
     |> list.map(fn(pair) { pair.0 })
     |> list.unique
@@ -584,13 +580,28 @@ pub fn key_name_notes(app: App) -> List(stop.Note) {
               }),
               "・",
             )
-              <> ")── Entity の module の名を替える",
+              <> ")── "
+              <> fix,
           ))
         _ -> Error(Nil)
       }
     })
   }
-  list.append(clash(functions, "関数の名"), clash(imports, "import の名"))
+  let types =
+    list.flatten([
+      [#("Key", "yumemi/er")],
+      case mintable {
+        True -> [#("Context", "yumemi/io"), #("Promise", "yumemi/io")]
+        False -> []
+      },
+      list.map(keyed, fn(item) { #(item.3, "gen/types/" <> item.1) })
+        |> list.unique,
+    ])
+  list.flatten([
+    clash(functions, "関数の名", "Entity の module の名を替える"),
+    clash(imports, "import の名", "Entity の module の名を替える"),
+    clash(types, "型の名", "key の値型の名を替える"),
+  ])
 }
 
 fn key_properties(

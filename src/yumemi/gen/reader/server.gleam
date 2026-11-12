@@ -1306,11 +1306,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
   [
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.generated_reads != [], "reads の Read", "B1a"),
-    #(
-      list.any(server.verbs, fn(verb) { verb.lock || verb.checks != [] }),
-      "verbs の lock・checks",
-      "B2b",
-    ),
     #(server.wakes != [], "wakes(Wake)", "B5"),
     #(server.quotas != [], "quotas(Quota)", "B6"),
     #(server.before != [], "before(Before)", "B7"),

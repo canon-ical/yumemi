@@ -1,0 +1,372 @@
+//// 0.16.0 B2b ── 手書きの SQL の verb の口の `lock`・`checks`、写しの表の `Key(<Entity>)` と `List(…)`、B2a のゲート 2 の
+//// P1-2・P1-4・P1-5・P2-1。生成・build・偽の要求は `yumemi_016_b2b_check.mjs`(1 行 1 件の ok / NG)。止めは
+//// `gen/fixtures/manual_lock` を `build/b2b/<case>/` に写して宣言を 1 か所ずつ替え、生成器の notes を見る。
+//// 基点との全 fixture の 1 字比べは便の results。
+
+import gleam/list
+import gleam/string
+import gleeunit/should
+import simplifile
+import yumemi/gen as yumemi_gen
+import yumemi/gen/stop.{type Note}
+
+@external(javascript, "./yumemi_016_b2b_test_ffi.mjs", "b2b_check")
+fn b2b_check() -> String
+
+fn lines_with(prefix: String) -> List(String) {
+  b2b_check()
+  |> string.split("\n")
+  |> list.filter(fn(line) {
+    string.starts_with(string.drop_start(line, 3), prefix)
+    || string.starts_with(line, "NG exit")
+  })
+}
+
+fn all_ok(lines: List(String), count: Int) {
+  list.filter(lines, fn(line) { !string.starts_with(line, "ok ") })
+  |> should.equal([])
+  list.length(lines) |> should.equal(count)
+}
+
+pub fn generated_mouths_with_key_and_list_test() {
+  all_ok(lines_with("generate: ") |> list.append(lines_with("build: ")), 7)
+}
+
+pub fn lock_first_and_checks_after_the_mouth_test() {
+  all_ok(lines_with("request: ") |> list.append(lines_with("stage: ")), 7)
+}
+
+pub fn failed_check_is_a_business_failure_test() {
+  all_ok(lines_with("failure: "), 3)
+}
+
+pub fn mouth_imported_from_another_service_test() {
+  all_ok(lines_with("import: "), 1)
+}
+
+pub fn header_hash_follows_server_verbs_test() {
+  all_ok(lines_with("hash: "), 1)
+}
+
+pub fn undeclared_apps_unchanged_test() {
+  all_ok(lines_with("unchanged: "), 4)
+}
+
+// ── 第 63 条・第 64 条 ────────────────────────────────────────────────────────
+
+const base = "build/b2b"
+
+const server_head =
+  "import yumemi/server\n\npub const verbs: List(server.ManualVerb) = [\n"
+
+fn put(path: String, text: String) -> Nil {
+  let parts = string.split(path, "/")
+  let dir = list.take(parts, list.length(parts) - 1) |> string.join("/")
+  let assert Ok(_) = simplifile.create_directory_all(dir)
+  let assert Ok(_) = simplifile.write(path, text)
+  Nil
+}
+
+/// `gen/fixtures/manual_lock` の写しに `files`(道, 中身)を置き、`gone` の道を消して生成し、notes を返す
+fn generate_without(
+  name: String,
+  files: List(#(String, String)),
+  gone: List(String),
+) -> List(Note) {
+  let dir = base <> "/" <> name
+  let _ = simplifile.delete(dir)
+  let assert Ok(_) = simplifile.create_directory_all(base)
+  let assert Ok(_) = simplifile.copy_directory("gen/fixtures/manual_lock", dir)
+  list.each(files, fn(file) { put(dir <> "/" <> file.0, file.1) })
+  list.each(gone, fn(path) {
+    let _ = simplifile.delete(dir <> "/" <> path)
+    Nil
+  })
+  let assert Ok(#(_, notes)) = yumemi_gen.generate(dir)
+  notes
+}
+
+fn generate(name: String, files: List(#(String, String))) -> List(Note) {
+  generate_without(name, files, [])
+}
+
+fn verbs(rows: List(String)) -> #(String, String) {
+  #("src/server.gleam", server_head <> string.join(rows, ",\n") <> "\n]\n")
+}
+
+fn row(
+  name: String,
+  query: String,
+  args: String,
+  lock: Bool,
+  checks: String,
+) -> String {
+  "  server.ManualVerb(service: \"note_edit\", name: \""
+  <> name
+  <> "\", query: \""
+  <> query
+  <> "\", args: ["
+  <> args
+  <> "], lock: "
+  <> case lock {
+    True -> "True"
+    False -> "False"
+  }
+  <> ", checks: ["
+  <> checks
+  <> "])"
+}
+
+fn clause(notes: List(Note), number: String) -> List(String) {
+  notes
+  |> list.filter(fn(note) {
+    string.contains(note.text, "[第 " <> number <> " 条")
+  })
+  |> list.map(fn(note) { stop.line(note) })
+}
+
+const c63 = "[exit 4 宣言の矛盾] server.gleam: [第 63 条 手書きの verb の口] "
+
+fn label(name: String) -> String {
+  "verbs の ManualVerb(service: \"note_edit\", name: \"" <> name <> "\")"
+}
+
+pub fn fixture_passes_test() {
+  let notes = generate("pass", [])
+  clause(notes, "63") |> should.equal([])
+  clause(notes, "64") |> should.equal([])
+  notes
+  |> list.filter(fn(note) { string.contains(note.text, "B2") })
+  |> should.equal([])
+  stop.worst(notes) |> should.equal(0)
+}
+
+pub fn two_locks_in_a_service_test() {
+  let notes =
+    generate("two_locks", [
+      verbs([
+        row("hold", "hold", "#(\"note\", \"Key(Note)\")", True, ""),
+        row("hold_again", "hold", "#(\"note\", \"Key(Note)\")", True, ""),
+      ]),
+    ])
+  clause(notes, "63")
+  |> should.equal([
+    c63
+      <> label("hold")
+      <> " の lock: True が同じ Service に 2 つある ── transaction の先頭に置く文は Service の中で 1 つ",
+    c63
+      <> label("hold_again")
+      <> " の lock: True が同じ Service に 2 つある ── transaction の先頭に置く文は Service の中で 1 つ",
+  ])
+  stop.worst(notes) |> should.equal(4)
+}
+
+pub fn check_sql_missing_test() {
+  let notes =
+    generate("check_sql", [
+      verbs([
+        row("hold", "hold", "#(\"note\", \"Key(Note)\")", True, "\"nowhere\""),
+      ]),
+    ])
+  clause(notes, "63")
+  |> should.equal([
+    "[exit 3 宣言の不足] server.gleam: [第 63 条 手書きの verb の口] "
+    <> label("hold")
+    <> " の checks の SQL が無い: db/queries/note_edit/nowhere.sql ── 口と同じ $1… を先頭から使い、確かめる行を返す文を置く",
+  ])
+  stop.worst(notes) |> should.equal(3)
+}
+
+pub fn check_name_and_holes_test() {
+  let notes =
+    generate("check_name", [
+      verbs([
+        row("hold", "hold", "#(\"note\", \"Key(Note)\")", True, "\"Gone\""),
+        // tag_missing は $2 まで使う。口の args は 1 つ
+        row(
+          "tag",
+          "tag",
+          "#(\"note\", \"Key(Note)\")",
+          False,
+          "\"tag_missing\"",
+        ),
+      ]),
+    ])
+  clause(notes, "63")
+  |> should.equal([
+    c63
+      <> label("hold")
+      <> " の checks の名 \"Gone\" が失敗の符号にならない ── 小文字・数字・_ の名(確かめが落ちたときの業務の失敗の符号になる)",
+    c63
+      <> label("tag")
+      <> " の checks の db/queries/note_edit/tag_missing.sql が $2 を使う ── 確かめの穴は口の args の並び(1 個)の先頭から",
+  ])
+}
+
+pub fn query_on_root_or_generated_sql_test() {
+  let notes =
+    generate("foreign", [
+      verbs([
+        row("hold", "root", "#(\"id\", \"NoteId\")", True, "\"made\""),
+      ]),
+      #(
+        "db/queries/note_edit/made.sql",
+        "-- GENERATED from entity.note [sha256:000000000000] — 手で編集しない\nSELECT 1 WHERE $1::uuid IS NOT NULL;\n",
+      ),
+    ])
+  clause(notes, "63")
+  |> should.equal([
+    c63
+      <> label("hold")
+      <> " の query \"root\" が root の 1 文(db/queries/note_edit/root.sql)を指す ── 手書きの verb の文は別の file に書く",
+    c63
+      <> label("hold")
+      <> " の checks \"made\" が生成の SQL(db/queries/note_edit/made.sql の 1 行目が -- GENERATED)を指す ── 生成の SQL は生成器が書き替える。★ の file に書く",
+  ])
+}
+
+pub fn key_of_an_unknown_entity_test() {
+  let notes =
+    generate("key_unknown", [
+      verbs([
+        row(
+          "hold",
+          "hold",
+          "#(\"note\", \"Key(Memo)\"), #(\"ids\", \"List(Option(NoteId))\")",
+          True,
+          "",
+        ),
+      ]),
+    ])
+  let table =
+    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note)(List(…)・Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
+  clause(notes, "63")
+  |> should.equal([
+    c63
+      <> label("hold")
+      <> " の args の note の型 \"Key(Memo)\" が写しの表に無い ── 書ける型: "
+      <> table,
+    c63
+      <> label("hold")
+      <> " の args の ids の型 \"List(Option(NoteId))\" が写しの表に無い ── 書ける型: "
+      <> table,
+  ])
+}
+
+const types_with =
+  "import yumemi/spec.{type Spec, Text, Uuid}
+
+pub const note_id: Spec = Uuid
+
+pub const note_title: Spec = Text(min: 1, max: 80)
+
+pub const note_body: Spec = Text(min: 1, max: 2000)
+
+pub const verb: Spec = Text(min: 1, max: 10)
+
+pub const party_id: Spec = Text(min: 1, max: 40)
+"
+
+/// 値型 `Verb` は framework の `Verb` と module `verb` に、app の `PartyId` は `yumemi.PartyId` と重なる
+pub fn unqualified_names_overlap_test() {
+  let notes =
+    generate("overlap", [
+      #("src/types.gleam", types_with),
+      verbs([
+        row(
+          "hold",
+          "hold",
+          "#(\"note\", \"Verb\"), #(\"by\", \"PartyId\"), #(\"party\", \"yumemi.PartyId\")",
+          True,
+          "",
+        ),
+      ]),
+    ])
+  let head =
+    c63 <> "verbs の Service \"note_edit\" の生成の口 src/gen/verbs/note_edit.gleam で"
+  let tail = ")── 値型・Entity の名を替えるか、重なる型を別の Service の口に分ける"
+  clause(notes, "63")
+  |> should.equal([
+    head <> "型の名 PartyId が重なる(gen/types/party_id・yumemi/party" <> tail,
+    head <> "型の名 Verb が重なる(gen/types/verb・yumemi/verb" <> tail,
+    head <> "module の名 verb が重なる(gen/types/verb・yumemi/verb" <> tail,
+  ])
+  stop.worst(notes) |> should.equal(4)
+}
+
+const c64 = "[exit 4 宣言の矛盾] src/gen/key.gleam: [第 64 条 生成の key.gleam の名] "
+
+/// key の値型の型名が `yumemi/er` の `Key`・`yumemi/io` の `Context`(Uuid の key があるとき)と重なる
+pub fn key_type_names_overlap_test() {
+  let notes =
+    generate("key_types", [
+      #(
+        "src/types.gleam",
+        "import yumemi/spec.{type Spec, Text, Uuid}
+
+pub const note_id: Spec = Uuid
+
+pub const note_title: Spec = Text(min: 1, max: 80)
+
+pub const note_body: Spec = Text(min: 1, max: 2000)
+
+pub const key: Spec = Text(min: 1, max: 10)
+
+pub const context: Spec = Uuid
+",
+      ),
+      entity("memo", "Memo", "key", "Key"),
+      entity("tally", "Tally", "context", "Context"),
+    ])
+  clause(notes, "64")
+  |> should.equal([
+    c64 <> "型の名 Key が重なる(yumemi/er・gen/types/key)── key の値型の名を替える",
+    c64 <> "型の名 Context が重なる(yumemi/io・gen/types/context)── key の値型の名を替える",
+  ])
+}
+
+/// 第 64 条は key.gleam を出す app(`server.gleam` を宣言した app)だけに当てる(B2a のゲート 2 の P2-1)
+pub fn key_names_only_for_declared_apps_test() {
+  let clash = [entity("new_note", "NewNote", "note_id", "NoteId")]
+  generate("new_x_declared", clash)
+  |> clause("64")
+  |> should.equal([
+    c64 <> "関数の名 new_note が重なる(new_note・note)── Entity の module の名を替える",
+  ])
+  generate_without("new_x_undeclared", clash, ["src/server.gleam"])
+  |> clause("64")
+  |> should.equal([])
+}
+
+const entity_template =
+  "import gen/types/KEYMOD.{type KEYTYPE}
+import yumemi/verbs
+
+pub type TYPE {
+  TYPE(id: KEYTYPE)
+}
+
+pub fn key(it: TYPE) -> KEYTYPE {
+  it.id
+}
+
+pub const collection: String = \"COLLECTION\"
+
+pub const verbs: List(verbs.Rule(Nil)) = []
+"
+
+fn entity(
+  module: String,
+  type_name: String,
+  key_module: String,
+  key_type: String,
+) -> #(String, String) {
+  #(
+    "src/entity/" <> module <> ".gleam",
+    entity_template
+      |> string.replace("KEYMOD", key_module)
+      |> string.replace("KEYTYPE", key_type)
+      |> string.replace("TYPE", type_name)
+      |> string.replace("COLLECTION", module <> "s"),
+  )
+}

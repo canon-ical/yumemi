@@ -242,6 +242,9 @@ pub type ManualRead {
 /// 生成器が引数の並べ替え・値型の写し・`at` と新しい id の差し込みを書き、`src/gen/verbs/<service>.gleam` に型付きの口 `<name>` を出す。
 /// `args` は `#(名, 型)` の並びで、型に `"yumemi.At"`・`"yumemi.NewKey"` を書けば runtime が入れる。`lock: True` の文は
 /// transaction の先頭に置く(1 つの Service に 2 つは exit 4)。`checks` は同じ transaction に積む確かめの文の query の名。
+/// 確かめは口の文の直後に積み、0 行か 1 列目が偽・NULL の行があれば transaction ごと取り消して業務の失敗 `<名>` にする
+/// (B2b)。型には `Key(<Entity>)`(生成の key の在る Entity)と `List(<表の型>)`(jsonb の穴)も書ける。2 つ以上の
+/// Service が呼ぶ口は 1 つの Service に宣言し、他の Service は `gen/verbs/<service>` を import して呼ぶ。
 /// const の名を `manual_verbs` にしないのは、ER の外の module の `manual_verbs`(手書きの verb の名の表)と取り違えるため
 pub type ManualVerb {
   ManualVerb(
