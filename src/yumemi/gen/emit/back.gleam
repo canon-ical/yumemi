@@ -29,6 +29,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import yumemi/gen/digest
+import yumemi/gen/emit/blobs
 import yumemi/gen/emit/codec
 import yumemi/gen/emit/counter
 import yumemi/gen/emit/cron_lease
@@ -89,6 +90,7 @@ pub fn emit(
             idempotency.queries(),
             lease_queries(app),
             counter_queries(app),
+            blobs.queries(app),
             mcp.queries(app),
           ]),
         )
@@ -148,6 +150,7 @@ pub fn emit(
           idempotency.files(),
           lease_files(app),
           counter_files(app),
+          blobs.files(app),
           mcp.files(app, units),
           build_files(app, input),
         ])

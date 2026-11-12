@@ -1,0 +1,226 @@
+{
+  "yumemi": "0.16.0",
+  "input": "1ee8d7d22dd5",
+  "targets": [
+    "workers",
+    "lambda"
+  ],
+  "function": {
+    "module": "src/gen/shell.lambda.mjs",
+    "export": "handler",
+    "runtime": "nodejs24.x",
+    "invokeMode": "RESPONSE_STREAM",
+    "authType": "NONE"
+  },
+  "env": [
+    {
+      "name": "PUBLIC_HOST",
+      "kind": "vars",
+      "by": "app",
+      "source": "入口 public の host(入口の名の大文字 + _HOST)"
+    },
+    {
+      "name": "ADMIN_HOST",
+      "kind": "vars",
+      "by": "app",
+      "source": "入口 admin の host(入口の名の大文字 + _HOST)"
+    },
+    {
+      "name": "MEDIA",
+      "kind": "vars",
+      "by": "app",
+      "source": "blobs の store"
+    },
+    {
+      "name": "MEDIA_ENDPOINT",
+      "kind": "vars",
+      "by": "app",
+      "source": "blobs の endpoint(Lambda、任意 ── R2 の S3 互換の口 https://<account>.r2.cloudflarestorage.com ほか、無ければ AWS の S3)"
+    },
+    {
+      "name": "MEDIA_REGION",
+      "kind": "vars",
+      "by": "app",
+      "source": "blobs の署名の region(Lambda、任意 ── 既定は AWS_REGION、R2 は auto)"
+    },
+    {
+      "name": "MEDIA_ACCESS_KEY_ID",
+      "kind": "secret",
+      "by": "app",
+      "source": "blobs の鍵の id(Lambda、任意 ── R2 の API token の鍵。無ければ実行ロールの鍵)"
+    },
+    {
+      "name": "MEDIA_SECRET_ACCESS_KEY",
+      "kind": "secret",
+      "by": "app",
+      "source": "blobs の鍵の秘密(Lambda、任意 ── 鍵の id と対で置く)"
+    },
+    {
+      "name": "DATABASE_URL",
+      "kind": "vars",
+      "by": "framework",
+      "source": "Postgres の接続の字(driver.mjs が env から直に読む。無ければ全部の要求が落ちる)",
+      "note": "接続の字に password を含む。Lambda の env に素で載る(Secrets Manager へ移すのは後の便)"
+    },
+    {
+      "name": "DATABASE_READ_TIMEOUT_MS",
+      "kind": "vars",
+      "by": "framework",
+      "source": "読みの timeout の ms(任意、無ければ driver の既定)"
+    },
+    {
+      "name": "DLEAM_SQL_ENDPOINT",
+      "kind": "vars",
+      "by": "framework",
+      "source": "SQL の HTTP の送り先(任意、無ければ接続の字の host)"
+    },
+    {
+      "name": "SECRET_HMAC",
+      "kind": "secret",
+      "by": "framework",
+      "source": "API key・claim・grant の token の digest の HMAC の鍵"
+    },
+    {
+      "name": "COOKIE_DOMAIN",
+      "kind": "vars",
+      "by": "framework",
+      "source": "session と browser の cookie の Domain"
+    },
+    {
+      "name": "IDEMPOTENCY_HASH_KEY",
+      "kind": "secret",
+      "by": "framework",
+      "source": "冪等キーの request_hash の鍵(32 字以上、鍵付きの書きに要る)"
+    },
+    {
+      "name": "IDEMPOTENCY_HASH_KEY_PREVIOUS",
+      "kind": "secret",
+      "by": "framework",
+      "source": "冪等キーの前の鍵(任意、差し替えの間だけ)"
+    },
+    {
+      "name": "IDEMPOTENCY_RETENTION_HOURS",
+      "kind": "vars",
+      "by": "framework",
+      "source": "冪等キーを持つ時間(任意、正の数、既定 24)"
+    },
+    {
+      "name": "YUMEMI_LIVE_KEY",
+      "kind": "secret",
+      "by": "framework",
+      "source": "live の札の HMAC の鍵(32 字以上)"
+    },
+    {
+      "name": "YUMEMI_LIVE_KEY_PREVIOUS",
+      "kind": "secret",
+      "by": "framework",
+      "source": "live の札の前の鍵(任意、差し替えの間だけ)"
+    },
+    {
+      "name": "MCP_AUTHORIZATION_SERVER",
+      "kind": "vars",
+      "by": "framework",
+      "source": "MCP の口の metadata が名指す認可サーバーの URL(任意、IdP が無ければ空)"
+    },
+    {
+      "name": "ISOLATE_MARKER",
+      "kind": "vars",
+      "by": "framework",
+      "source": "test の印(任意、1 のときだけ効く。本番には置かない)"
+    },
+    {
+      "name": "YUMEMI_OUTBOX_QUEUE_URL",
+      "kind": "vars",
+      "by": "framework",
+      "source": "outbox を送る SQS の queue の URL(無ければ outbox は送らず、cron の sweep の側に残る)"
+    },
+    {
+      "name": "YUMEMI_ORIGIN_SECRET",
+      "kind": "secret",
+      "by": "framework",
+      "source": "CloudFront が origin へ付ける x-yumemi-origin-secret の値"
+    },
+    {
+      "name": "YUMEMI_APP_SYSTEM_KEY",
+      "kind": "secret",
+      "by": "framework",
+      "source": "AppSystem の HTTP(<prefix>/_yumemi/system/app/…、IdP が呼ぶ)の署名の HMAC の鍵(32 字以上)",
+      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
+    },
+    {
+      "name": "YUMEMI_APP_SYSTEM_KEY_PREVIOUS",
+      "kind": "secret",
+      "by": "framework",
+      "source": "上の署名の前の鍵(任意、差し替えの間だけ受ける)",
+      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
+    }
+  ],
+  "crons": [
+    {
+      "workers": "0 16 * * *",
+      "scheduler": "cron(0 16 * * ? *)",
+      "timezone": "UTC",
+      "source": "server.cron",
+      "input": {
+        "yumemi": "cron",
+        "cron": "0 16 * * *",
+        "at": "<aws.scheduler.scheduled-time>"
+      }
+    },
+    {
+      "workers": "*/15 * * * MON-FRI",
+      "scheduler": "cron(*/15 * ? * MON-FRI *)",
+      "timezone": "UTC",
+      "source": "server.cron",
+      "input": {
+        "yumemi": "cron",
+        "cron": "*/15 * * * MON-FRI",
+        "at": "<aws.scheduler.scheduled-time>"
+      }
+    }
+  ],
+  "queue": {
+    "receives": false,
+    "env": "YUMEMI_OUTBOX_QUEUE_URL",
+    "reportBatchItemFailures": true,
+    "maximumConcurrency": 2
+  },
+  "statics": [],
+  "cloudfront": {
+    "paths": [
+      {
+        "pattern": "/api/admin/_yumemi/live",
+        "origin": "live"
+      },
+      {
+        "pattern": "/api/_yumemi/live",
+        "origin": "live"
+      },
+      {
+        "pattern": "/media/*",
+        "origin": "media"
+      },
+      {
+        "pattern": "/api/admin/*",
+        "origin": "lambda"
+      },
+      {
+        "pattern": "/api/*",
+        "origin": "lambda"
+      }
+    ],
+    "originHeader": {
+      "name": "x-yumemi-origin-secret",
+      "secret": "YUMEMI_ORIGIN_SECRET"
+    },
+    "originRequestPolicy": "AllViewerExceptHostHeader",
+    "viewerRequest": {
+      "runtime": "cloudfront-js-2.0",
+      "code": "function handler(event) {\n  var request = event.request;\n  var host = request.headers.host;\n  if (host) request.headers['x-forwarded-host'] = { value: host.value };\n  else delete request.headers['x-forwarded-host'];\n  return request;\n}\n"
+    },
+    "notes": [
+      "paths は上から先に当たる(狭い順に並べてある)。behavior はこの順に作る",
+      "viewerRequest の Function を全ての behavior の viewer-request に付け、x-forwarded-host を viewer の Host から毎回上書きする。viewer の x-forwarded-host をそのまま origin へ通すと、利用者が app のどの <NAME>_HOST でも名乗れる"
+    ]
+  }
+}

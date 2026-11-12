@@ -888,9 +888,14 @@ fn blobs_of(expression: glance.Expression) -> Result(model.Blobs, String) {
           list.try_map(elements, fn(item) {
             case g.ctor_name(item) {
               Some("BlobAccess") -> {
-                use prefix <- result.try(text(item, "prefix"))
+                use kind <- result.try(text(item, "kind"))
                 use service <- result.try(text(item, "service"))
-                Ok(model.BlobAccess(prefix: prefix, service: service))
+                use fields <- result.try(texts(item, "fields"))
+                Ok(model.BlobAccess(
+                  kind: kind,
+                  service: service,
+                  fields: fields,
+                ))
               }
               _ -> Error("BlobAccess でない項")
             }
@@ -1339,7 +1344,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.wakes != [], "wakes(Wake)", "B5"),
     #(server.before != [], "before(Before)", "B7"),
-    #(option.is_some(server.blobs), "blobs(Blobs)", "B11a"),
     #(server.seals != [], "seals(Seal)", "B12a"),
     #(rekey, "cron の Rekey", "B12b"),
     #(windowed, "cron の Windowed", "B14"),

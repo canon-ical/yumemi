@@ -13,6 +13,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import yumemi/gen/emit/blobs
 import yumemi/gen/emit/http as http_emit
 import yumemi/gen/glance_util as g
 import yumemi/gen/model
@@ -148,6 +149,7 @@ pub fn notes(app: model.App, units: List(Unit)) -> List(Note) {
     consent_declaration_notes(app),
     counted_notes(app, units),
     media_notes(app),
+    blobs.notes(app, units),
   ])
 }
 

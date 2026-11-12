@@ -10,7 +10,8 @@ import gleeunit/should
 @external(javascript, "./yumemi_aws_test_ffi.mjs", "aws_check")
 fn aws_check() -> String
 
-/// 7 件の署名と口 5 つ(15 件)、口の細部・失敗の写し・fromEnv の 22 件、失敗の写しの直し(C4a)の 8 件の計 52 件が全部 ok。
+/// 12 件の署名(B11a で P1-4 の 5 件を足した)と S3 の署名 3 件・presign 5 件(B11a)、口 5 つ(15 件)、口の細部・失敗の写し・
+/// fromEnv の 22 件、失敗の写しの直し(C4a)の 8 件の計 65 件が全部 ok。
 pub fn sigv4_and_the_four_doors_match_botocore_test() {
   let out = aws_check()
   string.split(out, "\n")
@@ -18,5 +19,5 @@ pub fn sigv4_and_the_four_doors_match_botocore_test() {
   |> should.equal([])
   string.split(out, "\n")
   |> list.length
-  |> should.equal(52)
+  |> should.equal(65)
 }

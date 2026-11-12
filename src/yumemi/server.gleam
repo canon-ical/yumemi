@@ -411,10 +411,12 @@ pub type Blobs {
   )
 }
 
-/// 鍵が `prefix` で始まる媒体は、読みの Service `service` の allow が通ったときだけ配る。鍵の頭で分けるのは、今の媒体の
-/// 鍵が `<prefix>/<uuid>.<ext>` の形で(musearch `post/`)、対象の種類が鍵の頭に出ているため
+/// 対象の種類 1 つの媒体の読み(B11a、D0 のゲート 2 の P1-1 の裁定)。`kind` は媒体の読みの URL
+/// `<入口の prefix>/_yumemi/media/<kind>/<id>/<key>` の種類の字、`service` は `:id` の行を閲覧者として読む読みの Service
+/// (Args の 1 つ目が id)、`fields` は key を持つ行の欄(Service の `Out` の欄の名、`Blob` か `List(Blob)` か `Option(Blob)`)。
+/// 行が読めて、欄のどれかに要求の key が在るときだけ配る。読めなければ 404(存在を漏らさない)
 pub type BlobAccess {
-  BlobAccess(prefix: String, service: String)
+  BlobAccess(kind: String, service: String, fields: List(String))
 }
 
 /// `Sealed` の持ち主ごとの鍵(B12a、`pub const seals: List(Seal)`)。`kek` は今の KEK の秘密の env の名、`previous` は

@@ -12,6 +12,7 @@ import { targetOf } from './target/env.mjs';
 import { Accepted, Done, Fail } from '../step.mjs';
 import { derivedSeed, scheduledAt } from './seed.mjs';
 import { missingRoot } from './outbox.mjs';
+import { sweepBlobs } from './blobs.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 
@@ -77,6 +78,8 @@ export async function rollupPageviews({db,run,at=new Date().toISOString()}) {
  * 冪等キーの古い行を消す(0.13)。保持期間は env `IDEMPOTENCY_RETENTION_HOURS`(正の数、既定 24、`t.vars` で読む)。
  * 生成の `shell.mjs` の scheduled が式によらず起動のたびに呼ぶ(`Lambda` を宣言した app は `shell.lambda.mjs` も呼び、
  * どちらも起床の鍵を取った起床だけ)。期間を過ぎた後の再投稿は新しい要求になる。
+ * 0.16.0(yumemi-016-b11a):`server.blobs` を宣言した app は、同じ起床で付かない媒体も消す(`blobs.mjs` の `sweepBlobs`。
+ * 宣言の無い app では何もしない)。
  */
 export const defaultIdempotencyHours=24;
 export async function purgeIdempotency({db,env,run,at=new Date().toISOString()}) {
@@ -84,6 +87,7 @@ export async function purgeIdempotency({db,env,run,at=new Date().toISOString()})
  const hours=Number(raw)>0?Number(raw):defaultIdempotencyHours;
  const before=new Date(Date.parse(at)-hours*3600*1000).toISOString();
  await run(db,'framework/idempotency_sweep',[before]);
+ if(env!=null) await sweepBlobs({db,t:targetOf(env),at});
 }
 
 /**

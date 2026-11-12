@@ -1,0 +1,2 @@
+[exit 0 警告] blobs: ★ が Workers の部品に触れている ── env.MEDIA.get(hooks.mjs:10)ほか 1 か所。Lambda では動かない
+停止コード: 0

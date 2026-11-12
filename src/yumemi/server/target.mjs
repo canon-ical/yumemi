@@ -22,8 +22,18 @@
  *   合図(`live.mjs` の札を確かめた後の socket の受けと、宛先への合図)。null なら札も合図も無い
  * @property {{fetch(request: Request): Promise<Response>}|null} app      面 → app
  * @property {{fetch(request: Request): Promise<Response|null>}|null} assets   静的な file
- * @property {null} blobs     B11a で定める
+ * @property {((store: string) => BlobStore|null)|null} blobs   媒体の置き場(yumemi-016-b11a)。`store` は宣言の置き場の env の名。
+ *   Workers は R2 の binding `<store>`、Lambda は S3 の bucket(env `<store>` の字、`<store>_ENDPOINT` で R2 の S3 互換の口へも
+ *   向けられる)。置き場が無ければ null。落ちた口は `TargetError('blobs_unavailable')`
  * @property {null} cache     B11c で定める
+ */
+/** @typedef {object} BlobStore 媒体の置き場の契約(yumemi-016-b11a)
+ * @property {(key: string) => Promise<{body: Uint8Array, contentType: string|null, size: number, etag: string|null}|null>} get   無ければ null
+ * @property {(key: string, body: Uint8Array|string, options?: {contentType?: string}) => Promise<void>} put
+ * @property {(key: string) => Promise<void>} delete   無い key も成功
+ * @property {(options?: {prefix?: string, cursor?: string|null, limit?: number}) => Promise<{keys: Array<{key: string, size: number, uploaded: string|null}>, cursor: string|null}>} list
+ * @property {((method: 'GET'|'PUT', key: string, options?: {expires?: number}) => Promise<string>)|null} presign   期限付きの URL。
+ *   Lambda(S3)だけ、Workers(R2 の binding)は null
  */
 // runtime の app(spec) が返す入口(どの指し先も同じ関数を呼ぶ。C2 の便で足す)
 // fetch(request: Request, t: Target) -> Promise<Response>

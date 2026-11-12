@@ -83,6 +83,7 @@ import * as color from '../front/color.mjs';
 import * as live from './live.mjs';
 import { targetOf } from './target/env.mjs';
 import { takeCount, giveCount, dayStart } from './counter.mjs';
+import { mediaPath, storeOf, guarded, portBlobs, attachBlobs, declareSweep } from './blobs.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
@@ -110,6 +111,9 @@ export function http(spec) {
  // `declare:<kind>` / `needs_declared:<kind>` の種類の並び
  const roleKinds=(name,role)=>(spec.roles?.[name]??[]).filter(x=>x.startsWith(role+':')).map(x=>x.slice(role.length+1));
  const maxBlobBytes=20*1024*1024;
+ // 媒体の置き場と認可(0.16.0 B11a、`server.blobs`)。宣言の無い app は null で、媒体の読みの口も付いた印も掃除も無い
+ const blobs=spec.blobs??null;
+ if(blobs) declareSweep(blobs,spec.runtime.run);
  // `env` は env か Target(★ は env を渡す)。`COOKIE_DOMAIN` は `t.vars`
  function sessionCookie(id,env,clear=false) {
   return `session=${id}; Path=/; Domain=${targetOf(env).vars('COOKIE_DOMAIN')}; HttpOnly; Secure; SameSite=Lax; Max-Age=${clear?0:cookieSeconds}`;
@@ -239,7 +243,13 @@ export function http(spec) {
    case 'date': if(typeof raw!=='string') invalid(field); return c.checked(c.time.date(raw),field);
    case 'datetime': if(typeof raw!=='string') invalid(field); return c.checked(c.time.datetime(raw),field);
    case 'time': if(typeof raw!=='string') invalid(field); return c.checked(c.time.time(raw),field);
-   case 'blob': if(typeof raw!=='string') invalid(field); return c.checked(c.blob.parse(raw),field);
+   case 'blob': {
+    if(typeof raw!=='string') invalid(field);
+    const value=c.checked(c.blob.parse(raw),field);
+    // 付いた印を立てる key(B11a)。宣言の無い app は集めない
+    if(blobs&&s) (s.blobKeys??=[]).push(raw);
+    return value;
+   }
    case 'cursor': if(typeof raw!=='string') invalid(field); return c.checked(c.page.cursor(raw),field);
    case 'key': if(typeof raw!=='string'||!raw) invalid(field); return c.er.key(raw);
    case 'color': if(typeof raw!=='string') invalid(field); return c.checked(color.parse(raw),field);
@@ -405,6 +415,18 @@ export function http(spec) {
    s.pathArgs={};
    return;
   }
+  // 媒体の読みの口(0.16.0 B11a):入口の prefix + `/_yumemi/media/<kind>/<id>/<key>` の GET と HEAD。`server.blobs` を宣言した
+  // app だけ。key は残り全部(`/` を含む)。区間を戻せない path は 404(存在を漏らさない)
+  if(blobs&&['GET','HEAD'].includes(s.request.method)&&s.url.pathname.startsWith(s.entry.prefix+mediaPath)) {
+   const match=/^([^/]+)\/([^/]+)\/(.+)$/.exec(s.url.pathname.slice((s.entry.prefix+mediaPath).length));
+   let parts=null;
+   try { parts=match&&match.slice(1).map(decodeURIComponent); } catch {}
+   if(!parts) fail('not_found',404);
+   s.media={kind:parts[0],id:parts[1],key:parts[2]};
+   s.record={name:'_yumemi_media',method:s.request.method,path:s.url.pathname,who:'anyone'};
+   s.pathArgs={};
+   return;
+  }
   // MCP の口(0.15.0)。口の中で媒体の段(5・6)を持ち、tool の呼び出しは検査 7〜10 の同じ関数を通す
   if(isMcpEntry(s.entry)&&(s.url.pathname===s.entry.prefix+mcp.path||s.url.pathname===s.entry.prefix+mcp.path+'/metadata')) {
    s.earlyResponse=await mcpEndpoint(s);
@@ -505,7 +527,7 @@ export function http(spec) {
  // `tools/call` の `arguments` がその object と同じ形(`s.mcp.arguments`、JSON の型のまま ── query の綴りの読みは無い)。
  // 上げ口(`upload_file`)の bytes は `s.mcp.blob`。そこから後(Args の decode)は同じ
  const decode=check('decode',8,async s=>{
-  if(s.pageview||s.live) return;
+  if(s.pageview||s.live||s.media) return;
   if(s.mcp) return decodeMcp(s);
   let body={};
   if(['POST','PUT','DELETE'].includes(s.request.method)) {
@@ -617,7 +639,7 @@ export function http(spec) {
  }
  const judge=check('judge',9,s=>{
   const resolved=s.resolved,who=new Set(['anyone']);
-  if(s.pageview||s.live) return;
+  if(s.pageview||s.live||s.media) return;
   consentDeclared(s);
   hook('judge')?.(s,{fail});
   if(resolved) who.add('party');
@@ -642,6 +664,7 @@ export function http(spec) {
   try {
    if(s.pageview) return await pageview(s);
    if(s.live) return await liveSocket(s);
+   if(s.media) return await mediaRead(s);
    const declares=roleKinds(s.record.name,'declare');
    if(declares.length) {
     // 申告を印の上の欄として焼く。印が無ければ作り、他の種類の申告の欄はそのまま残す
@@ -670,7 +693,7 @@ export function http(spec) {
     return response(s,{subject:{kind:rows[0].subject_kind,id:rows[0].subject_id}});
    }
    const port=spec.ports[s.record.name];
-   if(port) { await challenged(s); await quota(s); return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run}); }
+   if(port) { await challenged(s); await quota(s); return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run,...(blobs?{blobs:portBlobs(blobs,s,targetIn(s),spec.runtime.run)}:{})}); }
    if(hook('early')?.(s)) return emptyResponse(s,202);
    const keyed=await idempotencyOf(s);
    if(keyed===idempotencyUnkeyed) return response(s,{code:'unavailable'},503);
@@ -683,6 +706,8 @@ export function http(spec) {
    await challenged(s);
    // 回数の天井は確かめの後 ── 送り直し(記録の応答)と通らない token の要求は数えない
    await quota(s);
+   // 書きの Service の Args の媒体に付いた印(B11a)。Service の前の 1 文 ── 落ちても印は残す(消し過ぎより残し過ぎ)
+   if(blobs&&s.blobKeys?.length&&c.tag(s.record.module.effect)==='write') await attachBlobs(blobs,s,s.blobKeys,spec.runtime.run);
    // 書きの transaction が commit したら印を立てる(runtime の finish が呼ぶ。★ の db_error が写しで走らせ直しても元の s)
    s.afterCommit=()=>{s.liveCommitted=true;};
    let outcome;
@@ -699,6 +724,50 @@ export function http(spec) {
    if(recovered) return recovered;
    return failure(s,error);
   }
+ }
+ // ── 媒体の読み(0.16.0 B11a)──────────────────────────────────────────────────
+ // `BlobAccess(kind, service, fields)` の `kind` の行を引く:`service`(読みの Service)を `:id` で閲覧者として走らせ、返りの
+ // `fields` のどれか(字か字の並び)に要求の key が在るときだけ置き場から返す。種類が無い・allow が閲覧者に通らない・Service の
+ // 業務の失敗・欄に無い・置き場に無いは、どれも同じ 404(読む権利の無い媒体の在る無しを漏らさない)。置き場と DB の落ちは 503
+ async function mediaRead(s) {
+  const hidden=()=>response(s,{code:'not_found'},404);
+  const {kind,id,key}=s.media;
+  const access=blobs.access.find(a=>a.kind===kind);
+  const record=access&&registry.find(r=>r.name===access.service&&r.module);
+  if(!record||c.tag(record.module.effect)!=='read') return hidden();
+  const resolved=s.resolved,who=new Set(['anyone']);
+  if(resolved) who.add('party');
+  if(resolved?.subject_kind) { who.add('as_'+resolved.subject_kind); who.add(resolved.subject_kind); }
+  const matched=[...record.module.service.allow].filter(x=>who.has(c.tag(x.who)));
+  if(!matched.length) return hidden();
+  const clauses=matched.map(x=>({phases:c.tag(x.at)==='any_phase'?null:[...x.at[0]].map(c.tag),owner:c.tag(x.owner)}));
+  const types=spec.args[record.name]??record.args??[];
+  if(!types.length) return hidden();
+  const read={...s,record,clauses,trace:[...s.trace],queryKeys:null};
+  let outcome;
+  try {
+   read.args=new record.module.Args(...decodeArgs(record,{[types[0][0]]:id},read));
+   outcome=await spec.runtime.invoke(read);
+  } catch(error) {
+   const status=error?.status;
+   if(error?.message==='invalid_argument'||error?.code==='P0001'||error?.code==='22P02'||(Number.isInteger(status)&&status>=400&&status<500)) return hidden();
+   throw error;
+  }
+  if(outcome instanceof spec.runtime.step.Fail||outcome instanceof spec.runtime.step.Accepted) return hidden();
+  const encoded=apiEncode(record.name,outcome[0]);
+  const source=encoded&&typeof encoded==='object'?encoded:{};
+  const holds=access.fields.some(field=>{
+   const value=Object.hasOwn(source,field)?source[field]:undefined;
+   return value===key||(Array.isArray(value)&&value.includes(key));
+  });
+  if(!holds) return hidden();
+  const object=await guarded(storeOf(targetIn(s),blobs.store)).get(key);
+  if(!object) return hidden();
+  const headers=new Headers({'content-type':object.contentType||'application/octet-stream','cache-control':'private, max-age=60','x-content-type-options':'nosniff','content-length':String(object.size),'x-control-path':s.trace.join(',')});
+  if(object.etag) headers.set('etag',object.etag);
+  for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
+  if(object.etag&&s.request.headers.get('if-none-match')===object.etag) { headers.delete('content-length'); return new Response(null,{status:304,headers}); }
+  return new Response(s.request.method==='HEAD'?null:object.body,{status:200,headers});
  }
  // ── 回数の天井(0.16.0 B6)──────────────────────────────────────────────────
  // 宣言の順に数え、超えた天井で止める(後の天井は数えない)。数えは autocommit の 1 文で、Service の transaction の外 ──
