@@ -1461,8 +1461,16 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> ",db,env,at,invoke:invokeImpl"
               <> wake_arg(job_name(job))
               <> "});\n}\n"
-            // 0.16.0 の B12b の仕事は、生成が入るまで reader が exit 1 で止める(便 D0)
-            model.RekeyJob(..) -> ""
+            // 鍵の替えは Service を呼ばない(yumemi-016-b12b)。封じの名・KEK の名は宣言から、SQL は `seals.queries` の 3 文
+            model.RekeyJob(seal: seal) ->
+              "export async function "
+              <> job_name(job)
+              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke"
+              <> wake_param
+              <> ") {\n"
+              <> " return cron.rekey({seal:"
+              <> option.unwrap(seals.seal_js(app, seal), "null")
+              <> ",db,env,at,run,statement});\n}\n"
           }
         })
       #(
@@ -1475,7 +1483,11 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> "cron.mjs';\n"
               <> "import { byName } from './registry.mjs';\n"
               <> "import * as c from './codec.mjs';\n"
-              <> "import { run, invoke } from './runtime.mjs';\n"
+              // `statement` は鍵の替えの transaction の文(`Rekey` の無い app の字は変わらない)
+              <> case seals.rekeyed(app) {
+              [] -> "import { run, invoke } from './runtime.mjs';\n"
+              _ -> "import { run, invoke, statement } from './runtime.mjs';\n"
+            }
               <> "import { sweep } from './queue_runtime.mjs';\n"
               <> string.concat(hook_imports)
               <> string.join(functions, "\n"),

@@ -14,6 +14,7 @@ import { derivedSeed, scheduledAt } from './seed.mjs';
 import { missingRoot } from './outbox.mjs';
 import { sweepBlobs, sweepDeclared } from './blobs.mjs';
 import { windowText, windowValue } from './window.mjs';
+import { rekeySeal } from './seal.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 
@@ -82,6 +83,18 @@ export async function windowed({record,windows,db,env,at,invoke,schedule=null,jo
   return windowValue(kind,text);
  });
  await hooked({record,args:new record.module.Args(...values),db,env,at,invoke,schedule,job});
+ return report;
+}
+
+/**
+ * 封じの鍵の替え(0.16.0、yumemi-016-b12b ── `server.Rekey(seal:)`)。`seal` は `{name, kek, previous}`。`previous` で包んだ DEK を
+ * `kek` で包み直す(`seal.mjs` の `rekeySeal`、起床 1 回で最大 1,000 行)。Service は呼ばない。KEK は Target の `secret` で読む。
+ * 終わりに `{"yumemi":"cron.rekey",seal,at,rewrapped,failed,remaining,unknown}` を 1 行出す(数だけ。`remaining` が 0 になれば
+ * `previous` の秘密を外してよい)。`kek` が無い・DB の失敗は投げる(scheduled の失敗として見える。書いた頁は残り、次の起床が続きを拾う)
+ */
+export async function rekey({seal,db,env,at,run,statement}) {
+ const report=await rekeySeal({db,run,statement,t:targetOf(env),seal});
+ try { console.log(JSON.stringify({yumemi:'cron.rekey',seal:seal.name,at,...report})); } catch {}
  return report;
 }
 

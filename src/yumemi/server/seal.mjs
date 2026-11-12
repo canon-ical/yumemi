@@ -13,6 +13,10 @@
 // - 読みの欄は `SealedValue`(暗号文と AAD の材料を閉じ込めた値)。codec の `encode` は `{value}` 1 欄の object を中の値に写すので、
 //   開いていなければ null、開けば平文になる。開くのは runtime の `invoke` だけ(`openOut`)── Gleam に開く関数は無い
 //
+// - 鍵の替え(0.16.0、yumemi-016-b12b ── cron の `Rekey(seal:)`):`previous` で包んだ DEK を開いて `kek` で包み直す(`rekeySeal`)。
+//   行ごとに古い dek と key_id を条件にした CAS の 1 文で、1 頁を 1 つの transaction に入れる。どの時点で落ちても各行は古い包み
+//   (`previous` で開く)か新しい包み(`kek` で開く)のどちらかで、次の起床が残りを拾う。済んだ行は key_id が替わって候補から抜ける
+//
 // 鍵・平文・包み・暗号文を `console.*`・例外の message に載せない。例外は code(と status)だけ。
 import { inputOf } from '../sealed_ffi.mjs';
 
@@ -184,4 +188,45 @@ export async function openOut(context,out) {
  };
  walk(out);
  for(const value of found) await openValue(context,value);
+}
+
+// ── 鍵の替え(cron の `Rekey`)──
+
+/// 1 頁の行の数と、1 回の起床で見る頁の数(起床 1 回で最大 1,000 行。DB の往復は頁ごとに読み 1・書きの transaction 1)
+export const rekeyPageRows=100;
+export const rekeyPages=10;
+
+/// `previous` で包んだ DEK を `kek` で包み直す。`run(db,key,params)` は読みの 1 文、`statement(key,params)` は transaction の文。
+/// SQL は `framework/seal_<name>_rekey_{page,swap,count}`(生成器が `Rekey` を宣言した封じにだけ出す)。返りは
+/// `{rewrapped, failed, remaining, unknown}`:包み直した行・`previous` の key_id なのに開けなかった行(飛ばして残す)・
+/// まだ `kek` でない行・`kek` とも `previous` とも違う key_id の行。`previous` が無い(宣言・秘密の値のどちらか)なら何も書かない
+export async function rekeySeal({db,run,statement,t,seal,pageRows=rekeyPageRows,pages=rekeyPages}) {
+ const current=await currentKek(t,seal);
+ let previous=seal.previous?await loadKek(t,seal.previous):null;
+ if(previous&&previous.id===current.id) previous=null;
+ const key=suffix=>'framework/seal_'+seal.name+'_rekey_'+suffix;
+ let rewrapped=0,failed=0;
+ for(let page=0;previous&&page<pages;page++) {
+  // 開けなかった行は key_id が残るので、その数だけ飛ばす(済んだ行は key_id が替わって抜ける)
+  const rows=await run(db,key('page'),[previous.id,pageRows,failed]);
+  if(!rows.length) break;
+  const swaps=[];
+  for(const row of rows) {
+   const owner=String(row.owner);
+   let raw=null;
+   try {
+    raw=await openBytes(previous.key,sealedBytes(row.dek),wrapAad(seal.name,owner));
+    const wrapped=await sealBytes(current.key,raw,wrapAad(seal.name,owner));
+    swaps.push(statement(key('swap'),[owner,hex(wrapped),current.id,hex(sealedBytes(row.dek)),String(row.key_id)]));
+   } catch { failed++; }
+   finally { raw?.fill(0); }
+  }
+  if(swaps.length) {
+   const results=await db.transaction(swaps);
+   for(const result of results??[]) if(Array.isArray(result)&&result.length) rewrapped++;
+  }
+  if(rows.length<pageRows) break;
+ }
+ const [count]=await run(db,key('count'),[current.id,previous?.id??null]);
+ return {rewrapped,failed,remaining:Number(count?.remaining??0),unknown:Number(count?.unknown??0)};
 }

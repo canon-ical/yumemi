@@ -44,11 +44,13 @@
 // 指し先(0.16.0、yumemi-016-c1):秘密は `Target` の `secret` で読む(`SECRET_HMAC`・`Sealed` の鍵)。state の `target`
 // (入口が置く)が無ければ state の env から Workers の Target を組む(cron の仕事・0.15.0 の呼び方)。★ の `x` には
 // `x.after`(応答の後の仕事、待つ所が無ければ待たずに流す)・`x.secret`・`x.vars` を足す。`x.env` は残す。
+// 照合の値(0.16.0、yumemi-016-b12b):読みの穴の `secret.lookup(value, label)` は `SECRET_HMAC` の label ごとの像。★ の verb は
+// 同じ値を `x.lookup(label, value)` で作る。
 //
 // audit(0.15.0):`framework/audit_entry` が SQL に在れば(生成の既定)、段ごとの 1 行に入口の名・媒体
 // (`session`・`api_key`・`mcp`)・client の id を足す。無ければ今までの `framework/audit`。
 import * as step from '../step.mjs';
-import { value as secretValue } from '../secret_ffi.mjs';
+import { value as secretValue, labelOf as secretLabel } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
 import { sealForOwner, openOut, canonicalKey } from './seal.mjs';
 import { targetOf } from './target/env.mjs';
@@ -113,6 +115,9 @@ export function runtime(spec) {
  }
  const apiKeyHmac=(env,plain)=>labeledHmac(env,spec.apiKeyLabel,plain);
  const claimHmac=(env,plain)=>labeledHmac(env,spec.claimLabel,plain);
+ // 照合の値(0.16.0、yumemi-016-b12b ── `secret.lookup(value, label)`)。鍵は同じ `SECRET_HMAC`、label は改行で区切って
+ // API key・claim の label と重ならない形にする(label は `[a-z][a-z0-9_]*` を `.` で繋いだ字で、改行を含まない)
+ const lookupHmac=(env,label,plain)=>labeledHmac(env,'yumemi.lookup\n'+label+'\n',plain);
 
  // ── session と API key(framework の SQL)──────────────────────────────
  async function resolveSession(db,id,at) {
@@ -439,7 +444,8 @@ export function runtime(spec) {
    else if(kind==='json') params.push(scalar?jsonEach(value,scalar):json(value));
    else if(kind==='secret') {
     // 秘密は平文で SQL に渡さない ── HMAC の像だけを穴へ、後の verb(同じ要求の中)は x.memo.secret で引く
-    const digest=await x.claimHmac(secretValue(value));
+    const label=secretLabel(value);
+    const digest=label===null?await x.claimHmac(secretValue(value)):await x.lookup(label,secretValue(value));
     x.memo.secret=digest;
     params.push(digest);
    }
@@ -530,7 +536,7 @@ export function runtime(spec) {
   const x={c,state,at,seed,env:state.env,db,pending,statement,
    nextId:()=>seededId(seed,ordinal++),
    seededId,run:(key,params)=>run(db,key,params),
-   apiKeyHmac:plain=>apiKeyHmac(t,plain),claimHmac:plain=>claimHmac(t,plain),
+   apiKeyHmac:plain=>apiKeyHmac(t,plain),claimHmac:plain=>claimHmac(t,plain),lookup:(label,plain)=>lookupHmac(t,label,plain),
    after:work=>{ if(t.after) t.after(work); else Promise.resolve(work).catch(()=>{}); },
    secret:name=>t.secret(name),vars:name=>t.vars(name),
    memo:{}};

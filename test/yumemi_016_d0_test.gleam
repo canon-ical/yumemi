@@ -202,15 +202,12 @@ pub fn declaration_stops_every_word_test() {
   let assert Ok(text) = simplifile.read(decl)
   let units = with_server(text)
   pending(units)
-  |> should.equal([
-    line("targets の FaceEntry", "C8"),
-    line("cron の Rekey", "B12b"),
-  ])
+  |> should.equal([line("targets の FaceEntry", "C8")])
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が、便 B7 で before の行が、便 B12a で seals の行が、便 B5 で wakes の行が、便 B14 で Windowed の行が消え、14 → 2
-  list.length(notes) |> should.equal(2)
+  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が、便 B7 で before の行が、便 B12a で seals の行が、便 B5 で wakes の行が、便 B14 で Windowed の行が、便 B12b で Rekey の行が消え、14 → 1
+  list.length(notes) |> should.equal(1)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -278,7 +275,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const cron: List(server.Cron) = [server.Cron(schedule: \"* * * * *\", jobs: [server.Rekey(seal: \"chat\")])]",
-      [line("cron の Rekey", "B12b")],
+      // 便 B12b で鍵の替えが入り、止まらない(seals との照合は第 88 条、生成器の notes)
+      [],
     ),
     #(
       "pub const failures: List(server.Failure) = [server.Status(code: \"x\", status: 409)]",

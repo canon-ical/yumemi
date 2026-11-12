@@ -1150,7 +1150,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
             Some(service),
             Some(hook),
           )
-          // 鍵の替えは Service を呼ばない。`seal` の照合は生成と一緒に便 B12b が入れる
+          // 鍵の替えは Service を呼ばない。`seal` の照合は第 88 条(`emit/seals.gleam`)
           model.RekeyJob(..) -> #(None, None)
         }
         case service {
@@ -1327,18 +1327,7 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
         _ -> False
       }
     })
-  let jobs = list.flat_map(server.cron, fn(cron) { cron.jobs })
-  let rekey =
-    list.any(jobs, fn(job) {
-      case job {
-        model.RekeyJob(..) -> True
-        _ -> False
-      }
-    })
-  [
-    #(face_entries, "targets の FaceEntry", "C8"),
-    #(rekey, "cron の Rekey", "B12b"),
-  ]
+  [#(face_entries, "targets の FaceEntry", "C8")]
   |> list.filter_map(fn(row) {
     let #(declared, word, flight) = row
     case declared {
