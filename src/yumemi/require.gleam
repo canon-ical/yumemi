@@ -11,6 +11,7 @@ pub type Requirement(args) {
   /// party が対象 `subject(args)` についての同意 `kind` を持つ(対象を Args と突き合わせる同意)
   ConsentedFor(kind: String, subject: fn(args) -> String)
   /// 人の確かめ(B8、0.16.0)を通った要求だけを通す。`action` は業者の siteverify が返す action と突き合わせる名。
-  /// 業者は `src/server.gleam` の `challenge`。要件に置くのは、確かめが Service ごと(新規登録・問い合わせ)に要るため
+  /// 業者は `src/server.gleam` の `challenge`。要件に置くのは、確かめが Service ごと(新規登録・問い合わせ)に要るため。
+  /// 通らなければ 400 `{"code": "invalid_argument", "field": <challenge.field>}`、業者に届かなければ 503 `upstream_unavailable`
   Challenged(action: String)
 }

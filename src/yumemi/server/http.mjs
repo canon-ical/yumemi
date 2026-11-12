@@ -29,6 +29,14 @@
 //   引く。DB の失敗(SQLSTATE 23)の `constraint` が `constraints` に在れば、その符号の業務の失敗に写す(★ の `failure` より先)。無ければ null
 // - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい。`consent_bake(s, kinds)` は session の読みが同意から
 //   申告を焼き直す前に呼ばれ(★ の `judge` の後)、偽を返せば焼かない(0.16.0 B9 ── 入口・主体ごとの止め)
+// - `challenge`: 人の確かめの業者(0.16.0 B8、`challenge` の宣言)。`{field, secret, provider}` で、`field` は本文で token を
+//   運ぶ欄、`secret` は siteverify の鍵の秘密の名(`t.secret`)、`provider` は業者を選ぶ env の名(`t.vars`、値は `turnstile` /
+//   `recaptcha`)。要件 `Challenged(action)` を持つ Service の要求は、本文から欄を外して(Args・`rawArgs`・log に token を
+//   残さない)、冪等の記録の引きの後・Service の前に siteverify へ送る。通らない・`action` が違う・hostname が入口の host に
+//   無い(reCAPTCHA は score が 0.5 より下も)は 400 `invalid_argument`(field は `field`)。siteverify の不通・timeout・
+//   読めない応え・鍵の誤りの code・秘密が無い・`provider` の値が知らない名は閉じる側の 503 `upstream_unavailable`
+//   (connector `challenge`)と log の 1 行(値・token は出さない)。業者の試験用の鍵では hostname を見ず、応えに `action` が
+//   無くても通す(musearch `turnstile.mjs` と同じ)。宣言が無ければ null
 //
 // 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
 // route の宣言がその Service を名指すのは生成器が止める(第 66 条)
@@ -293,7 +301,8 @@ export function http(spec) {
   const business=typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)&&(error.status===422||error.status===400||error.code==='P0001');
   const name=allowed.includes(error.message)||business?error.message:'unavailable';
   const detail=name==='declaration_missing'||name==='consent_missing'?(error.detail??{}):{};
-  const status=error.status??(name==='unavailable'?503:422);
+  // RAISE(P0001)の業務の失敗も `failures` の表を引く(0.16.0 B8 ── B2b のゲート 2 P1-1)。先に付いた `status` が先
+  const status=error.status??(name==='unavailable'?503:error.code==='P0001'?failureStatus(s.record?.name,name):422);
   if(name==='unavailable'&&status>=500) unavailableLog(s,error);
   return response(s,{code:name,...(name==='invalid_argument'?{field:error.field??'body'}:{}),...detail},status);
  }
@@ -502,6 +511,7 @@ export function http(spec) {
    }
    try {const raw=await s.request.text();body=raw?JSON.parse(raw):{};if(!body||typeof body!=='object'||Array.isArray(body)) throw 0;}
    catch {fail('invalid_argument',400,'body');}
+   body=takeChallenge(s,body);
   }
   let path;
   try {path=Object.fromEntries(Object.entries(s.pathArgs).map(([k,v])=>[k,decodeURIComponent(v)]));} catch {fail('invalid_argument',400,'path');}
@@ -520,7 +530,7 @@ export function http(spec) {
    return;
   }
   s.queryKeys=null;
-  return decodeRaw(s,{...s.mcp.arguments});
+  return decodeRaw(s,takeChallenge(s,{...s.mcp.arguments}));
  }
  async function decodeRaw(s,raw) {
   s.rawArgs=raw;
@@ -545,6 +555,8 @@ export function http(spec) {
   for(const req of module?.requires??[]) {
    const tag=c.tag(req);
    if(tag==='declared') { if(!declaredOf(s)[req.kind]) return {code:'declaration_missing',detail:{declaration:req.kind}}; continue; }
+   // 人の確かめ(0.16.0 B8)は要件の検査の後に `challenged` が siteverify で見る。数える口の event は token を運ばないので満たさない
+   if(tag==='challenged') { if(s.pageview) return {code:'invalid_argument',detail:{}}; continue; }
    const subject=tag==='consented_for'?req.subject(args):null;
    if(!(s.resolved?.consents??[]).some(x=>x.kind===req.kind&&(subject===null||x.subject===subject))) return {code:'consent_missing',detail:{consent:req.kind}};
   }
@@ -643,7 +655,7 @@ export function http(spec) {
     return response(s,{subject:{kind:rows[0].subject_kind,id:rows[0].subject_id}});
    }
    const port=spec.ports[s.record.name];
-   if(port) return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run});
+   if(port) { await challenged(s); return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run}); }
    if(hook('early')?.(s)) return emptyResponse(s,202);
    const keyed=await idempotencyOf(s);
    if(keyed===idempotencyUnkeyed) return response(s,{code:'unavailable'},503);
@@ -652,6 +664,8 @@ export function http(spec) {
     if(prior) return prior;
     s.idempotency=keyed;
    }
+   // 人の確かめは記録の引きの後 ── 同じ鍵の送り直しは使い済みの token でも記録した応答を返す(Service は走らない)
+   await challenged(s);
    // 書きの transaction が commit したら印を立てる(runtime の finish が呼ぶ。★ の db_error が写しで走らせ直しても元の s)
    s.afterCommit=()=>{s.liveCommitted=true;};
    let outcome;
@@ -668,6 +682,73 @@ export function http(spec) {
    if(recovered) return recovered;
    return failure(s,error);
   }
+ }
+ // ── 人の確かめ(0.16.0 B8)──────────────────────────────────────────────────
+ // 要求 -> 本文から外した token。`s` に置かない ── ★ の hook・log・写しの `s` に token が届かない
+ const challengeTokens=new WeakMap();
+ const challengeTokenMax=2048;
+ const challengeTimeoutMs=5000;
+ // reCAPTCHA の score の下限(Google の既定の目安)。Turnstile は score を返さない
+ const challengeScoreMin=0.5;
+ // 業者の名 -> siteverify の URL と試験用の鍵の見分け。Turnstile の試験用の秘密は `1x…`・`2x…`・`3x…`、reCAPTCHA は公開の 1 つ
+ const challengeProviders={
+  turnstile:{url:'https://challenges.cloudflare.com/turnstile/v0/siteverify',test:key=>/^[123]x0{10,}/.test(key)},
+  recaptcha:{url:'https://www.google.com/recaptcha/api/siteverify',test:key=>key==='6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe'},
+ };
+ // siteverify が「こちらの鍵・構成が壊れている」と返す code(token の誤りでなく)── 閉じる側で 503
+ const challengeBroken=['missing-input-secret','invalid-input-secret','bad-request','internal-error'];
+ const challengeOf=record=>[...(record?.module?.requires??[])].find(req=>c.tag(req)==='challenged')??null;
+ // 要件 `Challenged` を持つ Service の要求だけ、本文(MCP は arguments)から欄 `field` を外して控える。他は触らない
+ function takeChallenge(s,raw) {
+  if(!spec.challenge||!challengeOf(s.record)) return raw;
+  const {[spec.challenge.field]:token,...rest}=raw;
+  challengeTokens.set(s,token);
+  return rest;
+ }
+ function challengeLog(s,event,provider,reason) {
+  try { console.error(JSON.stringify({yumemi:event,service:s.record?.name??null,provider,reason})); } catch {}
+ }
+ // 送りと読み。落ちたら理由だけを返す(例外の文言は URL や本文の切れ端を含みうるので出さない)
+ async function siteverify(url,secret,token) {
+  let answer;
+  try { answer=await fetch(url,{method:'POST',body:new URLSearchParams({secret,response:token}),signal:AbortSignal.timeout(challengeTimeoutMs)}); }
+  catch(error) { return {reason:error?.name==='TimeoutError'?'timeout':'unreachable'}; }
+  if(!answer.ok) return {reason:'status_'+answer.status};
+  try { return {result:await answer.json()}; } catch(error) { return {reason:error?.name==='TimeoutError'?'timeout':'unreadable'}; }
+ }
+ async function challenged(s) {
+  const req=challengeOf(s.record);
+  if(!req) return;
+  const token=challengeTokens.get(s);
+  challengeTokens.delete(s);
+  const name=spec.challenge?varsOf(s,spec.challenge.provider):undefined;
+  const provider=typeof name==='string'&&Object.hasOwn(challengeProviders,name)?challengeProviders[name]:null;
+  const known=provider?name:null;
+  const closed=reason=>{
+   challengeLog(s,'challenge.unavailable',known,reason);
+   throw Object.assign(new Error('upstream_unavailable'),{status:503,connector:'challenge'});
+  };
+  const rejected=reason=>{
+   challengeLog(s,'challenge.rejected',known,reason);
+   fail('invalid_argument',400,spec.challenge.field);
+  };
+  if(!spec.challenge) closed('undeclared');
+  if(!provider) closed(name?'provider_unknown':'provider_missing');
+  let secret;
+  try { secret=await targetIn(s).secret(spec.challenge.secret); } catch { closed('secret_unreadable'); }
+  if(typeof secret!=='string'||!secret) closed('secret_missing');
+  if(typeof token!=='string'||!token||token.length>challengeTokenMax) rejected('token_missing');
+  const {result,reason}=await siteverify(provider.url,secret,token);
+  if(reason) closed(reason);
+  if(!result||typeof result!=='object'||typeof result.success!=='boolean') closed('unreadable');
+  const codes=Array.isArray(result['error-codes'])?result['error-codes']:[];
+  if(!result.success) { if(codes.some(code=>challengeBroken.includes(code))) closed('key'); rejected('token'); }
+  // 試験用の鍵の応えは `action` を載せず、hostname も入口の host でない(Turnstile は example.com)
+  const test=provider.test(secret);
+  if(result.action!==req.action&&!(test&&(result.action===undefined||result.action===''))) rejected('action');
+  const hostname=typeof result.hostname==='string'?result.hostname.toLowerCase():null;
+  if(!test&&!(s.hosts??[]).some(host=>host.toLowerCase().replace(/:[0-9]+$/,'')===hostname)) rejected('hostname');
+  if(name==='recaptcha'&&!test&&!(typeof result.score==='number'&&result.score>=challengeScoreMin)) rejected('score');
  }
  // ── 合図(0.14)────────────────────────────────────────────────────────────
  const effectOf=s=>s.record?.module?c.tag(s.record.module.effect):null;

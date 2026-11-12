@@ -14,6 +14,7 @@
 ////   印を root に運ぶか(`Carried(.., "browser", ..)`)を `browser` に持つ ── 運ばない Service では印の cookie を焼かない
 //// - emptyIsNone / idempotencyOff / origins:`intake` の宣言(0.16.0 B15)。宣言の無い app には書かない
 //// - failures:`failures` の宣言(0.16.0 B13)。符号 -> status、Service -> 符号 -> status、制約名 -> 符号。宣言の無い app には書かない
+//// - challenge:`challenge` の宣言(0.16.0 B8)。欄の名・秘密の名・業者を選ぶ env の名。宣言の無い app には書かない
 //// - hooks:業務の行(`args_before` / `api_encode` / `failure_status` / `failure` / `respond` / `route_skip` /
 ////   `origin` / `early` / `judge` / `raw_body` / `attached_args` / `external_id` / `db_error` / `write_gate`)
 
@@ -442,6 +443,17 @@ pub fn text(
         [] -> ""
         rows -> "const failures=" <> failures_js(rows) <> ";\n"
       },
+      case app.server.challenge {
+        None -> ""
+        Some(challenge) ->
+          "const challenge={field:"
+          <> quoted(challenge.field)
+          <> ",secret:"
+          <> quoted(challenge.secret)
+          <> ",provider:"
+          <> quoted(challenge.provider)
+          <> "};\n"
+      },
       "const keyPattern=",
       case list.contains(hook_names, "api_key_pattern") {
         True -> "h_apiKeyPattern"
@@ -472,6 +484,11 @@ pub fn text(
       case app.server.failures {
         [] -> ""
         _ -> ",failures"
+      },
+      // 人の確かめの業者(0.16.0 B8)。宣言が無い app の生成物は変えない
+      case app.server.challenge {
+        None -> ""
+        Some(_) -> ",challenge"
       },
       "});\n",
     ])
