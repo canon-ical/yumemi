@@ -33,6 +33,7 @@ import yumemi/gen/emit/phase
 import yumemi/gen/emit/query
 import yumemi/gen/emit/reads
 import yumemi/gen/emit/root
+import yumemi/gen/emit/seals
 import yumemi/gen/emit/sql
 import yumemi/gen/emit/static as static_emit
 import yumemi/gen/emit/system as system_emit
@@ -347,6 +348,8 @@ fn generate_with_faces(
       gear.notes(app, app_dir),
       // 0.16.0:入口の前段(第 74・75 条、yumemi-016-b7)。`before` を宣言しない app は ★ を読まず 1 行も出さない
       before_emit.notes(app, app_dir),
+      // 0.16.0 B12a:持ち主ごとの鍵(第 76・77 条)。`seals` も `OwnerKey` の欄も無い app は 1 行も出さない
+      seals.notes(app),
       cms.notes(app, units),
       collision_notes,
       root.notes(app),
@@ -380,6 +383,7 @@ fn generate_with_faces(
       verb.sql(app, hashes),
       root.emit(app, hashes),
       allow_emit.emit(app, allow_usages, units),
+      seals.files(app),
     ])
   let back_output = back.emit(app, units, hashes, app_queries, made)
   // 0.16.0:`Lambda` を宣言した app だけ、Lambda の殻・deploy の表を足し、版の印の input を ★ まで含めた hash にする

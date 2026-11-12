@@ -1359,6 +1359,8 @@ fn verb_fields_of(
     case prop.kind {
       model.ValueProp(reference) ->
         case reference.name, reference.parameters {
+          // 持ち主ごとの鍵(0.16.0 B12a)は key_id を DEK の行が持つので、値の行に `<prop>_key_id` を足さない
+          "Sealed", [_, model.NamedShape(name: "OwnerKey", ..)] -> Error(Nil)
           "Sealed", [_, key] ->
             Ok(model.FieldDef(
               name: entity_name <> naming.pascal(prop.name) <> "KeyId",

@@ -26,6 +26,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import yumemi/gen/glance_util as g
+import yumemi/gen/emit/seals
 import yumemi/gen/model.{type App, type Entity, type Prop}
 import yumemi/gen/naming
 import yumemi/gen/source.{type Unit}
@@ -137,6 +138,11 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
   <> "import { codec } from '"
   <> framework
   <> "server/codec.mjs';\n"
+  <> case seals.used(app) {
+    True ->
+      "import { sealedOwner } from '" <> framework <> "server/seal.mjs';\n"
+    False -> ""
+  }
   <> string.concat(entity_imports)
   <> string.concat(collection_imports)
   <> string.concat(type_imports)
@@ -324,16 +330,38 @@ fn prop_value(
     model.SumProp(type_ref: type_ref, payloads: []) ->
       value_of(app, units, type_ref.module, type_ref.name, [])
       |> result.map(fn(each) { wrap(prop.optional, prop.repeated, raw, each) })
+    // 持ち主ごとの鍵(0.16.0 B12a):閉じた値(`SealedValue`)にし、読みの Service の allow が通ったときだけ runtime が開く
     model.ValueProp(type_ref: type_ref) ->
-      value_of(
-        app,
-        units,
-        own_module(units, entity, type_ref),
-        type_ref.name,
-        type_ref.parameters,
-      )
-      |> result.map(fn(each) { wrap(prop.optional, prop.repeated, raw, each) })
+      case seals.owner_type(type_ref), prop.optional || prop.repeated {
+        True, False ->
+          seals.decoder_js(app, entity, raw, fn(name) {
+            case list.find(entity.props, fn(p) { p.name == name }) {
+              Ok(found) -> column(entity, found)
+              Error(_) -> name
+            }
+          })
+        True, True -> Error(prop.name <> " が Option か List の Sealed(String, OwnerKey)")
+        False, _ -> value_prop(app, units, entity, prop, raw, type_ref)
+      }
   }
+}
+
+fn value_prop(
+  app: App,
+  units: List(Unit),
+  entity: Entity,
+  prop: Prop,
+  raw: String,
+  type_ref: model.TypeRef,
+) -> Result(String, String) {
+  value_of(
+    app,
+    units,
+    own_module(units, entity, type_ref),
+    type_ref.name,
+    type_ref.parameters,
+  )
+  |> result.map(fn(each) { wrap(prop.optional, prop.repeated, raw, each) })
 }
 
 /// 型の module が無い(同じ Entity の module に在る)ときは Entity の module。

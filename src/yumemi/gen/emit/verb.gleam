@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import yumemi/gen/emit/hash
 import yumemi/gen/emit/render.{type Style, Style}
+import yumemi/gen/emit/seals
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/emit/typing
 import yumemi/gen/model
@@ -2530,7 +2531,8 @@ fn quoted(column: String) -> String {
 // 生成の verb ごとに、Gleam の口の input から SQL の穴を作る並びを JS の値で出す。
 // 語彙は yumemi/server/runtime.mjs の `stageVerb`:`['a', i, scalar]`(組の i 番目)・
 // `['f', prop, scalar]`(draft の欄)・`['ja', i]` / `['jf', prop]`(jsonb の穴へ JSON)・`['id']`(新しい鍵)・
-// `['at']`・`['from' | 'to', i]`(i 番目の Step の辺)・`['sealed' | 'sealed_key', prop, kek]`。
+// `['at']`・`['from' | 'to', i]`(i 番目の Step の辺)・`['sealed' | 'sealed_key', prop, kek]`・
+// `['owner_sealed', prop, [seal, Entity, 持ち主の prop | null]]`(持ち主ごとの鍵、0.16.0 B12a)。
 
 /// verb の名 -> JS の値(`{key, tuple, params, ...}`)。手書きの verb と Durable Object の Entity は出さない。
 pub fn runtime_table(app: model.App) -> List(#(String, String)) {
@@ -2702,14 +2704,31 @@ fn create_row(
           {
             True, _, _ -> Error(Nil)
             _, True, _ -> Ok(js_array([js_text("at")]))
+            // 持ち主ごとの鍵(0.16.0 B12a):runtime が持ち主の DEK で封じる(AAD は Entity・持ち主・行の鍵)
             _, _, model.TypeValue(reference) if reference.name == "Sealed" ->
-              Ok(
-                js_array([
-                  js_text("sealed"),
-                  js_text(prop),
-                  js_text(kek_binding(entity, field.name)),
-                ]),
-              )
+              case seals.owner_field(field) {
+                True ->
+                  Ok(
+                    js_array([
+                      js_text("owner_sealed"),
+                      js_text(prop),
+                      seals.token_js(app, entity, fn(prop) {
+                        case model.field_for_prop(entity, prop) {
+                          Some(owner) -> sql_type_field(app, owner)
+                          None -> "text"
+                        }
+                      }),
+                    ]),
+                  )
+                False ->
+                  Ok(
+                    js_array([
+                      js_text("sealed"),
+                      js_text(prop),
+                      js_text(kek_binding(entity, field.name)),
+                    ]),
+                  )
+              }
             _, _, _ ->
               case list.contains(entity.key_props, prop) {
                 True -> Ok(js_array([js_text("id")]))
@@ -2824,7 +2843,11 @@ pub fn kek_bindings(app: model.App) -> List(String) {
     list.filter_map(create_fields(entity), fn(field) {
       case field.value {
         model.TypeValue(reference) if reference.name == "Sealed" ->
-          Ok(kek_binding(entity, field.name))
+          case seals.owner_type(reference) {
+            // 持ち主ごとの鍵(B12a)の KEK は `seals` の kek・previous(targets の env の表が別に足す)
+            True -> Error(Nil)
+            False -> Ok(kek_binding(entity, field.name))
+          }
         _ -> Error(Nil)
       }
     })

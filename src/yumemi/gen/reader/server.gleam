@@ -1343,7 +1343,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
   [
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.wakes != [], "wakes(Wake)", "B5"),
-    #(server.seals != [], "seals(Seal)", "B12a"),
     #(rekey, "cron の Rekey", "B12b"),
     #(windowed, "cron の Windowed", "B14"),
   ]

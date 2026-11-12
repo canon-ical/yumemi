@@ -1,0 +1,12 @@
+{
+ "note": "yumemi-016-b12a の固定の暗号文。musearch chat_do.mjs と同じ形(版 1 byte・nonce 12・暗号文と tag)と AAD(chat_key\\n<chat>、message\\n<chat>\\n<message>)で、yumemi の seal.mjs を使わずに 1 回だけ作った。値は test の鍵で、本番の鍵ではない",
+ "kek": "OWupnlEkdD5QT9IVNx0NUU5tntPsBPSEjJ4uigDbXWE=",
+ "key_id": "sha256:0ed5e9576ae92606f813533bda31670e0a314f9569e5119cb62b2abbe820d8cc",
+ "seal": "chat",
+ "entity": "message",
+ "owner": "0b5c3a0e-6f1d-4c2a-9e7b-1d2f3a4b5c6d",
+ "row": "7e8f9a0b-1c2d-4e3f-8a5b-6c7d8e9f0a1b",
+ "dek": "013389f6d36a8c33c0b635d6de3f6dc1ecbd9874baca4e06042bb77bf25dcac78ed02528c14c770ae224764392eb6ccc9baff384a8a9d20d0ce90f7672",
+ "body": "\\x01a3c2157629e20b32e41ee703b457f349672cedbeb19308e05efe448e8d8fe4c600caf2face206a43a93bffefd242708066bbc700a17a18256b692432fa82b7f7f2ea17edebd89ee0024d72eca72853039cbad654e03541cb1f9fc9a5757ef0640b79",
+ "plain": "今の形の暗号文 ── musearch chat_do.mjs の keyAad・bodyAad"
+}
