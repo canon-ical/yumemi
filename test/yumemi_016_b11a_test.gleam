@@ -84,10 +84,11 @@ pub fn blobs_are_generated_test() {
   |> should.be_true
   string.contains(http, ",blobs});\n") |> should.be_true
   let sql = text_of(files, "src/gen/sql.mjs")
-  // 付いた印は書きの transaction の中の 1 文(B11a r2):FOR UPDATE で引き、全部の key が満たさなければ blob_not_found
+  // 付いた印は書きの transaction の中の 1 文(B11a r2):FOR UPDATE で引き、全部の key が満たさなければ blob_not_found。
+  // record_party は同じ party の付いた key も通し、期限は付いていない key だけ・付いた時刻は最初のまま(B11a r3)
   string.contains(
     sql,
-    "WITH held AS (SELECT key FROM framework.blob WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz AND party=$4::text FOR UPDATE), attached AS (UPDATE framework.blob SET attached_at=$2::timestamptz WHERE key IN (SELECT key FROM held) RETURNING key)\\nSELECT framework.require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\\n",
+    "WITH held AS (SELECT key FROM framework.blob WHERE key=ANY($1::text[]) AND party=$4::text AND (attached_at IS NOT NULL OR created_at>$3::timestamptz) FOR UPDATE), attached AS (UPDATE framework.blob SET attached_at=COALESCE(attached_at,$2::timestamptz) WHERE key IN (SELECT key FROM held) RETURNING key)\\nSELECT framework.require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\\n",
   )
   |> should.be_true
   string.contains(
@@ -117,7 +118,8 @@ pub fn blobs_are_generated_test() {
   |> should.equal([])
 }
 
-/// `record_party: False` の app は付いた印の 1 文に party の条件を持たない(在る・付いていない・時間の内は見る)。
+/// `record_party: False` の app は付いた印の 1 文に party の条件を持たない(在る・付いていない・時間の内は見る)。付いた key は
+/// 持ち主を確かめられないので断ったまま(B11a r3)── 1 文は r2 と同じ字。
 pub fn without_record_party_attach_has_no_party_test() {
   let #(code, _, files) =
     generated(fixture, [
@@ -131,6 +133,11 @@ pub fn without_record_party_attach_has_no_party_test() {
   )
   |> should.be_true
   string.contains(sql, "AND party=$4::text") |> should.be_false
+  string.contains(
+    sql,
+    "WITH held AS (SELECT key FROM framework.blob WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz FOR UPDATE), attached AS (UPDATE framework.blob SET attached_at=$2::timestamptz WHERE key IN (SELECT key FROM held) RETURNING key)\\n",
+  )
+  |> should.be_true
   string.contains(
     text_of(files, "src/gen/http_runtime.mjs"),
     "const blobs={store:'MEDIA',recordParty:false,",
@@ -244,6 +251,39 @@ pub fn clause_73_test() {
   |> should.equal(
     #(4, [
       "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の orphan_hours が 1 未満(付かない媒体を消すまでの時間は 1 時間以上)",
+    ]),
+  )
+}
+
+/// 媒体の口は入口の口の Service を引くので、口を持たない(`Internal`)・allow が System だけの Service は止まる(B11a r3 ──
+/// ゲート 2 の 2 回目の P2-1)
+pub fn clause_73_routes_test() {
+  let #(code, lines, _) =
+    generated(fixture, [
+      #(
+        "src/server.gleam",
+        "pub const attached: List(server.Attached) = [",
+        "pub const routes: List(server.Route) = [server.Internal(service: \"article_media\")]\n\npub const attached: List(server.Attached) = [",
+      ),
+    ])
+  #(code, clause_73(lines))
+  |> should.equal(
+    #(4, [
+      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"article\" の Service article_media がどの入口にも口を持たない(媒体の口は入口の口の Service を引く)",
+    ]),
+  )
+  let #(code, lines, _) =
+    generated(fixture, [
+      #(
+        "src/service/article_media.gleam",
+        "who: allow.Anyone,\n      at: allow.Only([article.Published]),",
+        "who: allow.System,\n      at: allow.AnyPhase,",
+      ),
+    ])
+  #(code, clause_73(lines))
+  |> should.equal(
+    #(4, [
+      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"article\" の Service article_media の allow が System だけ(媒体の口は閲覧者として呼ぶ)",
     ]),
   )
 }

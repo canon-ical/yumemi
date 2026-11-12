@@ -19,6 +19,8 @@ const { r2Store, guarded, sweepBlobs, declareSweep, mediaPath } = await import("
 const { envTarget } = await import("../build/dev/javascript/yumemi/yumemi/server/target/env.mjs");
 const { lambda } = await import("../build/dev/javascript/yumemi/yumemi/server/target/lambda.mjs");
 const { purgeIdempotency } = await import("../build/dev/javascript/yumemi/yumemi/server/cron.mjs");
+const { runtime: realRuntime } = await import("../build/dev/javascript/yumemi/yumemi/server/runtime.mjs");
+const { claimBlobs } = await import("../build/dev/javascript/yumemi/yumemi/server/blobs.mjs");
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -417,6 +419,16 @@ async function recordAndAttach() {
   const anonymous = build({ blobs: { ...config, recordParty: false } });
   await send(anonymous, { method: "POST", path: "/api/uploads", rec: port, party: "p-1", body: {} });
   check("record: recordParty false writes no party", anonymous.events.find((e) => e.name === "framework/blob_record")?.params[1] === null);
+  // ★ の口の `x.blobs` の引数の誤りは ★ の誤り:503 unavailable と log の 1 行(code だけ、値は出さない)(B11a r3 ── ゲート 2 の 2 回目の P2-2)
+  for (const [code, use] of [["invalid_body", (x) => x.blobs.put({ secret: "VALUE" }, { contentType: "image/png", prefix: "post" })], ["invalid_key", (x) => x.blobs.get("post/../VALUE.png")]]) {
+    const wrong = build({ spec: { ports: { upload: async (s, x) => x.response(s, { got: await use(x) }) } } });
+    const logged = [];
+    const original = console.error;
+    console.error = (line) => logged.push(String(line));
+    let got;
+    try { got = await send(wrong, { method: "POST", path: "/api/uploads", rec: port, party: "p-1", body: {} }); } finally { console.error = original; }
+    check(`record: a ★ port's ${code} is 503 unavailable with one log line of the code and no value`, got.status === 503 && got.text === '{"code":"unavailable"}' && logged.length === 1 && JSON.parse(logged[0]).yumemi === "request.unavailable" && JSON.parse(logged[0]).code === code && !logged[0].includes("VALUE"), { got, logged });
+  }
   const failing = build({ binding: { ...fakeR2(), put: async () => { throw new Error("down"); } } });
   const refused = await send(failing, { method: "POST", path: "/api/uploads", rec: port, party: "p-1", body: {} });
   check("record: a store failure on put is 503 (the row stays for the sweep)", refused.status === 503 && failing.events.some((e) => e.name === "framework/blob_record"), refused);
@@ -437,6 +449,14 @@ async function recordAndAttach() {
   const refusedClaim = build({ refuse: blobNotFound() });
   const notFound = await send(refusedClaim, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "t", cover: "post/other.png", more: [] } });
   check("record: a refused claim (RAISE blob_not_found) fails the request as the business failure 422 blob_not_found", notFound.status === 422 && notFound.text === '{"code":"blob_not_found"}', notFound);
+  // 断り(reject)の transaction は包みを通さない ── 本物の runtime の reject で、断りの verb の書きに印の文が入らない(B11a r3 ──
+  // ゲート 2 の 2 回目の P1-2)
+  const rejectTx = [];
+  const rt = realRuntime({ SQL: { "verb/reject_note": "R", "framework/audit": "A", "framework/blob_attach": "C" }, c, manualVerbs: { names: new Set() }, verbs: {} });
+  const rs = { record: { name: "note_write" }, db: { async transaction(operations) { rejectTx.push(operations.map((o) => o.key)); return operations.map(() => []); } }, at: "2026-11-13T03:00:00.000Z", seed: "s-1", env: {}, target: targetOf(fakeR2()), resolved: { party: "p-1" } };
+  claimBlobs(config, rs, ["post/a.png"], rt.statement);
+  await rt.makeContext(rs).reject(async (isolated) => { isolated.pending.push(rt.statement("verb/reject_note", [])); });
+  check("record: the refusal's transaction (reject) has no claim — a refused write sets no mark", rejectTx.length === 1 && rejectTx[0][0] === "verb/reject_note" && !rejectTx[0].includes("framework/blob_attach"), rejectTx);
   const open = build({ blobs: { ...config, recordParty: false } });
   await send(open, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "t", cover: "post/a.png", more: [] } });
   const openClaim = open.events.find((e) => e.name === "transaction")?.operations.find((o) => o.key === "framework/blob_attach");
@@ -519,18 +539,23 @@ INSERT INTO framework.blob(key,party,created_at,attached_at) VALUES
  ('post/mine4.png','p-1','2026-11-13T02:00:00Z',NULL),
  ('post/other.png','p-2','2026-11-13T02:00:00Z',NULL),
  ('post/attached.png','p-1','2026-11-13T02:00:00Z','2026-11-13T02:30:00Z'),
+ ('post/attached_old.png','p-1','2026-11-11T02:00:00Z','2026-11-11T02:30:00Z'),
+ ('post/attached_other.png','p-2','2026-11-13T02:00:00Z','2026-11-13T02:30:00Z'),
+ ('post/open.png',NULL,'2026-11-13T02:00:00Z',NULL),
+ ('post/open_attached.png',NULL,'2026-11-13T02:00:00Z','2026-11-13T02:30:00Z'),
  ('post/old.png','p-1','2026-11-12T02:00:00Z',NULL),
  ('post/race.png','p-1','2026-11-13T02:00:00Z',NULL);`);
     check("claim_pg: the DDL and the rows are set up", setup.code === 0, setup.stderr);
     const prepare = `PREPARE claim(text[],timestamptz,timestamptz,text) AS ${SQL["framework/blob_attach"].trim().replace(/;$/, "")};\n`;
-    const write = (keys, id, party = "p-1") => `${prepare}BEGIN;\nEXECUTE claim(ARRAY[${keys.map((k) => `'${k}'`).join(",")}]::text[],'2026-11-13T03:00:00Z','2026-11-12T03:00:00Z','${party}');\nINSERT INTO note VALUES('${id}','${keys[0]}');\nCOMMIT;\n`;
+    const write = (keys, id, party = "p-1", at = "2026-11-13T03:00:00Z") => `${prepare}BEGIN;\nEXECUTE claim(ARRAY[${keys.map((k) => `'${k}'`).join(",")}]::text[],'${at}','2026-11-12T03:00:00Z','${party}');\nINSERT INTO note VALUES('${id}','${keys[0]}');\nCOMMIT;\n`;
+    const attachedAt = async (key) => (await psql(`SELECT to_char(attached_at AT TIME ZONE 'UTC','HH24:MI') FROM framework.blob WHERE key='${key}';`)).stdout;
     const attached = async () => Object.fromEntries((await psql("SELECT key, attached_at IS NOT NULL FROM framework.blob ORDER BY key;")).stdout.split("\n").map((line) => line.split("|")).map(([k, v]) => [k, v === "t"]));
     const good = await psql(write(["post/mine.png", "post/mine2.png"], "n1"));
     let state = await attached();
     check("claim_pg: the uploader's own unattached keys inside orphan_hours are claimed with the write", good.code === 0 && state["post/mine.png"] && state["post/mine2.png"], { good, state });
     for (const [label, keys] of [
       ["another party's key", ["post/other.png"]],
-      ["an attached key", ["post/attached.png"]],
+      ["another party's attached key", ["post/attached_other.png"]],
       ["a key past orphan_hours", ["post/old.png"]],
       ["a key with no row", ["post/none.png"]],
       ["one bad key among good ones (the good one is not claimed either)", ["post/mine3.png", "post/other.png"]],
@@ -545,12 +570,26 @@ INSERT INTO framework.blob(key,party,created_at,attached_at) VALUES
     check("claim_pg: when the write fails (duplicate key) the claim is rolled back too", failed.code !== 0 && /duplicate key/.test(failed.stderr) && state["post/mine4.png"] === false, { failed: failed.stderr, state });
     const party = await psql(write(["post/mine4.png"], "n9", "p-2"));
     check("claim_pg: a writer of another party cannot claim the key (record_party)", party.code !== 0 && /blob_not_found/.test(party.stderr), party.stderr);
-    // 並んだ 2 本:A が FOR UPDATE で行を握ったまま待つ間、B は待ち、A の commit の後に「付いた」を見て断られる
+    // 編集の画面の送り直し(B11a r3 ── ゲート 2 の 2 回目の P1-1、案 a):自分の付いた key は、付いていない key と一緒でも、
+    // orphan_hours を過ぎていても通り、付いた時刻は最初のまま
+    const resend = await psql(write(["post/attached.png", "post/attached_old.png", "post/mine4.png"], "n2", "p-1", "2026-11-13T03:30:00Z"));
+    state = await attached();
+    check("claim_pg: the writer's own attached keys (even past orphan_hours) are sent again together with a new key and the write goes through", resend.code === 0 && state["post/mine4.png"] && (await psql("SELECT count(*) FROM note WHERE id='n2';")).stdout === "1", { resend: resend.stderr, state });
+    check("claim_pg: a resent attached key keeps its first attached_at (the new one gets the write's at)", (await attachedAt("post/attached.png")) === "02:30" && (await attachedAt("post/attached_old.png")) === "02:30" && (await attachedAt("post/mine4.png")) === "03:30");
+    // record_party でない形(gleam の test が字を縛る):持ち主を確かめられないので、付いた key は断ったまま
+    const openPrepare = `PREPARE open_claim(text[],timestamptz,timestamptz) AS WITH held AS (SELECT key FROM framework.blob WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz FOR UPDATE), attached AS (UPDATE framework.blob SET attached_at=$2::timestamptz WHERE key IN (SELECT key FROM held) RETURNING key)\nSELECT framework.require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\n`;
+    const openWrite = (key, id) => `${openPrepare}BEGIN;\nEXECUTE open_claim(ARRAY['${key}']::text[],'2026-11-13T03:00:00Z','2026-11-12T03:00:00Z');\nINSERT INTO note VALUES('${id}','${key}');\nCOMMIT;\n`;
+    const openAttached = await psql(openWrite("post/open_attached.png", "o1"));
+    const openFresh = await psql(openWrite("post/open.png", "o2"));
+    check("claim_pg: without record_party an attached key is refused and an unattached one is claimed", openAttached.code !== 0 && /blob_not_found/.test(openAttached.stderr) && openFresh.code === 0, { attached: openAttached.stderr, fresh: openFresh.stderr });
+    // 並んだ 2 本(同じ party):A が FOR UPDATE で行を握ったまま待つ間、B は待ち、A の commit の後に「付いた・同じ party」を
+    // 見て通る(付いた時刻は A のまま)。他の party の B は待った後も断られる
     const first = psql(`${prepare}BEGIN;\nEXECUTE claim(ARRAY['post/race.png']::text[],'2026-11-13T03:00:00Z','2026-11-12T03:00:00Z','p-1');\nSELECT pg_sleep(1.5);\nINSERT INTO note VALUES('race-a','post/race.png');\nCOMMIT;\n`);
     await new Promise((r) => setTimeout(r, 300));
-    const second = await psql(write(["post/race.png"], "race-b"));
+    const [second, stranger] = await Promise.all([psql(write(["post/race.png"], "race-b", "p-1", "2026-11-13T03:30:00Z")), psql(write(["post/race.png"], "race-c", "p-2"))]);
     const winner = await first;
-    check("claim_pg: two writes racing for one key — the second waits for the first's lock and is refused", winner.code === 0 && second.code !== 0 && /blob_not_found/.test(second.stderr) && second.ms >= 900, { winner: winner.stderr, second: [second.stderr, second.ms] });
+    check("claim_pg: two writes of one party racing for one key — the second waits for the first's lock and goes through, keeping the first's attached_at", winner.code === 0 && second.code === 0 && second.ms >= 900 && (await attachedAt("post/race.png")) === "03:00", { winner: winner.stderr, second: [second.stderr, second.ms] });
+    check("claim_pg: a writer of another party racing for the key is refused", stranger.code !== 0 && /blob_not_found/.test(stranger.stderr), stranger.stderr);
   } finally {
     await psql(`DROP DATABASE IF EXISTS ${database};`, "postgres");
   }

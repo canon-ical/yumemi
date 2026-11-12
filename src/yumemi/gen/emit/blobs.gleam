@@ -8,9 +8,9 @@
 //// - env の表(`targets.json`)── 置き場の名(Workers は R2 の binding、Lambda は bucket の名)・endpoint・region・鍵
 ////
 //// 第 73 条 媒体の置き場(exit 4):`orphan_hours` が 1 未満、`access` の `kind` が `[a-z][a-z0-9_]*` でない・2 つ以上、
-//// `service` が無い・読みの Service でない・Args が無い、`fields` が空・重なる・Service の `Out` の欄に無い(`Out` が欄を持つ
-//// 1 構成子の record でない)・型が `Blob`・`List(Blob)`・`Option(Blob)` でない。置き場の名の形と Lambda の名との重なりは
-//// 第 62 条(env の名)が見る。
+//// `service` が無い・読みの Service でない・allow が System だけ・どの入口にも口を持たない・Args が無い、`fields` が空・
+//// 重なる・Service の `Out` の欄に無い(`Out` が欄を持つ 1 構成子の record でない)・型が `Blob`・`List(Blob)`・
+//// `Option(Blob)` でない。置き場の名の形と Lambda の名との重なりは第 62 条(env の名)が見る。
 
 import glance
 import gleam/int
@@ -18,6 +18,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import yumemi/gen/digest
+import yumemi/gen/emit/entry
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App}
@@ -45,21 +46,30 @@ pub fn queries(app: App) -> List(#(String, String)) {
       let f = schema.framework
       [
         // 付いた印(B11a r2)。書きの Service の transaction の中の 1 文:$1 の key の行を `FOR UPDATE` で引き、全部が在る・
-        // まだ付いていない・境の時刻 $3 より後に上げた・(`record_party` なら)上げた party が書く party $4 と同じ、のときだけ
-        // `attached_at` を立てる。1 つでも外れれば RAISE(P0001 `blob_not_found`)で transaction ごと取り消す。$1 は重ねない
+        // まだ付いていない・境の時刻 $3 より後に上げた、のときだけ `attached_at` を立てる。1 つでも外れれば RAISE(P0001
+        // `blob_not_found`)で transaction ごと取り消す。$1 は重ねない。
+        // `record_party` なら(B11a r3 ── ゲート 2 の 2 回目の P1-1、案 a)上げた party が書く party $4 と同じことを見て、
+        // 付いた key も通す(編集の画面が既にある画像をまとめて送り直す)。期限は付いていない key だけに当て、付いた時刻は
+        // 最初のまま。`record_party` でなければ持ち主を確かめられないので、付いた key は今のまま断る
         #(
           "framework/blob_attach",
           "-- GENERATED from framework.blob_attach — 手で編集しない\n"
             <> "WITH held AS (SELECT key FROM "
             <> f
-            <> ".blob WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz"
             <> case blobs.record_party {
-            True -> " AND party=$4::text"
-            False -> ""
+            True ->
+              ".blob WHERE key=ANY($1::text[]) AND party=$4::text AND (attached_at IS NOT NULL OR created_at>$3::timestamptz)"
+            False ->
+              ".blob WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz"
           }
             <> " FOR UPDATE), attached AS (UPDATE "
             <> f
-            <> ".blob SET attached_at=$2::timestamptz WHERE key IN (SELECT key FROM held) RETURNING key)\n"
+            <> case blobs.record_party {
+            True ->
+              ".blob SET attached_at=COALESCE(attached_at,$2::timestamptz)"
+            False -> ".blob SET attached_at=$2::timestamptz"
+          }
+            <> " WHERE key IN (SELECT key FROM held) RETURNING key)\n"
             <> "SELECT "
             <> f
             <> ".require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\n",
@@ -244,6 +254,35 @@ fn access_notes(
             model.WriteEffect -> [
               where <> " の Service " <> access.service <> " が読みの Service でない",
             ]
+          },
+          // 媒体の口は Service の record を入口の口の表から引く(B11a r2)ので、口を持たない Service・allow が System
+          // だけの Service はどの入口でも 404 になる(B11a r3 ── ゲート 2 の 2 回目の P2-1)
+          case
+            service.subjects != []
+            && list.all(service.subjects, fn(subject) {
+              subject == model.SubjectSystem
+            })
+          {
+            True -> [
+              where
+              <> " の Service "
+              <> access.service
+              <> " の allow が System だけ(媒体の口は閲覧者として呼ぶ)",
+            ]
+            False ->
+              case
+                list.any(entry.routes(app), fn(route) {
+                  route.service == access.service
+                })
+              {
+                True -> []
+                False -> [
+                  where
+                  <> " の Service "
+                  <> access.service
+                  <> " がどの入口にも口を持たない(媒体の口は入口の口の Service を引く)",
+                ]
+              }
           },
           case has_args(units, access.service) {
             True -> []

@@ -6,8 +6,8 @@
 // - 記録:★ の口(Attached の port)が `x.blobs.put` で上げると、置き場より先に `framework.blob` に 1 行(key・上げた
 //   party(`record_party` のときだけ)・時刻)を書く。行だけ残っても媒体が無いだけで、掃除が消す
 // - 付いた印:`Blob` の Args を持つ書きの Service の書きの transaction の中で、その key の行を確かめて `attached_at` を立てる
-//   (在る・まだ付いていない・`orphan_hours` の内・`record_party` なら上げた party と書く party が同じ。外れれば業務の失敗
-//   `blob_not_found` で書きごと取り消す)。書きが落ちれば印も立たない(`claimBlobs`)
+//   (在る・まだ付いていない・`orphan_hours` の内。`record_party` なら上げた party と書く party が同じで、付いた key も通す。
+//   外れれば業務の失敗 `blob_not_found` で書きごと取り消す)。書きが落ちれば印も立たない(`claimBlobs`)
 // - 掃除:付かないまま `orphan_hours` を過ぎた行を消してから、その key の媒体を置き場から消す(行が先 ── 同じ時に付いた行の
 //   媒体を消さない)。起床は冪等キーの掃除と同じ(`cron.mjs` の `purgeIdempotency` が `sweepBlobs` を呼ぶ)
 // - 認可の読み:`http.mjs` が `<入口の prefix>/_yumemi/media/<kind>/<id>/<key>` を答える(`BlobAccess` の表、読めなければ 404)
@@ -25,7 +25,7 @@ export const sweepRounds=10;
  * binding は字のまま扱うので、2 つの指し先で読む物が違わないよう両方の口で断る
  */
 export function checkKey(key) {
- if(!validKey(key)) throw Object.assign(new Error('invalid blob key'),{code:'invalid_key',status:400});
+ if(!validKey(key)) throw Object.assign(new Error('invalid blob key'),{code:'invalid_key',status:null});
  return key;
 }
 export const validKey=key=>typeof key==='string'&&key!==''&&!key.split('/').some(part=>part===''||part==='.'||part==='..');
@@ -37,10 +37,12 @@ export const validKey=key=>typeof key==='string'&&key!==''&&!key.split('/').some
 export function checkBody(body) {
  if(typeof body==='string'||body instanceof Uint8Array) return body;
  if(body instanceof ArrayBuffer) return new Uint8Array(body);
- throw Object.assign(new Error('blob body must be a string, Uint8Array or ArrayBuffer'),{code:'invalid_body',status:400});
+ throw Object.assign(new Error('blob body must be a string, Uint8Array or ArrayBuffer'),{code:'invalid_body',status:null});
 }
 
-// 呼び手の誤り(口の落ちでない)── `guarded` は包まずそのまま投げる
+// 呼び手の誤り(口の落ちでない)── `guarded` は包まずそのまま投げる。どれも status は null:★ の口の `x.blobs` の誤りは ★ の
+// 誤りなので、要求は内部の失敗の 503 `unavailable` と log の 1 行(code だけ、値は出さない)で終わる(B11a r3 ── ゲート 2 の
+// 2 回目の P2-2。`aws/apigateway.mjs` の `invalid_body` と同じ)
 const argumentCodes=new Set(['invalid_key','invalid_body','invalid_method','invalid_expires','content_type_missing']);
 
 /** R2 の binding を契約 `BlobStore` に包む。binding が無ければ null */
@@ -132,10 +134,13 @@ export function portBlobs(config,s,t,run) {
  * 書きの Service の Args の `Blob` の key に付いた印を、Service の書きの transaction の中で立てる(B11a r2 ── ゲート 2 の P1-1、
  * musearch の `claimPostBlobsStatements` と同じ形)。`s.db` を包み、次に commit する transaction の lock の文の後に
  * `framework/blob_attach` の 1 文を足す。その文は行を `FOR UPDATE` で引き、全部の key が「在る・まだ付いていない・
- * `orphan_hours` の内・(`record_party` なら)上げた party と書く party が同じ」を満たすときだけ `attached_at` を立て、外れれば
+ * `orphan_hours` の内」(`record_party` なら「在る・上げた party と書く party が同じ・付いているか `orphan_hours` の内」──
+ * B11a r3、編集の画面の送り直し)を満たすときだけ `attached_at` を立て(付いた時刻は最初のまま)、外れれば
  * RAISE(P0001 `blob_not_found`)で transaction ごと取り消す ── 書きが落ちれば印も立たず、key を知るだけでは他人の媒体を
  * 自分の行に付けられない。足すのは 1 回 commit するまで(40001 のやり直し・★ の `db_error` の走らせ直しも同じ包みを通る)。
  * 足した文の返りは取り除いて返す(runtime は返りを文の順で読む)。返りの `close()` で包みを止める(Service が返った後)。
+ * 断り(`reject`)の transaction は包みを通さない ── 包む前の db を `s.unclaimedDb` に置き、runtime の `reject` がそれで組む
+ * (B11a r3 ── ゲート 2 の 2 回目の P1-2。断りで印が立つと同じ key の送り直しが `blob_not_found` になり、上げ直すしかない)。
  * `statement` は生成の runtime の `statement(key, params)`。
  */
 export function claimBlobs(config,s,keys,statement) {
@@ -143,6 +148,7 @@ export function claimBlobs(config,s,keys,statement) {
  let open=true;
  const params=[[...new Set(keys)],s.at,new Date(Date.parse(s.at)-config.orphanHours*3600*1000).toISOString()];
  if(config.recordParty) params.push(s.resolved?.party??null);
+ s.unclaimedDb=db;
  s.db=Object.assign(Object.create(db),{
   async transaction(operations) {
    if(!open||!operations.length) return db.transaction(operations);

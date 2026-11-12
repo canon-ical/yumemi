@@ -201,3 +201,74 @@ musearch の `GET /api/media/:kind/:id/:key`(`post_blob_hooks.mjs` の `attached
 ## 変更の file
 
 `src/yumemi/server/http.mjs`・`blobs.mjs`・`cron.mjs`・`aws/s3.mjs`・`aws/sigv4.mjs`・`src/yumemi/server.gleam`(注記)・`src/yumemi/gen/emit/blobs.gleam`・`gen/fixtures/blobs/src/gen/{sql,build}.mjs`・`targets.json`・`test/yumemi_016_b11a_check.mjs`・`yumemi_016_b11a_test.gleam`・`yumemi_aws_check.mjs`・`yumemi_aws_test.gleam`・`test/fixtures/make_sigv4_botocore.py`・`sigv4_botocore.json`。どれも r1 で触った file
+
+# r3 ── 自分の付いた key の送り直しを通す(P1-1 案 a)、断りの transaction に印を入れない(P1-2)、第 73 条と ★ の口の誤り(P2)
+
+真壁[IM](claude-opus-5-5、`--p0`)、2026-11-13。基点は BRIEF r3 の commit `4595e3e`。ゲート 2(2 回目)は `briefs/gate2-yumemi-016-b11a-r2.md`。
+
+## 1〜5 の充足
+
+| # | 項 | 状態 | どこで |
+|---|---|---|---|
+| 1 | P1-1 案 a:`record_party` なら同じ party の付いた key を通す。期限は未付着の key だけ。`record_party` でなければ付いた key は断ったまま | 済 | `emit/blobs.gleam` の `framework/blob_attach`。PG 18.6 の `claim_pg` 14 件 |
+| 2 | P1-2:`reject` の断りの transaction を `claimBlobs` の包みから外す | 済(**`runtime.mjs` を 1 行触った。下の「BRIEF との差」**) | `blobs.mjs`・`runtime.mjs` の `reject`。check `record` 1 件 |
+| 3 | P2-1:第 73 条で、入口の口の無い Service・allow が System だけの Service を止める | 済 | `emit/blobs.gleam` の `access_notes`。`clause_73_routes_test` |
+| 4 | P2-2:★ の口の `x.blobs` の `invalid_key`・`invalid_body` は 503 と log の 1 行(値は出さない) | 済 | `blobs.mjs` の `checkKey`・`checkBody`。check `record` 2 件 |
+| 5 | check の全 case・aws の check・gleam の module | 済 | 下の「確かめたこと」 |
+
+## P1-1 付いた印の 1 文(案 a)
+
+- `record_party: True` の文:`WHERE key=ANY($1) AND party=$4 AND (attached_at IS NOT NULL OR created_at>$3) FOR UPDATE`、`SET attached_at=COALESCE(attached_at,$2)`
+  - 自分の付いた key は、付いていない key と一緒に送っても、`orphan_hours` を過ぎていても通る。付いた時刻は最初のまま
+  - 他の party の key は、付いていてもいなくても今のまま `blob_not_found`
+  - 全 key の数を `count(*)=cardinality($1)` で見るのは r2 のまま(`attached` は held の全行を返す)
+- `record_party: False` の文は **r2 と 1 字も同じ**。持ち主を確かめられないので、付いた key は断る(gleam の test が字を縛る)
+- 並んだ 2 本(同じ party・同じ key)は、2 本目が 1 本目の lock を待ち(≥ 0.9 秒)、commit の後に「付いた・同じ party」を見て通る。付いた時刻は 1 本目の値。他の party の 2 本目は断られる
+- 掃除の文(`attached_at IS NULL` の行だけを消す)は変えない。付いた行の送り直しが行を古いまま残しても、掃除の対象にならない
+
+## P1-2 断りの transaction
+
+- `claimBlobs` は、包む前の db を `s.unclaimedDb` に置く。runtime の `reject` は `makeContext({...state, db: state.unclaimedDb ?? state.db, …})` で組む。断りの verb の書きには印の文が入らない
+- 宣言の無い app・読みの Service・`Blob` の Args の無い書きは `s.unclaimedDb` が無いので、`state.db` のまま(今までと同じ)
+- test は本物の `runtime(spec)` の `makeContext(...).reject(...)` を、`claimBlobs` で包んだ state で回し、transaction の文に `framework/blob_attach` が無いことを見る
+
+## BRIEF との差
+
+- **「しないこと:r2 で触った file の外」に対して、`src/yumemi/server/runtime.mjs` を 1 行(と注記 2 行)触った。**
+  - 断りの transaction の db は runtime の `reject` が `state.db` から取る。http.mjs・blobs.mjs の中だけで外すには、包みが「断りの transaction か」を見分ける必要がある
+  - 見分けられる手掛かりは、audit の文の seed(`seededId(seed,'reject')`)ぐらいだった。runtime の内側の形に依るので、使わなかった
+  - 変えたのは `reject` の db の取り方だけで、`unclaimedDb` が無い要求の振る舞いは変わらない。`yumemi_idem_check.mjs server`(本物の runtime の reject を通る)は 75 件 ok・NG 0
+  - 受けられなければ戻す。戻すと P1-2 は閉じない
+- P2-2 は `invalid_key`・`invalid_body` の `status` を 400 から null にした(`aws/apigateway.mjs` の `invalid_body` と同じ形)。`failure` は内部の失敗として 503 `unavailable` を返し、`request.unavailable` の 1 行(`code` だけ、`message` は null)を出す。presign の引数の誤り(`invalid_method`・`invalid_expires`・`content_type_missing`)は r2 から既に status null で、同じ道
+
+## P2-1 第 73 条
+
+- allow が System だけ:「access の "a" の Service X の allow が System だけ(媒体の口は閲覧者として呼ぶ)」
+- どの入口にも口が無い(`Internal`、入口に面が無いなど。`entry.routes(app)` に Service が無い):「access の "a" の Service X がどの入口にも口を持たない(媒体の口は入口の口の Service を引く)」
+- System だけの Service はもともと入口の口を持たないので、System の文だけを出す(2 行出さない)
+
+## DDL
+
+- **無し**。表・索引は r1 のまま(`db/framework/blob.sql` の字は変わらない ── `regenerated_fixture_matches_test`)
+- 変えたのは SQL の既定 `framework/blob_attach` の `record_party: True` の文だけ。staging / production には当てていない
+
+## 確かめたこと
+
+- `node test/yumemi_016_b11a_check.mjs <case>`:`s3` 17・`r2` 9・`targets` 17・`read` 24・`gates` 7・`record` 15・`sweep` 5 件、全部 ok・NG 0(`build/r3_check_<case>.txt`)
+- `claim_pg`:**14 件 ok・NG 0**(PG 18.6、scratchpad の使い捨ての cluster、`B11A_PG_HOST=127.0.0.1 B11A_PG_PORT=55438 B11A_PG_USER=postgres`。`build/r3_check_claim_pg.txt`)。cluster は消した
+- `node test/yumemi_aws_check.mjs`:66 件 ok・NG 0(`build/r3_aws_check.txt`)
+- gleam module(子の node で `*_test` を順に呼ぶ):`yumemi_016_b11a_test`・`yumemi_aws_test` → **15 passed, 0 failures**(`build/r3_modules.txt`)
+- `node test/yumemi_idem_check.mjs server`:75 件 ok・NG 0(runtime の `reject` を触ったので。`build/r3_idem_check.txt`)
+- `gen/fixtures/blobs` を生成し直した:`sql.mjs`・`build.mjs`・`targets.json`(input の hash)の 3 file だけが変わった。停止コード 0(★ が `env.MEDIA` に触る警告 1 件は r2 のまま)
+- `gleam build`:error 無し
+
+## 確かめていないこと
+
+- root の `gleam test` は回していない(BRIEF のとおり)
+- 全 fixture の golden(宣言しない fixture 1051 件)は回し直していない。生成器の変更は `blobs` を宣言した app の分岐の中だけ(`undeclared_app_has_no_blobs_test` は pass)
+- Neon の HTTP の transaction での新しい文(PG 18 の BEGIN … COMMIT で見た)
+- `record_party: True` で party の無い要求(`s.resolved` が null)の書きは $4 が null で全部断られる(r2 のまま)
+
+## 変更の file
+
+`src/yumemi/gen/emit/blobs.gleam`・`src/yumemi/server/blobs.mjs`・`src/yumemi/server/runtime.mjs`(r2 の外、上の「BRIEF との差」)・`gen/fixtures/blobs/src/gen/{sql,build}.mjs`・`targets.json`・`test/yumemi_016_b11a_check.mjs`・`test/yumemi_016_b11a_test.gleam`
