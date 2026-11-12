@@ -84,9 +84,30 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
    state.root=new record.root.Root(loaded[consumer.field],loaded.phase,loaded.at,loaded.seed);
    state.actor=consumer.actor();
    const context=makeContext(state);
-   return step.interpret(record.module.logic(state.actor,state.root,args),context);
+   return settled(row,()=>step.interpret(record.module.logic(state.actor,state.root,args),context));
   }
-  await invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id});
+  await settled(row,()=>invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id}));
+  // 業務の失敗(logic の Fail・`step.reject`・PostgreSQL の RAISE の P0001)で終わった受けは、行を done にして log を 1 行出し、
+  // 投げない(0.16.0、yumemi-016-c9 ── 鷹野の裁定)。Queue は ack し、sweep は送り直さない(前は Queue の retry と毎時の sweep で
+  // 回り続け、決まった seed の下では断りの行の主キーがぶつかって 503 → DLQ を毎時くり返した)。`reject` は断りの verb と
+  // 同じ transaction で done を入れる(`runtime.mjs`)ので、ここの done は 0 行の UPDATE。DB・connector の失敗は今までどおり投げて
+  // 再試行に回す
+  async function settled(row,work) {
+   let outcome;
+   try { outcome=await work(); }
+   catch(error) {
+    if(error?.code!=='P0001') throw error;
+    await failed(row,'P0001',typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)?error.message:null);
+    return undefined;
+   }
+   const Fail=runtime.step?.Fail;
+   if(Fail&&outcome instanceof Fail) await failed(row,'fail',null);
+   return outcome;
+  }
+  async function failed(row,reason,code) {
+   await run(db,'framework/outbox_done',[row.id]);
+   try { console.error(JSON.stringify({yumemi:'outbox.failed',kind:row.kind,id:row.id,reason,code})); } catch {}
+  }
  }
  return { sweep, consume };
 }

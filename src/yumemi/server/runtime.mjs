@@ -585,8 +585,10 @@ export function runtime(spec) {
    const payload=spec.enqueues[kind](c.encode(input));
    await db.transaction([statement('framework/outbox_child',[crypto.randomUUID(),kind,JSON.stringify(payload),state.eventId,at])]);
   },async reject(stageRejected,outcome) {
-   // 断りの verb だけの transaction。冪等の記録(`state.idempotency` は同じもの)は断りの応答でここに入る
-   const isolated=makeContext({...state,eventId:null,seed:await seededId(state.seed,'reject')});
+   // 断りの verb だけの transaction。冪等の記録(`state.idempotency` は同じもの)は断りの応答でここに入る。
+   // Queue の受け(`state.eventId`)は outbox の行の done も同じ transaction に入れる(0.16.0、yumemi-016-c9 ── 断りで終わった
+   // 受けを sweep が送り直さない)
+   const isolated=makeContext({...state,eventId:state.eventId??null,seed:await seededId(state.seed,'reject')});
    try {await stageRejected(isolated);await isolated.finish(outcome);}
    catch(cause) {throw Object.assign(new Error('upstream_unavailable',{cause}),{status:503,connector:cause.connector??'neon'});}
   },async finish(outcome) {

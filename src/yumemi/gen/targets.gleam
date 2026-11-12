@@ -17,6 +17,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import yumemi/gen/emit/system
 import yumemi/gen/emit/verb
 import yumemi/gen/model.{type App}
 import yumemi/gen/naming
@@ -515,6 +516,10 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
       Some(blobs) -> [#("blobs の store", blobs.store, "vars")]
       None -> []
     },
+    // 呼ぶ先の入口の prefix までの URL(B10 の SystemCall、yumemi-016-c9。Lambda の側が署名付きの POST を送る)
+    list.map(system.url_envs(app), fn(row) {
+      #("connectors の SystemCall(" <> row.0 <> ")", row.1, "vars")
+    }),
   ])
 }
 

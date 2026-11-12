@@ -9,7 +9,7 @@
 // `takeLease` を取り、取れなければその起床の仕事を全部飛ばす(両方の指し先が同じ式で起きても 1 回だけ走る)。
 import { envOf } from './target.mjs';
 import { targetOf } from './target/env.mjs';
-import { Accepted, Done } from '../step.mjs';
+import { Accepted, Done, Fail } from '../step.mjs';
 import { derivedSeed, scheduledAt } from './seed.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
@@ -22,7 +22,9 @@ const seedOf=(schedule,at,job,row)=>schedule==null
 /**
  * 列挙の読み(`query`、`$1` = `at`。`server.targets` を宣言した app は起床の予定の時刻、ほかは起動時刻)の行ごとに
  * Service を 1 回ずつ呼ぶ。行の `id` を Args の 1 つ目へ。
- * 列挙は snapshot なので、同時の編集で CAS に負けた行は飛ばし、後の行にも機会を残す。基盤の失敗は
+ * 列挙は snapshot なので、同時の編集で CAS に負けた行は飛ばし、後の行にも機会を残す。業務の失敗(logic の Fail・
+ * PostgreSQL の RAISE の P0001)で終わった行も飛ばして残りの行を回し、`{"yumemi":"cron.failed",job,reason,code}` を 1 行出す
+ * (0.16.0、yumemi-016-c9 ── 前は P0001 を投げ直し、その起床の残りの行が走らなかった)。基盤の失敗は
  * 投げ直して、scheduled の起動を観測できるようにする。畳んだ子(folded)は同じ commit で書かれるので、
  * 成功のたびに sweep で送る(毎時の sweep が回復の道)。
  */
@@ -37,13 +39,22 @@ export async function eachDue({record,query,idKey,db,env,at,run,invoke,sweep,cod
    if(outcome instanceof Accepted||outcome instanceof Done) {
     done++;
     await sweep(db,env);
-   }
+   } else if(outcome instanceof Fail) failedLine(job,'fail',null);
   } catch(error) {
    if(error.message==='conflict'||error.code==='40001') continue;
+   if(error.code==='P0001') {
+    failedLine(job,'P0001',typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)?error.message:null);
+    continue;
+   }
    throw error;
   }
  }
  return done;
+}
+
+// 業務の失敗で飛ばした行の 1 行(値・行の id は出さない)
+function failedLine(job,reason,code) {
+ try { console.error(JSON.stringify({yumemi:'cron.failed',job,reason,code})); } catch {}
 }
 
 /** hook が作った Args で Service を 1 回呼ぶ。Done で終わらなければ投げる。 */

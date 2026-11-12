@@ -256,6 +256,12 @@ fn framework_env() -> List(EnvRow) {
       "secret",
       "CloudFront が origin へ付ける " <> origin_header <> " の値",
     ),
+    row(
+      "YUMEMI_SYSTEM_KEY",
+      "secret",
+      "AppSystem と systems の入口の HTTP(<prefix>/_yumemi/system/…)と SystemCall の署名の HMAC の鍵(32 字以上、呼ぶ側と呼ばれる側で同じ値)",
+    ),
+    row("YUMEMI_SYSTEM_KEY_PREVIOUS", "secret", "上の署名の前の鍵(任意、差し替えの間だけ受ける)"),
   ]
 }
 
