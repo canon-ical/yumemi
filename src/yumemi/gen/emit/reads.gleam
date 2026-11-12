@@ -4,9 +4,12 @@
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import yumemi/gen/digest
 import yumemi/gen/emit/hash
+import yumemi/gen/emit/manual_verb
 import yumemi/gen/emit/render.{type Style, Style}
 import yumemi/gen/emit/root
+import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/emit/typing
 import yumemi/gen/model
@@ -20,27 +23,81 @@ pub fn emit(app: model.App, hashes: hash.Hashes) -> List(File) {
     || manual_reads(app, service) != []
   })
   |> list.map(fn(service) {
-    let file = one(app, service, hash.service(hashes, service.module))
+    // `Read`(B1a)の在る Service は、その行を header の hash の入力に足す(宣言を替えれば hash が変わる)
+    let input_hash = case typed_read.entity_reads(app, service.module) {
+      [] -> hash.service(hashes, service.module)
+      typed ->
+        digest.short(
+          hash.service(hashes, service.module)
+          <> "\n"
+          <> typed_read.hash_rows(typed),
+        )
+    }
+    let file = one(app, service, input_hash)
     case manual_reads(app, service) {
       [] -> file
-      manual -> with_manual(file, service, manual)
+      manual ->
+        with_manual(
+          file,
+          service,
+          manual,
+          typed_read.entity_reads(app, service.module) != [],
+        )
     }
   })
 }
 
-/// `server.reads` のうち Service の手書きの読み。
+/// `server.reads` のうち Service の手書きの読み。`returns` が Entity の `Read`(B1a)は口の形が同じなので、
+/// hook の無い行として後ろに並べる(行の写しは runtime の表の `out`)。
 pub fn manual_reads(
   app: model.App,
   service: model.Service,
 ) -> List(model.ManualRead) {
-  list.filter(app.server.reads, fn(read) { read.service == service.module })
+  list.append(
+    list.filter(app.server.reads, fn(read) { read.service == service.module }),
+    list.map(typed_read.entity_reads(app, service.module), fn(item) {
+      let #(read, _, shape) = item
+      // `Option(e.E)` の returns の `Option` は生成器が入れる(args の型の import と同じ)
+      let option = case shape {
+        typed_read.Maybe -> ["gleam/option.{type Option}"]
+        _ -> []
+      }
+      let slots =
+        list.map(read.args, fn(arg) {
+          case manual_verb.slot_of(app, arg.0, arg.1) {
+            Ok(manual_verb.Arg(gleam: gleam, imports: imports, ..)) -> #(
+              #(arg.0, gleam),
+              imports,
+            )
+            _ -> #(arg, [])
+          }
+        })
+      model.ManualRead(
+        service: read.service,
+        query: read.query,
+        args: list.map(slots, fn(slot) { slot.0 }),
+        returns: read.returns,
+        imports: list.flatten([
+          read.imports,
+          option,
+          list.flat_map(slots, fn(slot) {
+            list.map(slot.1, fn(pair) { pair.0 <> ".{type " <> pair.1 <> "}" })
+          }),
+        ]),
+        hook: "",
+      )
+    }),
+  )
 }
 
 /// 手書きの SQL の読みの口(WGy r3)。型は宣言の綴りのまま、行の写しは runtime が hook へ渡す。
+/// `merge`(`Read` の在る Service、B1a)は import の行を module ごとに 1 行へ束ねる ── 写しの表の型の import と
+/// 宣言の `imports`・生成の import が同じ module を 2 度入れない。
 fn with_manual(
   file: File,
   service: model.Service,
   manual: List(model.ManualRead),
+  merge: Bool,
 ) -> File {
   let wanted =
     list.flatten([
@@ -118,6 +175,17 @@ fn with_manual(
     list.filter(import_lines, fn(line) { string.trim(line) != "" })
     |> list.map(fn(line) { line <> "\n" })
     |> string.concat
+  let #(import_block, imports) = case merge {
+    False -> #(import_block, imports)
+    True -> #(
+      string.split(import_block <> imports, "\n")
+        |> list.filter(fn(line) { line != "" })
+        |> merged
+        |> list.map(fn(line) { line <> "\n" })
+        |> string.concat,
+      "",
+    )
+  }
   File(
     ..file,
     text: head
@@ -129,6 +197,14 @@ fn with_manual(
       <> body
       <> functions,
   )
+}
+
+/// `import <module>[.{…}][ as <名>]` の行を module ごとに 1 行へ(`typed_read.merge_imports`、第 68 条の文言と同じ束ね)
+fn merged(lines: List(String)) -> List(String) {
+  lines
+  |> list.map(fn(line) { string.drop_start(line, string.length("import ")) })
+  |> typed_read.merge_imports
+  |> list.map(fn(line) { "import " <> line })
 }
 
 fn one(app: model.App, service: model.Service, input_hash: String) -> File {

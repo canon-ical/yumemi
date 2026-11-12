@@ -463,21 +463,32 @@ fn path_notes(app: App) -> List(Note) {
 /// 宣言が読む env の名と、その出どころ(文言に載せる)。FW が決め打ちで読む名(`COOKIE_DOMAIN`・`DATABASE_URL` ほか)は
 /// 宣言に依らず綴りも決まっているので見ない。
 pub fn env_names(app: App) -> List(#(String, String)) {
-  env_rows(app) |> list.map(fn(row) { #(row.0, row.1) })
+  declared_env_rows(app) |> list.map(fn(row) { #(row.0, row.1) })
 }
 
 /// `env_names` に読み方を添えた (出どころ, 名, "vars" か "secret")。runtime が `x.vars` で読む名は字、`x.secret` で読む名は
-/// 秘密(Lambda の殻は秘密を Secrets Manager から読む)。`targets.json` の env の表が使う(yumemi-016-c4b)。
+/// 秘密(Lambda の殻は秘密を Secrets Manager から読む)。`targets.json` の env の表が使う(yumemi-016-c4b)。宣言があるときだけ
+/// FW が決め打ちの名で読む env(`challenge` の試験の印、0.16.0 B8)も足す ── 名は決まっているので第 62 条は見ない。
 pub fn env_rows(app: App) -> List(#(String, String, String)) {
-  list.append(
+  list.flatten([
     declared_env_rows(app),
     // 入口ごとの鍵と、呼ぶ先の入口の prefix までの URL と鍵(B10、yumemi-016-c9。r2 で鍵を入口ごとに分けた)
     system.env_rows(app),
-  )
+    case app.server.challenge {
+      Some(_) -> [
+        #(
+          "challenge の試験の印(任意、1 のときだけ業者の公開の試験用の秘密を認める。本番に置かない)",
+          "YUMEMI_CHALLENGE_TEST",
+          "vars",
+        ),
+      ]
+      None -> []
+    },
+  ])
 }
 
-/// `env_rows` のうち B10(`systems`・`SystemCall`)の外の宣言が読む名。第 69 条が名から作る env・binding の名との重なりを
-/// 見る(yumemi-016-c9 r3)
+/// `env_rows` のうち B10(`systems`・`SystemCall`)と FW の決め打ちの名(B8 の `YUMEMI_CHALLENGE_TEST`)の外の宣言が読む名。
+/// 第 69 条が名から作る env・binding の名との重なりを見る(yumemi-016-c9 r3)
 pub fn declared_env_rows(app: App) -> List(#(String, String, String)) {
   let server = app.server
   list.flatten([

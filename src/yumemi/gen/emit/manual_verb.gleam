@@ -10,8 +10,8 @@
 //// 中の値型は要素ごとに hook `encode_<名>` を通す)を表に足す。`lock: True` の口は runtime が transaction の先頭(先に
 //// 積んだ lock の後、他の文の前)に置く。`checks` の名は同じ Service の ★ query `db/queries/<service>/<名>.sql` で、
 //// 口の文の直後に確かめの文として積む。確かめが 0 行か、どこかの行の 1 列目が偽・NULL なら、`framework.require_rows` が
-//// `<名>` を RAISE(P0001)して transaction ごと取り消し、要求は業務の失敗 `<名>` になる(status は今は 422 固定。B13 の
-//// `failures` の表を引く形は B9 の merge の後)。確かめの穴は口と同じ値の先頭からその SQL が使う `$n` の数だけ。
+//// `<名>` を RAISE(P0001)して transaction ごと取り消し、要求は業務の失敗 `<名>` になる(status は B13 の
+//// `failures` の表 → ★ `failure_status` → 422、0.16.0 B8)。確かめの穴は口と同じ値の先頭からその SQL が使う `$n` の数だけ。
 ////
 //// 第 63 条 手書きの verb の口(exit 4、SQL の file が無いのは exit 3):`service` が宣言に無い、同じ Service に
 //// 同じ `name` が 2 つ、`args` の型の字が写しの表に無い、名が Gleam の名でない・口の中の名と重なる。B2b で
@@ -168,6 +168,11 @@ fn base(
 
 /// 写しの表の型の字(第 63 条の文言に並べる)。`keyed` は生成の key の在る Entity の型名
 fn table_text(app: App, keyed: List(String)) -> String {
+  type_names(app, keyed) <> "。ほかに yumemi.At・yumemi.NewKey"
+}
+
+/// 写しの表の型の字と包み(B1a の `Read` の args も同じ表を引く)
+pub fn type_names(app: App, keyed: List(String)) -> String {
   list.flatten([
     ["String", "Int", "Float", "Bool"],
     list.map(framework_types, fn(row) { row.0 }),
@@ -175,7 +180,12 @@ fn table_text(app: App, keyed: List(String)) -> String {
     list.map(keyed, fn(name) { "Key(" <> name <> ")" }),
   ])
   |> string.join("・")
-  <> " ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey"
+  <> " ── Option(…)・List(…)・Option(List(…)) で包んでよい"
+}
+
+/// 型の字に出る `Key(<Entity>)` の Entity がどれも生成の key の在る Entity か(B1a の `Read` の args も引く)
+pub fn keys_declared(type_: String, keyed: List(String)) -> Bool {
+  keys_known(type_, keyed)
 }
 
 /// 型の字に出る `Key(<Entity>)` の Entity がどれも生成の key の在る Entity か
@@ -446,6 +456,11 @@ pub fn runtime_table(
         <> "}",
     )
   })
+}
+
+/// 注記と字を空白 1 つに替えた SQL(B1a の `Read` が SELECT の列の名を読む)
+pub fn code(sql: String) -> String {
+  code_only(string.to_graphemes(sql), []) |> string.concat
 }
 
 /// SQL の字に出る `$n` の最大(無ければ 0)。注記(`--` の行・`/* */`)と字(`'…'`・`$tag$…$tag$`)の中は数えない

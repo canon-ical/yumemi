@@ -387,6 +387,11 @@ export function runtime(spec) {
    case 'list': return c.toList(rows.map(row=>decodeItem(item,row)));
    case 'option': return c.option(rows[0]??null,row=>decodeItem(item,row));
    case 'one': return decodeItem(item,rows[0]??{});
+   // `Read` の `e.E`(B1a):1 行を要る。0 行は root の 1 文と同じ 404
+   case 'single': {
+    if(!rows[0]) throw Object.assign(new Error('not_found'),{status:404});
+    return decodeItem(item,rows[0]);
+   }
    case 'page': {
     const visible=rows.slice(0,size),last=visible.at(-1);
     const cursor=rows.length>size?c.checked(c.page.cursor(cursorText(keyset,last))):null;
@@ -422,7 +427,8 @@ export function runtime(spec) {
   for(const [index,[kind,scalar]] of entry.args.entries()) {
    const value=values[index];
    if(kind==='cursor') params.push(...cursorParams(c.unwrap(value),entry.keyset));
-   else if(kind==='json') params.push(json(value));
+   // `Read` の `List(<値型>)`(B1a)は要素ごとに ★ の encoder を通す(手書きの verb の `['ja', i, 値型]` と同じ値)
+   else if(kind==='json') params.push(scalar?jsonEach(value,scalar):json(value));
    else if(kind==='secret') {
     // 秘密は平文で SQL に渡さない ── HMAC の像だけを穴へ、後の verb(同じ要求の中)は x.memo.secret で引く
     const digest=await x.claimHmac(secretValue(value));
@@ -546,6 +552,14 @@ export function runtime(spec) {
    // size は SQL より先に見る(1 未満を DB へ流さない)
    const size=pageSize(entry,input);
    const rows=await run(db,entry.key,await readParams(entry,input,state,x));
+   // `Read`(B1a)の行に decoder の読む列が欠ければ、欠けた値を返さずに列を名指して落ちる(`SELECT *` もここで見る)
+   const missing=rows.length?(entry.columns??[]).filter(column=>!(column in rows[0])):[];
+   if(missing.length) {
+    // 入口の log は SQL の符号の無い失敗の文言を伏せるので、ここで読みと列を名指す(値は出さない)
+    const message='read '+entry.key+': the row has no column '+missing.join(', ');
+    try { console.error(JSON.stringify({yumemi:'read.columns',read:entry.key,missing,message})); } catch {}
+    throw new Error(message);
+   }
    return decodeRows(entry.out,rows,entry.keyset,size);
   },relation:relationCapability(db,state),async newId(scalar) {
    // 通し番号は verb の `auto_key` と同じ(`x.nextId`)── 別に数えると同じ id が 2 度出る

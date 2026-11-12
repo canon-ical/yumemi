@@ -35,6 +35,7 @@ import yumemi/gen/emit/root
 import yumemi/gen/emit/sql
 import yumemi/gen/emit/static as static_emit
 import yumemi/gen/emit/system as system_emit
+import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types
 import yumemi/gen/emit/verb
 import yumemi/gen/face
@@ -304,8 +305,32 @@ fn generate_with_faces(
       reader.missing_key_notes(units),
       reader.entry_notes(app),
       server_reader.notes(app),
+      // 0.16.0 B9:面が数える口の Service を呼ぶ形(第 67 条)
+      server_reader.counted_call_notes(
+        app,
+        list.map(front_models, fn(item) {
+          let #(package, model) = item
+          #(
+            package.name,
+            list.append(
+              model.services,
+              list.flat_map(model.components, fn(component) {
+                list.append(
+                  list.map(component.calls, front.call_target_name),
+                  case component.reloads {
+                    Some(reloads) -> [reloads.read]
+                    None -> []
+                  },
+                )
+              }),
+            ),
+          )
+        }),
+      ),
       // 0.16.0:手書きの verb の口(第 63 条)と生成の key.gleam の名(第 64 条)。宣言の無い app は 1 行も出さない
       manual_verb.notes(app, app_queries, keyed_names),
+      // 0.16.0:型から写す読み(第 68 条)と、Entity でない returns の B1b の待ちの行。宣言の無い app は 1 行も出さない
+      typed_read.notes(app, units, app_queries, keyed_names),
       reader.key_name_notes(app, keyed),
       // 0.16.0:アプリの間の読みの入口(第 69 条、yumemi-016-c9)。宣言の無い app は 1 行も出さない。名から作る env・
       // binding の名は、他の宣言が読む名(`targets.declared_env_rows`)とも突き合わせる(r3)

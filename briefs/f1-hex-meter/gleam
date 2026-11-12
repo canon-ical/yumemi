@@ -1,0 +1,17 @@
+#!/bin/sh
+# F1 の計測:PATH の先頭に置く gleam の shim。起動ごとに id・cwd・引数・親の process・指紋の有無を書き、
+# 記録の proxy(F1_PROXY_PORT)へ id を userinfo に入れて向けてから本物の gleam を exec する。
+# 呼び手が自分で proxy を指していたら(K3 の check の Hex に届かない proxy など)そちらを残す。親の shim が入れた proxy
+# (F1_OWN_PROXY と同じ値)は継いだだけなので、自分の id で入れ直す。
+id="g$(date +%s%N)p$$"
+fp=no; [ -e build/packages/yumemi.config_fingerprint ] && fp=yes
+parent=$(ps -o args= -p "$PPID" 2>/dev/null | cut -c1-160)
+preset=${HTTPS_PROXY:-}
+[ "$preset" = "${F1_OWN_PROXY:-}" ] && preset=""
+printf '%s\t%s\t%s\tfp=%s\tpreset=%s\t%s\n' "$id" "$PWD" "$*" "$fp" "$preset" "$parent" >> "$F1_LOG_DIR/gleam.tsv"
+if [ -z "$preset" ]; then
+  proxy="http://$id:x@127.0.0.1:$F1_PROXY_PORT"
+  export F1_OWN_PROXY="$proxy" HTTPS_PROXY="$proxy" HTTP_PROXY="$proxy" https_proxy="$proxy" http_proxy="$proxy" ALL_PROXY="$proxy"
+  unset NO_PROXY no_proxy
+fi
+exec "$F1_REAL_GLEAM" "$@"

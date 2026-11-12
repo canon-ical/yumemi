@@ -1261,6 +1261,43 @@ pub fn notes(app: model.App) -> List(stop.Note) {
   |> list.append(pending_notes(app))
 }
 
+/// 第 67 条 面は数える口の Service を呼ばない(exit 4、0.16.0 B9 ── B13 のゲート 2 の P1-2):どこかの面の門の `pageview` が
+/// `ToService` で指す Service を、面(`faces` の名と、その面の Page・Layout・Block・Widget・Component が使う Service の名)が読み・書きで
+/// 呼んでいる。数える口の Service は受け口(`<prefix>/_yumemi/pageviews`)だけが呼び、runtime の route の表に無い ── 面の api の
+/// route は生成を通っても実行時に 404 になる。route の宣言の側は第 66 条(`emit/http.gleam`)が止める。
+pub fn counted_call_notes(
+  app: model.App,
+  faces: List(#(String, List(String))),
+) -> List(stop.Note) {
+  let counted =
+    app.server.counted
+    |> list.filter_map(fn(counted) {
+      case counted.sink {
+        model.ServiceSink(service) -> Ok(#(counted.face, naming.snake(service)))
+        _ -> Error(Nil)
+      }
+    })
+  faces
+  |> list.flat_map(fn(face) {
+    let #(name, used) = face
+    let used = list.map(used, naming.snake)
+    counted
+    |> list.filter(fn(row) { list.contains(used, row.1) })
+    |> list.map(fn(row) {
+      stop.Note(
+        class: stop.Conflict,
+        text: name
+          <> ": 面が門の pageview("
+          <> row.0
+          <> ")の数える口の Service "
+          <> row.1
+          <> " を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404、第 67 条)",
+      )
+    })
+  })
+  |> list.unique
+}
+
 /// 0.16.0 の語のうち、宣言の型と読みだけが入り、生成がまだ入っていないもの(便 D0)。宣言したアプリは exit 1 で止め、
 /// 語と、生成が入る便の名(design.v0「便の割り ── yumemi 0.16.0 の便」)を名指しする ── 黙って通すと、宣言が何も起こさない。
 /// 語の便が生成を入れたら、その語の行をここから外す。
@@ -1289,19 +1326,11 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
         _ -> False
       }
     })
-  let consent = case server.browser {
-    Some(browser) ->
-      list.any(browser.declarations, fn(d) { option.is_some(d.consent) })
-    None -> False
-  }
   [
     #(face_entries, "targets の FaceEntry", "C8"),
-    #(server.generated_reads != [], "reads の Read", "B1a"),
     #(server.wakes != [], "wakes(Wake)", "B5"),
     #(server.quotas != [], "quotas(Quota)", "B6"),
     #(server.before != [], "before(Before)", "B7"),
-    #(option.is_some(server.challenge), "challenge(Challenge)", "B8"),
-    #(consent, "browser.declarations の ConsentDeclaration", "B9"),
     #(option.is_some(server.blobs), "blobs(Blobs)", "B11a"),
     #(server.seals != [], "seals(Seal)", "B12a"),
     #(rekey, "cron の Rekey", "B12b"),

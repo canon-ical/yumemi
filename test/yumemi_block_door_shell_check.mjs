@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const work = path.join(root, "build", "block-door-fx");
@@ -50,6 +51,7 @@ fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(pa
 const genStatus = run(process.execPath, [runner, app, app], root, "gen.txt");
 const genLog = fs.readFileSync(path.join(work, "gen.txt"), "utf8");
 check("generator: the face with a gate and no Live generates with stop code 0", genStatus === 0 && genLog.includes("停止コード: 0"), genLog.slice(-400));
+primeFingerprint(path.join(app, "public"));
 const buildStatus = run("gleam", ["build", "--target", "javascript"], path.join(app, "public"), "build.txt");
 check("face: the generated Gleam (loader with block_<name>) compiles", buildStatus === 0, fs.readFileSync(path.join(work, "build.txt"), "utf8").slice(-600));
 if (buildStatus !== 0) {

@@ -13,8 +13,10 @@
 // - `attached`: 口の名 -> ★ の実装(framework の session の口は機関が持つ)
 // - `roles`: attached の口の名 -> 役の名の並び(`read_session` / `switch_subject` / `tail_path` と、種類を持つ
 //   `declare:<kind>` / `needs_declared:<kind>`)。app の `src/server.gleam` の `attached_roles` から。framework は口の名を知らない
-// - `browserCookie`: browser の署名 cookie(`{cookie,binding,maxAgeDays,declarations:[{kind,claim,maxAgeDays}]}`)か null。
-//   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から
+// - `browserCookie`: browser の署名 cookie(`{cookie,binding,maxAgeDays,declarations:[{kind,claim,maxAgeDays,consent?}]}`)か null。
+//   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から。`consent` は
+//   `ConsentDeclaration` の同意の名(0.16.0 B9)── session の主体がいるブラウザの要求では、申告をアカウントの同意だけで読む
+//   (検査 9 の頭、`consentDeclared`)。session の読み(`read_session`)は同意を持つアカウントの cookie に申告を焼き直す
 // - `pageviews`: 入口の名 -> 数える口(`{only,fields,sink}`)。面の門の `pageview` から(0.12)。受け口は `<prefix>/_yumemi/pageviews`
 // - `subjectFree`: 入口の主体の集合の検査を外す Service の名(`subject_free` の宣言から。主体を切り替える前に読む口)
 // - `idempotencyOff`: 冪等の記録を引かず書かない Service の名(0.16.0 B15b、`intake` の `Idempotent(enabled: False)`)。
@@ -25,7 +27,18 @@
 // - `failures`: 失敗の符号と status・制約名と符号(0.16.0 B13、`failures` の宣言)。`{status: 符号 -> status, services: Service ->
 //   符号 -> status, constraints: DB の制約名 -> 符号}`。業務の失敗の status は `services`、`status`、★ の `failure_status`、422 の順で
 //   引く。DB の失敗(SQLSTATE 23)の `constraint` が `constraints` に在れば、その符号の業務の失敗に写す(★ の `failure` より先)。無ければ null
-// - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい
+// - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい。`consent_bake(s, kinds)` は session の読みが同意から
+//   申告を焼き直す前に呼ばれ(★ の `judge` の後)、偽を返せば焼かない(0.16.0 B9 ── 入口・主体ごとの止め)
+// - `challenge`: 人の確かめの業者(0.16.0 B8、`challenge` の宣言)。`{field, secret, provider}` で、`field` は本文で token を
+//   運ぶ欄、`secret` は siteverify の鍵の秘密の名(`t.secret`)、`provider` は業者を選ぶ env の名(`t.vars`、値は `turnstile` /
+//   `recaptcha`)。要件 `Challenged(action)` を持つ Service の要求は、本文から欄を外して(Args・`rawArgs`・log に token を
+//   残さない)、冪等の記録の引きの後・Service の前に siteverify へ送る。通らない・`action` が違う・hostname が入口の host に
+//   無い(reCAPTCHA は score が 0.5 より下も)は 400 `invalid_argument`(field は `field`)。siteverify の不通・timeout・
+//   読めない応え・鍵の誤りの code・秘密が無い・`provider` の値が知らない名は閉じる側の 503 `upstream_unavailable`
+//   (connector `challenge`)と log の 1 行(値・token は出さない)。業者の試験用の鍵は秘密と vars `YUMEMI_CHALLENGE_TEST` で
+//   見分ける ── 秘密が業者の公開の試験用の秘密で、かつ指し先に `YUMEMI_CHALLENGE_TEST=1` があるときだけ、hostname を見ず、
+//   応えに `action` が無くても通し、reCAPTCHA の score も見ない(通したら log `challenge.test_key` の 1 行)。印が無いのに
+//   試験用の秘密なら siteverify へ送らず 503(reason `key`)。試験用の秘密と印は本番に置かない。宣言が無ければ null
 //
 // 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
 // route の宣言がその Service を名指すのは生成器が止める(第 66 条)
@@ -290,7 +303,8 @@ export function http(spec) {
   const business=typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)&&(error.status===422||error.status===400||error.code==='P0001');
   const name=allowed.includes(error.message)||business?error.message:'unavailable';
   const detail=name==='declaration_missing'||name==='consent_missing'?(error.detail??{}):{};
-  const status=error.status??(name==='unavailable'?503:422);
+  // RAISE(P0001)の業務の失敗も `failures` の表を引く(0.16.0 B8 ── B2b のゲート 2 P1-1)。先に付いた `status` が先
+  const status=error.status??(name==='unavailable'?503:error.code==='P0001'?failureStatus(s.record?.name,name):422);
   if(name==='unavailable'&&status>=500) unavailableLog(s,error);
   return response(s,{code:name,...(name==='invalid_argument'?{field:error.field??'body'}:{}),...detail},status);
  }
@@ -499,6 +513,7 @@ export function http(spec) {
    }
    try {const raw=await s.request.text();body=raw?JSON.parse(raw):{};if(!body||typeof body!=='object'||Array.isArray(body)) throw 0;}
    catch {fail('invalid_argument',400,'body');}
+   body=takeChallenge(s,body);
   }
   let path;
   try {path=Object.fromEntries(Object.entries(s.pathArgs).map(([k,v])=>[k,decodeURIComponent(v)]));} catch {fail('invalid_argument',400,'path');}
@@ -517,7 +532,7 @@ export function http(spec) {
    return;
   }
   s.queryKeys=null;
-  return decodeRaw(s,{...s.mcp.arguments});
+  return decodeRaw(s,takeChallenge(s,{...s.mcp.arguments}));
  }
  async function decodeRaw(s,raw) {
   s.rawArgs=raw;
@@ -542,14 +557,58 @@ export function http(spec) {
   for(const req of module?.requires??[]) {
    const tag=c.tag(req);
    if(tag==='declared') { if(!declaredOf(s)[req.kind]) return {code:'declaration_missing',detail:{declaration:req.kind}}; continue; }
+   // 人の確かめ(0.16.0 B8)は要件の検査の後に `challenged` が siteverify で見る。数える口の event は token を運ばないので満たさない
+   if(tag==='challenged') { if(s.pageview) return {code:'invalid_argument',detail:{}}; continue; }
    const subject=tag==='consented_for'?req.subject(args):null;
    if(!(s.resolved?.consents??[]).some(x=>x.kind===req.kind&&(subject===null||x.subject===subject))) return {code:'consent_missing',detail:{consent:req.kind}};
   }
   return null;
  }
+ // 0.16.0 B9:`consent` を持つ申告は、session の主体がいるブラウザの要求(API key・MCP でない)ならアカウントの同意だけで決める
+ // ── 同意を持てば満たし、持たなければ cookie の申告があっても満たさない。匿名は cookie の申告だけ。cookie の読み
+ // (`{id, claims, declared}`、cookie が無ければ id は null で欄は空)は写しにして `s.browserHeld` に残す ── 焼き直しは
+ // 申告の有無も印も欄もここから取る(★ が `s.browser` を替えても今の印と他の申告の欄を保つ、016-b9 r2 ゲート 2 P1-2)。
+ // ★ の `judge` はこの後に走るので、入口ごとの例外は ★ が上書きできる
+ function consentDeclared(s) {
+  const consented=(bc?.declarations??[]).filter(d=>d.consent);
+  if(!consented.length||!s.resolved||isApiKeyEntry(s.entry)||s.medium==='mcp') return;
+  s.browserHeld={id:s.browser?.id??null,claims:{...(s.browser?.claims??{})},declared:{...declaredOf(s)}};
+  const declared={...s.browserHeld.declared};
+  for(const d of consented) {
+   if((s.resolved.consents??[]).some(x=>x.kind===d.consent)) declared[d.kind]=true;
+   else delete declared[d.kind];
+  }
+  s.browser=s.browser?{...s.browser,claims:{...s.browser.claims},declared}:Object.keys(declared).length?{id:null,claims:{},declared}:null;
+ }
+ // session の読みの応答に、アカウントが同意を持ち cookie が持たない申告を焼き直す(印は今のものを保ち、無ければ作る)。
+ // 見るのは ★ の `judge` の前の値(同意と `s.browserHeld`)── ★ が入口ごとに満たした申告は焼かない。★ の
+ // `consent_bake(s, kinds)` が在れば焼く申告の種類の名で呼び、偽を返せば焼かない(入口ごとの止め、ゲート 2 P1-3)。
+ // 署名を行より先にする ── 鍵が無ければ行を書かずに抜ける(ゲート 2 P1-1)。焼けなければ(DB・鍵)応答はそのままにして
+ // 1 行(値は出さない)
+ async function consentBake(s) {
+  const held=s.browserHeld;
+  if(!held) return;
+  const kinds=(bc.declarations??[]).filter(d=>d.consent&&!held.declared[d.kind]&&(s.resolved.consents??[]).some(x=>x.kind===d.consent));
+  if(!kinds.length) return;
+  const bake=hook('consent_bake');
+  if(bake&&!await bake(s,kinds.map(d=>d.kind))) return;
+  const id=held.id??newBrowserId(),claims={...held.claims};
+  for(const d of kinds) claims[d.claim]=s.at;
+  let signed;
+  try {
+   signed=await signBrowser(targetIn(s),id,claims);
+   for(const d of kinds) await spec.runtime.run(s.db,'framework/browser',[id,s.at,d.kind]);
+  } catch(error) {
+   // 鍵の外れは `signBrowser` が `browser.key_missing` の 1 行を出してある
+   if(!error?.browserKey) try { console.error(JSON.stringify({yumemi:'browser.consent_bake_failed',declarations:kinds.map(d=>d.kind)})); } catch {}
+   return;
+  }
+  s.setCookies.push(browserSetCookie(s,signed));
+ }
  const judge=check('judge',9,s=>{
   const resolved=s.resolved,who=new Set(['anyone']);
   if(s.pageview||s.live) return;
+  consentDeclared(s);
   hook('judge')?.(s,{fail});
   if(resolved) who.add('party');
   if(resolved?.subject_kind) { who.add('as_'+resolved.subject_kind); who.add(resolved.subject_kind); }
@@ -588,6 +647,7 @@ export function http(spec) {
    }
    if(roleOf(s.record.name,'read_session')) {
     const r=s.resolved,declared=declaredOf(s);
+    await consentBake(s);
     // 同意は party が持つ種類を全部返す(種類の名を framework は知らない)
     return response(s,r?{party:r.party,subject:r.subject_kind?{kind:r.subject_kind,id:r.subject_id,handle:r.handle,phase:r.phase}:null,subjects:r.subjects,consents:Object.fromEntries((r.consents??[]).map(x=>[x.kind,true])),suspended:r.suspended,declared}:{anonymous:true,declared});
    }
@@ -597,7 +657,7 @@ export function http(spec) {
     return response(s,{subject:{kind:rows[0].subject_kind,id:rows[0].subject_id}});
    }
    const port=spec.ports[s.record.name];
-   if(port) return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run});
+   if(port) { await challenged(s); return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run}); }
    if(hook('early')?.(s)) return emptyResponse(s,202);
    const keyed=await idempotencyOf(s);
    if(keyed===idempotencyUnkeyed) return response(s,{code:'unavailable'},503);
@@ -606,6 +666,8 @@ export function http(spec) {
     if(prior) return prior;
     s.idempotency=keyed;
    }
+   // 人の確かめは記録の引きの後 ── 同じ鍵の送り直しは使い済みの token でも記録した応答を返す(Service は走らない)
+   await challenged(s);
    // 書きの transaction が commit したら印を立てる(runtime の finish が呼ぶ。★ の db_error が写しで走らせ直しても元の s)
    s.afterCommit=()=>{s.liveCommitted=true;};
    let outcome;
@@ -622,6 +684,76 @@ export function http(spec) {
    if(recovered) return recovered;
    return failure(s,error);
   }
+ }
+ // ── 人の確かめ(0.16.0 B8)──────────────────────────────────────────────────
+ // 要求 -> 本文から外した token。`s` に置かない ── ★ の hook・log・写しの `s` に token が届かない
+ const challengeTokens=new WeakMap();
+ const challengeTokenMax=2048;
+ const challengeTimeoutMs=5000;
+ // reCAPTCHA の score の下限(Google の既定の目安)。Turnstile は score を返さない
+ const challengeScoreMin=0.5;
+ // 業者の名 -> siteverify の URL と試験用の鍵の見分け。Turnstile の試験用の秘密は `1x…`・`2x…`・`3x…`、reCAPTCHA は公開の 1 つ
+ const challengeProviders={
+  turnstile:{url:'https://challenges.cloudflare.com/turnstile/v0/siteverify',test:key=>/^[123]x0{10,}/.test(key)},
+  recaptcha:{url:'https://www.google.com/recaptcha/api/siteverify',test:key=>key==='6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe'},
+ };
+ // siteverify が「こちらの鍵・構成が壊れている」と返す code(token の誤りでなく)── 閉じる側で 503
+ const challengeBroken=['missing-input-secret','invalid-input-secret','bad-request','internal-error'];
+ const challengeOf=record=>[...(record?.module?.requires??[])].find(req=>c.tag(req)==='challenged')??null;
+ // 要件 `Challenged` を持つ Service の要求だけ、本文(MCP は arguments)から欄 `field` を外して控える。他は触らない
+ function takeChallenge(s,raw) {
+  if(!spec.challenge||!challengeOf(s.record)) return raw;
+  const {[spec.challenge.field]:token,...rest}=raw;
+  challengeTokens.set(s,token);
+  return rest;
+ }
+ function challengeLog(s,event,provider,reason) {
+  try { console.error(JSON.stringify({yumemi:event,service:s.record?.name??null,provider,reason})); } catch {}
+ }
+ // 送りと読み。落ちたら理由だけを返す(例外の文言は URL や本文の切れ端を含みうるので出さない)
+ async function siteverify(url,secret,token) {
+  let answer;
+  try { answer=await fetch(url,{method:'POST',body:new URLSearchParams({secret,response:token}),signal:AbortSignal.timeout(challengeTimeoutMs)}); }
+  catch(error) { return {reason:error?.name==='TimeoutError'?'timeout':'unreachable'}; }
+  if(!answer.ok) return {reason:'status_'+answer.status};
+  try { return {result:await answer.json()}; } catch(error) { return {reason:error?.name==='TimeoutError'?'timeout':'unreadable'}; }
+ }
+ async function challenged(s) {
+  const req=challengeOf(s.record);
+  if(!req) return;
+  const token=challengeTokens.get(s);
+  challengeTokens.delete(s);
+  const name=spec.challenge?varsOf(s,spec.challenge.provider):undefined;
+  const provider=typeof name==='string'&&Object.hasOwn(challengeProviders,name)?challengeProviders[name]:null;
+  const known=provider?name:null;
+  const closed=reason=>{
+   challengeLog(s,'challenge.unavailable',known,reason);
+   throw Object.assign(new Error('upstream_unavailable'),{status:503,connector:'challenge'});
+  };
+  const rejected=reason=>{
+   challengeLog(s,'challenge.rejected',known,reason);
+   fail('invalid_argument',400,spec.challenge.field);
+  };
+  if(!spec.challenge) closed('undeclared');
+  if(!provider) closed(name?'provider_unknown':'provider_missing');
+  let secret;
+  try { secret=await targetIn(s).secret(spec.challenge.secret); } catch { closed('secret_unreadable'); }
+  if(typeof secret!=='string'||!secret) closed('secret_missing');
+  // 試験用の秘密はどの token も通しうるので、明示の印のある指し先でだけ認める(秘密 1 つの置き間違いで開かない)
+  const test=provider.test(secret);
+  if(test&&varsOf(s,'YUMEMI_CHALLENGE_TEST')!=='1') closed('key');
+  if(typeof token!=='string'||!token||token.length>challengeTokenMax) rejected('token_missing');
+  const {result,reason}=await siteverify(provider.url,secret,token);
+  if(reason) closed(reason);
+  if(!result||typeof result!=='object'||typeof result.success!=='boolean') closed('unreadable');
+  const codes=Array.isArray(result['error-codes'])?result['error-codes']:[];
+  if(!result.success) { if(codes.some(code=>challengeBroken.includes(code))) closed('key'); rejected('token'); }
+  // 試験用の鍵の応えは `action` を載せず、hostname も入口の host でない(Turnstile は example.com)
+  if(result.action!==req.action&&!(test&&(result.action===undefined||result.action===''))) rejected('action');
+  const hostname=typeof result.hostname==='string'?result.hostname.toLowerCase():null;
+  if(!test&&!(s.hosts??[]).some(host=>host.toLowerCase().replace(/:[0-9]+$/,'')===hostname)) rejected('hostname');
+  if(name==='recaptcha'&&!test&&!(typeof result.score==='number'&&result.score>=challengeScoreMin)) rejected('score');
+  if(test) challengeLog(s,'challenge.test_key',known);
  }
  // ── 合図(0.14)────────────────────────────────────────────────────────────
  const effectOf=s=>s.record?.module?c.tag(s.record.module.effect):null;
