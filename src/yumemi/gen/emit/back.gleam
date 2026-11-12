@@ -14,6 +14,7 @@
 //// | `src/gen/shell.mjs` | `server.cron` / `server.durable_objects`(`server.targets` を宣言した app は `build` と `/_yumemi/health` を足す) |
 //// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
 //// | `src/gen/shell.lambda.mjs` | `server.targets` に `Lambda`(`lambda_shell` の字を `emit/lambda` が書く。`targets.json` も同じ) |
+//// | `db/framework/cron_lease.sql` | `server.targets` に `Lambda`(起床の鍵の表、`emit/cron_lease`。SQL の既定 `framework/cron_lease_*` も同じ) |
 //// | `src/gen/attached.mjs` | `server.attached`(入口の検査が registry と並べて引く) |
 //// | `src/gen/codec.mjs` | Entity と値型(`emit/codec`) |
 //// | `src/gen/names.mjs` | 型の名の表に足す module の一覧 `modules`(registry が `named(...modules)` で足す)。Entity・Service・collection・`entry` から import で届く app の module と、この回に書く `src/gen/**/*.gleam` |
@@ -28,6 +29,7 @@ import gleam/result
 import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/codec
+import yumemi/gen/emit/cron_lease
 import yumemi/gen/emit/entry
 import yumemi/gen/emit/hash
 import yumemi/gen/emit/http
@@ -42,6 +44,7 @@ import yumemi/gen/model.{type App, type Entity, type Service}
 import yumemi/gen/naming
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop
+import yumemi/gen/targets
 import yumemi/schema
 
 @external(javascript, "../../gen_ffi.mjs", "foldable")
@@ -81,6 +84,7 @@ pub fn emit(
           list.flatten([
             pageview.queries(app),
             idempotency.queries(),
+            lease_queries(app),
             mcp.queries(app),
           ]),
         )
@@ -138,6 +142,7 @@ pub fn emit(
           cron_file,
           pageview.files(app),
           idempotency.files(),
+          lease_files(app),
           mcp.files(app, units),
           build_files(app, input),
         ])
@@ -1357,6 +1362,13 @@ fn hook_module(app: App, name: String) -> Option(String) {
 }
 
 fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
+  // `server.targets` を宣言した app の仕事は起床の式(`schedule`)を最後の引数で受け、仕事の名と一緒に framework へ渡す
+  // (seed を起床から導く、yumemi-016-c5)。最後に置くので、`invokeImpl` / `sweepImpl` を位置で渡す既存の呼び
+  // (`releaseDue(db,env,at,invoke,sweep)`)は宣言の後も同じ意味で通る。宣言しない app の字は変わらない
+  let #(wake_param, wake_arg) = case woken(app) {
+    True -> #(",schedule=null", fn(job) { ",schedule,job:" <> quoted(job) })
+    False -> #("", fn(_) { "" })
+  }
   case jobs(app) {
     [] -> #([], [])
     all -> {
@@ -1390,25 +1402,33 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
                 |> option.unwrap("id")
               "export async function "
               <> job_name(job)
-              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke,sweepImpl=sweep) {\n"
+              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke,sweepImpl=sweep"
+              <> wake_param
+              <> ") {\n"
               <> " return cron.eachDue({record:byName."
               <> service
               <> ",query:"
               <> quoted(service <> "/" <> query)
               <> ",idKey:"
               <> quoted(id)
-              <> ",db,env,at,run,invoke:invokeImpl,sweep:sweepImpl,codec:c});\n}\n"
+              <> ",db,env,at,run,invoke:invokeImpl,sweep:sweepImpl,codec:c"
+              <> wake_arg(job_name(job))
+              <> "});\n}\n"
             }
             model.HookedJob(service: service, hook: hook) ->
               "export async function "
               <> job_name(job)
-              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke) {\n"
+              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke"
+              <> wake_param
+              <> ") {\n"
               <> " const record=byName."
               <> service
               <> ";\n const {args,report}="
               <> camel(hook)
               <> "(at,record.module,c);\n"
-              <> " await cron.hooked({record,args,db,env,at,invoke:invokeImpl});\n"
+              <> " await cron.hooked({record,args,db,env,at,invoke:invokeImpl"
+              <> wake_arg(job_name(job))
+              <> "});\n"
               <> " return report;\n}\n"
             // 0.16.0 の B14・B12b の仕事は、生成が入るまで reader が exit 1 で止める(便 D0)
             model.WindowedJob(..) | model.RekeyJob(..) -> ""
@@ -1437,6 +1457,63 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
 }
 
 // ── shell ───────────────────────────────────────────────────────────────────
+
+/// `server.targets` を宣言したか(0.16.0)。宣言した app の殻は起床の予定の時刻(Workers の `controller.scheduledTime`、
+/// Scheduler の `at`)を ISO の字に揃えて仕事・冪等キーの掃除・集計まで渡し、仕事には式も渡す(yumemi-016-c5)。宣言しない
+/// app の殻は 0.15.0 のまま(`at` は仕事ごとの `new Date()`、seed は試行ごと)。
+fn woken(app: App) -> Bool {
+  option.is_some(app.server.targets)
+}
+
+/// 宣言した app の殻が仕事を呼ぶ引数。式は仕事の最後の引数なので、間の `invokeImpl`(`eachDue` の仕事は `sweepImpl` も)は
+/// `undefined` で既定に落とす。
+fn woke_call(job: model.CronJob, schedule: String) -> String {
+  case job {
+    model.EachDue(..) -> "(db,t,at,undefined,undefined," <> schedule <> ")"
+    _ -> "(db,t,at,undefined," <> schedule <> ")"
+  }
+}
+
+/// `Lambda` を宣言したか。宣言した app の殻は起床の頭で鍵(`framework/cron_lease`)を取り、取れなければその起床の仕事を
+/// 全部飛ばす(両方の指し先が同じ式で起きても 1 回だけ走る、yumemi-016-c5)。表の DDL と SQL の既定もこの app にだけ出す。
+fn leased(app: App) -> Bool {
+  case app.server.targets {
+    Some(declared) -> targets.has_lambda(declared)
+    None -> False
+  }
+}
+
+fn lease_queries(app: App) -> List(#(String, String)) {
+  case leased(app) {
+    True -> cron_lease.queries()
+    False -> []
+  }
+}
+
+fn lease_files(app: App) -> List(File) {
+  case leased(app) {
+    True -> cron_lease.files()
+    False -> []
+  }
+}
+
+/// 殻が `cron.mjs` から import する名
+fn cron_imports_of(app: App) -> String {
+  string.join(
+    list.flatten([
+      ["purgeIdempotency"],
+      case pageview.stored(app) {
+        True -> ["rollupPageviews"]
+        False -> []
+      },
+      case leased(app) {
+        True -> ["takeLease", "sweepLeases"]
+        False -> []
+      },
+    ]),
+    ", ",
+  )
+}
 
 /// 版の印(0.16.0、`server.targets` を宣言した app だけ)。どの指し先の殻も同じ file を import し、`/_yumemi/health` が
 /// `yumemi` と `input` を返す ── 待機の側が古い版のまま眠っていないかを、health の `input` と手元の生成物の `input` を
@@ -1523,7 +1600,7 @@ pub fn lambda_shell(
       <> quoted(cron.schedule)
       <> ") work.push("
       <> string.join(
-        list.map(cron.jobs, fn(job) { job_name(job) <> "(db,t)" }),
+        list.map(cron.jobs, fn(job) { job_name(job) <> woke_call(job, "cron") }),
         ",",
       )
       <> ");\n  else"
@@ -1537,10 +1614,7 @@ pub fn lambda_shell(
   <> "health.mjs';\n"
   <> "import { build } from './build.mjs';\n"
   <> "import { "
-  <> case pageview.stored(app) {
-    True -> "purgeIdempotency, rollupPageviews"
-    False -> "purgeIdempotency"
-  }
+  <> cron_imports_of(app)
   <> " } from '"
   <> framework
   <> "cron.mjs';\n"
@@ -1573,14 +1647,16 @@ pub fn lambda_shell(
     ",",
   )
   <> "]}),\n"
-  <> " scheduled(cron,db,t) {\n"
-  // 冪等キーの古い行(0.13)。どの式の起動でも、保持期間を過ぎた行を消す
-  <> "  const work=[purgeIdempotency({db,env:t,run})];\n"
+  // `at` は予定の時刻(`lambdaApp` が ISO の字に揃える)。起床の鍵を取れなければ仕事を返さない(yumemi-016-c5)
+  <> " async scheduled(cron,db,t,at) {\n"
+  <> "  if(!await takeLease({db,run,cron,at})) return [];\n"
+  // 冪等キーの古い行(0.13)と古い起床の鍵。どの式の起動でも消す
+  <> "  const work=[purgeIdempotency({db,env:t,run,at}),sweepLeases({db,run,at})];\n"
   <> case pageview.stored(app) {
     True ->
       "  if(cron==="
       <> quoted(pageview.rollup_schedule)
-      <> ") work.push(rollupPageviews({db,run}));\n"
+      <> ") work.push(rollupPageviews({db,run,at}));\n"
     False -> ""
   }
   <> case branches {
@@ -1612,13 +1688,20 @@ fn shell_text(app: App, input: String) -> String {
       <> ".mjs';\n"
     })
     |> list.unique
+  // 宣言した app(`woken`)は予定の時刻と式を仕事まで渡し、`Lambda` を宣言した app(`leased`)は起床の頭で鍵を取る
+  // (yumemi-016-c5)。宣言しない app の殻は変わらない
+  let woke = woken(app)
+  let #(at_arg, job_args) = case woke {
+    True -> #(",at", woke_call(_, "controller.cron"))
+    False -> #("", fn(_) { "(db,t)" })
+  }
   let branches =
     list.map(app.server.cron, fn(cron) {
       "  if(controller.cron==="
       <> quoted(cron.schedule)
       <> ") execution.waitUntil(Promise.all(["
       <> string.join(
-        list.map(cron.jobs, fn(job) { job_name(job) <> "(db,t)" }),
+        list.map(cron.jobs, fn(job) { job_name(job) <> job_args(job) }),
         ",",
       )
       <> "]));\n  else"
@@ -1651,13 +1734,14 @@ fn shell_text(app: App, input: String) -> String {
   <> "worker.mjs';\n"
   <> health_imports
   <> "import { "
-  <> case pageview.stored(app) {
-    True -> "purgeIdempotency, rollupPageviews"
-    False -> "purgeIdempotency"
-  }
+  <> cron_imports_of(app)
   <> " } from '"
   <> framework
   <> "cron.mjs';\n"
+  <> case woke {
+    True -> "import { scheduledAt } from '" <> framework <> "seed.mjs';\n"
+    False -> ""
+  }
   <> "import { database } from '"
   <> framework
   <> "driver.mjs';\n"
@@ -1682,14 +1766,30 @@ fn shell_text(app: App, input: String) -> String {
   <> " async scheduled(controller,env,execution) {\n"
   <> "  const db=database(env,observe);\n"
   <> cron_target
+  <> case woke {
+    True -> "  const at=scheduledAt(controller.scheduledTime);\n"
+    False -> ""
+  }
+  <> case leased(app) {
+    True -> "  if(!await takeLease({db,run,cron:controller.cron,at})) return;\n"
+    False -> ""
+  }
   // 冪等キーの古い行(0.13)。どの式の起動でも、保持期間を過ぎた行を消す
-  <> "  execution.waitUntil(purgeIdempotency({db,env,run}));\n"
+  <> "  execution.waitUntil(purgeIdempotency({db,env,run"
+  <> at_arg
+  <> "}));\n"
+  <> case leased(app) {
+    True -> "  execution.waitUntil(sweepLeases({db,run,at}));\n"
+    False -> ""
+  }
   <> case pageview.stored(app) {
     // 数える口の器の集計(0.12)。式は framework の決め打ち、app の cron の表とは別に回す
     True ->
       "  if(controller.cron==="
       <> quoted(pageview.rollup_schedule)
-      <> ") execution.waitUntil(rollupPageviews({db,run}));\n"
+      <> ") execution.waitUntil(rollupPageviews({db,run"
+      <> at_arg
+      <> "}));\n"
     False -> ""
   }
   <> case branches {

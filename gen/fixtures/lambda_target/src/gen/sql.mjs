@@ -18,6 +18,8 @@ export const SQL = {
   "article_title/to_category": "-- GENERATED from service.article_title / ArticleToCategory [sha256:f57707b2787e] — 手で編集しない\nSELECT t.*\nFROM jsonb_array_elements_text($1::jsonb) WITH ORDINALITY AS keys(value,ord)\nJOIN app.category t ON t.name=keys.value::text\nORDER BY keys.ord;\n",
   "article_title/to_tags": "-- GENERATED from service.article_title / ArticleToTags [sha256:f57707b2787e] — 手で編集しない\nSELECT t.*\nFROM jsonb_array_elements_text($1::jsonb) WITH ORDINALITY AS keys(value,ord)\nJOIN app.tag t ON t.name=keys.value::text\nORDER BY keys.ord;\n",
   "framework/audit_entry": "-- GENERATED from framework.audit_entry — 手で編集しない\nINSERT INTO framework.audit(request_id,stage,service,party,result,at,entry,medium,client) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9);\n",
+  "framework/cron_lease_sweep": "-- GENERATED from framework.cron_lease_sweep — 手で編集しない\nDELETE FROM framework.cron_lease WHERE at<$1::timestamptz;\n",
+  "framework/cron_lease_take": "-- GENERATED from framework.cron_lease_take — 手で編集しない\nINSERT INTO framework.cron_lease(cron,at) VALUES($1,$2::timestamptz) ON CONFLICT DO NOTHING RETURNING 1;\n",
   "framework/idempotency_find": "-- GENERATED from framework.idempotency_find — 手で編集しない\nSELECT request_hash,result FROM framework.idempotency WHERE party=$1 AND key=$2;\n",
   "framework/idempotency_record": "-- GENERATED from framework.idempotency_record — 手で編集しない\nINSERT INTO framework.idempotency(party,key,request_hash,result,created_at) VALUES($1,$2,$3,$4::jsonb,$5::timestamptz);\n",
   "framework/idempotency_repair": "-- GENERATED from framework.idempotency_repair — 手で編集しない\nUPDATE framework.idempotency SET result=$3::jsonb WHERE party=$1 AND key=$2;\n",
