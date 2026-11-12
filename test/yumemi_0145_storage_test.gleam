@@ -28,7 +28,7 @@ fn storage_units(storage: String) -> List(source.Unit) {
   list.append(list.filter(units, fn(item) { item.path != "server" }), [
     unit(
       "server",
-      "import yumemi/server.{Array, Column, Derived, DurableObject, InObject, InSchema, Split, Text}\n\n"
+      "import yumemi/server.{Array, Column, Derived, DurableObject, InSchema, Split, Text}\n\n"
         <> "pub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: [])]\n"
         <> "pub const storage: List(server.Storage) = "
         <> storage
@@ -97,21 +97,20 @@ pub fn without_in_schema_the_table_stays_in_app_test() {
   |> should.be_true
 }
 
-/// schema の名は SQL の素の識別子だけ。`framework`・同じ Entity に 2 つ・`InObject` の Entity は止める。
+/// schema の名は SQL の素の識別子だけ。`framework`・同じ Entity に 2 つは止める(`InObject` との重ねは 0.16.0 B4 で外した)。
 pub fn in_schema_stops_test() {
   let notes =
     notes_of(storage_units(
-      "[InSchema(entity: \"article\", schema: \"Public\"), InSchema(entity: \"category\", schema: \"framework\"), InSchema(entity: \"staff\", schema: \"a\"), InSchema(entity: \"staff\", schema: \"b\"), InObject(entity: \"tag\", object: \"TagDo\"), InSchema(entity: \"tag\", schema: \"public\"), InSchema(entity: \"ghost\", schema: \"public\")]",
+      "[InSchema(entity: \"article\", schema: \"Public\"), InSchema(entity: \"category\", schema: \"framework\"), InSchema(entity: \"staff\", schema: \"a\"), InSchema(entity: \"staff\", schema: \"b\"), InSchema(entity: \"tag\", schema: \"public\"), InSchema(entity: \"ghost\", schema: \"public\")]",
     ))
   [
     "storage article の InSchema の schema が SQL の素の識別子でない: Public",
     "storage category の InSchema の schema framework は framework の持ち物",
     "storage staff に InSchema が 2 つ以上",
-    "storage tag は InObject(PG の表が無い)なのに InSchema がある",
     "storage の Entity が無い: ghost",
   ]
   |> list.each(fn(text) { has_note(notes, text) |> should.be_true })
-  list.length(notes) |> should.equal(5)
+  list.length(notes) |> should.equal(4)
 }
 
 // ── Derived ─────────────────────────────────────────────────────────────────
@@ -196,7 +195,7 @@ pub fn derived_stops_whole_row_reads_test() {
 pub fn derived_stops_test() {
   let notes =
     notes_of(storage_units(
-      "[Derived(entity: \"article\", property: \"title\"), Derived(entity: \"article\", property: \"slug\"), Derived(entity: \"article\", property: \"category\"), Derived(entity: \"article\", property: \"order\"), Derived(entity: \"article\", property: \"version\"), Derived(entity: \"article\", property: \"body\"), Column(entity: \"article\", property: \"body\", column: \"b\"), InObject(entity: \"tag\", object: \"TagDo\"), Derived(entity: \"tag\", property: \"name\"), Derived(entity: \"article\", property: \"nope\")]",
+      "[Derived(entity: \"article\", property: \"title\"), Derived(entity: \"article\", property: \"slug\"), Derived(entity: \"article\", property: \"category\"), Derived(entity: \"article\", property: \"order\"), Derived(entity: \"article\", property: \"version\"), Derived(entity: \"article\", property: \"body\"), Column(entity: \"article\", property: \"body\", column: \"b\"), Derived(entity: \"tag\", property: \"name\"), Derived(entity: \"article\", property: \"nope\")]",
     ))
   [
     "storage article の Derived title を verb の Update pin で書こうとしている",
@@ -209,12 +208,11 @@ pub fn derived_stops_test() {
     "storage article の Derived order は並び(OrderedBy)の列",
     "storage article の Derived version は verb が書く列",
     "storage article の Derived body に Column / Text / Split / Array / Derived を重ねている",
-    "storage tag の Derived name は InObject の Entity",
     "storage tag の Derived name は key",
     "storage article に Property が無い: nope",
   ]
   |> list.each(fn(text) { has_note(notes, text) |> should.be_true })
-  list.length(notes) |> should.equal(13)
+  list.length(notes) |> should.equal(12)
 }
 
 /// 柏木 ゲート 2 P2:`column` を通らずに列を書く 2 か所 ── allow 句の owner の `party` と with の子の `order`。

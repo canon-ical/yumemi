@@ -1670,17 +1670,6 @@ pub fn notes(
       ]
       Rows(entity, _) ->
         list.flatten([
-          case storage.in_object(app, entity.module) {
-            True -> [
-              conflict(
-                label
-                <> " の Entity "
-                <> entity.type_name
-                <> " は Durable Object に置く(InObject)── 器の Entity は SQL で読めない",
-              ),
-            ]
-            False -> []
-          },
           case codec.decodable(app, units, entity) {
             True -> []
             False -> [

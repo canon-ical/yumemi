@@ -166,7 +166,6 @@ fn handwritten_notes(
 pub fn sql(app: model.App, hashes: hash.Hashes) -> List(File) {
   let app = storage.tabled(app)
   app.entities
-  |> list.filter(fn(entity) { !storage.in_object(app, entity.module) })
   |> list.sort(fn(left, right) { string.compare(left.module, right.module) })
   |> list.flat_map(sql_files(_, app, hashes))
 }
@@ -2535,11 +2534,10 @@ fn quoted(column: String) -> String {
 // `['at']`・`['from' | 'to', i]`(i 番目の Step の辺)・`['sealed' | 'sealed_key', prop, kek]`・
 // `['owner_sealed', prop, [seal, Entity, 持ち主の prop | null]]`(持ち主ごとの鍵、0.16.0 B12a)。
 
-/// verb の名 -> JS の値(`{key, tuple, params, ...}`)。手書きの verb と Durable Object の Entity は出さない。
+/// verb の名 -> JS の値(`{key, tuple, params, ...}`)。手書きの verb は出さない。
 pub fn runtime_table(app: model.App) -> List(#(String, String)) {
   let app = storage.tabled(app)
   entities_in_order(app)
-  |> list.filter(fn(entity) { !storage.in_object(app, entity.module) })
   |> list.flat_map(fn(entity) {
     functions_for(entity, app)
     |> list.flat_map(fn(function) { runtime_rows(app, entity, function) })

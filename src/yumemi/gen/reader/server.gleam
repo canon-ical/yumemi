@@ -610,10 +610,18 @@ fn port_of(
 
 fn storage_of(expression: glance.Expression) -> Result(model.Storage, String) {
   case g.ctor_name(expression) {
+    // 0.16.0 B4:Entity の正本は Postgres だけ(Lambda から DO の SQLite は読めない)。構成子は 0.17.0 で消す ── 消すと
+    // app の `server.gleam` が型の誤りで落ち、生成器が名指しできない
     Some("InObject") -> {
-      use entity <- result.try(text(expression, "entity"))
-      use object <- result.try(text(expression, "object"))
-      Ok(model.InObject(entity: entity, object: object))
+      let entity = case text(expression, "entity") {
+        Ok(entity) -> " " <> entity
+        Error(_) -> ""
+      }
+      Error(
+        "InObject"
+        <> entity
+        <> " ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres(Durable Object の SQLite は Lambda から読めない)── この行を外し、Entity を Postgres の表に置く(器の行は Postgres へ移してから。構成子は 0.17.0 で消す)",
+      )
     }
     Some("InSchema") -> {
       use entity <- result.try(text(expression, "entity"))
@@ -660,7 +668,7 @@ fn storage_of(expression: glance.Expression) -> Result(model.Storage, String) {
     }
     _ ->
       Error(
-        "InObject / InSchema / Derived / ReadFrom / Column / Text / Split / Array でない項",
+        "InSchema / Derived / ReadFrom / Column / Text / Split / Array でない項",
       )
   }
 }
@@ -1224,24 +1232,13 @@ pub fn notes(app: model.App) -> List(stop.Note) {
       case list.find(app.entities, fn(found) { found.module == entity }) {
         Error(_) -> Ok("storage の Entity が無い: " <> entity)
         Ok(found) ->
-          case row, property {
-            model.InObject(object: object, ..), _ ->
-              case list.contains(classes, object) {
-                True -> Error(Nil)
-                False ->
-                  Ok(
-                    "storage "
-                    <> entity
-                    <> " の器が durable_objects に無い: "
-                    <> object,
-                  )
-              }
-            _, Some(name) ->
+          case property {
+            Some(name) ->
               case list.any(found.props, fn(prop) { prop.name == name }) {
                 True -> Error(Nil)
                 False -> Ok("storage " <> entity <> " に Property が無い: " <> name)
               }
-            _, None -> Error(Nil)
+            None -> Error(Nil)
           }
       }
     })
@@ -1382,22 +1379,17 @@ pub fn pending_note(where: String, flight: String) -> stop.Note {
 /// ここは在る Entity だけを見る。
 ///
 /// - `InSchema`:schema の名が SQL の素の識別子(`[a-z_][a-z0-9_]*`)でない・`framework`(framework の持ち物)・
-///   同じ Entity に 2 つ・`InObject` の Entity(PG の表が無い)
-/// - `Derived`:同じ Property に `Column` / `Text` / `Split` / `Array` / `Derived` を重ねる・`InObject` の Entity・
+///   同じ Entity に 2 つ
+/// - `Derived`:同じ Property に `Column` / `Text` / `Split` / `Array` / `Derived` を重ねる・
 ///   関係の Property(列 `<prop>_id` を生成の読みが辿る)・key / auto_key / put の鍵 / 並びの列 / `version` /
 ///   Lifecycle の相・verb の宣言(`Update` の欄、`DeleteWhere` の欄)で書く Property
-/// - `ReadFrom`(0.14.6):relation の名が SQL の素の識別子でない・同じ Entity に 2 つ・`InObject` の Entity
+/// - `ReadFrom`(0.14.6):relation の名が SQL の素の識別子でない・同じ Entity に 2 つ
+///
+/// `InObject` の Entity との重ねは 0.16.0 B4 で外した(`InObject` は reader が止める)。
 fn storage_notes(app: model.App) -> List(String) {
   let rows = app.server.storage
   list.flat_map(app.entities, fn(entity) {
     let module = entity.module
-    let in_object =
-      list.any(rows, fn(row) {
-        case row {
-          model.InObject(entity: name, ..) -> name == module
-          _ -> False
-        }
-      })
     let schemas =
       list.filter_map(rows, fn(row) {
         case row {
@@ -1431,12 +1423,6 @@ fn storage_notes(app: model.App) -> List(String) {
         case schemas {
           [_, _, ..] -> ["storage " <> module <> " に InSchema が 2 つ以上"]
           _ -> []
-        },
-        case schemas, in_object {
-          [_, ..], True -> [
-            "storage " <> module <> " は InObject(PG の表が無い)なのに InSchema がある",
-          ]
-          _, _ -> []
         },
       ])
     let derived =
@@ -1498,10 +1484,6 @@ fn storage_notes(app: model.App) -> List(String) {
             ]
             _ -> []
           },
-          case in_object {
-            True -> [label <> " は InObject の Entity(PG の表が無い)"]
-            False -> []
-          },
           case relation {
             True -> [
               label <> " は関係の Property(列 " <> property <> "_id を生成の読みが辿る)",
@@ -1558,12 +1540,6 @@ fn storage_notes(app: model.App) -> List(String) {
           [_, _, ..] -> ["storage " <> module <> " に ReadFrom が 2 つ以上"]
           _ -> []
         },
-        case relations, in_object {
-          [_, ..], True -> [
-            "storage " <> module <> " は InObject(PG の表が無い)なのに ReadFrom がある",
-          ]
-          _, _ -> []
-        },
       ])
     list.flatten([schema_notes, derived_notes, read_notes])
   })
@@ -1583,9 +1559,10 @@ fn plain_identifier(name: String) -> Bool {
 
 fn storage_target(row: model.Storage) -> #(String, option.Option(String)) {
   case row {
-    model.InObject(entity: entity, ..)
-    | model.InSchema(entity: entity, ..)
-    | model.ReadFrom(entity: entity, ..) -> #(entity, None)
+    model.InSchema(entity: entity, ..) | model.ReadFrom(entity: entity, ..) -> #(
+      entity,
+      None,
+    )
     model.DerivedProp(entity: entity, property: property)
     | model.ColumnName(entity: entity, property: property, ..)
     | model.TextSum(entity: entity, property: property, ..)

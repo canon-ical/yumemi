@@ -38,7 +38,7 @@ fn with_storage(
     [
       unit(
         "server",
-        "import yumemi/server.{Derived, DurableObject, InObject, InSchema, ReadFrom}\n\n"
+        "import yumemi/server.{Derived, DurableObject, InSchema, ReadFrom}\n\n"
           <> "pub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: [])]\n"
           <> "pub const storage: List(server.Storage) = "
           <> storage
@@ -489,21 +489,20 @@ pub fn read_from_does_not_reach_other_entities_test() {
 
 // ── 条文 ────────────────────────────────────────────────────────────────────
 
-/// relation の名は SQL の素の識別子だけ。同じ Entity に 2 つ・`InObject` の Entity・無い Entity は止める。
+/// relation の名は SQL の素の識別子だけ。同じ Entity に 2 つ・無い Entity は止める(`InObject` との重ねは 0.16.0 B4 で外した)。
 pub fn read_from_stops_test() {
   let notes =
     notes_of(with_storage(
       article_fixture,
       [],
-      "[ReadFrom(entity: \"article\", relation: \"Article_View\"), ReadFrom(entity: \"category\", relation: \"app.category_view\"), ReadFrom(entity: \"staff\", relation: \"a\"), ReadFrom(entity: \"staff\", relation: \"b\"), InObject(entity: \"tag\", object: \"TagDo\"), ReadFrom(entity: \"tag\", relation: \"tag_view\"), ReadFrom(entity: \"ghost\", relation: \"ghost_view\")]",
+      "[ReadFrom(entity: \"article\", relation: \"Article_View\"), ReadFrom(entity: \"category\", relation: \"app.category_view\"), ReadFrom(entity: \"staff\", relation: \"a\"), ReadFrom(entity: \"staff\", relation: \"b\"), ReadFrom(entity: \"tag\", relation: \"tag_view\"), ReadFrom(entity: \"ghost\", relation: \"ghost_view\")]",
     ))
   [
     "storage article の ReadFrom の relation が SQL の素の識別子でない: Article_View",
     "storage category の ReadFrom の relation が SQL の素の識別子でない: app.category_view",
     "storage staff に ReadFrom が 2 つ以上",
-    "storage tag は InObject(PG の表が無い)なのに ReadFrom がある",
     "storage の Entity が無い: ghost",
   ]
   |> list.each(fn(text) { has_note(notes, text) |> should.be_true })
-  list.length(notes) |> should.equal(5)
+  list.length(notes) |> should.equal(4)
 }

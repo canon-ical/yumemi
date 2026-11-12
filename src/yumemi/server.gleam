@@ -9,7 +9,8 @@
 //// - `pub const attached: List(Attached)` ── Service でない HTTP の口(session・blob・media・socket など)。
 ////   面の `api.gleam` の `attached` 表も、ここから書く
 //// - `pub const cron: List(Cron)` ── 式と、その式で回す仕事
-//// - `pub const durable_objects: List(DurableObject)` ── class 名と、実装を持つ ★ の adapter
+//// - `pub const durable_objects: List(DurableObject)` ── class 名と、実装を持つ ★ の adapter。`Lambda` を宣言した app は
+////   `"<gear>:<道>"`(gear の Workers の module)を指す行だけ書ける(第 60 条、0.16.0)
 //// - `pub const hooks: List(Hook)` ── 宣言から導けない業務の行の口。生成物が import する ★ は、ここに名を
 ////   書いたものだけ
 //// - `pub const reads: List(ManualRead)` ── 手書きの SQL で引く読み。生成器は型付きの口と runtime の振り分けを書き、
@@ -188,8 +189,8 @@ pub type Port {
 /// `property` はレコードの欄の名(`type_`)。生成器は verb の SQL をこの写像で書き、穴の契約
 /// (Property 1 つに穴 1 つ、値は codec の encode)は変えない ── 割る・写すのは SQL の側でする。
 pub type Storage {
-  /// Entity を Neon でなく Durable Object の SQLite に置く。`object` は `durable_objects` の class 名。
-  /// 生成器はこの Entity の PG 向けの SQL(verb・読み)を出さず、器の ★ adapter が持つ
+  /// 0.16.0 で閉じた(生成器が exit 4 で止める)。Entity の正本は Postgres だけ ── Durable Object の SQLite は Lambda から
+  /// 読めない。構成子は 0.17.0 で消す(消すと `server.gleam` が型の誤りで落ち、生成器が名指しできないので 1 版だけ残す)
   InObject(entity: String, object: String)
   /// Entity の表を `app` でない schema に置く(`public`)。生成器はこの Entity の表を `<schema>.<表>` で書く。
   /// 書かなければ `app`(`yumemi/schema.app`)

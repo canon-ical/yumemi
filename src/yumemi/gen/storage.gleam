@@ -1,4 +1,4 @@
-//// `server.storage` の写像(WGy r3、鷹野の裁定)── Entity の器(Neon / Durable Object)と、
+//// `server.storage` の写像(WGy r3、鷹野の裁定)── Entity の表の置き場(Postgres の schema)と、
 //// 導出と違う列の持ち方。穴の契約(Property 1 つに穴 1 つ、値は codec の encode)は変えず、
 //// 割る・写すのは SQL の側でする。
 
@@ -168,24 +168,6 @@ fn column_of(
 
 fn owns(entity: model.Entity, property: String, field: model.FieldDef) -> Bool {
   field.name == entity.name <> naming.pascal(property)
-}
-
-/// Entity が Durable Object の器に在るか(PG の SQL を出さない)。
-pub fn in_object(app: model.App, module: String) -> Bool {
-  list.any(app.server.storage, fn(row) {
-    case row {
-      model.InObject(entity: entity, ..) -> entity == module
-      _ -> False
-    }
-  })
-}
-
-/// Entity の名(`Notification`)で引く `in_object`。
-pub fn in_object_named(app: model.App, name: String) -> Bool {
-  case model.entity_by_name(app.entities, name) {
-    Some(entity) -> in_object(app, entity.module)
-    None -> False
-  }
 }
 
 fn row_for(
