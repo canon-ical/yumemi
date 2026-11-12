@@ -45,6 +45,11 @@ pub fn single_row_and_missing_columns_fail_test() {
   all_ok(lines_with("single: ") |> list.append(lines_with("columns: ")), 2)
 }
 
+/// Option でない Property の列の NULL は列を名指して 503(B1c、B1b のゲート 2 の P1-1)
+pub fn nulls_fail_naming_the_column_test() {
+  all_ok(lines_with("null: "), 1)
+}
+
 pub fn undeclared_apps_unchanged_test() {
   all_ok(lines_with("unchanged: "), 3)
 }
@@ -130,8 +135,8 @@ pub fn fixture_passes_test() {
   stop.worst(notes) |> should.equal(0)
 }
 
-/// 組の returns は便 B1c の待ちの行(exit 1)で、読みを名指す(アプリの record・値型は B1b で入った ── `yumemi_016_b1b_test`)
-pub fn tuple_returns_wait_for_b1c_test() {
+/// 組の returns は便 B1c で入った ── 待ちの行も第 68 条の行も出ない(組の写しは `yumemi_016_b1c_test`)
+pub fn tuple_returns_generate_test() {
   let notes =
     generate("record", [
       reads([
@@ -141,10 +146,7 @@ pub fn tuple_returns_wait_for_b1c_test() {
     ])
   notes
   |> list.filter(fn(note) { string.contains(note.text, "B1") })
-  |> list.map(fn(note) { stop.line(note) })
-  |> should.equal([
-    "[exit 1 生成器の不足] server.gleam: reads の Read(service: \"note_list\", query: \"counts\") の returns \"List(#(String, Int))\"(組) を宣言した ── 生成器の不足:0.16.0 の便 B1c で入る",
-  ])
+  |> should.equal([])
   clause(notes, "68") |> should.equal([])
 }
 

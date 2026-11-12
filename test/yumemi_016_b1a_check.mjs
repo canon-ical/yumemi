@@ -63,9 +63,9 @@ check("generate: the header names the Service and server.reads as its input",
   /^\/\/\/\/ GENERATED from service\.note_list \+ server\.reads\(note_list\) \[sha256:[0-9a-f]{12}\] — 手で編集しない$/.test(header), header);
 const runtimeText = fs.readFileSync(path.join(app, "src/gen/runtime.mjs"), "utf8");
 check("generate: the read table rows carry the holes, the shape over the Entity's decoder and the columns the decoder reads (body as body_text)",
-  runtimeText.includes(" 'note_list/recent':{key:'note_list/recent',args:[['enc','note_title']],allow:[],out:['list',['entity','note']],columns:['id','title','body_text','created_at']},\n")
-  && runtimeText.includes(" 'note_list/latest':{key:'note_list/latest',args:[['json','note_id'],['enc']],allow:[],out:['option',['entity','note']],columns:['id','title','body_text','created_at']},\n")
-  && runtimeText.includes(" 'note_list/one':{key:'note_list/one',args:[['enc']],allow:[],out:['single',['entity','note']],columns:['id','title','body_text','created_at']},\n"), runtimeText.slice(0, 1600));
+  runtimeText.includes(" 'note_list/recent':{key:'note_list/recent',args:[['enc','note_title']],allow:[],out:['list',['entity','note']],columns:['id','title','body_text','created_at'],nonnull:['id','title','body_text','created_at']},\n")
+  && runtimeText.includes(" 'note_list/latest':{key:'note_list/latest',args:[['json','note_id'],['enc']],allow:[],out:['option',['entity','note']],columns:['id','title','body_text','created_at'],nonnull:['id','title','body_text','created_at']},\n")
+  && runtimeText.includes(" 'note_list/one':{key:'note_list/one',args:[['enc']],allow:[],out:['single',['entity','note']],columns:['id','title','body_text','created_at'],nonnull:['id','title','body_text','created_at']},\n"), runtimeText.slice(0, 1600));
 check("generate: the decoder reads the body from body_text (storage Column)",
   fs.readFileSync(path.join(app, "src/gen/codec.mjs"), "utf8").includes("r.body_text"));
 check("generate: the ★ SQL reaches sql.mjs under <service>/<query>",
@@ -167,6 +167,14 @@ try {
   const short = await get(`/api/notes?id=${first}`);
   check("columns: a row without a column the decoder reads (SELECT * of a table without body_text) fails (503), the log naming the read and the column",
     short.status === 503 && errors.some((line) => line.includes('"yumemi":"read.columns","read":"note_list/one","missing":["body_text"]')), { short, errors });
+
+  // ── 2b. NULL の列(B1c、B1b のゲート 2 の P1-1)──────────────────────────────────
+  rows["note_list/one"] = [note(first, "one", "2026-11-11T01:00:00Z")];
+  rows["note_list/recent"] = [note(second, "two", "2026-11-12T01:00:00Z"), { ...note(first, "one", "2026-11-11T01:00:00Z"), title: null }];
+  errors.length = 0;
+  const nulled = await get(`/api/notes?id=${first}`);
+  check("null: an Entity row whose column of a field that is not an Option is NULL (the second row of a list) fails (503), the log naming the read and the column",
+    nulled.status === 503 && errors.some((line) => line.includes('"yumemi":"read.columns","read":"note_list/recent","null":["title"]')), { nulled, errors });
 } finally {
   console.error = original;
 }
