@@ -10,7 +10,7 @@
 // - vars:env の字(wrangler の vars の数・真偽は字にする)。それ以外は undefined
 // - outbox:binding `OUTBOX` の `.send`。limit:Rate Limiting の binding(`RATELIMITS`・`API_RATE_LIMIT`・`ratelimits` の順に
 //   探す。無ければ数えず通す)。signal:DO の binding `YUMEMI_LIVE`。app:service binding `APP`。assets:`ASSETS`
-import { target, isTarget, TargetError } from '../target.mjs';
+import { target, targetFor, isTarget, TargetError } from '../target.mjs';
 import { socketRequest } from '../live.mjs';
 
 const bindingOf=(env,name,method)=>{
@@ -71,7 +71,10 @@ export function bound(env) {
 /**
  * Target ならそのまま、env なら Target に包む。0.15.0 の生成物(`shell.mjs` の scheduled の sweep・cron の仕事・
  * `AppSystem`)と ★(`signBrowser(env, ..)` ほか)は env を渡すので、その呼び方を変えずに受ける。
+ * Target が `x.env` に見せる写し(Lambda の `process.env` の写し)は、包まずに元の Target を返す(印 `targetFor`)。
  */
 export function targetOf(value,execution,options) {
- return isTarget(value)?value:envTarget(value,execution,options);
+ if(isTarget(value)) return value;
+ const origin=value?.[targetFor];
+ return isTarget(origin)?origin:envTarget(value,execution,options);
 }

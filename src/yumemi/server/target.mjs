@@ -33,6 +33,9 @@
 const mark=Symbol.for('yumemi.target');
 // x.env の互換(0.16.0)。指し先が ★ に見せる env(Workers は今の env)。契約の欄ではなく、runtime の内側だけが読む
 export const envOf=Symbol.for('yumemi.target.env');
+// x.env の写しから元の Target へ戻る印(0.16.0、yumemi-016-c4a)。Lambda の `x.env` は `process.env` の字だけの写しで、runtime が
+// それを `targetOf` に渡しても binding の読みに落ちず元の Target を返す(C2 のゲート 2 の P1-4)。列挙されない欄に置く
+export const targetFor=Symbol.for('yumemi.target.for');
 
 /** 指し先の実装が組んだ欄に印を付けて返す。`env` は `x.env` に見せる値。 */
 export function target(fields,env) {

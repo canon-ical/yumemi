@@ -1486,11 +1486,17 @@ fn shell_text(app: App, input: String) -> String {
       <> quoted(cron.schedule)
       <> ") execution.waitUntil(Promise.all(["
       <> string.join(
-        list.map(cron.jobs, fn(job) { job_name(job) <> "(db,env)" }),
+        list.map(cron.jobs, fn(job) { job_name(job) <> "(db,t)" }),
         ",",
       )
       <> "]));\n  else"
     })
+  // cron の仕事には execution を持つ Target を渡す(0.16.0、yumemi-016-c4a ── env だけでは仕事の `x.after` が待たれない)。
+  // cron の式の無い app の shell は変わらない
+  let #(cron_target_import, cron_target) = case branches {
+    [] -> #("", "")
+    _ -> #(", workersTarget", "  const t=workersTarget(env,execution);\n")
+  }
   let objects =
     list.map(app.server.durable_objects, fn(object) {
       "export const "
@@ -1506,7 +1512,9 @@ fn shell_text(app: App, input: String) -> String {
     "entry.entries / server.gleam / framework Cloudflare adapter",
     input,
   )
-  <> "import { handlers, appSystem, durableObject } from '"
+  <> "import { handlers, appSystem, durableObject"
+  <> cron_target_import
+  <> " } from '"
   <> framework
   <> "worker.mjs';\n"
   <> health_imports
@@ -1541,6 +1549,7 @@ fn shell_text(app: App, input: String) -> String {
   <> " queue: worker.queue,\n"
   <> " async scheduled(controller,env,execution) {\n"
   <> "  const db=database(env,observe);\n"
+  <> cron_target
   // 冪等キーの古い行(0.13)。どの式の起動でも、保持期間を過ぎた行を消す
   <> "  execution.waitUntil(purgeIdempotency({db,env,run}));\n"
   <> case pageview.stored(app) {
