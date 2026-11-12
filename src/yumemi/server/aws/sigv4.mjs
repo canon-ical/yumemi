@@ -60,7 +60,7 @@ export async function sign(request, { keyId, secret, sessionToken, region, servi
  * 返りは期限付きの URL の字。署名するのは host と `headers`(上げる人が同じ値で送る header ── PUT の `content-type`、
  * B11a r2)で、本文は `UNSIGNED-PAYLOAD`。query の並びと符号は botocore の `generate_presigned_url`(`S3SigV4QueryAuth`)と
  * 同じ:X-Amz-Algorithm・Credential・Date・Expires・SignedHeaders・(sessionToken があれば)Security-Token、最後に
- * X-Amz-Signature。`expires` は秒(1〜604800)。
+ * X-Amz-Signature。`expires` は秒(1〜604800)。`url` に query があれば(UploadPart の `uploadId`・`partNumber`)その後ろに足す。
  */
 export async function presign({ method, url: raw, expires, headers: extra = {} }, { keyId, secret, sessionToken, region, now = new Date() }) {
   if (!Number.isInteger(expires) || expires < 1 || expires > 604800) throw Object.assign(new Error("presign expires must be 1..604800 seconds"), { code: "invalid_expires", status: null });
@@ -80,7 +80,9 @@ export async function presign({ method, url: raw, expires, headers: extra = {} }
     ["X-Amz-SignedHeaders", Object.keys(headers).sort().join(";")],
   ];
   if (sessionToken) params.push(["X-Amz-Security-Token", sessionToken]);
-  url.search = params.map(([name, value]) => `${rfc3986(name)}=${rfc3986(value)}`).join("&");
+  // URL の query(UploadPart の `uploadId`・`partNumber`、B11b)は送る形のまま先に置き、署名の欄を後ろに足す(botocore と同じ)
+  const own = url.search.slice(1);
+  url.search = (own ? own + "&" : "") + params.map(([name, value]) => `${rfc3986(name)}=${rfc3986(value)}`).join("&");
   const { signature } = await signed({ method, url, headers, payload: "UNSIGNED-PAYLOAD", keyId, secret, region, service: "s3", amzDate });
   return `${url.toString()}&X-Amz-Signature=${signature}`;
 }

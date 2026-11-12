@@ -2,8 +2,11 @@
 //// 生成物は 1 字も変わらない)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「B11 媒体の一生」「契約の働き 9〜11」。
 ////
 //// - `db/framework/blob.sql` ── 上げた媒体の記録の表の DDL。生成器が ▲ として吐き、app の DB に当てるのは DDL の便(鷹野専管)
-//// - SQL の既定 `framework/blob_{attach,record,sweep}` ── `sql.mjs` に足す(app に ★ があれば勝つ)。掃除の時間(`orphan_hours`)は
-////   runtime が境の時刻にして渡す
+//// - SQL の既定 `framework/blob_{attach,pending,record,sweep}` ── `sql.mjs` に足す(app に ★ があれば勝つ)。掃除の時間
+////   (`orphan_hours`)は runtime が境の時刻にして渡す
+//// - 外れた媒体(B11b):Entity の `Blob`・`List(Blob)`・`Option(Blob)` の欄から「key がどこかの行に在る」述語を組み、
+////   `framework/blob_detach`(付いた行のうち参照の無い行の印を戻す)と `framework/blob_sweep` の「参照の無い」に使う。
+////   `Blob` の欄の無い app は述語も `blob_detach` も出さない(B11a の掃除のまま ── Entity の外の ★ の表の参照を消さない)
 //// - `http_runtime.mjs` の `blobs`(置き場の env の名・記録・時間・認可の表)── runtime は `yumemi/server/blobs.mjs` と `http.mjs`
 //// - env の表(`targets.json`)── 置き場の名(Workers は R2 の binding、Lambda は bucket の名)・endpoint・region・鍵
 ////
@@ -25,6 +28,7 @@ import yumemi/gen/model.{type App}
 import yumemi/gen/reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
+import yumemi/gen/storage
 import yumemi/schema
 
 /// 宣言した app か
@@ -44,6 +48,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
     None -> []
     Some(blobs) -> {
       let f = schema.framework
+      let live = live_sql(app)
       [
         // 付いた印(B11a r2)。書きの Service の transaction の中の 1 文:$1 の key の行を `FOR UPDATE` で引き、全部が在る・
         // まだ付いていない・境の時刻 $3 より後に上げた、のときだけ `attached_at` を立てる。1 つでも外れれば RAISE(P0001
@@ -74,6 +79,20 @@ pub fn queries(app: App) -> List(#(String, String)) {
             <> f
             <> ".require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\n",
         ),
+        // 終え・やめ(B11b の `x.blobs.complete`・`abort`)が引く「付いていない・境の時刻 $2 より後」の行(`record_party` なら
+        // 上げた party $3 と同じ)
+        #(
+          "framework/blob_pending",
+          "-- GENERATED from framework.blob_pending — 手で編集しない\n"
+            <> "SELECT key FROM "
+            <> f
+            <> ".blob WHERE key=$1 AND attached_at IS NULL AND created_at>$2::timestamptz"
+            <> case blobs.record_party {
+            True -> " AND party=$3::text"
+            False -> ""
+          }
+            <> ";\n",
+        ),
         #(
           "framework/blob_record",
           "-- GENERATED from framework.blob_record — 手で編集しない\n"
@@ -81,7 +100,8 @@ pub fn queries(app: App) -> List(#(String, String)) {
             <> f
             <> ".blob(key,party,created_at) VALUES($1,$2,$3::timestamptz);\n",
         ),
-        // 付かないまま境の時刻より前の行を、古い順に $2 行まで消して key を返す(付いていない条件を同じ文で見る)
+        // 付かないまま境の時刻より前の行を、古い順に $2 行まで消して key を返す(付いていない条件を同じ文で見る)。
+        // Entity に `Blob` の欄があれば(B11b)、どこかの行に key の在る行は消さない
         #(
           "framework/blob_sweep",
           "-- GENERATED from framework.blob_sweep — 手で編集しない\n"
@@ -89,10 +109,106 @@ pub fn queries(app: App) -> List(#(String, String)) {
             <> f
             <> ".blob WHERE key IN (SELECT key FROM "
             <> f
-            <> ".blob WHERE attached_at IS NULL AND created_at<$1::timestamptz ORDER BY created_at LIMIT $2::int) AND attached_at IS NULL RETURNING key;\n",
+            <> case live {
+            Some(referenced) ->
+              ".blob b WHERE attached_at IS NULL AND created_at<$1::timestamptz AND NOT ("
+              <> referenced
+              <> ")"
+            None ->
+              ".blob WHERE attached_at IS NULL AND created_at<$1::timestamptz"
+          }
+            <> " ORDER BY created_at LIMIT $2::int) AND attached_at IS NULL RETURNING key;\n",
         ),
       ]
+      |> list.append(case live {
+        None -> []
+        // 外れた印を戻す(B11b):付いた行のうち、どの Entity の `Blob` の欄にも key の無い行を $2 行まで、`attached_at` を
+        // NULL・`created_at` を今 $1 にする(`orphan_hours` の後の起床で、まだ参照が無ければ `blob_sweep` が消す)。並んだ書きの
+        // 付いた印(`FOR UPDATE`)とは `SKIP LOCKED` で譲り合う
+        Some(referenced) -> [
+          #(
+            "framework/blob_detach",
+            "-- GENERATED from framework.blob_detach — 手で編集しない\n"
+              <> "UPDATE "
+              <> f
+              <> ".blob SET attached_at=NULL, created_at=$1::timestamptz WHERE key IN (SELECT key FROM "
+              <> f
+              <> ".blob b WHERE attached_at IS NOT NULL AND NOT ("
+              <> referenced
+              <> ") ORDER BY attached_at LIMIT $2::int FOR UPDATE SKIP LOCKED) RETURNING key;\n",
+          ),
+        ]
+      })
+      |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
     }
+  }
+}
+
+/// Entity の `Blob` の欄 1 つ(B11b):表(schema 付き)・列・並びか
+pub type BlobColumn {
+  BlobColumn(table: String, column: String, shape: ColumnShape)
+}
+
+pub type ColumnShape {
+  /// `Blob`・`Option(Blob)`(text の列)
+  Single
+  /// `List(Blob)`(既定は jsonb の配列)
+  JsonArray
+  /// `List(Blob)` を `storage` で SQL の配列(`text[]`)にした列
+  SqlArray
+}
+
+/// Entity の `Blob` の欄(宣言の順)
+pub fn columns(app: App) -> List(BlobColumn) {
+  list.flat_map(app.entities, fn(entity) {
+    list.filter_map(entity.fields, fn(field) {
+      case field.value {
+        model.TypeValue(model.TypeRef(
+          module: Some("yumemi/blob"),
+          name: "Blob",
+          parameters: [],
+        )) ->
+          Ok(
+            BlobColumn(
+              table: entity.schema <> "." <> entity.table,
+              column: field.column,
+              shape: case field.repeated, storage.sql_type(app, field) {
+                False, _ -> Single
+                True, Some(kind) ->
+                  case string.ends_with(kind, "[]") {
+                    True -> SqlArray
+                    False -> JsonArray
+                  }
+                True, None -> JsonArray
+              },
+            ),
+          )
+        _ -> Error(Nil)
+      }
+    })
+  })
+}
+
+/// 「`b.key` がどこかの Entity の行の `Blob` の欄に在る」の SQL(欄が無ければ None)。`b` は `framework.blob` の別名
+pub fn live_sql(app: App) -> Option(String) {
+  case columns(app) {
+    [] -> None
+    found ->
+      Some(string.join(
+        list.map(found, fn(column) {
+          let name = "t.\"" <> column.column <> "\""
+          "EXISTS(SELECT 1 FROM "
+          <> column.table
+          <> " t WHERE "
+          <> case column.shape {
+            Single -> name <> "=b.key"
+            JsonArray -> name <> " @> jsonb_build_array(b.key)"
+            SqlArray -> "b.key=ANY(" <> name <> ")"
+          }
+          <> ")"
+        }),
+        " OR ",
+      ))
   }
 }
 
@@ -138,6 +254,10 @@ pub fn spec_js(app: App) -> String {
       }
       <> ",orphanHours:"
       <> int.to_string(blobs.orphan_hours)
+      <> case live_sql(app) {
+        Some(_) -> ",detach:true"
+        None -> ""
+      }
       <> ",access:["
       <> string.join(
         list.map(blobs.access, fn(access) {

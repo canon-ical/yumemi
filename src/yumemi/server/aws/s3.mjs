@@ -6,7 +6,7 @@
 // creds = `{keyId, secret, sessionToken?, region, fetch?, now?}`(`call.mjs` と同じ)。失敗は `Error` に `code`(S3 の誤りの
 // `<Code>`、無ければ `http_<status>`)・`status` を付けて投げる。鍵・token・署名は message に入れない(S3 の誤りの message も足さない)。
 import { sign, presign, rfc3986 } from "./sigv4.mjs";
-import { checkKey, checkBody } from "../blobs.mjs";
+import { checkKey, checkBody, checkPart, checkParts } from "../blobs.mjs";
 
 const fail = (message, code, status, cause) => Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code, status });
 
@@ -99,12 +99,52 @@ export function s3Store(options, creds) {
       }));
       return { keys, cursor: tag(xml, "IsTruncated") === "true" ? tag(xml, "NextContinuationToken") : null };
     },
-    // PUT は `contentType` を署名する header に入れる(上げる人は同じ `content-type` で送る ── 別の型を置けない、B11a r2)
-    async presign(method, key, { expires = 900, contentType } = {}) {
+    // PUT は `contentType` を署名する header に入れる(上げる人は同じ `content-type` で送る ── 別の型を置けない、B11a r2)。
+    // `length` を渡せば `content-length` も署名する(上げる人はその大きさちょうどしか置けない、B11b。botocore の `ContentLength`)
+    async presign(method, key, { expires = 900, contentType, length } = {}) {
       if (method !== "GET" && method !== "PUT") throw fail("s3 presign method must be GET or PUT", "invalid_method", null);
       if (method === "PUT" && (typeof contentType !== "string" || !contentType.trim())) throw fail("s3 presign PUT needs a contentType", "content_type_missing", null);
-      const headers = method === "PUT" ? { "content-type": contentType } : {};
+      const headers = method === "PUT" ? { "content-type": contentType, ...lengthHeader(length) } : {};
       return presign({ method, url: objectUrl(options, checkKey(key)), expires, headers }, { keyId: creds.keyId, secret: creds.secret, sessionToken: creds.sessionToken, region, now: creds.now ? creds.now() : new Date() });
+    },
+    // ── multipart(B11b)── 始め(CreateMultipartUpload)・部分の URL(UploadPart の presign、本文は関数を通らない)・
+    // 終え(CompleteMultipartUpload)・やめ(AbortMultipartUpload)。部分を関数で受けて置く口(`uploadPart`)は持たない
+    async createMultipart(key, { contentType } = {}) {
+      const headers = contentType ? { "content-type": contentType } : {};
+      const response = await send("POST", objectUrl(options, checkKey(key)) + "?uploads", { headers });
+      if (response.status !== 200) return refused("create multipart", response);
+      const upload = tag(await response.text(), "UploadId");
+      if (!upload) throw fail("s3 create multipart failed (no UploadId)", "upload_missing", response.status);
+      return upload;
+    },
+    // 部分 `part`(1..10000)の PUT の URL。`length` の大きさちょうどを署名する(上げる人は別の大きさを置けない)
+    async presignPart(key, upload, part, { expires = 900, length } = {}) {
+      checkPart(upload, part);
+      const url = objectUrl(options, checkKey(key)) + `?uploadId=${rfc3986(upload)}&partNumber=${part}`;
+      return presign({ method: "PUT", url, expires, headers: lengthHeader(length) }, { keyId: creds.keyId, secret: creds.secret, sessionToken: creds.sessionToken, region, now: creds.now ? creds.now() : new Date() });
+    },
+    uploadPart: null,
+    // `parts` = `[{part, etag}]`(番号の昇順)。S3 は 200 の本文に `<Error>` を返すことがある(その時も落ちとして投げる)
+    async completeMultipart(key, upload, parts) {
+      checkPart(upload, 1);
+      const body = '<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' + checkParts(parts).map(({ part, etag }) => `<Part><ETag>${xml(etag)}</ETag><PartNumber>${part}</PartNumber></Part>`).join("") + "</CompleteMultipartUpload>";
+      const response = await send("POST", objectUrl(options, checkKey(key)) + `?uploadId=${rfc3986(upload)}`, { headers: { "content-type": "application/xml" }, body });
+      if (response.status !== 200) return refused("complete multipart", response);
+      const text = await response.text();
+      if (/<Error>/.test(text)) throw fail("s3 complete multipart failed (200 with an error)", tag(text, "Code") || "http_200_error", 200);
+    },
+    async abortMultipart(key, upload) {
+      checkPart(upload, 1);
+      const response = await send("DELETE", objectUrl(options, checkKey(key)) + `?uploadId=${rfc3986(upload)}`);
+      // 無い upload(終えた・やめた後)も成功に畳む
+      if (response.status !== 204 && response.status !== 200 && response.status !== 404) return refused("abort multipart", response);
     },
   };
 }
+
+const xml = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const lengthHeader = (length) => {
+  if (length === undefined) return {};
+  if (!Number.isSafeInteger(length) || length < 0) throw fail("s3 presign length must be a byte count", "invalid_length", null);
+  return { "content-length": String(length) };
+};

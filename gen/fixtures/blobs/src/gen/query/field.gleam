@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations / named Select values [sha256:4d63034cce6e] — 手で編集しない
+//// GENERATED from entity declarations / named Select values [sha256:1756f2cb812f] — 手で編集しない
 
 pub type Field {
   ArticleSlug
@@ -17,4 +17,7 @@ pub type Field {
   StaffName
   StaffEmail
   TagName
+  TagIcon
+  TagGallery
+  TagThumb
 }

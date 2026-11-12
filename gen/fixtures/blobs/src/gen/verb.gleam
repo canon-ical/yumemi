@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations [sha256:4d63034cce6e] — 手で編集しない
+//// GENERATED from entity declarations [sha256:1756f2cb812f] — 手で編集しない
 
 import entity/category as entity_category
 import gen/draft/article as draft_article
@@ -11,6 +11,7 @@ import gen/types/category_name.{type CategoryName}
 import gen/types/slug.{type Slug}
 import gen/types/tag_name.{type TagName}
 import gen/types/title.{type Title}
+import yumemi/blob.{type Blob}
 import yumemi/er.{type Key}
 import yumemi/idp.{type Email, type Name}
 import yumemi/io.{type Context, type Promise}
@@ -119,6 +120,18 @@ pub fn delete_staff(party: PartyId) -> Verb(Nil) {
 
 pub fn create_tag(input: draft_tag.TagDraft) -> Verb(draft_tag.TagCreated) {
   verb.staged(fn(ctx) { stage(ctx, "create_tag", input) })
+}
+
+pub fn update_tag_icon(name: TagName, icon: Blob) -> Verb(Nil) {
+  verb.staged(fn(ctx) { stage(ctx, "update_tag_icon", #(name, icon)) })
+}
+
+pub fn update_tag_gallery(name: TagName, gallery: Blob) -> Verb(Nil) {
+  verb.staged(fn(ctx) { stage(ctx, "update_tag_gallery", #(name, gallery)) })
+}
+
+pub fn update_tag_thumb(name: TagName, thumb: Blob) -> Verb(Nil) {
+  verb.staged(fn(ctx) { stage(ctx, "update_tag_thumb", #(name, thumb)) })
 }
 
 pub fn delete_tag(name: TagName) -> Verb(Nil) {

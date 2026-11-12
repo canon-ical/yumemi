@@ -1,4 +1,4 @@
-//// GENERATED from service.article_read [sha256:859f3f801967] — 手で編集しない
+//// GENERATED from service.article_read [sha256:f77e1d44f278] — 手で編集しない
 
 import entity/article
 import gen/allow/article as allow

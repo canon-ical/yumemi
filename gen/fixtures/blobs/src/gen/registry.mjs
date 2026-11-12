@@ -1,4 +1,4 @@
-//// GENERATED from service declarations / entry.gleam / server.gleam [sha256:04b2bdb1e4f0] — 手で編集しない
+//// GENERATED from service declarations / entry.gleam / server.gleam [sha256:baa0bfcba26c] — 手で編集しない
 import { validateWho } from '../../yumemi/yumemi/server/contracts.mjs';
 import { named as $named } from '../../yumemi/yumemi/server/codec.mjs';
 import { modules as $modules } from './names.mjs';

@@ -89,7 +89,7 @@ def s3_case(name, method, url, headers, body, region, token):
     }
 
 
-def presign_case(name, operation, bucket, key, expires, region, token, endpoint=None, style="virtual", content_type=None):
+def presign_case(name, operation, bucket, key, expires, region, token, endpoint=None, style="virtual", content_type=None, content_length=None, upload_id=None, part=None):
     from botocore.config import Config
 
     client = session.create_client(
@@ -105,18 +105,31 @@ def presign_case(name, operation, bucket, key, expires, region, token, endpoint=
         params = {"Bucket": bucket, "Key": key}
         if content_type is not None:
             params["ContentType"] = content_type
+        # B11b:ContentLength は content-length を署名する header に入れる。upload_part は UploadId・PartNumber を query に持つ
+        if content_length is not None:
+            params["ContentLength"] = content_length
+        if upload_id is not None:
+            params["UploadId"] = upload_id
+            params["PartNumber"] = part
         url = client.generate_presigned_url(operation, Params=params, ExpiresIn=expires)
+    case_input = {
+        "method": "GET" if operation == "get_object" else "PUT",
+        "bucket": bucket,
+        "key": key,
+        "expires": expires,
+        "endpoint": endpoint,
+        "style": style,
+        "contentType": content_type,
+    }
+    # B11b の欄は持つ case だけに置く(前からの case の字を変えない)
+    if content_length is not None:
+        case_input["contentLength"] = content_length
+    if upload_id is not None:
+        case_input["uploadId"] = upload_id
+        case_input["part"] = part
     return {
         "name": name,
-        "input": {
-            "method": "GET" if operation == "get_object" else "PUT",
-            "bucket": bucket,
-            "key": key,
-            "expires": expires,
-            "endpoint": endpoint,
-            "style": style,
-            "contentType": content_type,
-        },
+        "input": case_input,
         "creds": {"keyId": KEY_ID, "secret": SECRET, "sessionToken": token, "region": region, "service": "s3"},
         "now": NOW.isoformat(timespec="milliseconds") + "Z",
         "expected": url,
@@ -349,6 +362,45 @@ cases = {
             "ap-northeast-1",
             TOKEN,
             content_type="image/png",
+        ),
+        # B11b:presign の PUT は大きさちょうどを署名する(SignedHeaders=content-length;content-type;host)
+        presign_case(
+            "presign-put-content-length",
+            "put_object",
+            "yumemi-media",
+            "post/0b0e.png",
+            900,
+            "ap-northeast-1",
+            TOKEN,
+            content_type="image/png",
+            content_length=1048576,
+        ),
+        # B11b:multipart の部分の URL(UploadPart、query は uploadId・partNumber の順、content-length を署名)
+        presign_case(
+            "presign-upload-part-virtual",
+            "upload_part",
+            "yumemi-media",
+            "post/0b0e 1+2.mp4",
+            3600,
+            "ap-northeast-1",
+            TOKEN,
+            content_length=10485760,
+            upload_id="VXBsb2FkIElE+/=.x~y",
+            part=2,
+        ),
+        presign_case(
+            "presign-upload-part-r2-path",
+            "upload_part",
+            "yumemi-media",
+            "post/動画.mp4",
+            3600,
+            "auto",
+            None,
+            endpoint="https://0123456789abcdef.r2.cloudflarestorage.com",
+            style="path",
+            content_length=4242,
+            upload_id="r2-upload-id-0001",
+            part=10,
         ),
     ],
     "ports": {

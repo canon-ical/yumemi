@@ -83,7 +83,7 @@ import * as color from '../front/color.mjs';
 import * as live from './live.mjs';
 import { targetOf } from './target/env.mjs';
 import { takeCount, giveCount, dayStart } from './counter.mjs';
-import { mediaPath, storeOf, guarded, portBlobs, claimBlobs, declareSweep, validKey } from './blobs.mjs';
+import { mediaPath, partPath, storeOf, guarded, portBlobs, claimBlobs, declareSweep, validKey, verifyPart } from './blobs.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
@@ -433,6 +433,15 @@ export function http(spec) {
    s.pathArgs={[types[0][0]]:match[2]};
    return;
   }
+  // 部分の上げの口(0.16.0 B11b):入口の prefix + `/_yumemi/blobs/part?t=<札>` の PUT。`server.blobs` を宣言した app だけ。
+  // 札(`x.blobs.upload` が作る)が key・upload・部分の番号・大きさ・期限を持つので、Service の record は無い(検査 8・9 は飛ばす)。
+  // 置き場が部分を受けない(Lambda の S3 ── 部分は presign の URL へ直に上げる)なら 404
+  if(blobs&&s.request.method==='PUT'&&s.url.pathname===s.entry.prefix+partPath) {
+   s.blobPart=true;
+   s.record={name:'_yumemi_blob_part',method:'PUT',path:s.url.pathname,who:'anyone'};
+   s.pathArgs={};
+   return;
+  }
   // MCP の口(0.15.0)。口の中で媒体の段(5・6)を持ち、tool の呼び出しは検査 7〜10 の同じ関数を通す
   if(isMcpEntry(s.entry)&&(s.url.pathname===s.entry.prefix+mcp.path||s.url.pathname===s.entry.prefix+mcp.path+'/metadata')) {
    s.earlyResponse=await mcpEndpoint(s);
@@ -533,7 +542,7 @@ export function http(spec) {
  // `tools/call` の `arguments` がその object と同じ形(`s.mcp.arguments`、JSON の型のまま ── query の綴りの読みは無い)。
  // 上げ口(`upload_file`)の bytes は `s.mcp.blob`。そこから後(Args の decode)は同じ
  const decode=check('decode',8,async s=>{
-  if(s.pageview||s.live) return;
+  if(s.pageview||s.live||s.blobPart) return;
   if(s.mcp) return decodeMcp(s);
   // 媒体の読みは path の id だけを Args にする(query は読まない)。読めない id は 404(r1 と同じ)
   if(s.media) {
@@ -651,7 +660,7 @@ export function http(spec) {
  }
  const judge=check('judge',9,s=>{
   const resolved=s.resolved,who=new Set(['anyone']);
-  if(s.pageview||s.live) return;
+  if(s.pageview||s.live||s.blobPart) return;
   consentDeclared(s);
   hook('judge')?.(s,{fail});
   if(resolved) who.add('party');
@@ -677,6 +686,7 @@ export function http(spec) {
    if(s.pageview) return await pageview(s);
    if(s.live) return await liveSocket(s);
    if(s.media) return await mediaRead(s);
+   if(s.blobPart) return await blobPart(s);
    const declares=roleKinds(s.record.name,'declare');
    if(declares.length) {
     // 申告を印の上の欄として焼く。印が無ければ作り、他の種類の申告の欄はそのまま残す
@@ -775,6 +785,25 @@ export function http(spec) {
   for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
   if(object.etag&&s.request.headers.get('if-none-match')===object.etag) { headers.delete('content-length'); return new Response(null,{status:304,headers}); }
   return new Response(s.request.method==='HEAD'?null:object.body,{status:200,headers});
+ }
+ // ── 部分の上げ(0.16.0 B11b)──────────────────────────────────────────────────
+ // 札を確かめ(形・署名・期限、外れれば 403)、本文が札の大きさちょうど(外れれば 400 ── `content-length` で読む前に断る)なら
+ // 置き場の multipart に置いて `{part, etag}` と header `ETag` を返す。置き場が部分を受けない指し先は 404
+ async function blobPart(s) {
+  const t=targetIn(s);
+  const claim=await verifyPart(t,s.url.searchParams.get('t'),s.at);
+  if(!claim) fail('forbidden',403);
+  const store=guarded(storeOf(t,blobs.store));
+  if(!store.uploadPart) fail('not_found',404);
+  const length=s.request.headers.get('content-length');
+  if(length!==null&&Number(length)!==claim.bytes) fail('invalid_argument',400,'body');
+  let body;
+  try { body=new Uint8Array(await s.request.arrayBuffer()); } catch { fail('invalid_argument',400,'body'); }
+  if(body.byteLength!==claim.bytes) fail('invalid_argument',400,'body');
+  const etag=await store.uploadPart(claim.key,claim.upload,claim.part,body);
+  const res=response(s,{part:claim.part,etag});
+  res.headers.set('etag',etag);
+  return res;
  }
  // ── 回数の天井(0.16.0 B6)──────────────────────────────────────────────────
  // 宣言の順に数え、超えた天井で止める(後の天井は数えない)。数えは autocommit の 1 文で、Service の transaction の外 ──

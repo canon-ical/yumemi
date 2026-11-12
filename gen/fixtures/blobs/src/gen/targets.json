@@ -1,6 +1,6 @@
 {
   "yumemi": "0.16.0",
-  "input": "cbfe3d15ba03",
+  "input": "72d8bf910318",
   "targets": [
     "workers",
     "lambda"
