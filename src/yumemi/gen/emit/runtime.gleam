@@ -23,6 +23,7 @@ import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types.{type File}
 import yumemi/gen/emit/typing
 import yumemi/gen/emit/verb
+import yumemi/gen/gear
 import yumemi/gen/model.{type App, type Service}
 import yumemi/gen/naming
 import yumemi/gen/relation
@@ -92,7 +93,7 @@ pub fn text(
       "import { "
       <> camel(hook.name)
       <> " } from '../"
-      <> hook.module
+      <> gear.import_path(hook.module)
       <> ".mjs';\n"
     })
     |> string.concat

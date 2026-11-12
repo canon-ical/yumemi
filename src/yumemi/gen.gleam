@@ -259,6 +259,8 @@ fn generate_with_faces(
           }
         }),
         live_reads: live_reads,
+        // 0.16.0 G3:殻が import する gear の指し先ごとの module。gear の無い app は []
+        gear_shells: gear.shell_modules(app, app_dir),
       ),
     )
   let hashes = hash.of(units)

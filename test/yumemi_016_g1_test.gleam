@@ -399,8 +399,13 @@ pub fn article_57_passes_names_from_the_app_test() {
 pub fn scan_misses_aliases_by_design_test() {
   let text =
     "export async function f(env, x) {\n  const b = env.X;\n  await b.get(\"k\");\n  const { Y } = env;\n  await Y.put(\"k\", 1);\n  const s = x[\"secret\"];\n  return s(\"API_KEY\");\n}\n"
+  // G3(G2 のゲート 2 の P1-1 の裁定 (a)):素の `env.X` と env の分割代入は env の読みとして拾う。別名に入れた後の
+  // `b.get(`・`Y.put(` と `x["secret"]` は抜けたまま
   gear.scan(text)
-  |> should.equal([])
+  |> should.equal([
+    gear.Finding(line: 2, kind: "env", text: "env.X"),
+    gear.Finding(line: 4, kind: "env_whole", text: "env"),
+  ])
   gear.workers_parts(text)
   |> should.equal([])
 }

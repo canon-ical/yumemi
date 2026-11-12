@@ -1,4 +1,4 @@
-//// gear の条文(0.16.0、第 53〜57 条、yumemi-016-g1)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の
+//// gear の条文(0.16.0、第 53〜57 条、yumemi-016-g1。第 92・93 条と殻への配りは yumemi-016-g3)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の
 //// 「新しい条文」「gear ── 印と出どころは kit に揃え…」「gear の JS の走査」。
 ////
 //// gear は `gleam.toml` の `[yumemi] gear = true` を書いた Gleam package で、app の lock(無ければ `gleam.toml` の
@@ -11,8 +11,14 @@
 //// | 第 53 条 | gear の source が hex、app の lock の読めない package | 4 |
 //// | 第 54 条 | gear の module の `pub const service`・`collection`・`allow` | 4 |
 //// | 第 55 条 | gear の指し先(`targets`・指し先ごとの module)が app の宣言した指し先を覆わない、`targets` を書かない gear の Workers の部品、指し先の書き方 | 4(module の file が無いのは 3) |
-//// | 第 56 条 | gear の JS(と Gleam の `@external`)の import が gear の中・`yumemi/server/target.mjs`・許しの表の外、指し先の外の部品、`x.env`・`process.env` の読み。gear が Gleam で import する gear でない local・git の package にも同じ走査を当てる | 4 |
+//// | 第 56 条 | gear の JS(と Gleam の `@external`)の import が gear の中・`yumemi/server/target.mjs`・許しの表の外、指し先の外の部品、env の読み(Workers の部品を許す file では env を丸ごと変数に入れる形と `process.env`、契約だけの file では `<式>.env.<名>`・素の `env.<名>`・分割代入・別名・`process.env`)。gear が Gleam で import する gear でない local・git の package にも同じ走査を当てる | 4 |
 //// | 第 57 条 | `x.secret("…")`・`x.vars("…")` の引数が字の literal | 4 |
+//// | 第 92 条 | app の `"<gear>:<道>"` の道が読めない・file が無い(exit 3)、両方の殻が引く `Hook`・`Fetch`・`Pure` が app の指し先の 1 つだけの module を指す、`DurableObject` が Lambda の module を指す(`<gear>` が lock の gear でないのは第 53 条) | 4 |
+//// | 第 93 条 | 指し先ごとの module の範囲(module の file と、`.gleam` の module ならその `@external` の FFI)の file を、範囲の違う file が import する(Lambda の module → Workers の module、指し先に依らない file → 指し先ごとの module) | 4 |
+////
+//// 殻への配り(G3):app の `Hook`・`Fetch`・`Pure`・`DurableObject` の `module` に `"<gear>:<道>"` を書くと、生成物は gear の
+//// build(`'../../<gear>/<道>.mjs'`)を import する(`import_path`)。gear の指し先ごとの module は、app の宣言した指し先の殻
+//// だけが import する(`shell_modules` ── Workers の module は `shell.mjs`、Lambda の module は `shell.lambda.mjs`)。
 ////
 //// 走査(`scan`・`workers_parts`)は字を読む検査で、別名に入れて呼ぶ形(`const b = env.X; b.get()`)は抜ける。app の ★ の
 //// 警告(C4b、第 60 条)も同じ `workers_parts` を呼ぶ。
@@ -28,6 +34,7 @@ import gleam/int
 import gleam/io
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import yumemi/gen/kit/lock
 import yumemi/gen/model.{type App}
@@ -74,7 +81,7 @@ type Entry =
 fn gear_entries(dir: String) -> #(Bool, List(Entry))
 
 @external(javascript, "./gear_ffi.mjs", "gear_self")
-fn gear_self(dir: String) -> Entry
+fn gear_self(dir: String) -> Result(Entry, String)
 
 @external(javascript, "../gen_ffi.mjs", "absolute")
 fn absolute(dir: String) -> String
@@ -193,12 +200,211 @@ fn package(entry: Entry) -> Package {
 /// gear と認める package:印があり、source が local か git で、読めたもの。
 pub fn gears(app_dir: String) -> List(Package) {
   packages(app_dir).1
-  |> list.filter(fn(package) {
-    package.gear
-    && package.unreadable == ""
-    && package.targets_unreadable == ""
-    && { package.source == "local" || package.source == "git" }
+  |> list.filter(accepted)
+}
+
+fn accepted(package: Package) -> Bool {
+  package.gear
+  && package.unreadable == ""
+  && package.targets_unreadable == ""
+  && { package.source == "local" || package.source == "git" }
+}
+
+// ── app から gear の module を指す・殻へ配る(G3)─────────────────────────────────
+
+/// `"<gear>:<道>"` を `#(gear, 道)` に。`:` の無い module(app の `src/` からの道)は Error(`:` は Gleam の module の道に
+/// 出ない字なので取り違えない)。
+pub fn reference(module: String) -> Result(#(String, String), Nil) {
+  string.split_once(module, ":")
+}
+
+/// 生成物が import する道(app の `src/` からの、拡張子の無い道)。`"<gear>:<道>"` は gear の build の
+/// `../<gear>/<道>`(`src/gen/` の file から `'../../<gear>/<道>.mjs'`)、それ以外は module のまま(生成物は今と 1 字も
+/// 変わらない)。
+pub fn import_path(module: String) -> String {
+  case reference(module) {
+    Ok(#(gear, path)) -> "../" <> gear <> "/" <> path
+    Error(_) -> module
+  }
+}
+
+/// gear と認めた package の dir(入口の前段の第 75 条が `"<gear>:<道>"` の file を読む)。
+pub fn gear_dir(app_dir: String, name: String) -> Result(String, Nil) {
+  gears(app_dir)
+  |> list.find(fn(package) { package.name == name })
+  |> result.map(fn(package) { package.dir })
+}
+
+/// 殻が import する gear の指し先ごとの module:`#(指し先, "<gear>/<道>")`(gear の名の順)。app の宣言した指し先の殻に
+/// だけ配る ── Workers の module は `shell.mjs`、Lambda の module は `shell.lambda.mjs`。指し先ごとの module は module の
+/// 上の段で gear の中の共有の file へ実装を渡す(app はその module を指さない ── 第 92 条)。
+pub fn shell_modules(app: App, app_dir: String) -> List(#(String, String)) {
+  let declared = app_targets(app)
+  gears(app_dir)
+  |> list.sort(fn(left, right) { string.compare(left.name, right.name) })
+  |> list.flat_map(fn(package) {
+    list.filter_map(package.modules, fn(row) {
+      case list.contains(declared, row.0) {
+        True -> Ok(#(row.0, package.name <> "/" <> row.1))
+        False -> Error(Nil)
+      }
+    })
   })
+}
+
+/// 第 53・92 条:app の `Hook`・`Fetch`・`Pure`・`DurableObject` の `module` に書いた `"<gear>:<道>"`。`Hook`・`Fetch`・
+/// `Pure` の module は両方の殻が import する file(`http.mjs`・`runtime.mjs`・`codec.mjs`・`cron_runtime.mjs`・connector)
+/// から引くので、指し先ごとの module を指せるのは app の指し先がその 1 つのときだけ。`DurableObject` は Workers の殻だけが
+/// export するので、Lambda の module を指せない。
+fn reference_notes(app: App, app_dir: String) -> List(Note) {
+  let rows =
+    list.flatten([
+      list.map(app.server.hooks, fn(hook) {
+        #("hooks の Hook(name: \"" <> hook.name <> "\")", hook.module, True)
+      }),
+      list.flat_map(app.server.connectors, fn(connector) {
+        list.filter_map(connector.ports, fn(port) {
+          case port {
+            model.FetchPort(name: name, module: module, ..) ->
+              Ok(#(
+                "connectors の "
+                  <> connector.name
+                  <> " の Fetch(name: \""
+                  <> name
+                  <> "\")",
+                module,
+                True,
+              ))
+            model.PurePort(name: name, module: module, ..) ->
+              Ok(#(
+                "connectors の "
+                  <> connector.name
+                  <> " の Pure(name: \""
+                  <> name
+                  <> "\")",
+                module,
+                True,
+              ))
+            _ -> Error(Nil)
+          }
+        })
+      }),
+      list.map(app.server.durable_objects, fn(object) {
+        #(
+          "durable_objects の DurableObject(class: \"" <> object.class <> "\")",
+          object.module,
+          False,
+        )
+      }),
+    ])
+    |> list.filter(fn(row) { result.is_ok(reference(row.1)) })
+  case rows {
+    [] -> []
+    _ -> {
+      let all = packages(app_dir).1
+      let declared = app_targets(app)
+      list.flat_map(rows, fn(row) {
+        let #(slot, module, shared) = row
+        let assert Ok(#(name, path)) = reference(module)
+        let place = "server.gleam: " <> slot <> " の module \"" <> module <> "\""
+        case list.find(all, fn(package) { package.name == name }) {
+          // gear の印はあるが認めない package(Hex・読めない)は package の側の第 53・55 条が止める
+          Ok(package) if package.gear ->
+            case accepted(package) {
+              True ->
+                module_reference_notes(place, package, path, shared, declared)
+              False -> []
+            }
+          _ -> [
+            conflict(
+              place <> " の " <> name <> " は app の lock の gear でない",
+              53,
+              "gear の出どころ",
+              "\"<gear>:<道>\" は app の lock の gear([yumemi] gear = true)の module を指す",
+              "gear を gleam.toml の [dependencies] に path か git で足して gleam deps download してから生成し直す(app の src/ の module なら : を付けずに書く)",
+            ),
+          ]
+        }
+      })
+    }
+  }
+}
+
+fn module_reference_notes(
+  place: String,
+  package: Package,
+  path: String,
+  shared: Bool,
+  declared: List(String),
+) -> List(Note) {
+  let base = package.dir <> "/src/" <> path
+  let owner =
+    list.filter_map(package.modules, fn(row) {
+      case row.1 == path {
+        True -> Ok(row.0)
+        False -> Error(Nil)
+      }
+    })
+  case
+    valid_module(path),
+    is_file(base <> ".mjs") || is_file(base <> ".gleam"),
+    shared,
+    owner
+  {
+    False, _, _, _ -> [
+      conflict(
+        place <> " の道が読めない",
+        92,
+        "gear の module の指し方",
+        "\"<gear>:<道>\" の道は gear の src/ からの道",
+        "拡張子を付けず、gear の src/ からの道で書く(例 \"" <> package.name <> ":egress\")",
+      ),
+    ]
+    True, False, _, _ -> [
+      Note(
+        class: stop.Missing,
+        text: place
+          <> " の file が無い:"
+          <> package.name
+          <> "/src/"
+          <> path
+          <> ".mjs(.gleam も無い)(第 92 条 gear の module の指し方)── gear にその file を置くか、module の道を直す",
+      ),
+    ]
+    True, True, True, [target] if declared != [target] -> [
+      conflict(
+        place
+          <> " は gear "
+          <> package.name
+          <> " の "
+          <> label(target)
+          <> " の module",
+        92,
+        "gear の module の指し方",
+        "Hook・Fetch・Pure の module は両方の殻が import する file から引くので、"
+          <> label(target)
+          <> " の module を指すと "
+          <> string.join(
+          list.map(list.filter(declared, fn(other) { other != target }), label),
+          "・",
+        )
+          <> " の殻に "
+          <> label(target)
+          <> " の部品が入る",
+        "指し先ごとの module は殻が import するので app からは指さない。app は gear の指し先に依らない module を指し、指し先ごとの違いは gear の中で書く(指し先ごとの module が共有の file へ実装を渡す)",
+      ),
+    ]
+    True, True, False, ["lambda"] -> [
+      conflict(
+        place <> " は gear " <> package.name <> " の Lambda の module",
+        92,
+        "gear の module の指し方",
+        "DurableObject は Workers の殻だけが export する",
+        "DurableObject の module には gear の Workers の module か、指し先に依らない module を指す",
+      ),
+    ]
+    _, _, _, _ -> []
+  }
 }
 
 // ── 条文 ───────────────────────────────────────────────────────────────────
@@ -208,11 +414,15 @@ type Cover {
   Cover(declared: List(String), written: Bool)
 }
 
-/// 第 53〜57 条。`app_dir` の lock の package を読み、gear に条文を当てる。gear を使わない app は []。
+/// 第 53〜57・92・93 条。`app_dir` の lock の package を読み、gear に条文を当てる。app が `"<gear>:<道>"` で指す module にも
+/// 当てる(第 53・92 条)。gear を使わない app は []。
 pub fn notes(app: App, app_dir: String) -> List(Note) {
-  check_targets(
-    app_dir,
-    option.map(app.server.targets, fn(_) { app_targets(app) }),
+  list.append(
+    check_targets(
+      app_dir,
+      option.map(app.server.targets, fn(_) { app_targets(app) }),
+    ),
+    reference_notes(app, app_dir),
   )
 }
 
@@ -239,7 +449,21 @@ pub fn check_targets(
 /// Workers の部品があるのに targets を書いていない、を含む)。gear の lock の package には app の生成と同じ第 53 条を当て、
 /// gear が Gleam で import する gear でない local・git の package に第 56 条の走査を当てる。
 pub fn gear_check(dir: String) -> List(Note) {
-  let self = package(gear_self(dir))
+  case gear_self(dir) {
+    Ok(entry) -> self_check(dir, package(entry))
+    // 一時 dir に書けない(G2 のゲート 2 の P2-4)。gear の誤りでないので条は付けず、exit 4 の行にする
+    Error(reason) -> [
+      Note(
+        class: stop.Conflict,
+        text: "一時 dir に書けない("
+          <> reason
+          <> ")── gear check は gear の gleam.toml を OS の一時 dir の仮の package から読む。TMPDIR を書ける dir に向けて打ち直す",
+      ),
+    ]
+  }
+}
+
+fn self_check(dir: String, self: Package) -> List(Note) {
   case self.unreadable, self.gear {
     "", True -> {
       let #(present, all) = packages(dir)
@@ -384,6 +608,11 @@ fn gear_notes(
   case package.targets_unreadable {
     "" -> {
       let #(target_notes, supported, modules) = target_notes(package)
+      let graph = case modules {
+        [] -> []
+        _ -> package_graph(package)
+      }
+      let ranges = module_ranges(modules, graph)
       list.flatten([
         target_notes,
         case target_notes, cover {
@@ -391,7 +620,12 @@ fn gear_notes(
           _, _ -> []
         },
         const_notes(package),
-        script_notes(package, supported, modules),
+        script_notes(package, supported, ranges),
+        // 指し先が 1 つの gear はどの file もその指し先の殻にしか入らないので、辿らない
+        case supported {
+          Some([_]) -> []
+          _ -> graph_notes(package, graph, ranges)
+        },
         helper_notes(package, all, supported),
       ])
     }
@@ -679,27 +913,218 @@ fn const_notes(package: Package) -> List(Note) {
   }
 }
 
-/// 第 55〜57 条の走査。`supported` は gear の指し先、`modules` は指し先ごとの module の file。
+/// 第 55〜57 条の走査。`supported` は gear の指し先、`ranges` は指し先ごとの module の範囲(`module_ranges`)。
 fn script_notes(
   package: Package,
   supported: option.Option(List(String)),
-  modules: List(#(String, String)),
+  ranges: List(#(String, String)),
 ) -> List(Note) {
-  // file ごとに許す指し先の部品:指し先が 1 つの gear は全 file でその指し先の、指し先ごとの module はその指し先の
+  // file ごとに許す指し先の部品:指し先が 1 つの gear は全 file でその指し先の、指し先ごとの module の範囲はその指し先の
   let allowed = fn(file) {
-    case supported, modules {
-      Some([only]), _ -> [only]
-      _, _ ->
-        list.filter_map(modules, fn(row) {
-          case row.1 == file {
-            True -> Ok(row.0)
-            False -> Error(Nil)
-          }
-        })
+    case supported {
+      Some([only]) -> [only]
+      _ -> owners(ranges, file)
     }
   }
   scan_package(package, fn(file, found) {
     finding_note(package, None, supported, file, allowed(file), found)
+  })
+}
+
+// ── 指し先ごとの module の範囲と import の辿り(G3)───────────────────────────────
+
+/// gear の中の file から file への import(`to` は gear の `src/` からの道)。`external` は Gleam の `@external` の指し先。
+type Edge {
+  Edge(line: Int, to: String, external: Bool)
+}
+
+/// package の `src/` の file ごとの import(gear の中の相対の道と、同じ package の Gleam の module の import だけ)。
+/// JS の file は字の走査の import、`.gleam` は `@external` と `import`。
+fn package_graph(package: Package) -> List(#(String, List(Edge))) {
+  let scripts = js_files(package.dir)
+  let units = case source.load(package.dir) {
+    Ok(units) -> units
+    Error(_) -> []
+  }
+  let modules = list.map(units, fn(unit) { unit.path })
+  let local = fn(file, specifier) {
+    local_file(package.name, file, specifier, scripts, modules)
+  }
+  list.append(
+    list.map(scripts, fn(file) {
+      let #(text, _) = read_text(package.dir <> "/src/" <> file)
+      #(
+        file,
+        scan(text)
+          |> list.filter_map(fn(found) {
+            case found.kind {
+              "import" ->
+                local(file, found.text)
+                |> result.map(fn(to) { Edge(found.line, to, False) })
+              _ -> Error(Nil)
+            }
+          }),
+      )
+    }),
+    list.map(units, fn(unit) {
+      let file = unit.path <> ".gleam"
+      let externals =
+        gleam_externals(unit.text)
+        |> list.filter_map(fn(row) {
+          local(file, row.1) |> result.map(fn(to) { Edge(row.0, to, True) })
+        })
+      let imports =
+        list.filter_map(unit.module.imports, fn(definition) {
+          let import_ = definition.definition
+          case list.contains(modules, import_.module) {
+            True ->
+              Ok(Edge(
+                line_of_byte(unit.text, import_.location.start),
+                import_.module <> ".gleam",
+                False,
+              ))
+            False -> Error(Nil)
+          }
+        })
+      #(file, list.append(externals, imports))
+    }),
+  )
+}
+
+/// 相対の指し先を、`file` の dir から当てた gear の `src/` からの道に。gear の外と在らない file は Error。`.mjs` の file が
+/// 無く同じ名の Gleam の module があれば、その `.gleam`(build で `.mjs` になる)。
+fn local_file(
+  gear: String,
+  file: String,
+  specifier: String,
+  scripts: List(String),
+  modules: List(String),
+) -> Result(String, Nil) {
+  case
+    string.starts_with(specifier, "./") || string.starts_with(specifier, "../")
+  {
+    False -> Error(Nil)
+    True -> {
+      let folder =
+        string.split(file, "/")
+        |> list.reverse
+        |> list.drop(1)
+      case resolve(list.append(folder, [gear]), string.split(specifier, "/")) {
+        Ok([package, first, ..rest]) if package == gear -> {
+          let path = string.join([first, ..rest], "/")
+          case list.contains(scripts, path), string.ends_with(path, ".mjs") {
+            True, _ -> Ok(path)
+            False, True -> {
+              let module = string.drop_end(path, 4)
+              case list.contains(modules, module) {
+                True -> Ok(module <> ".gleam")
+                False -> Error(Nil)
+              }
+            }
+            False, False -> Error(Nil)
+          }
+        }
+        _ -> Error(Nil)
+      }
+    }
+  }
+}
+
+/// 指し先ごとの module の範囲 `#(指し先, file)`(G1 のゲート 2 の P1-7 の決め):module の file と、`.gleam` の module なら
+/// その `@external` が指す gear の中の JS(FFI)。module が Gleam で import する module と、JS の module が import する
+/// file は範囲に入れない(指し先に依らない file として契約だけを触る)。
+fn module_ranges(
+  modules: List(#(String, String)),
+  graph: List(#(String, List(Edge))),
+) -> List(#(String, String)) {
+  list.flat_map(modules, fn(row) {
+    let #(target, file) = row
+    let ffi = case string.ends_with(file, ".gleam") {
+      True ->
+        list.key_find(graph, file)
+        |> result.unwrap([])
+        |> list.filter_map(fn(edge) {
+          case edge.external {
+            True -> Ok(#(target, edge.to))
+            False -> Error(Nil)
+          }
+        })
+      False -> []
+    }
+    [#(target, file), ..ffi]
+  })
+  |> list.unique
+}
+
+/// file を範囲に持つ指し先(範囲の外は [])。
+fn owners(ranges: List(#(String, String)), file: String) -> List(String) {
+  list.filter_map(ranges, fn(row) {
+    case row.1 == file {
+      True -> Ok(row.0)
+      False -> Error(Nil)
+    }
+  })
+}
+
+/// 第 93 条:指し先ごとの module の範囲の file を、範囲の違う file が import している(G1 のゲート 2 の P1-2)。Lambda の
+/// module が Workers の module を、指し先に依らない file が指し先ごとの module を import すると、その file を引く殻に
+/// ほかの指し先の部品が入る。辿りは 1 段ずつ見る(Lambda の module → 共有の file → Workers の module は、共有の file の
+/// import で止まる)。
+fn graph_notes(
+  package: Package,
+  graph: List(#(String, List(Edge))),
+  ranges: List(#(String, String)),
+) -> List(Note) {
+  let labels = fn(names) { string.join(list.map(names, label), "・") }
+  list.flat_map(graph, fn(node) {
+    let #(file, edges) = node
+    let from = owners(ranges, file)
+    list.filter_map(edges, fn(edge) {
+      let to = owners(ranges, edge.to)
+      let place =
+        package.name
+        <> "/src/"
+        <> file
+        <> ":"
+        <> string.inspect(edge.line)
+        <> ": "
+      case to, from {
+        [], _ -> Error(Nil)
+        _, _ if to == from -> Error(Nil)
+        _, [] ->
+          Ok(conflict(
+            place
+              <> edge.to
+              <> " を import している。"
+              <> edge.to
+              <> " は "
+              <> labels(to)
+              <> " の module",
+            93,
+            "指し先ごとの module の import",
+            "指し先ごとの module はその指し先の殻だけが import する。指し先に依らない file から import すると、ほかの指し先の殻にも入る",
+            "この import を外す。指し先ごとの違いは、指し先ごとの module の側から共有の file を import して実装を渡す形で書く",
+          ))
+        _, _ ->
+          Ok(conflict(
+            place
+              <> labels(from)
+              <> " の module が "
+              <> labels(to)
+              <> " の module の "
+              <> edge.to
+              <> " を import している",
+            93,
+            "指し先ごとの module の import",
+            "指し先ごとの module はほかの指し先の module を import しない。import すると "
+              <> labels(from)
+              <> " の殻に "
+              <> labels(to)
+              <> " の部品が入る",
+            "両方で使う部分を指し先に依らない file に分け、両方の module からそれを import する",
+          ))
+      }
+    })
   })
 }
 
@@ -839,14 +1264,7 @@ fn finding_note(
         True -> Error(Nil)
         False -> workers_note(found.text)
       }
-    "env" ->
-      Ok(conflict(
-        place <> found.text <> " は env の読み",
-        56,
-        "gear の JS は契約だけを触る",
-        "gear は秘密と設定を x.secret・x.vars だけで読む。x.env・process.env は契約の口でなく、読めばアプリの名を知る",
-        "x.secret(name)・x.vars(name) で読み、名はアプリから引数で受け取る",
-      ))
+    "env" | "env_whole" -> env_note(place, found, workers)
     "name" ->
       case via {
         Some(_) -> Error(Nil)
@@ -873,26 +1291,72 @@ fn finding_note(
             False -> workers_note("import \"" <> found.text <> "\"")
           }
         Error("node") ->
-          case lambda {
-            True -> Error(Nil)
-            False ->
+          case lambda, via {
+            True, _ -> Error(Nil)
+            False, None ->
               Ok(import_note(
                 place,
                 found.text,
                 "Lambda の部品で、この file は Lambda の module でない",
                 "node:* を使えるのは Lambda だけの gear か [yumemi.targets.lambda] の module。その module へ移す",
               ))
+            // gear が import する package の文言(G2 のゲート 2 の P2-2)
+            False, Some(gear) ->
+              Ok(import_note(
+                place,
+                found.text,
+                "Lambda の部品で、gear が import する package は指し先ごとの module でない",
+                "node:* の部品を gear "
+                  <> gear
+                  <> " の [yumemi.targets.lambda] の module へ移すか、その package を gear にして([yumemi] gear = true)指し先を書く",
+              ))
           }
         Error(why) ->
-          Ok(import_note(
-            place,
-            found.text,
-            why,
-            "gear の中の相対の道・../yumemi/yumemi/server/target.mjs・許しの表("
-              <> string.join(lock.allowed, "・")
-              <> ")の build だけを import する。npm の package は使わない",
-          ))
+          Ok(
+            import_note(place, found.text, why, case via {
+              None ->
+                "gear の中の相対の道・../yumemi/yumemi/server/target.mjs・許しの表("
+                <> string.join(lock.allowed, "・")
+                <> ")の build だけを import する。npm の package は使わない"
+              Some(gear) ->
+                "gear "
+                <> gear
+                <> " が import する package も、import できるのはその package の中の相対の道・../yumemi/yumemi/server/target.mjs・許しの表("
+                <> string.join(lock.allowed, "・")
+                <> ")の build だけ。npm の package は使わない"
+            }),
+          )
       }
+  }
+}
+
+/// env の読み(第 56 条)。G2 のゲート 2 の P1-1 の裁定 (a):Workers の部品を許す file(Workers だけの gear・workers の module)
+/// では `<式>.env.<名>`・素の `env.<名>` を止めない(DO の namespace・鍵の binding は `x.secret` で読めない)。env を丸ごと
+/// 変数に入れる形はそこでも止め、直し方は「口まで 1 続きで呼ぶ」。契約だけの file は全部の形と `process.env` を止め、
+/// 直し方は「x.secret・x.vars で読む」。`process.env` はどの file でも止める。
+fn env_note(place: String, found: Finding, workers: Bool) -> Result(Note, Nil) {
+  let fact = case found.kind {
+    "env_whole" -> place <> found.text <> " を丸ごと変数に入れている(分割代入・別名)"
+    _ -> place <> found.text <> " は env の読み"
+  }
+  case workers && found.text != "process.env", found.kind {
+    True, "env" -> Error(Nil)
+    True, _ ->
+      Ok(conflict(
+        fact,
+        56,
+        "gear の JS は契約だけを触る",
+        "Workers の部品を許す file でも、env は口まで字で見える形で読む。丸ごと変数に入れると走査が部品を見分けられない",
+        "x.env.<名> から口まで 1 続きで呼ぶ(x.env.<名>.get(…)・f(x.env.<名>) の形)。env を変数に入れない",
+      ))
+    False, _ ->
+      Ok(conflict(
+        fact,
+        56,
+        "gear の JS は契約だけを触る",
+        "gear は秘密と設定を x.secret・x.vars だけで読む。x.env・env・process.env は契約の口でなく、読めばアプリの名を知る",
+        "x.secret(name)・x.vars(name) で読み、名はアプリから引数で受け取る(Workers の binding が要るなら、その読みを [yumemi.targets.workers] の module へ移す)",
+      ))
   }
 }
 
