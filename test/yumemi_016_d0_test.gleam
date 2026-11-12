@@ -252,7 +252,7 @@ pub fn each_word_alone_test() {
       "pub const browser: server.BrowserCookie = server.BrowserCookie(cookie: \"b\", key_binding: \"K\", max_age_days: 30, declarations: [server.ConsentDeclaration(kind: \"adult\", claim: \"a\", max_age_days: 30, consent: \"adult\")])",
       [line("browser.declarations の ConsentDeclaration", "B9")],
     ),
-    // 便 C9 で生成が入り、systems・SystemCall は止まらない(宣言の止めは第 68 条、生成器の notes)
+    // 便 C9 で生成が入り、systems・SystemCall は止まらない(宣言の止めは第 69 条、生成器の notes)
     #(
       "pub const systems: List(server.System) = [server.System(name: \"crm\", methods: [])]",
       [],

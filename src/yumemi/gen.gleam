@@ -307,7 +307,7 @@ fn generate_with_faces(
       // 0.16.0:手書きの verb の口(第 63 条)と生成の key.gleam の名(第 64 条)。宣言の無い app は 1 行も出さない
       manual_verb.notes(app, app_queries, keyed_names),
       reader.key_name_notes(app, keyed),
-      // 0.16.0:アプリの間の読みの入口(第 68 条、yumemi-016-c9)。宣言の無い app は 1 行も出さない
+      // 0.16.0:アプリの間の読みの入口(第 69 条、yumemi-016-c9)。宣言の無い app は 1 行も出さない
       system_emit.notes(app, units),
       targets.notes(
         app,

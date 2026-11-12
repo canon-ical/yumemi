@@ -1,32 +1,49 @@
 // yumemi yumemi/server ── アプリの間の口(0.16.0、yumemi-016-c9)。IdP が app を呼ぶ `AppSystem` と、別のアプリが読みを呼ぶ
 // 入口(B10、`server.systems`)を、指し先に依らない部品で持つ。Workers の殻(`worker.mjs`)は `WorkerEntrypoint` に包み、
-// Lambda の殻(`target/lambda.mjs` の `lambdaApp`)は `POST <prefix>/_yumemi/system/<名>/<口>` の HTTP で答える
-// (`AppSystem` の名は `app`)。呼ぶ側の connector の口 `SystemCall` は、Workers は service binding、Lambda は env
-// `<SYSTEM>_URL` へ署名付きの POST。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「契約の働き 7」「B10」。
+// 両方の殻(Workers の `handlers`、Lambda の `lambdaApp`)が `POST <prefix>/_yumemi/system/<名>/<口>` の HTTP でも答える
+// (`AppSystem` の名は `app`。片方の指し先だけを Lambda に切り替えても呼べる)。呼ぶ側の connector の口 `SystemCall` は、
+// service binding `<SYSTEM>` があればその RPC、無ければ env `<SYSTEM>_URL` へ署名付きの POST。設計の正典は tech
+// `_drafts/yumemi-lambda/design.v0.md` の「契約の働き 7」「B10」。
 //
-// 署名(v1):秘密 `YUMEMI_SYSTEM_KEY`(32 字以上、差し替えの間は `YUMEMI_SYSTEM_KEY_PREVIOUS` も受ける)の HMAC-SHA256 を
+// 鍵は入口ごとに分ける(yumemi-016-c9 r2、ゲート 2 の P0-1 ── 1 つの鍵だと、読みの入口を呼ぶ app が呼ばれる側の `AppSystem` で
+// 任意の party の session を発行できた)。`AppSystem` は `YUMEMI_APP_SYSTEM_KEY`(IdP と同じ値)だけ、入口 `<名>` は
+// `<NAME>_SYSTEM_KEY`(呼ぶ側の `SystemCall(system: "<名>")` と同じ値)だけで確かめる。差し替えの間は、それぞれの
+// `_PREVIOUS` も受ける。Workers の service binding が入口ごとに能力を分けるのと同じ形。
+//
+// 署名(v1):その入口の鍵(32 字以上)の HMAC-SHA256 を
 // `yumemi-system-v1\n<時刻>\nPOST\n<path>\n<本文の sha256 の hex>` に掛けた hex。時刻は unix の秒で header
 // `x-yumemi-system-time`、署名は `x-yumemi-system-signature: v1=<hex>`。path は URL の pathname(query は持たない)。
 // 受けは時刻のずれが 5 分(`skewSeconds`)を越えたら断り、比べは字の中身で時間の変わらない形。断りは本文無しの 401 と、
-// `{"yumemi":"system.refused","system","method","reason"}` の 1 行(値は出さない)。5 分の内の同じ要求のやり直しは断らない
+// `{"yumemi":"system.refused","system","method","reason"}` の 1 行(値は出さない)。鍵の受け方は `live.mjs` の `verifyingKeys` と
+// 同じ:今の鍵が無い・短い・読めなければ断り、前の鍵が短い・読めなければ `{"yumemi":"system.key_missing",…}` を 1 行出して今の鍵
+// だけで続ける。5 分の内の同じ要求のやり直しは断らない
 // (nonce の表を持たない)。
 //
 // 本文は口の引数の並びの JSON(`[a, b, …]`、B10 の口は `[input]`)。応答は 200 で返り値の JSON(無ければ null)。B10 の口の
-// 業務の失敗は 4xx の `{code}`、内部の失敗は 503 の `{code:"unavailable"}` と `{"yumemi":"system.failed",…}` の 1 行。
-// Workers の RPC は同じ結果を、4xx は `{error, status}` の値で、5xx は投げで返す(呼ぶ側の connector も同じ形に揃える)。
+// 業務の失敗は 4xx の `{code}`、内部の失敗は 503 の `{code:"unavailable"}` と `{"yumemi":"system.failed",…}` の 1 行、知らない口は
+// 本文の無い 404(業務の not_found と分ける)。Workers の RPC は同じ結果を、4xx は `{error, status}` の値で、5xx は投げで返す。
+// 呼ぶ側の connector も同じ形に揃え、yumemi の `{code}` の付かない 4xx(CloudFront・WAF・Function URL の断り、知らない入口・口)
+// は投げる ── 知らない口は RPC でも投げなので、指し先の組み合わせに依らず 503 `upstream_unavailable` になる。
 import { envOf } from './target.mjs';
 
 export const systemPath='/_yumemi/system/';
-export const keyName='YUMEMI_SYSTEM_KEY';
-export const previousKeyName='YUMEMI_SYSTEM_KEY_PREVIOUS';
+/** `AppSystem` の HTTP の鍵の名(IdP と揃える) */
+export const appKeyName='YUMEMI_APP_SYSTEM_KEY';
 export const timeHeader='x-yumemi-system-time';
 export const signatureHeader='x-yumemi-system-signature';
 /** 時刻のずれの上限(秒) */
 export const skewSeconds=300;
 /** 鍵の最短の字数 */
 export const keyMin=32;
-/** `AppSystem` の HTTP の名(`server.systems` には使えない ── 第 68 条) */
+/** `AppSystem` の HTTP の名(`server.systems` にも `SystemCall` にも使えない ── 第 69 条) */
 export const appSystemName='app';
+/** 入口の名の env の頭(`crm_read` → `CRM_READ`)。binding の名・`<SYSTEM>_URL`・`<SYSTEM>_SYSTEM_KEY` に使う */
+export const envStem=system=>system.toUpperCase();
+/** 入口の鍵の名(今と前)。`AppSystem` は `YUMEMI_APP_SYSTEM_KEY`、入口 `<名>` は `<NAME>_SYSTEM_KEY` */
+export function keyNames(system) {
+ const key=system===appSystemName?appKeyName:envStem(system)+'_SYSTEM_KEY';
+ return {key,previous:key+'_PREVIOUS'};
+}
 const scheme='yumemi-system-v1';
 const encoder=new TextEncoder();
 const hex=bytes=>[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -61,12 +78,14 @@ function same(a,b) {
 
 /**
  * 要求の署名を確かめる。返りは `{ok: true}` か `{ok: false, reason}`(`key_missing`・`key_short`・`unsigned`・`stale`・
- * `mismatch`)。`keys` は今の鍵と前の鍵(無ければ null)、`bytes` は本文、`now` は ms。
+ * `mismatch`)。`keys` は今の鍵と前の鍵(無ければ null)、`bytes` は本文、`now` は ms。今の鍵が無い・短いと断る(前の鍵だけでは
+ * 通さない)。前の鍵は 32 字以上のときだけ使う(短い前の鍵の 1 行は `verifyingKeys` が出す)。
  */
 export async function verify({keys,path,headers,bytes,now=Date.now()}) {
- const usable=keys.filter(key=>typeof key==='string'&&key!=='');
- if(!usable.length) return {ok:false,reason:'key_missing'};
- if(usable.some(key=>key.length<keyMin)) return {ok:false,reason:'key_short'};
+ const [current,...rest]=keys;
+ if(typeof current!=='string'||current==='') return {ok:false,reason:'key_missing'};
+ if(current.length<keyMin) return {ok:false,reason:'key_short'};
+ const usable=[current,...rest.filter(key=>typeof key==='string'&&key.length>=keyMin)];
  const time=headers.get(timeHeader)??'';
  const given=/^v1=([0-9a-f]{64})$/.exec(headers.get(signatureHeader)??'')?.[1];
  if(!/^[0-9]{1,12}$/.test(time)||!given) return {ok:false,reason:'unsigned'};
@@ -78,12 +97,34 @@ export async function verify({keys,path,headers,bytes,now=Date.now()}) {
 }
 
 const line=value=>{ try { console.error(JSON.stringify(value)); } catch {} };
+
+// 秘密の読み。無い・空は null、読めないは undefined
+async function secretOf(t,secret) {
+ try { const value=await t.secret(secret); return typeof value==='string'&&value!==''?value:null; }
+ catch { return undefined; }
+}
+
+/**
+ * 入口の鍵の受け方(`live.mjs` の `verifyingKeys` と同じ)。返りは `{keys}`(今の鍵と、使える前の鍵)か `{reason}`(今の鍵が
+ * 無い・読めないは `key_missing`、短いは `key_short`)。前の鍵が短い・読めなければ 1 行出して今の鍵だけで続ける。
+ */
+export async function verifyingKeys(t,system) {
+ const names=keyNames(system);
+ const current=await secretOf(t,names.key);
+ if(!current) return {reason:'key_missing'};
+ if(current.length<keyMin) return {reason:'key_short'};
+ const previous=await secretOf(t,names.previous);
+ if(previous&&previous.length>=keyMin) return {keys:[current,previous]};
+ if(previous!==null) line({yumemi:'system.key_missing',binding:names.previous,reason:previous===undefined?'unreadable':'short',system});
+ return {keys:[current]};
+}
 const json=(body,status=200)=>new Response(JSON.stringify(body??null),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 
 /**
- * Lambda の HTTP の口。`systems` は名 → `(t) => 口の表`(口は引数を受けて `{status, body}` か値を返す。`AppSystem` は値)。
- * 返る口は `(request, t)` を受け、`<prefix>/_yumemi/system/` の外の要求には null。POST の外は 405、署名の合わない要求は
- * 401、知らない名・口は 404(署名を確かめた後)。`now` は test が差す時計(ms)。
+ * HTTP の口(Lambda の `lambdaApp` と Workers の `handlers` が使う)。`systems` は名 → `(t) => 口の表`(口は引数を受けて
+ * `Answer` か値を返す。`AppSystem` は値)。返る口は `(request, t)` を受け、`<prefix>/_yumemi/system/` の外の要求には null。
+ * POST の外は 405、署名の合わない要求は 401。鍵はその名の鍵(`keyNames`)だけで、知らない名は確かめる鍵が無いので 401
+ * (reason `unknown`)。知らない口は本文の無い 404(署名を確かめた後)。`now` は test が差す時計(ms)。
  */
 export function systemHttp({prefixes,systems,now=Date.now}) {
  return async(request,t)=>{
@@ -94,13 +135,15 @@ export function systemHttp({prefixes,systems,now=Date.now}) {
   const [system,method,...rest]=pathname.slice(prefix.length+systemPath.length).split('/');
   if(request.method!=='POST') return new Response(null,{status:405,headers:{allow:'POST'}});
   const refused=reason=>{line({yumemi:'system.refused',system:name.test(system??'')?system:null,method:name.test(method??'')?method:null,reason});return new Response(null,{status:401});};
+  if(!name.test(system??'')||!Object.hasOwn(systems,system)) return refused('unknown');
   let bytes;
   try { bytes=new Uint8Array(await request.arrayBuffer()); } catch { return refused('unsigned'); }
-  const keys=[await t.secret(keyName),await t.secret(previousKeyName)];
-  const checked=await verify({keys,path:pathname,headers:request.headers,bytes,now:now()});
+  const keys=await verifyingKeys(t,system);
+  if(!keys.keys) return refused(keys.reason);
+  const checked=await verify({keys:keys.keys,path:pathname,headers:request.headers,bytes,now:now()});
   if(!checked.ok) return refused(checked.reason);
-  const table=rest.length===0&&name.test(system??'')&&Object.hasOwn(systems,system)?systems[system](t):null;
-  if(!table||!name.test(method??'')||!Object.hasOwn(table,method)) return json({code:'not_found'},404);
+  const table=systems[system](t);
+  if(rest.length!==0||!name.test(method??'')||!Object.hasOwn(table,method)) return new Response(null,{status:404});
   let args;
   try { args=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)); } catch { args=null; }
   if(!Array.isArray(args)) return json({code:'invalid_argument',field:'body'},400);
@@ -207,42 +250,49 @@ export function appMethods({database,observe,issueSession,revokeParty,resolveSes
  });
 }
 
-/** Lambda の殻の `systems`:`AppSystem`(`app`)と B10 の入口を、Target の写しの env で開く */
-export function lambdaSystems({app,methods,names}) {
+/**
+ * 殻の HTTP の `systems`:`AppSystem`(`app`、`Lambda` を宣言した app だけ。無ければ null)と B10 の入口を、Target の env
+ * (Workers は env、Lambda は字だけの写し)で開く
+ */
+export function httpSystems({app,methods,names}) {
  return {
-  [appSystemName]:t=>app(t[envOf]),
+  ...(app?{[appSystemName]:t=>app(t[envOf])}:{}),
   ...Object.fromEntries(names.map(system=>[system,t=>methods(system,t[envOf],t)])),
  };
 }
 
-/** 入口の名の env の頭(`crm_read` → `CRM_READ`)。binding の名と `<SYSTEM>_URL` に使う */
-export const envStem=system=>system.toUpperCase();
-
 /**
  * 呼ぶ側の connector の口(`SystemCall`)。返る関数は runtime の `ctx.call` が `(input, x)` で呼ぶ。input は codec の encode で
- * JSON に落とし、Workers は `x.env` の service binding `<SYSTEM>` の RPC、無ければ `x.vars('<SYSTEM>_URL')`(呼ぶ先の入口の
- * prefix までの URL)の `/_yumemi/system/<名>/<口>` へ署名付きの POST。返りは 200 の本文、4xx は `{error, status}`、401・5xx・
- * 届かないは投げ(runtime が 503 `upstream_unavailable` に写す)。`fetchImpl`・`now` は test が差す口。
+ * JSON に落とし、`x.env` に service binding `<SYSTEM>`(object)があればその RPC、無ければ `x.vars('<SYSTEM>_URL')`(呼ぶ先の
+ * 入口の prefix までの `https:` の URL)の `/_yumemi/system/<名>/<口>` へ、`x.secret('<SYSTEM>_SYSTEM_KEY')` で署名した POST
+ * (redirect は追わない)。返りは 200 の本文、yumemi の `{code}` の付いた 4xx は `{error, status}`、401・`{code}` の無い 4xx・
+ * 5xx・届かないは投げ(runtime が 503 `upstream_unavailable` に写す)。`fetchImpl`・`now` は test が差す口。
  */
 export function systemCall(system,method,{fetchImpl,now=Date.now,timeoutMs=10000}={}) {
+ if(system===appSystemName) throw new Error('SystemCall cannot call AppSystem');
  const stem=envStem(system);
  return async(input,x)=>{
   const value=x.c?.encode?x.c.encode(input):input;
   const binding=x.env?.[stem];
-  if(binding&&typeof binding[method]==='function') return rpcResult(await binding[method](value));
+  if(binding!==null&&typeof binding==='object') {
+   if(typeof binding[method]!=='function') throw new Error('system method is unknown: '+system+'/'+method);
+   return rpcResult(await binding[method](value));
+  }
   const base=x.vars(stem+'_URL');
   if(typeof base!=='string'||!base) throw new Error('system is unreachable: '+stem+'_URL is missing');
-  const key=await x.secret(keyName);
-  if(typeof key!=='string'||key.length<keyMin) throw new Error('system key is missing or too short');
   const url=new URL(base.replace(/\/+$/,'')+systemPath+system+'/'+method);
+  if(url.protocol!=='https:') throw new Error('system is unreachable: '+stem+'_URL is not https');
+  const key=await x.secret(keyNames(system).key);
+  if(typeof key!=='string'||key.length<keyMin) throw new Error('system key is missing or too short');
   const body=JSON.stringify([value]);
   const headers={'content-type':'application/json; charset=utf-8',...await sign(key,url.pathname,body,now())};
   const signal=typeof AbortSignal?.timeout==='function'?AbortSignal.timeout(timeoutMs):undefined;
-  const response=await (fetchImpl??globalThis.fetch)(url.href,{method:'POST',headers,body,signal});
+  const response=await (fetchImpl??globalThis.fetch)(url.href,{method:'POST',headers,body,signal,redirect:'error'});
   let parsed=null;
   try { parsed=await response.json(); } catch {}
   if(response.status===200) return parsed;
-  if(response.status>=400&&response.status<500&&response.status!==401) return {error:typeof parsed?.code==='string'?parsed.code:'unavailable',status:response.status};
+  const code=typeof parsed?.code==='string'&&name.test(parsed.code)?parsed.code:null;
+  if(code&&response.status>=400&&response.status<500&&response.status!==401) return {error:code,status:response.status};
   throw Object.assign(new Error('system call failed: '+response.status),{status:response.status});
  };
 }

@@ -5,18 +5,23 @@
 ////
 //// | 宣言 | Workers | Lambda |
 //// |---|---|---|
-//// | `systems` の入口 1 つ | `export const <Pascal>=systemEntrypoint(..)`(`WorkerEntrypoint`、口は `<口>(input)`) | `POST <prefix>/_yumemi/system/<名>/<口>`(署名付き) |
-//// | `AppSystem`(宣言に依らない) | 今の `export const AppSystem`(変えない) | `POST <prefix>/_yumemi/system/app/<口>`(署名付き) |
-//// | connector の `SystemCall` | service binding `<SYSTEM>` の RPC | env `<SYSTEM>_URL` へ署名付きの POST |
+//// | `systems` の入口 1 つ | `export const <Pascal>=systemEntrypoint(..)`(`WorkerEntrypoint`、口は `<口>(input)`)と `POST <prefix>/_yumemi/system/<名>/<口>`(署名付き) | `POST <prefix>/_yumemi/system/<名>/<口>`(署名付き) |
+//// | `AppSystem`(`Lambda` を宣言した app) | 今の `export const AppSystem` と `POST <prefix>/_yumemi/system/app/<口>`(署名付き) | `POST <prefix>/_yumemi/system/app/<口>`(署名付き) |
+//// | connector の `SystemCall` | service binding `<SYSTEM>` の RPC(無ければ下と同じ) | env `<SYSTEM>_URL` へ署名付きの POST |
 ////
-//// 宣言しない app(`systems` も `SystemCall` も無い)の生成物は 1 字も変わらない(Lambda の殻の `AppSystem` の口は、`Lambda` を
-//// 宣言した app にだけ足す)。
+//// 鍵は入口ごと(r2、ゲート 2 の P0-1):`AppSystem` の HTTP は `YUMEMI_APP_SYSTEM_KEY`、入口 `<名>` は `<NAME>_SYSTEM_KEY`(と
+//// それぞれの `_PREVIOUS`)。呼ぶ側の `SystemCall(system: "<名>")` は `<NAME>_SYSTEM_KEY` で署名する。
 ////
-//// 第 68 条 アプリの間の読みの入口(exit 4):入口の名・口の名が `[a-z][a-z0-9_]*` でない、入口の名が `app`(`AppSystem` の
+//// 宣言しない app(`systems` も `SystemCall` も `Lambda` も無い)の生成物は 1 字も変わらない(`AppSystem` の HTTP の口は、
+//// `Lambda` を宣言した app にだけ足す。Workers の殻にも足すのは、片方の指し先だけを Lambda に切り替えても呼べるようにするため)。
+////
+//// 第 69 条 アプリの間の読みの入口(exit 4):入口の名・口の名が `[a-z][a-z0-9_]*` でない、入口の名が `app`(`AppSystem` の
 //// HTTP の名)、同じ入口の名・同じ入口の中の同じ口の名が 2 つ以上、入口の class の名(名の PascalCase)が `AppSystem`・
-//// `YumemiLive`・`durable_objects` の class と重なる、口の無い入口、口の Service が無い・読みの Service でない・allow が
-//// `System` の句だけでない、返す欄が無い・重なる・Service の `Out` の欄に無い(`Out` が欄を持つ 1 構成子の record でない)。
-//// `SystemCall` の `system`・`method` が `[a-z][a-z0-9_]*` でない。条の番号は 0.16.0 の便の merge の順で振り直す。
+//// `YumemiLive`・`durable_objects` の class・ほかの入口の class と重なる、口の名が `WorkerEntrypoint` の予約の名、口の無い入口、
+//// 口の Service が無い・読みの Service でない・allow が `System` の句だけでない、返す欄が無い・重なる・Service の `Out` の欄に
+//// 無い(`Out` が欄を持つ 1 構成子の record でない)。`SystemCall` の `system`・`method` が `[a-z][a-z0-9_]*` でない・`system` が
+//// `app`。入口と `SystemCall` の名から作る env と binding の名(`<NAME>`・`<NAME>_URL`・`<NAME>_SYSTEM_KEY`・その `_PREVIOUS`)が
+//// framework の名(`YUMEMI_`・`AWS_`・`LAMBDA_` の頭、`DATABASE_URL`・`OUTBOX` ほか)と重なる・入口と `SystemCall` の間で重なる。
 
 import glance
 import gleam/list
@@ -32,6 +37,20 @@ const framework = "../../yumemi/yumemi/server/"
 
 /// `AppSystem` の HTTP の名(`server/system.mjs` の `appSystemName`)
 const app_system = "app"
+
+/// `AppSystem` の HTTP の鍵の名(`server/system.mjs` の `appKeyName`)
+pub const app_key = "YUMEMI_APP_SYSTEM_KEY"
+
+/// 鍵の行の注(`targets.json` の env の表)
+pub const key_note = "入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える"
+
+/// 入口の鍵の名(`server/system.mjs` の `keyNames`)
+pub fn key_name(system: String) -> String {
+  case system == app_system {
+    True -> app_key
+    False -> string.uppercase(system) <> "_SYSTEM_KEY"
+  }
+}
 
 /// 入口を宣言した app か
 pub fn declared(app: App) -> Bool {
@@ -58,11 +77,49 @@ pub fn call_key(system: String, method: String) -> String {
   "system:" <> system <> "/" <> method
 }
 
-/// 呼ぶ側の入口ごとの env の名 `<SYSTEM>_URL`(重ねない)
-pub fn url_envs(app: App) -> List(#(String, String)) {
-  calls(app)
-  |> list.map(fn(call) { #(call.0, string.uppercase(call.0) <> "_URL") })
-  |> list.unique
+fn called(app: App) -> List(String) {
+  calls(app) |> list.map(fn(call) { call.0 }) |> list.unique
+}
+
+/// 入口と `SystemCall` が読む env の (出どころ, 名, "vars" か "secret")。受ける側は入口ごとの鍵と前の鍵、呼ぶ側は呼ぶ先の
+/// 入口ごとの `<SYSTEM>_URL` と鍵(重ねない)
+pub fn env_rows(app: App) -> List(#(String, String, String)) {
+  list.append(
+    list.flat_map(app.server.systems, fn(system) {
+      let key = key_name(system.name)
+      [
+        #("systems の " <> system.name <> " の署名の鍵(32 字以上)", key, "secret"),
+        #(
+          "systems の " <> system.name <> " の前の鍵(任意、差し替えの間だけ受ける)",
+          key <> "_PREVIOUS",
+          "secret",
+        ),
+      ]
+    }),
+    list.flat_map(called(app), fn(system) {
+      [
+        #(
+          "connectors の SystemCall("
+            <> system
+            <> ")の呼ぶ先の入口の prefix までの https の URL",
+          string.uppercase(system) <> "_URL",
+          "vars",
+        ),
+        #(
+          "connectors の SystemCall(" <> system <> ")の署名の鍵(32 字以上)",
+          key_name(system),
+          "secret",
+        ),
+      ]
+    }),
+  )
+}
+
+/// 鍵の行の名(注 `key_note` を添える)
+pub fn key_names(app: App) -> List(String) {
+  env_rows(app)
+  |> list.filter(fn(row) { row.2 == "secret" })
+  |> list.map(fn(row) { row.1 })
 }
 
 // ── 生成の字 ────────────────────────────────────────────────────────────────
@@ -104,55 +161,103 @@ fn methods_value() -> String {
   "const systems=systemMethods({table:systemTable,registry:systemRegistry,invoke:systemInvoke,step:systemStep,c:systemCodec,decode:systemDecode,apiEncode:systemEncode,failureStatus:systemFailureStatus,database,observe});\n"
 }
 
-/// Workers の殻の import(`worker.mjs` の import の行に足す名と、その後の行)。入口を宣言しない app は空
-pub fn workers_imports(app: App) -> #(String, String) {
-  case declared(app) {
-    False -> #("", "")
+/// 殻の HTTP の口(`systemHttp`)の組み。`with_app` は `AppSystem` の HTTP を足すか(`Lambda` を宣言した app)
+fn http_value(app: App, mcp: Bool, with_app: Bool) -> String {
+  let deps = case mcp {
+    True ->
+      "database,observe,issueSession,revokeParty,resolveSession,run,grantSubjects,issueGrant,refreshGrant,revokeGrant,mcpEntries"
+    False -> "database,observe,issueSession,revokeParty,resolveSession,run"
+  }
+  let prefixes =
+    list.map(app.entries, fn(entry) { entry.prefix })
+    |> list.unique
+    |> list.map(quoted)
+  "const system=systemHttp({prefixes:["
+  <> string.join(prefixes, ",")
+  <> "],systems:httpSystems({app:"
+  <> case with_app {
+    True -> "appMethods({" <> deps <> "})"
+    False -> "null"
+  }
+  <> ",methods:"
+  <> case declared(app) {
+    True -> "systems"
+    False -> "null"
+  }
+  <> ",names:["
+  <> string.join(
+    list.map(app.server.systems, fn(system) { quoted(system.name) }),
+    ",",
+  )
+  <> "]})});\n"
+}
+
+fn http_import(app: App, with_app: Bool) -> String {
+  "import { systemHttp, httpSystems"
+  <> case declared(app) {
+    True -> ", systemMethods"
+    False -> ""
+  }
+  <> case with_app {
+    True -> ", appMethods"
+    False -> ""
+  }
+  <> " } from '"
+  <> framework
+  <> "system.mjs';\n"
+}
+
+/// Workers の殻の字(`worker.mjs` の import の行に足す名、その後の import、`observe` の後に置く組み、`handlers` に足す欄)。
+/// B10 の入口は宣言した app、`AppSystem` の HTTP は `Lambda` を宣言した app(`with_app`)だけ。どちらも無い app は空
+pub fn workers_text(
+  app: App,
+  mcp: Bool,
+  with_app: Bool,
+) -> #(String, String, String, String) {
+  case declared(app) || with_app {
+    False -> #("", "", "", "")
     True -> #(
-      ", systemEntrypoint",
-      "import { systemMethods } from '"
-        <> framework
-        <> "system.mjs';\n"
-        <> methods_text(),
+      case declared(app) {
+        True -> ", systemEntrypoint"
+        False -> ""
+      },
+      http_import(app, with_app)
+        <> case declared(app) {
+        True -> methods_text()
+        False -> ""
+      },
+      case declared(app) {
+        True -> table(app) <> methods_value()
+        False -> ""
+      }
+        <> http_value(app, mcp, with_app),
+      ",system",
     )
   }
 }
 
 /// Workers の殻の export(入口ごとの `WorkerEntrypoint`)。入口を宣言しない app は空
 pub fn workers_exports(app: App) -> String {
-  case declared(app) {
-    False -> ""
-    True ->
-      table(app)
-      <> methods_value()
-      <> string.concat(
-        list.map(app.server.systems, fn(system) {
-          "export const "
-          <> naming.pascal(system.name)
-          <> "=systemEntrypoint(systems,"
-          <> quoted(system.name)
-          <> ",["
-          <> string.join(
-            list.map(system.methods, fn(method) { quoted(method.name) }),
-            ",",
-          )
-          <> "]);\n"
-        }),
+  string.concat(
+    list.map(app.server.systems, fn(system) {
+      "export const "
+      <> naming.pascal(system.name)
+      <> "=systemEntrypoint(systems,"
+      <> quoted(system.name)
+      <> ",["
+      <> string.join(
+        list.map(system.methods, fn(method) { quoted(method.name) }),
+        ",",
       )
-  }
+      <> "]);\n"
+    }),
+  )
 }
 
 /// Lambda の殻の import と口の組み(`AppSystem` は宣言に依らず、B10 の入口は宣言した app だけ)。`mcp` は MCP の入口を持つ app
 pub fn lambda_text(app: App, mcp: Bool) -> #(String, String) {
-  let deps = case mcp {
-    True ->
-      "database,observe,issueSession,revokeParty,resolveSession,run,grantSubjects,issueGrant,refreshGrant,revokeGrant,mcpEntries"
-    False -> "database,observe,issueSession,revokeParty,resolveSession,run"
-  }
   let imports =
-    "import { systemHttp, systemMethods, appMethods, lambdaSystems } from '"
-    <> framework
-    <> "system.mjs';\n"
+    http_import(app, True)
     <> case mcp {
       True -> "import { entries as mcpEntries } from './mcp_tools.mjs';\n"
       False -> ""
@@ -161,30 +266,12 @@ pub fn lambda_text(app: App, mcp: Bool) -> #(String, String) {
       True -> methods_text()
       False -> ""
     }
-  let prefixes =
-    list.map(app.entries, fn(entry) { entry.prefix })
-    |> list.unique
-    |> list.map(quoted)
   let body =
     case declared(app) {
       True -> table(app) <> methods_value()
       False -> ""
     }
-    <> "const system=systemHttp({prefixes:["
-    <> string.join(prefixes, ",")
-    <> "],systems:lambdaSystems({app:appMethods({"
-    <> deps
-    <> "}),methods:"
-    <> case declared(app) {
-      True -> "systems"
-      False -> "null"
-    }
-    <> ",names:["
-    <> string.join(
-      list.map(app.server.systems, fn(system) { quoted(system.name) }),
-      ",",
-    )
-    <> "]})});\n"
+    <> http_value(app, mcp, True)
   #(imports, body)
 }
 
@@ -227,9 +314,41 @@ fn quoted(text: String) -> String {
   "'" <> text <> "'"
 }
 
-// ── 第 68 条 ────────────────────────────────────────────────────────────────
+// ── 第 69 条 ────────────────────────────────────────────────────────────────
 
-/// 第 68 条。宣言の無い app は 1 行も出さない
+/// `WorkerEntrypoint` の予約の口の名(RPC の口に使うと、生成の `defineProperty` が上書きするか、RPC の stub が別の意味に取る)
+const reserved_methods = [
+  "fetch", "connect", "constructor", "then", "dup", "queue", "scheduled", "tail",
+  "trace", "email", "test", "alarm", "ctx", "env",
+]
+
+/// framework が決め打ちで読む env と binding の名(`lambda.gleam` の `framework_env`、Workers の binding)。`YUMEMI_`・`AWS_`・
+/// `LAMBDA_` の頭は名の頭で止める
+const reserved_envs = [
+  "DATABASE_URL", "DATABASE_READ_TIMEOUT_MS", "DLEAM_SQL_ENDPOINT",
+  "SECRET_HMAC", "COOKIE_DOMAIN", "IDEMPOTENCY_HASH_KEY",
+  "IDEMPOTENCY_HASH_KEY_PREVIOUS", "IDEMPOTENCY_RETENTION_HOURS",
+  "MCP_AUTHORIZATION_SERVER", "ISOLATE_MARKER", "OUTBOX", "RATELIMITS",
+  "API_RATE_LIMIT", "ASSETS",
+]
+
+const reserved_heads = ["YUMEMI_", "AWS_", "LAMBDA_"]
+
+/// 名から作る env と binding の名(入口は鍵と前の鍵、`SystemCall` は binding・URL・鍵)
+fn derived(name: String, call: Bool) -> List(String) {
+  let key = key_name(name)
+  case call {
+    True -> [string.uppercase(name), string.uppercase(name) <> "_URL", key]
+    False -> [key, key <> "_PREVIOUS"]
+  }
+}
+
+fn framework_name(env: String) -> Bool {
+  list.contains(reserved_envs, env)
+  || list.any(reserved_heads, fn(head) { string.starts_with(env, head) })
+}
+
+/// 第 69 条。宣言の無い app は 1 行も出さない
 pub fn notes(app: App, units: List(Unit)) -> List(Note) {
   let systems = app.server.systems
   let reserved =
@@ -238,6 +357,26 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
       list.map(app.server.durable_objects, fn(object) { object.class }),
     )
   let names = list.map(systems, fn(system) { system.name })
+  // 名から作る env と binding の名の持ち主(重なりと framework の名を見る)
+  let owners =
+    list.append(
+      list.flat_map(
+        list.filter(list.unique(names), fn(name) { name != app_system }),
+        fn(name) {
+          list.map(derived(name, False), fn(env) {
+            #(env, "systems の " <> name)
+          })
+        },
+      ),
+      list.flat_map(
+        list.filter(called(app), fn(name) { name != app_system }),
+        fn(name) {
+          list.map(derived(name, True), fn(env) {
+            #(env, "SystemCall の " <> name)
+          })
+        },
+      ),
+    )
   list.flatten([
     list.flat_map(systems, fn(system) {
       let where = "systems の " <> system.name
@@ -254,7 +393,13 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
           ]
           False -> []
         },
-        case list.contains(reserved, naming.pascal(system.name)) {
+        case
+          list.contains(reserved, naming.pascal(system.name))
+          || list.any(systems, fn(other) {
+            other.name != system.name
+            && naming.pascal(other.name) == naming.pascal(system.name)
+          })
+        {
           True -> [
             where
             <> " の class の名 "
@@ -270,6 +415,13 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
         list.map(repeated(method_names), fn(name) {
           where <> " の口 " <> name <> " が 2 つ以上ある"
         }),
+        list.filter(method_names, fn(name) {
+          list.contains(reserved_methods, name)
+        })
+          |> list.unique
+          |> list.map(fn(name) {
+            where <> " の口の名 " <> name <> " は WorkerEntrypoint の予約の名 ── 別の名に書き直す"
+          }),
         list.flat_map(system.methods, fn(method) {
           method_notes(app, units, where <> " の口 " <> method.name, method)
         }),
@@ -287,16 +439,52 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
         <> ", "
         <> call.1
         <> ")"
-      case lower_name(call.0) && lower_name(call.1) {
-        True -> []
-        False -> [where <> " の system・method が [a-z][a-z0-9_]* でない"]
-      }
+      list.append(
+        case lower_name(call.0) && lower_name(call.1) {
+          True -> []
+          False -> [where <> " の system・method が [a-z][a-z0-9_]* でない"]
+        },
+        case call.0 == app_system {
+          True -> [
+            where
+            <> " の system の app は AppSystem(別の app の session の発行の口)── 読みの入口だけを呼べる",
+          ]
+          False -> []
+        },
+      )
     }),
+    list.filter_map(owners, fn(owner) {
+      case framework_name(owner.0) {
+        True ->
+          Ok(
+            owner.1
+            <> " の名から作る "
+            <> owner.0
+            <> " が framework の env・binding の名と重なる ── 別の名に書き直す",
+          )
+        False -> Error(Nil)
+      }
+    })
+      |> list.unique,
+    list.map(owners, fn(owner) { owner.0 })
+      |> repeated
+      |> list.map(fn(env) {
+        "env・binding の名 "
+        <> env
+        <> " を "
+        <> string.join(
+          list.filter(owners, fn(owner) { owner.0 == env })
+            |> list.map(fn(owner) { owner.1 })
+            |> list.unique,
+          " と ",
+        )
+        <> " の両方が作る ── どちらかの名を書き直す"
+      }),
   ])
   |> list.map(fn(text) {
     Note(
       class: stop.Conflict,
-      text: "server.gleam: [第 68 条 アプリの間の読みの入口] " <> text,
+      text: "server.gleam: [第 69 条 アプリの間の読みの入口] " <> text,
     )
   })
 }

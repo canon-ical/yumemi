@@ -26,6 +26,7 @@ import yumemi/gen/digest
 import yumemi/gen/emit/back
 import yumemi/gen/emit/hash
 import yumemi/gen/emit/pageview
+import yumemi/gen/emit/system
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/gear
 import yumemi/gen/model.{type App}
@@ -256,12 +257,20 @@ fn framework_env() -> List(EnvRow) {
       "secret",
       "CloudFront が origin へ付ける " <> origin_header <> " の値",
     ),
-    row(
-      "YUMEMI_SYSTEM_KEY",
+    EnvRow(
+      system.app_key,
       "secret",
-      "AppSystem と systems の入口の HTTP(<prefix>/_yumemi/system/…)と SystemCall の署名の HMAC の鍵(32 字以上、呼ぶ側と呼ばれる側で同じ値)",
+      "framework",
+      "AppSystem の HTTP(<prefix>/_yumemi/system/app/…、IdP が呼ぶ)の署名の HMAC の鍵(32 字以上)",
+      system.key_note,
     ),
-    row("YUMEMI_SYSTEM_KEY_PREVIOUS", "secret", "上の署名の前の鍵(任意、差し替えの間だけ受ける)"),
+    EnvRow(
+      system.app_key <> "_PREVIOUS",
+      "secret",
+      "framework",
+      "上の署名の前の鍵(任意、差し替えの間だけ受ける)",
+      system.key_note,
+    ),
   ]
 }
 
@@ -269,7 +278,18 @@ fn framework_env() -> List(EnvRow) {
 pub fn env_table(app: App) -> List(EnvRow) {
   list.append(
     targets.env_rows(app)
-      |> list.map(fn(row) { EnvRow(row.1, row.2, "app", row.0, "") }),
+      |> list.map(fn(row) {
+        EnvRow(
+          row.1,
+          row.2,
+          "app",
+          row.0,
+          case list.contains(system.key_names(app), row.1) {
+            True -> system.key_note
+            False -> ""
+          },
+        )
+      }),
     framework_env(),
   )
   |> list.fold([], fn(rows, row: EnvRow) {

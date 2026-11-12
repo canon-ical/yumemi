@@ -18,13 +18,18 @@ export { workersTarget };
  * consume に渡す。dispatch には env と execution も今までどおり渡す(★ の hook が `s.env` を読む)。
  * `health`(0.16.0、`server.targets` を宣言した app の生成の `shell.mjs` だけが渡す)は `health.mjs` の口で、
  * `<prefix>/_yumemi/health` の GET を dispatch の前に答える。
+ * `system`(0.16.0、yumemi-016-c9 r2。`systems` か `Lambda` を宣言した app の生成の `shell.mjs` だけが渡す)は `system.mjs` の
+ * `systemHttp` が返す口で、B10 の入口と `AppSystem` の `POST <prefix>/_yumemi/system/<名>/<口>` を health の次に答える
+ * (Lambda の呼ぶ側から Workers の呼ばれる側へ届く。service binding の RPC はそのまま)。
  */
-export function handlers({ dispatch, database, observe, sweep, consume, health }) {
+export function handlers({ dispatch, database, observe, sweep, consume, health, system }) {
  let invocation=0;
  return {
   async fetch(request,env,execution) {
    const answered=health?await health(request,()=>database(env,observe)):null;
    if(answered) return answered;
+   const called=system?await system(request,workersTarget(env,execution)):null;
+   if(called) return called;
    const db=database(env,observe);
    const writes=recording(db);
    const target=workersTarget(env,execution);

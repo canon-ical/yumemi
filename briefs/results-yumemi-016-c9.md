@@ -94,7 +94,7 @@ Queue・SQS・sweep で受けた行が業務の失敗(Fail・`reject`・P0001)�
 
 ## 使った条の番号
 
-- **第 68 条 アプリの間の読みの入口**(exit 4)。merge の順で振り直す。止めるものは次のとおり
+- **第 69 条 アプリの間の読みの入口**(exit 4)。merge の順で振り直す。止めるものは次のとおり
   - 名の形:入口の名・口の名・`SystemCall` の `system`・`method` が `[a-z][a-z0-9_]*` でない
   - 名の重なり:
     - 入口の名が `app`(`AppSystem` の HTTP の名)
@@ -105,7 +105,7 @@ Queue・SQS・sweep で受けた行が業務の失敗(Fail・`reject`・P0001)�
     - 口の Service が無い・読みでない・allow が `System` の句だけでない
     - 返す欄が無い・重なる・Service の `Out` の欄に無い(`Out` が欄を持つ 1 構成子の record でないときも止める)
   - 「allow が System の句だけ」を要るとした理由:runtime は actor の表の `system` の形のときだけ `SystemActor` を渡す。Staff などと混ぜた Service は和の型になり、主体無しの呼びでは `AnyActor` か null になる(cron の仕事と同じ)。入口に出す読みは System だけの Service に分ける
-  - 一行ずつ `clause_68_stops_test` で見ている
+  - 一行ずつ `clause_69_stops_test` で見ている
 - 第 62 条:`<SYSTEM>_URL` を env の表(`env_rows`)に足したので、入口の名が形を外れると第 62 条の行も並んで出る
 
 ## 生成物の差の一覧
@@ -136,7 +136,7 @@ Queue・SQS・sweep で受けた行が業務の失敗(Fail・`reject`・P0001)�
   - `worker.mjs`:`appSystem` は `appMethods` を包む形にした。`systemEntrypoint` を足した
   - `target/lambda.mjs`:`lambdaApp` に `system` の口。health の次、dispatch の前に答える
   - `outbox.mjs`・`runtime.mjs`(`reject` の 1 行)・`cron.mjs`
-- `reader/server.gleam`:`systems(System)`・`connectors の SystemCall` の待ちの 2 行と `system_ports` を外した。`gen.gleam` は第 68 条の notes を足しただけ
+- `reader/server.gleam`:`systems(System)`・`connectors の SystemCall` の待ちの 2 行と `system_ports` を外した。`gen.gleam` は第 69 条の notes を足しただけ
 - 既存の test の期待を直した
   - `yumemi_016_d0_test`:待ちの行が 13 → 11。語ごとの表で systems・SystemCall が止まらなくなった
   - `yumemi_016_c4b_test`:secrets と env の表に `YUMEMI_SYSTEM_KEY`・`YUMEMI_SYSTEM_KEY_PREVIOUS`
@@ -163,7 +163,7 @@ Queue・SQS・sweep で受けた行が業務の失敗(Fail・`reject`・P0001)�
   - check の 57 件
   - 宣言した app の生成の字
   - 入口の無い `Lambda` の app
-  - 第 68 条の 16 行
+  - 第 69 条の 16 行
 - root の `gleam test`(`build/c9-gleam.txt`):808 件のうち 801 passed・7 failures。7 件とも、出力に `Hex API failure … The rate limit for the Hex API has been exceeded` がある(面の client Out decoder の Gleam build が Hex を引く)
   - module を単独で回し直した(`build/c9-mod-<module>.txt`):
     - `yumemi_016_b2a_test` 15 passed・0 failures
@@ -204,4 +204,143 @@ Queue・SQS・sweep で受けた行が業務の失敗(Fail・`reject`・P0001)�
 - 呼ぶ側の Workers の binding の RPC へ渡す input は `x.c.encode` の JSON。本物の structured clone を通したときの形は見ていない
 - `reject` の done を同じ transaction に入れたことで、consumer の `state.eventId` を持つ `makeContext` の `committed` が true で始まる。断りの文脈は `stage` と `finish` しか呼ばないので効かないと読んだが、`enqueue` を断りの中で呼ぶ ★ は見ていない
 - musearch の `crm_read.mjs` の置き換え(U-B10)は追随便。今の 4 口(ledger・scout・counts・inflow)は、引数を検査して読みを組み合わせる ★ の JS で、1 つの Service と返す欄の形にそのまま写せるかは見ていない(scout の 2 つの道、inflow の `breakdown` を捨てる所)
-- 条の番号 68 は、並ぶ便と merge の順で振り直す
+- 条の番号は r2 で 69 に振り直した(B1a が 68 番を取って先に merge する。鷹野 2026-11-12)
+
+---
+
+# r2(ゲート 2 の P0-1 と P1・P2、真壁 Opus `--p0`)
+
+BRIEF `briefs/BRIEF-yumemi-016-c9-r2.md`。r1 の `8a44054` と BRIEF の `0e248dc` の上に 1 本積んだ。鷹野さんの追加(条の番号を 69 に)も入れた。
+
+## 結論
+
+- **P0-1 は直った。**鍵は入口ごとに分けた。`AppSystem` の HTTP(`app/*`)は `YUMEMI_APP_SYSTEM_KEY` だけで確かめ、入口 `<名>` は `<NAME>_SYSTEM_KEY` だけで確かめる。柏木の再現(B10 の呼び手の鍵で `app/session` に署名して流す)は、r1 の `system.mjs` だと 200 で `issueSession(['victim-party'])` が呼ばれ、r2 では 401(`mismatch`)で呼ばれない。
+- P1-2〜P1-6 と P2-1〜P2-3 も BRIEF のとおりに入れた。P1-1(nonce)はやっていない。
+- `node test/yumemi_016_c9_check.mjs`:75 件が全部 ok(r1 の 57 件に 18 件足した)。gleam の 3 module(c9・d0・c4b)も全部 passed。
+- 宣言しない app の生成物は r1 と 1 字も変わらない。32 fixture・859 file で、差は lambda_target の 4 file だけ。
+
+## 秘密の名の表(全文)
+
+| 名 | 置き場 | 誰が読む | 置く app | 値を揃える相手 |
+|---|---|---|---|---|
+| `YUMEMI_APP_SYSTEM_KEY` | secret | framework | `Lambda` を宣言した app(Workers の殻も読む) | その app を呼ぶ IdP(`app/*` を呼ぶ側) |
+| `YUMEMI_APP_SYSTEM_KEY_PREVIOUS` | secret(任意) | framework | 同上 | 差し替えの間だけ受ける |
+| `<NAME>_SYSTEM_KEY`(例 `CRM_READ_SYSTEM_KEY`) | secret | app(受ける側) | 入口 `<名>` を `systems` に宣言した app | その入口を `SystemCall(system: "<名>")` で呼ぶ app |
+| `<NAME>_SYSTEM_KEY_PREVIOUS` | secret(任意) | app(受ける側) | 同上 | 差し替えの間だけ受ける |
+| `<NAME>_SYSTEM_KEY` | secret | app(呼ぶ側) | `SystemCall(system: "<名>")` を宣言した app | 呼ぶ先の入口(上の受ける側と同じ値)。前の鍵は持たない(今の鍵だけで署名する) |
+| `<NAME>_URL` | vars | app(呼ぶ側) | 同上 | 呼ぶ先の入口の prefix までの `https:` の URL(r1 から。`https:` だけにしたのは r2) |
+| ~~`YUMEMI_SYSTEM_KEY`~~・~~`_PREVIOUS`~~ | ── | ── | 無くした | ── |
+
+- `targets.json` の env の表では、鍵の行(`YUMEMI_APP_SYSTEM_KEY`・`<NAME>_SYSTEM_KEY` とそれぞれの `_PREVIOUS`)に、注として「入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える」を 1 行付けた。
+- X が Y の `crm_read` と Z の `news_read` を読む場合、X が持つのは `CRM_READ_SYSTEM_KEY`(Y と同じ値)と `NEWS_READ_SYSTEM_KEY`(Z と同じ値)。Y と Z は鍵を共有しない。X は `YUMEMI_APP_SYSTEM_KEY` を持たないので、Y と Z の `app/*` は呼べない。逆向きも同じで、Y が X の `app/*` を呼ぶには X の `YUMEMI_APP_SYSTEM_KEY` が要る。
+- 署名する字は r1 と同じ v1 のまま(path に入口の名が入る)。版の名も変えていない。
+
+## 何を変えたか
+
+- **`server/system.mjs`**
+  - 鍵:`keyNames(system)` を足した(`app` は `YUMEMI_APP_SYSTEM_KEY`、ほかは `<NAME>_SYSTEM_KEY`)。`keyName`・`previousKeyName` の export は無くした。
+  - `systemHttp`:path の入口の名から、その入口の鍵だけを引く。知らない入口は確かめる鍵が無いので 401(reason `unknown`)。知らない口は、署名を確かめた後に本文の無い 404(業務の `not_found` の 404 と分ける)。
+  - P1-4:`verifyingKeys(t, system)` を足した。`live.mjs` と同じで、今の鍵が無い・読めないなら `key_missing`、短いなら `key_short` で断る(前の鍵だけでは通さない)。前の鍵が短い・読めないときは `{"yumemi":"system.key_missing","binding","reason":"short"|"unreadable","system"}` を 1 行出し、今の鍵だけで続ける。`verify` も、今の鍵が無ければ断り、短い前の鍵は使わない形にした。
+  - `lambdaSystems` の名を `httpSystems` に替えた(両方の殻が使う)。`app` が null なら `AppSystem` の口を載せない。
+  - `systemCall`(呼ぶ側):
+    - `system` が `app` なら組んだ時点で投げる
+    - binding は `typeof === 'object'` のときだけ使う(P2-3)。binding はあるのに口が関数でないときは投げる(URL へは落とさない)
+    - `<SYSTEM>_URL` が `https:` でなければ送らずに投げる(P1-2)
+    - 署名は `<SYSTEM>_SYSTEM_KEY` で、fetch は `redirect:'error'`(P1-2)
+    - 4xx を値で返すのは、yumemi の `{code}`(`[a-z][a-z0-9_]*`)が付いていて 401 でないときだけ。`{code}` の無い 4xx(WAF・CloudFront の 403・429、Function URL の 413、知らない口の本文の無い 404)は投げる(P1-3)
+- **`server/worker.mjs`**:`handlers` に `system` を足した(P1-6)。health の次、dispatch の前に `systemHttp` が答える。Target は `workersTarget(env, execution)` で、秘密は env から読む。`WorkerEntrypoint` の RPC(`AppSystem`・入口の class)はそのまま。
+- **`server/outbox.mjs`**(P1-5):consumer の `loadRoot` を `settled` の中に入れた。`not_found` の 404(`missingRoot`)は業務の失敗として done にし、`{"yumemi":"outbox.failed",…,"reason":"not_found"}` を 1 行出す。consumer でない受け(`invoke` の中の `loadRoot`)も同じ判定で done になる。
+- **`server/cron.mjs`**(P1-5):`eachDue` は `missingRoot` の行を飛ばし、`cron.failed` を `reason:"not_found"` で 1 行出す。判定は `outbox.mjs` の `missingRoot` を import して使う。
+- **`server/runtime.mjs`**(P1-5、593 行あたりの 1 か所):`reject` の断りの verb が投げた P0001 を、503 に包まずそのまま投げる。Queue の受けは `settled` が P0001 として done にする。HTTP では `http.mjs:290` が P0001 を業務の失敗の符号で答えるので、503 から業務の失敗に変わる。
+- **生成(`emit/system.gleam`・`back.gleam`・`lambda.gleam`・`targets.gleam`)**
+  - Workers の殻(`shell.mjs`):`systems` を宣言した app と `Lambda` を宣言した app には、`systemHttp` の import と `const system=systemHttp({…,systems:httpSystems({app:…,methods:…,names:[…]})})` が足り、`handlers({…,system})` になる。`AppSystem` の HTTP は `Lambda` を宣言した app だけ(Lambda の殻と同じ条件)。入口の表 `systemTable`・`systems` は `handlers` より前に置いた(r1 では末尾にあった)。どれも宣言しない app の殻は変わらない。
+  - Lambda の殻:import の名が `httpSystems` になる。`secrets` に、入口ごとの鍵と `YUMEMI_APP_SYSTEM_KEY` が入る。
+  - env の表:framework の行は `YUMEMI_APP_SYSTEM_KEY`・`_PREVIOUS`。app の行(`targets.env_rows`、第 62 条と同じ表)には、`system.env_rows` を通して入口ごとの鍵・前の鍵、呼ぶ側の `<SYSTEM>_URL`・`<SYSTEM>_SYSTEM_KEY` が入る。
+- **第 69 条**(r1 の第 68 条を振り直した)に足した止め:
+  - `SystemCall` の `system` が `app`(P0-1)
+  - 入口どうしで class の名が重なる(`crm_read` と `crm__read` はどちらも `CrmRead` になる、P2-1)
+  - 口の名が `WorkerEntrypoint` の予約の名(P2-2)。止める名は `fetch`・`connect`・`constructor`・`then`・`dup`・`queue`・`scheduled`・`tail`・`trace`・`email`・`test`・`alarm`・`ctx`・`env`
+  - 名から作る env・binding の名が framework の名と重なる(P2-3)
+    - 作る名:入口は `<NAME>_SYSTEM_KEY`・その `_PREVIOUS`。`SystemCall` は `<NAME>`・`<NAME>_URL`・`<NAME>_SYSTEM_KEY`
+    - framework の名:頭が `YUMEMI_`・`AWS_`・`LAMBDA_` の名と、`DATABASE_URL`・`DATABASE_READ_TIMEOUT_MS`・`DLEAM_SQL_ENDPOINT`・`SECRET_HMAC`・`COOKIE_DOMAIN`・`IDEMPOTENCY_HASH_KEY`(と `_PREVIOUS`)・`IDEMPOTENCY_RETENTION_HOURS`・`MCP_AUTHORIZATION_SERVER`・`ISOLATE_MARKER`・`OUTBOX`・`RATELIMITS`・`API_RATE_LIMIT`・`ASSETS`
+    - 例:`database` は `DATABASE_URL`、`outbox` は `OUTBOX`、`yumemi_app` は `YUMEMI_APP_SYSTEM_KEY` とぶつかる
+  - 作る env・binding の名が、入口と `SystemCall` の間・`SystemCall` どうしで重なる
+    - 入口 `crm_read` と `SystemCall(crm_read)` は、どちらも `CRM_READ_SYSTEM_KEY` を作る。同じ app の中で、受ける鍵と呼ぶ鍵が同じ値になる
+    - `SystemCall(news)` の `NEWS_URL` と、`SystemCall(news_url)` の binding `NEWS_URL` も止める
+- test:`test/yumemi_016_c9_check.mjs` に 18 件足した。`yumemi_016_c9_test.gleam` は、宣言した app の形の期待を r2 の字に直し、`clause_69_keys_and_names_test`(12 行)を足した。c4b の test は鍵の名の 3 か所を直した。d0 は条の番号の注記だけ。
+- `gen/fixtures/lambda_target` は生成し直して commit した(`shell.mjs`・`shell.lambda.mjs`・`targets.json`・`build.mjs`)。
+
+## P1-3 の揃え方(どちらに揃えたか)
+
+**知らない名・口は、Workers の RPC と Lambda の HTTP のどちらでも「投げ」に揃えた。**呼ぶ側の runtime は、どちらも 503 `upstream_unavailable` にする。
+
+- 理由:Workers の RPC は、口の無い binding を呼ぶと投げる。これを値に変える手は無い。deploy が食い違ったのは基盤の失敗なので、業務の失敗(`{error, status}` の値)に混ぜない。
+- Lambda の HTTP は、知らない口を本文の無い 404 で答える。呼ぶ側は `{code}` の無い 4xx として投げる。業務の `not_found`(`{code:"not_found"}` の付いた 404)は、今までどおり値で返る。
+- 知らない入口は、HTTP では 401(確かめる鍵が無い)になり、呼ぶ側では投げになる。Workers では binding も `<SYSTEM>_URL` も無ければ投げる。どちらも 503。
+
+## 生成物の差(r1 → r2、`build/c9r2-golden-diff.txt`)
+
+`gen/fixtures` の 32 dir・859 file を、r1(`8a44054` を `git archive` して build した)と r2 の生成器で書き、`diff -r` した。差は `lambda_target` の 4 file だけで、ほかの 31 dir は 1 字も変わらない。
+
+- `src/gen/shell.mjs`:`systemHttp` の import と `const system=…httpSystems({app:appMethods({…}),methods:null,names:[]})`、`handlers({…,system})`
+- `src/gen/shell.lambda.mjs`:`lambdaSystems` が `httpSystems` に替わり、`systemMethods` の import が抜けた(入口が無いので)。`secrets` の鍵の名が替わった
+- `src/gen/targets.json`:鍵の行の名と注。`input` も変わった
+- `src/gen/build.mjs`:`input` だけ
+
+## 条の番号の grep(鷹野さんの追加)
+
+`grep -rn '第 6[89] 条' src test briefs/results-yumemi-016-c9.md` の結果を貼る。r2 の節を足す前に取ったので、この節の行は入っていない。「第 68 条」は 0 行。
+
+```
+src/yumemi/gen.gleam:310:      // 0.16.0:アプリの間の読みの入口(第 69 条、yumemi-016-c9)。宣言の無い app は 1 行も出さない
+src/yumemi/server/system.mjs:38:/** `AppSystem` の HTTP の名(`server.systems` にも `SystemCall` にも使えない ── 第 69 条) */
+src/yumemi/gen/emit/system.gleam:18://// 第 69 条 アプリの間の読みの入口(exit 4):入口の名・口の名が `[a-z][a-z0-9_]*` でない、入口の名が `app`(`AppSystem` の
+src/yumemi/gen/emit/system.gleam:317:// ── 第 69 条 ────────────────────────────────────────────────────────────────
+src/yumemi/gen/emit/system.gleam:351:/// 第 69 条。宣言の無い app は 1 行も出さない
+src/yumemi/gen/emit/system.gleam:487:      text: "server.gleam: [第 69 条 アプリの間の読みの入口] " <> text,
+test/yumemi_016_c9_test.gleam:2://// HTTP に、consumer の業務の失敗を done に。生成の形と第 69 条をここで、署名・両方の殻・呼ぶ側・Queue・sweep・cron の道は
+test/yumemi_016_c9_test.gleam:119:const c69 = "[exit 4 宣言の矛盾] server.gleam: [第 69 条 アプリの間の読みの入口] "
+test/yumemi_016_c9_test.gleam:122:  list.filter(notes, fn(line) { string.contains(line, "第 69 条") })
+test/yumemi_016_c9_test.gleam:135:/// connector は `system:<入口>/<口>`、`targets.json` に入口ごとの鍵と `<SYSTEM>_URL`・呼ぶ先の鍵(r2)。第 69 条は出ない。
+test/yumemi_016_c9_test.gleam:251:/// 第 69 条:名・口・Service・返す欄・SystemCall の形。
+test/yumemi_016_c9_test.gleam:324:/// 第 69 条(r2):`SystemCall` の `app`、入口どうしの class の名の重なり、`WorkerEntrypoint` の予約の口の名、名から作る env・
+test/yumemi_016_d0_test.gleam:255:    // 便 C9 で生成が入り、systems・SystemCall は止まらない(宣言の止めは第 69 条、生成器の notes)
+briefs/results-yumemi-016-c9.md:97:- **第 69 条 アプリの間の読みの入口**(exit 4)。merge の順で振り直す。止めるものは次のとおり
+briefs/results-yumemi-016-c9.md:139:- `reader/server.gleam`:`systems(System)`・`connectors の SystemCall` の待ちの 2 行と `system_ports` を外した。`gen.gleam` は第 69 条の notes を足しただけ
+briefs/results-yumemi-016-c9.md:166:  - 第 69 条の 16 行
+```
+
+## 走らせたもの
+
+- `node test/yumemi_016_c9_check.mjs`(`build/c9r2-check.txt`):`ok` が 75 行、`NG` は 0 行。r2 で足した 18 件は次のとおり。
+  - 署名:前の鍵だけなら `key_missing`、短い前の鍵があっても今の鍵で通る、鍵の名
+  - Workers の HTTP:入口・`AppSystem` の口に届く、P0-1 の 401、入口の外の path は dispatch へ
+  - Lambda:P0-1 の 2 件、前の鍵だけの関数は 401、短い前の鍵は 1 行出して 200
+  - 呼ぶ側:https だけ、`{code}` の無い 4xx は投げ、知らない口は両方の指し先で 503、字の binding は使わない、`systemCall('app')` は組めない、Lambda から Workers の殻へ届く(200 と業務の失敗)
+  - Queue:root の行が消えた受けと、断りの verb の P0001
+- P0-1 の再現を前と後で(`build/c9r2-p0-r1.txt`・`build/c9r2-p0-r2.txt`)
+  - r1:柏木の `p0.mjs` を、`git show 8a44054` の `system.mjs`・`target.mjs` に向けて走らせた。`status 200 body {"id":"sess-for-victim-party"} issued [ 'victim-party' ]`
+  - r2:同じ攻撃を、入口の鍵と `AppSystem` の鍵を別の値にして走らせた。`status 401 body  issued []` と、`{"yumemi":"system.refused","system":"app","method":"session","reason":"mismatch"}` が 1 行出た
+- 歯の確かめ(build の写しを r1 の `.mjs` に戻して回し、元に戻した)
+  - `runtime.mjs` を r1 に戻すと 1 件が NG になる(`build/c9r2-teeth-runtime.txt`)。`Queue(P1-5)` の `reject_raise` が `retry` になった
+  - `outbox.mjs`・`cron.mjs` を r1 に戻すと、cron の `not_found` の行で `eachDue` が投げて、check の全体が落ちる(`build/c9r2-teeth-outbox.txt`)
+- gleam の module(`build/c9r2-mod-each.txt`。build の module の `*_test` を node で順に回した)
+  - `yumemi_016_c9_test`:5 passed・0 failures
+  - `yumemi_016_d0_test`:7 passed・0 failures
+  - `yumemi_016_c4b_test`:11 passed・0 failures
+- `node test/yumemi_016_c4b_shell_check.mjs`(`build/c9r2-c4b-shell.txt`):`ok` が 15 行、`NG` は 0 行
+- `gleam build --target javascript`(`build/c9r2-build.txt`):error は 0。警告は前からある `secret.gleam` のものだけ
+- root の `gleam test` は BRIEF のとおり回していない
+
+## 確かめていないこと(r2)
+
+- 実機の Cloudflare と AWS では走らせていない
+  - Workers の `fetch` の HTTP の口と、Workers の秘密(`CRM_READ_SYSTEM_KEY` ほか)の読みは、偽の env で見ただけ
+  - 本物の service binding の stub が `typeof === 'object'` になることは見ていない。柏木の workerd の確かめは r1 の形のときのもの
+- P1-1(5 分の窓の内のやり直し)は直していない。BRIEF のとおり後の便
+- 名の重なりのうち、入口・`SystemCall` から作る名と、app の他の宣言が読む env の名(`<ENTRY>_HOST`・seals・challenge ほか)との重なりは見ていない
+  - `system.gleam` は `targets.gleam` から import されるので、`targets.env_rows` を引けない
+  - 入口と `SystemCall` の間と、framework の決め打ちの名だけを見ている
+- `reject` の P0001 を 503 に包まないようにしたので、HTTP の要求でも断りの verb の P0001 は業務の失敗の符号(422 か failures の写し)で答える。HTTP の側の test(`http.mjs` の道)は回していない
+- design の正典(tech の `_drafts/yumemi-lambda/design.v0.md` の「契約の働き 7」)の鍵の名は、まだ `YUMEMI_SYSTEM_KEY` の 1 つのまま。正典は tech にあるので、この便では触っていない
+- check の root の行が消えた受け(`flag_gone`)は、consumer でない受け(`invoke` の中の `loadRoot`)で見た。`consumers` の受けの道(`settled` の中に入れた `loadRoot`)は check に無い

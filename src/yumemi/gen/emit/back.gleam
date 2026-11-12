@@ -1733,8 +1733,10 @@ fn shell_text(app: App, input: String) -> String {
       <> string.join(list.map(object.methods, quoted), ",")
       <> "]);\n"
     })
-  // B10 の入口(yumemi-016-c9)。宣言しない app の殻は変わらない
-  let #(system_name, system_imports) = system.workers_imports(app)
+  // B10 の入口と、入口・`AppSystem` の HTTP の口(yumemi-016-c9。`AppSystem` の HTTP は `Lambda` を宣言した app だけ ──
+  // 片方の指し先だけを Lambda に切り替えても呼べる)。どれも宣言しない app の殻は変わらない
+  let #(system_name, system_imports, system_body, system_option) =
+    system.workers_text(app, mcp.enabled(app), leased(app))
   js_header(
     "entry.entries / server.gleam / framework Cloudflare adapter",
     input,
@@ -1771,8 +1773,10 @@ fn shell_text(app: App, input: String) -> String {
   <> string.concat(object_imports)
   <> system_imports
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
+  <> system_body
   <> "const worker=handlers({dispatch,database,observe,sweep,consume"
   <> health_option
+  <> system_option
   <> "});\n"
   <> "export default {\n"
   <> " fetch: worker.fetch,\n"

@@ -516,10 +516,8 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
       Some(blobs) -> [#("blobs の store", blobs.store, "vars")]
       None -> []
     },
-    // 呼ぶ先の入口の prefix までの URL(B10 の SystemCall、yumemi-016-c9。Lambda の側が署名付きの POST を送る)
-    list.map(system.url_envs(app), fn(row) {
-      #("connectors の SystemCall(" <> row.0 <> ")", row.1, "vars")
-    }),
+    // 入口ごとの鍵と、呼ぶ先の入口の prefix までの URL と鍵(B10、yumemi-016-c9。r2 で鍵を入口ごとに分けた)
+    system.env_rows(app),
   ])
 }
 

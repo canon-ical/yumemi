@@ -129,7 +129,7 @@ pub fn lambda_target_writes_the_shell_and_the_table_test() {
   // framework が t.secret で読む鍵も Secrets Manager から(ゲート 2 の P1-2)。AppSystem・入口の署名の鍵(yumemi-016-c9)も
   string.contains(
     shell,
-    "const secrets=['SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET', 'YUMEMI_SYSTEM_KEY', 'YUMEMI_SYSTEM_KEY_PREVIOUS'];\n",
+    "const secrets=['SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET', 'YUMEMI_APP_SYSTEM_KEY', 'YUMEMI_APP_SYSTEM_KEY_PREVIOUS'];\n",
   )
   |> should.be_true
   // 仕事には予定の時刻と式も渡す(yumemi-016-c5)
@@ -184,8 +184,8 @@ pub fn targets_json_carries_the_tables_test() {
     #("ISOLATE_MARKER", "vars"),
     #("YUMEMI_OUTBOX_QUEUE_URL", "vars"),
     #("YUMEMI_ORIGIN_SECRET", "secret"),
-    #("YUMEMI_SYSTEM_KEY", "secret"),
-    #("YUMEMI_SYSTEM_KEY_PREVIOUS", "secret"),
+    #("YUMEMI_APP_SYSTEM_KEY", "secret"),
+    #("YUMEMI_APP_SYSTEM_KEY_PREVIOUS", "secret"),
   ]
   |> list.each(fn(row) {
     #(

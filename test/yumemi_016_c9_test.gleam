@@ -1,5 +1,5 @@
 //// yumemi-016-c9(0.16.0 の便 C9)── アプリの間の読みの入口(`systems`・`SystemCall`、B10)と `AppSystem` を Lambda の署名付きの
-//// HTTP に、consumer の業務の失敗を done に。生成の形と第 68 条をここで、署名・両方の殻・呼ぶ側・Queue・sweep・cron の道は
+//// HTTP に、consumer の業務の失敗を done に。生成の形と第 69 条をここで、署名・両方の殻・呼ぶ側・Queue・sweep・cron の道は
 //// `yumemi_016_c9_check.mjs`(子の node)で見る。宣言しない fixture の生成物が基点と 1 字も変わらないことは便の results
 //// (`build/c9-golden-diff.txt`)。
 
@@ -116,26 +116,26 @@ fn calls(system: String, method: String) -> String {
 const good =
   "  server.System(name: \"crm_read\", methods: [server.SystemMethod(name: \"digest\", service: \"article_digest\", fields: [\"title\"])]),\n"
 
-const c68 = "[exit 4 宣言の矛盾] server.gleam: [第 68 条 アプリの間の読みの入口] "
+const c69 = "[exit 4 宣言の矛盾] server.gleam: [第 69 条 アプリの間の読みの入口] "
 
 fn clause(notes: List(String)) -> List(String) {
-  list.filter(notes, fn(line) { string.contains(line, "第 68 条") })
+  list.filter(notes, fn(line) { string.contains(line, "第 69 条") })
 }
 
-/// 署名・両方の殻・呼ぶ側・Queue・sweep・cron の道の計 57 件が全部 ok。
+/// 署名・両方の殻・呼ぶ側・Queue・sweep・cron の道の計 75 件が全部 ok(r2 で 18 件足した)。
 pub fn system_and_consumer_paths_test() {
   let out = c9_check()
   string.split(out, "\n")
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
-  string.split(out, "\n") |> list.length |> should.equal(57)
+  string.split(out, "\n") |> list.length |> should.equal(75)
 }
 
-/// 宣言した app:Workers の殻は入口ごとの `WorkerEntrypoint`、Lambda の殻は B10 と `AppSystem` の HTTP の口、connector は
-/// `system:<入口>/<口>`、`targets.json` に `<SYSTEM>_URL`。第 68 条は出ない。
+/// 宣言した app:Workers の殻は入口ごとの `WorkerEntrypoint` と HTTP の口、Lambda の殻は B10 と `AppSystem` の HTTP の口、
+/// connector は `system:<入口>/<口>`、`targets.json` に入口ごとの鍵と `<SYSTEM>_URL`・呼ぶ先の鍵(r2)。第 69 条は出ない。
 pub fn declared_app_writes_both_mouths_test() {
   let #(files, notes) =
-    generated(systems(good) <> calls("crm_read", "digest"), [])
+    generated(systems(good) <> calls("news_read", "digest"), [])
   clause(notes) |> should.equal([])
   list.any(notes, fn(line) { string.contains(line, "C9") }) |> should.be_false
   let shell = text_of(files, "src/gen/shell.mjs")
@@ -159,33 +159,75 @@ pub fn declared_app_writes_both_mouths_test() {
     "export const AppSystem=appSystem({database,observe,issueSession,revokeParty,resolveSession,run});\n",
   )
   |> should.be_true
-  let lambda = text_of(files, "src/gen/shell.lambda.mjs")
+  // Workers の殻も B10 と `AppSystem` の HTTP の口を答える(r2、ゲート 2 の P1-6)。`systems` は `handlers` より前に組む
+  let http =
+    "const system=systemHttp({prefixes:['/api','/api/admin'],systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:systems,names:['crm_read']})});\n"
   string.contains(
-    lambda,
-    "const system=systemHttp({prefixes:['/api','/api/admin'],systems:lambdaSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:systems,names:['crm_read']})});\n",
+    shell,
+    "const systems=systemMethods({table:systemTable,registry:systemRegistry,invoke:systemInvoke,step:systemStep,c:systemCodec,decode:systemDecode,apiEncode:systemEncode,failureStatus:systemFailureStatus,database,observe});\n"
+      <> http
+      <> "const worker=handlers({dispatch,database,observe,sweep,consume,health:health({build,target:'workers',prefixes:['/api','/api/admin']}),system});\n",
   )
   |> should.be_true
+  let lambda = text_of(files, "src/gen/shell.lambda.mjs")
+  string.contains(lambda, http) |> should.be_true
+  list.all(
+    [
+      "'YUMEMI_APP_SYSTEM_KEY'", "'YUMEMI_APP_SYSTEM_KEY_PREVIOUS'",
+      "'CRM_READ_SYSTEM_KEY'", "'CRM_READ_SYSTEM_KEY_PREVIOUS'",
+      "'NEWS_READ_SYSTEM_KEY'",
+    ],
+    fn(name) { string.contains(lambda, name) },
+  )
+  |> should.be_true
+  string.contains(lambda, "'YUMEMI_SYSTEM_KEY'") |> should.be_false
   string.contains(
     lambda,
     "const app=lambdaApp({dispatch,database,observe,sweep,consume,system,",
   )
   |> should.be_true
   text_of(files, "src/gen/connector/crm.gleam")
-  |> string.contains("call(ctx, \"system:crm_read/digest\", input)")
+  |> string.contains("call(ctx, \"system:news_read/digest\", input)")
   |> should.be_true
   string.contains(
     text_of(files, "src/gen/runtime.mjs"),
     "import { systemCall } from '../../yumemi/yumemi/server/system.mjs';\n",
   )
   |> should.be_true
+  let json = text_of(files, "src/gen/targets.json")
   string.contains(
-    text_of(files, "src/gen/targets.json"),
-    "\"name\": \"CRM_READ_URL\",\n      \"kind\": \"vars\",\n      \"by\": \"app\"",
+    json,
+    "\"name\": \"NEWS_READ_URL\",\n      \"kind\": \"vars\",\n      \"by\": \"app\"",
   )
   |> should.be_true
+  // 鍵は入口ごとの名で、注を 1 行添える。1 つの名 `YUMEMI_SYSTEM_KEY` は無い
+  list.all(
+    [
+      #("CRM_READ_SYSTEM_KEY", "app"),
+      #("CRM_READ_SYSTEM_KEY_PREVIOUS", "app"),
+      #("NEWS_READ_SYSTEM_KEY", "app"),
+      #("YUMEMI_APP_SYSTEM_KEY", "framework"),
+      #("YUMEMI_APP_SYSTEM_KEY_PREVIOUS", "framework"),
+    ],
+    fn(row) {
+      string.contains(
+        json,
+        "\"name\": \""
+          <> row.0
+          <> "\",\n      \"kind\": \"secret\",\n      \"by\": \""
+          <> row.1
+          <> "\",",
+      )
+    },
+  )
+  |> should.be_true
+  string.contains(json, "\"note\": \"入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える\"")
+  |> should.be_true
+  string.contains(json, "\"YUMEMI_SYSTEM_KEY") |> should.be_false
 }
 
-/// `Lambda` を宣言し入口の無い app(commit した lambda_target):Lambda の殻は `AppSystem` の口だけ、Workers の殻は変わらない。
+/// `Lambda` を宣言し入口の無い app(commit した lambda_target):両方の殻が `AppSystem` の HTTP の口だけを持つ(Workers の殻は
+/// r2 から。`WorkerEntrypoint` の入口は無い)。
 pub fn lambda_app_without_systems_answers_app_system_test() {
   let dir = copy_app(fixture)
   let assert Ok(#(made, _)) = yumemi_gen.generate(dir)
@@ -195,13 +237,19 @@ pub fn lambda_app_without_systems_answers_app_system_test() {
   string.contains(lambda, "methods:null,names:[]})});\n") |> should.be_true
   string.contains(lambda, "systemMethods(") |> should.be_false
   let shell = text_of(files, "src/gen/shell.mjs")
-  string.contains(shell, "system") |> should.be_false
+  string.contains(
+    shell,
+    "systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:null,names:[]})});\n",
+  )
+  |> should.be_true
+  string.contains(shell, "systemEntrypoint") |> should.be_false
+  string.contains(shell, "systemMethods") |> should.be_false
   string.contains(text_of(files, "src/gen/runtime.mjs"), "systemCall")
   |> should.be_false
 }
 
-/// 第 68 条:名・口・Service・返す欄・SystemCall の形。
-pub fn clause_68_stops_test() {
+/// 第 69 条:名・口・Service・返す欄・SystemCall の形。
+pub fn clause_69_stops_test() {
   let #(_, notes) =
     generated(
       systems(
@@ -223,12 +271,12 @@ pub fn clause_68_stops_test() {
             <> method("Upper", "article_digest", "\"title\", \"title\""),
         ),
       )
-        <> calls("crm_read", "Digest"),
+        <> calls("news_read", "Digest"),
       [],
     )
   let lines = clause(notes)
   let has = fn(text) {
-    list.any(lines, fn(line) { line == c68 <> text }) |> should.be_true
+    list.any(lines, fn(line) { line == c69 <> text }) |> should.be_true
   }
   has(
     "systems の app の名 app は AppSystem の HTTP の名(<prefix>/_yumemi/system/app/…)── 別の名に書き直す",
@@ -250,8 +298,87 @@ pub fn clause_68_stops_test() {
   has("systems の bad の口 Upper の名が [a-z][a-z0-9_]* でない")
   has("systems の bad の口 Upper の返す欄 title が 2 つ以上ある")
   has(
-    "connectors の crm の SystemCall(crm_read, Digest) の system・method が [a-z][a-z0-9_]* でない",
+    "connectors の crm の SystemCall(news_read, Digest) の system・method が [a-z][a-z0-9_]* でない",
   )
   // writes(article_create)は書きの Service で、allow も System だけでなく Out に title も無いので 3 行。計 16
   list.length(lines) |> should.equal(16)
+}
+
+fn ports(rows: List(#(String, String))) -> String {
+  "\npub const connectors: List(server.Connector) = [\n  server.Connector(name: \"crm\", ports: ["
+  <> string.join(
+    list.index_map(rows, fn(row, i) {
+      "server.SystemCall(name: \"remote_"
+      <> string.inspect(i)
+      <> "\", system: \""
+      <> row.0
+      <> "\", method: \""
+      <> row.1
+      <> "\")"
+    }),
+    ", ",
+  )
+  <> "]),\n]\n"
+}
+
+/// 第 69 条(r2):`SystemCall` の `app`、入口どうしの class の名の重なり、`WorkerEntrypoint` の予約の口の名、名から作る env・
+/// binding の名が framework の名と重なる・入口と `SystemCall` の間で重なる(鍵を共有してしまう)。
+pub fn clause_69_keys_and_names_test() {
+  let #(_, notes) =
+    generated(
+      systems(
+        good
+        <> system("crm__read", method("digest", "article_digest", "\"title\""))
+        <> system(
+          "reserved",
+          method("fetch", "article_digest", "\"title\"")
+            <> method("then", "article_digest", "\"title\""),
+        ),
+      )
+        <> ports([
+        #("app", "session"),
+        #("database", "digest"),
+        #("outbox", "send"),
+        #("yumemi_app", "session"),
+        #("crm_read", "digest"),
+        #("news", "digest"),
+        #("news_url", "digest"),
+      ]),
+      [],
+    )
+  let lines = clause(notes)
+  let has = fn(text) {
+    list.any(lines, fn(line) { line == c69 <> text }) |> should.be_true
+  }
+  has(
+    "systems の crm_read の class の名 CrmRead が shell の他の export と重なる ── 別の名に書き直す",
+  )
+  has(
+    "systems の crm__read の class の名 CrmRead が shell の他の export と重なる ── 別の名に書き直す",
+  )
+  has("systems の reserved の口の名 fetch は WorkerEntrypoint の予約の名 ── 別の名に書き直す")
+  has("systems の reserved の口の名 then は WorkerEntrypoint の予約の名 ── 別の名に書き直す")
+  has(
+    "connectors の crm の SystemCall(app, session) の system の app は AppSystem(別の app の session の発行の口)── 読みの入口だけを呼べる",
+  )
+  has(
+    "SystemCall の database の名から作る DATABASE_URL が framework の env・binding の名と重なる ── 別の名に書き直す",
+  )
+  has(
+    "SystemCall の outbox の名から作る OUTBOX が framework の env・binding の名と重なる ── 別の名に書き直す",
+  )
+  has(
+    "SystemCall の yumemi_app の名から作る YUMEMI_APP が framework の env・binding の名と重なる ── 別の名に書き直す",
+  )
+  has(
+    "SystemCall の yumemi_app の名から作る YUMEMI_APP_SYSTEM_KEY が framework の env・binding の名と重なる ── 別の名に書き直す",
+  )
+  has(
+    "env・binding の名 CRM_READ_SYSTEM_KEY を systems の crm_read と SystemCall の crm_read の両方が作る ── どちらかの名を書き直す",
+  )
+  has(
+    "env・binding の名 NEWS_URL を SystemCall の news と SystemCall の news_url の両方が作る ── どちらかの名を書き直す",
+  )
+  // yumemi_app は YUMEMI_APP・YUMEMI_APP_URL・YUMEMI_APP_SYSTEM_KEY の 3 行。計 12
+  list.length(lines) |> should.equal(12)
 }
