@@ -303,6 +303,28 @@ fn generate_with_faces(
       reader.missing_key_notes(units),
       reader.entry_notes(app),
       server_reader.notes(app),
+      // 0.16.0 B9:面が数える口の Service を呼ぶ形(第 67 条)
+      server_reader.counted_call_notes(
+        app,
+        list.map(front_models, fn(item) {
+          let #(package, model) = item
+          #(
+            package.name,
+            list.append(
+              model.services,
+              list.flat_map(model.components, fn(component) {
+                list.append(
+                  list.map(component.calls, front.call_target_name),
+                  case component.reloads {
+                    Some(reloads) -> [reloads.read]
+                    None -> []
+                  },
+                )
+              }),
+            ),
+          )
+        }),
+      ),
       // 0.16.0:手書きの verb の口(第 63 条)と生成の key.gleam の名(第 64 条)。宣言の無い app は 1 行も出さない
       manual_verb.notes(app, app_queries, keyed_names),
       reader.key_name_notes(app, keyed),

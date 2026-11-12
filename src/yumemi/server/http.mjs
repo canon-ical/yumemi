@@ -13,8 +13,10 @@
 // - `attached`: 口の名 -> ★ の実装(framework の session の口は機関が持つ)
 // - `roles`: attached の口の名 -> 役の名の並び(`read_session` / `switch_subject` / `tail_path` と、種類を持つ
 //   `declare:<kind>` / `needs_declared:<kind>`)。app の `src/server.gleam` の `attached_roles` から。framework は口の名を知らない
-// - `browserCookie`: browser の署名 cookie(`{cookie,binding,maxAgeDays,declarations:[{kind,claim,maxAgeDays}]}`)か null。
-//   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から
+// - `browserCookie`: browser の署名 cookie(`{cookie,binding,maxAgeDays,declarations:[{kind,claim,maxAgeDays,consent?}]}`)か null。
+//   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から。`consent` は
+//   `ConsentDeclaration` の同意の名(0.16.0 B9)── session の主体がいるブラウザの要求では、申告をアカウントの同意だけで読む
+//   (検査 9 の頭、`consentDeclared`)。session の読み(`read_session`)は同意を持つアカウントの cookie に申告を焼き直す
 // - `pageviews`: 入口の名 -> 数える口(`{only,fields,sink}`)。面の門の `pageview` から(0.12)。受け口は `<prefix>/_yumemi/pageviews`
 // - `subjectFree`: 入口の主体の集合の検査を外す Service の名(`subject_free` の宣言から。主体を切り替える前に読む口)
 // - `idempotencyOff`: 冪等の記録を引かず書かない Service の名(0.16.0 B15b、`intake` の `Idempotent(enabled: False)`)。
@@ -25,7 +27,8 @@
 // - `failures`: 失敗の符号と status・制約名と符号(0.16.0 B13、`failures` の宣言)。`{status: 符号 -> status, services: Service ->
 //   符号 -> status, constraints: DB の制約名 -> 符号}`。業務の失敗の status は `services`、`status`、★ の `failure_status`、422 の順で
 //   引く。DB の失敗(SQLSTATE 23)の `constraint` が `constraints` に在れば、その符号の業務の失敗に写す(★ の `failure` より先)。無ければ null
-// - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい
+// - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい。`consent_bake(s, kinds)` は session の読みが同意から
+//   申告を焼き直す前に呼ばれ(★ の `judge` の後)、偽を返せば焼かない(0.16.0 B9 ── 入口・主体ごとの止め)
 //
 // 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
 // route の宣言がその Service を名指すのは生成器が止める(第 66 条)
@@ -547,9 +550,51 @@ export function http(spec) {
   }
   return null;
  }
+ // 0.16.0 B9:`consent` を持つ申告は、session の主体がいるブラウザの要求(API key・MCP でない)ならアカウントの同意だけで決める
+ // ── 同意を持てば満たし、持たなければ cookie の申告があっても満たさない。匿名は cookie の申告だけ。cookie の読み
+ // (`{id, claims, declared}`、cookie が無ければ id は null で欄は空)は写しにして `s.browserHeld` に残す ── 焼き直しは
+ // 申告の有無も印も欄もここから取る(★ が `s.browser` を替えても今の印と他の申告の欄を保つ、016-b9 r2 ゲート 2 P1-2)。
+ // ★ の `judge` はこの後に走るので、入口ごとの例外は ★ が上書きできる
+ function consentDeclared(s) {
+  const consented=(bc?.declarations??[]).filter(d=>d.consent);
+  if(!consented.length||!s.resolved||isApiKeyEntry(s.entry)||s.medium==='mcp') return;
+  s.browserHeld={id:s.browser?.id??null,claims:{...(s.browser?.claims??{})},declared:{...declaredOf(s)}};
+  const declared={...s.browserHeld.declared};
+  for(const d of consented) {
+   if((s.resolved.consents??[]).some(x=>x.kind===d.consent)) declared[d.kind]=true;
+   else delete declared[d.kind];
+  }
+  s.browser=s.browser?{...s.browser,claims:{...s.browser.claims},declared}:Object.keys(declared).length?{id:null,claims:{},declared}:null;
+ }
+ // session の読みの応答に、アカウントが同意を持ち cookie が持たない申告を焼き直す(印は今のものを保ち、無ければ作る)。
+ // 見るのは ★ の `judge` の前の値(同意と `s.browserHeld`)── ★ が入口ごとに満たした申告は焼かない。★ の
+ // `consent_bake(s, kinds)` が在れば焼く申告の種類の名で呼び、偽を返せば焼かない(入口ごとの止め、ゲート 2 P1-3)。
+ // 署名を行より先にする ── 鍵が無ければ行を書かずに抜ける(ゲート 2 P1-1)。焼けなければ(DB・鍵)応答はそのままにして
+ // 1 行(値は出さない)
+ async function consentBake(s) {
+  const held=s.browserHeld;
+  if(!held) return;
+  const kinds=(bc.declarations??[]).filter(d=>d.consent&&!held.declared[d.kind]&&(s.resolved.consents??[]).some(x=>x.kind===d.consent));
+  if(!kinds.length) return;
+  const bake=hook('consent_bake');
+  if(bake&&!await bake(s,kinds.map(d=>d.kind))) return;
+  const id=held.id??newBrowserId(),claims={...held.claims};
+  for(const d of kinds) claims[d.claim]=s.at;
+  let signed;
+  try {
+   signed=await signBrowser(targetIn(s),id,claims);
+   for(const d of kinds) await spec.runtime.run(s.db,'framework/browser',[id,s.at,d.kind]);
+  } catch(error) {
+   // 鍵の外れは `signBrowser` が `browser.key_missing` の 1 行を出してある
+   if(!error?.browserKey) try { console.error(JSON.stringify({yumemi:'browser.consent_bake_failed',declarations:kinds.map(d=>d.kind)})); } catch {}
+   return;
+  }
+  s.setCookies.push(browserSetCookie(s,signed));
+ }
  const judge=check('judge',9,s=>{
   const resolved=s.resolved,who=new Set(['anyone']);
   if(s.pageview||s.live) return;
+  consentDeclared(s);
   hook('judge')?.(s,{fail});
   if(resolved) who.add('party');
   if(resolved?.subject_kind) { who.add('as_'+resolved.subject_kind); who.add(resolved.subject_kind); }
@@ -588,6 +633,7 @@ export function http(spec) {
    }
    if(roleOf(s.record.name,'read_session')) {
     const r=s.resolved,declared=declaredOf(s);
+    await consentBake(s);
     // 同意は party が持つ種類を全部返す(種類の名を framework は知らない)
     return response(s,r?{party:r.party,subject:r.subject_kind?{kind:r.subject_kind,id:r.subject_id,handle:r.handle,phase:r.phase}:null,subjects:r.subjects,consents:Object.fromEntries((r.consents??[]).map(x=>[x.kind,true])),suspended:r.suspended,declared}:{anonymous:true,declared});
    }

@@ -363,6 +363,11 @@ pub fn text(
           <> quoted(d.claim)
           <> ",maxAgeDays:"
           <> int.to_string(d.max_age_days)
+          // `ConsentDeclaration` の同意の名(0.16.0 B9)。`Declaration` には書かない
+          <> case d.consent {
+            Some(consent) -> ",consent:" <> quoted(consent)
+            None -> ""
+          }
           <> "}"
         }),
         ",",
