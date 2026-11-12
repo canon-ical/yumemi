@@ -6,12 +6,12 @@
 //// 型の字は「写しの表」(`slot_of`)で Gleam の型と DB の値型に引く。`yumemi.At` は要求の `at`、`yumemi.NewKey` は
 //// `new_<entity>()` と同じ通し番号の列(`x.nextId`)の新しい id で、どちらも口の引数に出さない。
 ////
-//// B2b:`Key(<Entity>)`(生成の key の在る Entity の `er.Key`、DB へは key の字)と `List(<表の型>)`(jsonb の穴 `['ja']`)を
-//// 表に足す。`lock: True` の口は runtime が transaction の先頭(先に積んだ lock の後、他の文の前)に置く。`checks` の名は
-//// 同じ Service の ★ query `db/queries/<service>/<名>.sql` で、口の文の直後に確かめの文として積む。確かめが 0 行か、
-//// どこかの行の 1 列目が偽・NULL なら、`framework.require_rows` が `<名>` を RAISE(P0001)して transaction ごと取り消し、
-//// 要求は業務の失敗 `<名>` になる(status は B13 の `failures` の表、無ければ 422)。確かめの穴は口と同じ値の先頭から
-//// その SQL が使う `$n` の数だけ。
+//// B2b:`Key(<Entity>)`(生成の key の在る Entity の `er.Key`、DB へは key の字)と `List(<表の型>)`(jsonb の穴 `['ja']`、
+//// 中の値型は要素ごとに hook `encode_<名>` を通す)を表に足す。`lock: True` の口は runtime が transaction の先頭(先に
+//// 積んだ lock の後、他の文の前)に置く。`checks` の名は同じ Service の ★ query `db/queries/<service>/<名>.sql` で、
+//// 口の文の直後に確かめの文として積む。確かめが 0 行か、どこかの行の 1 列目が偽・NULL なら、`framework.require_rows` が
+//// `<名>` を RAISE(P0001)して transaction ごと取り消し、要求は業務の失敗 `<名>` になる(status は今は 422 固定。B13 の
+//// `failures` の表を引く形は B9 の merge の後)。確かめの穴は口と同じ値の先頭からその SQL が使う `$n` の数だけ。
 ////
 //// 第 63 条 手書きの verb の口(exit 4、SQL の file が無いのは exit 3):`service` が宣言に無い、同じ Service に
 //// 同じ `name` が 2 つ、`args` の型の字が写しの表に無い、名が Gleam の名でない・口の中の名と重なる。B2b で
@@ -102,7 +102,8 @@ fn wrapped(type_: String, head: String) -> Result(String, Nil) {
   }
 }
 
-/// `List(…)` は jsonb の穴(中身は 1 つの型、Option と List の入れ子は無し)
+/// `List(…)` は jsonb の穴(中身は 1 つの型、Option と List の入れ子は無し)。中の値型の名も持ち、runtime は要素ごとに
+/// hook `encode_<名>` を通す(単独の値型と同じ値が DB へ渡る、B2b のゲート 2 の P1-5)
 fn plain(
   app: App,
   type_: String,
@@ -110,8 +111,8 @@ fn plain(
   case wrapped(type_, "List(") {
     Ok(inner) ->
       case one_type(app, inner) {
-        Ok(#(gleam, imports, _)) ->
-          Ok(#("List(" <> gleam <> ")", imports, None, True))
+        Ok(#(gleam, imports, scalar)) ->
+          Ok(#("List(" <> gleam <> ")", imports, scalar, True))
         Error(_) -> Error(Nil)
       }
     Error(_) ->
@@ -174,7 +175,7 @@ fn table_text(app: App, keyed: List(String)) -> String {
     list.map(keyed, fn(name) { "Key(" <> name <> ")" }),
   ])
   |> string.join("・")
-  <> "(List(…)・Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
+  <> " ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey"
 }
 
 /// 型の字に出る `Key(<Entity>)` の Entity がどれも生成の key の在る Entity か
@@ -351,7 +352,7 @@ fn key(verb: model.ManualVerb) -> String {
 }
 
 /// runtime の verb の表の行(`emit/runtime` の `verbs` に足す)。穴の並びは `args` の順、
-/// 口の引数は `['a', 何番目, 値型]`(`List(…)` は `['ja', 何番目]`)、`At` は `['at']`、`NewKey` は `['id']`(`x.nextId`)。
+/// 口の引数は `['a', 何番目, 値型]`(`List(…)` は `['ja', 何番目]`、中が値型なら `['ja', 何番目, 値型]`)、`At` は `['at']`、`NewKey` は `['id']`(`x.nextId`)。
 /// `lock: True` は `lock:true`、`checks` は `checks:[['<service>/<名>','<名>',穴の数]]`(宣言の無い口は B2a の行のまま)。
 /// `queries` は app の `db/queries/**`(確かめの SQL の `$n` を数える)
 pub fn runtime_table(
@@ -364,8 +365,17 @@ pub fn runtime_table(
       list.fold(slots, #([], 0), fn(carry, slot) {
         let #(params, index) = carry
         case slot {
-          Arg(json: True, ..) -> #(
-            ["['ja'," <> int.to_string(index) <> "]", ..params],
+          Arg(json: True, scalar: scalar, ..) -> #(
+            [
+              "['ja',"
+                <> int.to_string(index)
+                <> case scalar {
+                Some(name) -> ",'" <> name <> "'"
+                None -> ""
+              }
+                <> "]",
+              ..params
+            ],
             index + 1,
           )
           Arg(scalar: scalar, ..) -> #(
@@ -438,9 +448,12 @@ pub fn runtime_table(
   })
 }
 
-/// SQL の字に出る `$n` の最大(無ければ 0)。字の中の `$n` も数える(確かめの SQL の穴は先頭から詰めて書く)
+/// SQL の字に出る `$n` の最大(無ければ 0)。注記(`--` の行・`/* */`)と字(`'…'`・`$tag$…$tag$`)の中は数えない
+/// ── ★ SQL は頭の注記に `$n` を書く慣例(B2b のゲート 2 の P1-2)。確かめの SQL の穴は先頭から詰めて書く
 pub fn placeholders(sql: String) -> Int {
-  string.split(sql, "$")
+  code_only(string.to_graphemes(sql), [])
+  |> string.concat
+  |> string.split("$")
   |> list.drop(1)
   |> list.fold(0, fn(top, part) {
     let digits =
@@ -453,6 +466,74 @@ pub fn placeholders(sql: String) -> Int {
       Error(_) -> top
     }
   })
+}
+
+/// 注記と字を空白 1 つに替えた SQL。閉じない注記・字は終わりまで外す
+fn code_only(chars: List(String), kept: List(String)) -> List(String) {
+  case chars {
+    [] -> list.reverse(kept)
+    ["-", "-", ..rest] ->
+      code_only(
+        list.drop_while(rest, fn(char) { char != "\n" && char != "\r\n" }),
+        [" ", ..kept],
+      )
+    ["/", "*", ..rest] -> code_only(block_comment(rest, 1), [" ", ..kept])
+    ["'", ..rest] -> code_only(quoted(rest), [" ", ..kept])
+    ["$", ..rest] ->
+      case dollar_tag(rest, []) {
+        Ok(#(tag, after)) ->
+          case string.split_once(string.concat(after), "$" <> tag <> "$") {
+            Ok(#(_, tail)) ->
+              code_only(string.to_graphemes(tail), [" ", ..kept])
+            Error(_) -> list.reverse([" ", ..kept])
+          }
+        Error(_) -> code_only(rest, ["$", ..kept])
+      }
+    [char, ..rest] -> code_only(rest, [char, ..kept])
+  }
+}
+
+/// `/* */` の後ろ(PostgreSQL の注記は入れ子になる)
+fn block_comment(chars: List(String), depth: Int) -> List(String) {
+  case chars {
+    [] -> []
+    ["*", "/", ..rest] if depth == 1 -> rest
+    ["*", "/", ..rest] -> block_comment(rest, depth - 1)
+    ["/", "*", ..rest] -> block_comment(rest, depth + 1)
+    [_, ..rest] -> block_comment(rest, depth)
+  }
+}
+
+/// `'…'` の後ろ(`''` は字の中の `'`)
+fn quoted(chars: List(String)) -> List(String) {
+  case chars {
+    [] -> []
+    ["'", "'", ..rest] -> quoted(rest)
+    ["'", ..rest] -> rest
+    [_, ..rest] -> quoted(rest)
+  }
+}
+
+/// `$` の後ろが `tag$`(tag は空か、数字で始まらない英字・数字・`_`)なら tag とその後ろ。`$1` は Error
+fn dollar_tag(
+  chars: List(String),
+  tag: List(String),
+) -> Result(#(String, List(String)), Nil) {
+  case chars {
+    ["$", ..rest] -> Ok(#(string.concat(list.reverse(tag)), rest))
+    [char, ..rest] ->
+      case
+        string.contains(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_",
+          char,
+        )
+        || { tag != [] && string.contains("0123456789", char) }
+      {
+        True -> dollar_tag(rest, [char, ..tag])
+        False -> Error(Nil)
+      }
+    [] -> Error(Nil)
+  }
 }
 
 // ── 第 63 条 ────────────────────────────────────────────────────────────────

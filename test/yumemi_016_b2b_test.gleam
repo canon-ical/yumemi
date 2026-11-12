@@ -8,6 +8,7 @@ import gleam/string
 import gleeunit/should
 import simplifile
 import yumemi/gen as yumemi_gen
+import yumemi/gen/emit/manual_verb
 import yumemi/gen/stop.{type Note}
 
 @external(javascript, "./yumemi_016_b2b_test_ffi.mjs", "b2b_check")
@@ -33,11 +34,16 @@ pub fn generated_mouths_with_key_and_list_test() {
 }
 
 pub fn lock_first_and_checks_after_the_mouth_test() {
-  all_ok(lines_with("request: ") |> list.append(lines_with("stage: ")), 7)
+  all_ok(lines_with("request: ") |> list.append(lines_with("stage: ")), 8)
 }
 
 pub fn failed_check_is_a_business_failure_test() {
   all_ok(lines_with("failure: "), 3)
+}
+
+/// lock の文が 2 つ入る要求の deadlock(40P01)は 40001 と同じくやり直す(ゲート 2 の P1-3)
+pub fn deadlock_is_retried_test() {
+  all_ok(lines_with("retry: "), 1)
 }
 
 pub fn mouth_imported_from_another_service_test() {
@@ -203,6 +209,48 @@ pub fn check_name_and_holes_test() {
   ])
 }
 
+/// 確かめの `$n` は注記と字の外だけを数える(ゲート 2 の P1-2)。★ SQL の頭の注記の `$1 … $2 …` と字の中の `$3` で
+/// 数えが増えない
+pub fn placeholders_skip_comments_and_strings_test() {
+  manual_verb.placeholders(
+    "-- ★ 掴んだ行が在るかの確かめ。$1 note の id・$2 札の並び\nSELECT true FROM app.note n WHERE n.id=$1::uuid;",
+  )
+  |> should.equal(1)
+  manual_verb.placeholders(
+    "SELECT n.title<>'$3 は字' AND n.body<>'it''s $4' FROM app.note n WHERE n.id=$1::uuid",
+  )
+  |> should.equal(1)
+  manual_verb.placeholders(
+    "SELECT /* $5 /* $6 */ $7 */ $$ $8 $$, $tag$ $9 '$tag$ FROM app.note n WHERE n.id=$1::uuid AND n.tags=$2::jsonb",
+  )
+  |> should.equal(2)
+  manual_verb.placeholders("SELECT $1::uuid -- $9\r\n  , $2::int")
+  |> should.equal(2)
+}
+
+/// 頭の注記に口の args より大きい `$n` を書いた確かめも通り、表の穴の数は本文の `$n` の数
+pub fn check_with_comment_and_string_holes_test() {
+  let dir = base <> "/check_comment"
+  let _ = simplifile.delete(dir)
+  let assert Ok(_) = simplifile.create_directory_all(base)
+  let assert Ok(_) = simplifile.copy_directory("gen/fixtures/manual_lock", dir)
+  let #(path, text) =
+    verbs([
+      row("hold", "hold", "#(\"note\", \"Key(Note)\")", True, "\"note_seen\""),
+    ])
+  put(dir <> "/" <> path, text)
+  put(
+    dir <> "/db/queries/note_edit/note_seen.sql",
+    "-- ★ 掴んだ行が在るかの確かめ。$1 note の id・$2 札の並び\nSELECT n.title<>'$3' FROM app.note n WHERE n.id=$1::uuid;\n",
+  )
+  let assert Ok(#(files, notes)) = yumemi_gen.generate(dir)
+  clause(notes, "63") |> should.equal([])
+  let assert Ok(table) =
+    list.find(files, fn(file) { string.ends_with(file.path, "gen/runtime.mjs") })
+  string.contains(table.text, "checks:[['note_edit/note_seen','note_seen',1]]")
+  |> should.be_true
+}
+
 pub fn query_on_root_or_generated_sql_test() {
   let notes =
     generate("foreign", [
@@ -239,7 +287,7 @@ pub fn key_of_an_unknown_entity_test() {
       ]),
     ])
   let table =
-    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note)(List(…)・Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
+    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note) ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey"
   clause(notes, "63")
   |> should.equal([
     c63

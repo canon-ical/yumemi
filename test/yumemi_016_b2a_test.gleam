@@ -154,7 +154,7 @@ pub fn type_not_in_the_table_test() {
       ]),
     ])
   let table =
-    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note)(List(…)・Option(…) で包んでよい)・yumemi.At・yumemi.NewKey"
+    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note) ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey"
   clause(notes, "63")
   |> should.equal([
     c63

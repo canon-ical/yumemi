@@ -53,9 +53,12 @@
 
 - **符号は `checks` に書いた名そのもの**(= ★ の SQL の file の名)。例:`checks: ["party_kind_conflict"]` は `db/queries/<service>/party_kind_conflict.sql` を指し、落ちたら業務の失敗 `party_kind_conflict` になる。musearch の `party_mark` の符号と同じ形で書ける
 - **どこから取るか:**生成器は表の行に `checks:[['<service>/<名>','<名>',穴の数]]` と書く。runtime はこの名を `require_rows` の第 2 引数に入れる
-- **status:**入口(`http.mjs` の `failure`)は今までどおり、P0001 の文言を業務の失敗の名として扱う。status は B13 の `failures` の表で引き、無ければ 422。`http.mjs` は触っていない
+- **status:**入口(`http.mjs` の `failure`)は今までどおり、P0001 の文言を業務の失敗の名として扱う。status は今は 422 固定(`http.mjs:290-293` の `error.status ?? 422`)。B13 の表を引く形は B9 の merge の後に直す(`http.mjs` は列 H)。`http.mjs` は触っていない(r2 で直した。ゲート 2 の P1-1)
 - 名は第 63 条で `[a-z][a-z0-9_]*` に限る。SQL の字に埋めても引用符を破らず、入口の業務の失敗の正規表現にも当たる
-- Queue・cron の要求では、P0001 は今までどおり数えない event として落ちる(`http.mjs:805`)
+- Queue・cron の要求で確かめが落ちる(P0001)と(r2 で直した。ゲート 2 の P1-4)
+  - Queue:`worker.mjs:41-42` で `message.retry()` に入る。`outbox_done` は落ちた transaction の中なので取り消され、sweep が送り直す。いつも落ちる確かめは回り続ける
+  - cron:`cron.mjs:30-32` で飛ばすのは `conflict` と 40001 だけ。他の符号は投げ直すので、その回の残りの行が走らない
+  - 直すのは列 S の後の便。★ の P0001 でも前からある振る舞いで、B2b で宣言から起こせるようになった
 
 ## 写しの表(B2b の全文)
 
@@ -67,7 +70,7 @@
 | `yumemi.PartyId` | `PartyId` | `yumemi/party.{type PartyId}` | 字 | `['a',i,null]` |
 | `src/types.gleam` の値型の型名(`NoteId` …) | 同じ | `gen/types/<名>.{type <型>}` | 字(Range は整数)。hook `encode_<名>` があれば通す | `['a',i,'<名>']` |
 | **`Key(<Entity の型名>)`**(生成の key の在る Entity) | `Key(<型>)` | `yumemi/er.{type Key}`・`entity/<module>.{type <型>}` | key の字(`er.key` に入れた字) | `['a',i,null]` |
-| **`List(<上のどれか>)`**(Option と List の入れ子は無し) | `List(…)` | 中身の import | jsonb の字(`JSON.stringify(c.encode(…))`)。中の値型に hook は通らない | `['ja',i]` |
+| **`List(<上のどれか>)`**(Option と List の入れ子は無し) | `List(…)` | 中身の import | jsonb の字(`JSON.stringify(c.encode(…))`)。中の値型は要素ごとに hook `encode_<名>` を通す(r2) | `['ja',i]`(中が値型なら `['ja',i,'<名>']`) |
 | `Option(<上のどれか>)`(`Option(List(…))` も) | `Option(…)` | `gleam/option.{type Option}` と中身の import | `None` は SQL の NULL | 中身と同じ |
 | `yumemi.At` | 口に出ない | ── | 要求の `at` | `['at']` |
 | `yumemi.NewKey` | 口に出ない | ── | `x.nextId()` | `['id']` |
@@ -91,7 +94,10 @@
   - 型だけで止まる:11 口。sum(`ArticleStep`・`RosterStep`・`StoreRequestStep`)、`Blob`、`ArticleFont`、組の並び、`HeavenDesign`
   - JSON の形:5 口。値を変える `.map`(埋め込み・shopTime)と、入力の全部を JSON にするもの
   - `seed` 2・`state.row` 3・定数 1
-- **設計の「約 90 口」より 9 口少ない理由:**柏木は JSON の並びを 14 口と数えた。そのうち `List(<表の型>)` をそのまま jsonb にするのは 6 口だけだった。残りは次の形で、jsonb の穴では書けない
+- **新しく書ける 39 口(42 → 81)の内訳**(r2 で柏木の数えに直した。ゲート 2 の P2-5)
+  - B2a で型だけで止まっていた口から 35(Key 33・List 2)
+  - type+json から 4(List)
+- **設計の「約 90 口」より 9 口少ない理由:**柏木は JSON の並びを 14 口と数えた。そのうち `List(<表の型>)` をそのまま jsonb にして書けるようになるのは 4 口だけで、10 口は残る。残りは次の形で、jsonb の穴では書けない
   - 組の並び:`List(#(RosterColumnId, DetailValue))`・`List(#(String, String))`・`List(#(Weekday, ShopTime, ShopTime))`
   - 埋め込みや shopTime を `.map` で変えてから JSON にするもの
   - draft の並び
@@ -129,7 +135,7 @@
 
 ## README に足す文の案
 
-> **Hand-written SQL verbs: lock, checks, keys and lists (0.16.0).** A `ManualVerb` with `lock: True` is staged at the head of the transaction — after the locks already staged, before every other statement — wherever the Logic calls it; a Service may declare one. `checks: ["<name>"]` stages `db/queries/<service>/<name>.sql` right after the verb's statement, with the verb's values from `$1` up to the highest `$n` the check uses; if the check returns no row, or a row whose first column is false or NULL, the transaction is rolled back and the request fails with the business failure `<name>` (status from `failures`, else 422). `args` also take `Key(<Entity>)` for an Entity with a generated key (pass `key.<entity>(id)`; the database gets the key's text) and `List(<type>)` of any type in the table (the database gets jsonb). A mouth that several Services call is declared on one Service and imported from `gen/verbs/<service>` by the others. Two locks in a Service, a check name that is not lowercase snake case, a check reaching past the verb's values, a `query` or check that points at `root.sql` or a generated SQL file, and two imports of the same unqualified name in the generated module stop the generator (rule 63, exit 4); a missing check file is exit 3.
+> **Hand-written SQL verbs: lock, checks, keys and lists (0.16.0).** A `ManualVerb` with `lock: True` is staged at the head of the transaction — after the locks already staged, before every other statement — wherever the Logic calls it; a Service may declare one. `checks: ["<name>"]` stages `db/queries/<service>/<name>.sql` right after the verb's statement, with the verb's values from `$1` up to the highest `$n` the check uses; if the check returns no row, or a row whose first column is false or NULL, the transaction is rolled back and the request fails with the business failure `<name>` (status from `failures`, else 422). `args` also take `Key(<Entity>)` for an Entity with a generated key (pass `key.<entity>(id)`; the database gets the key's text) and `List(<type>)` of any type in the table (the database gets jsonb; each element of a value type goes through its `encode_<name>` hook, the same as a single value). Write a check whose first column is a boolean — `count(*)>0` or `EXISTS (…)`; a bare `count(*)` returns one non-boolean row and never fails. A mouth that several Services call is declared on one Service and imported from `gen/verbs/<service>` by the others. Two locks in a Service, a check name that is not lowercase snake case, a check reaching past the verb's values, a `query` or check that points at `root.sql` or a generated SQL file, and two imports of the same unqualified name in the generated module stop the generator (rule 63, exit 4); a missing check file is exit 3.
 
 ## 確かめたこと
 
@@ -157,7 +163,62 @@
 
 - musearch の `api/` に `Key`・`List`・`lock`・`checks` の宣言を書いて、生成・build していない(追随便 U-B2a)。81 口は script の数えで、1 口ずつ SQL の穴の順まで合うかは見ていない
 - 本物の Postgres で見たのは、包んだ確かめの文だけ。生成の要求の全体(lock の `FOR NO KEY UPDATE` の待ち、他の transaction との競合、`40001` のやり直しで lock が先頭のままか)は、偽の DB の並びで見ただけ
-- 確かめの `$n` の数えは SQL の字の `$<数字>` の最大。字の文字列や注記の中の `$3` も数える。`$1` と `$3` を使って `$2` を使わない SQL は、PostgreSQL の側で落ちる(第 63 条では止めていない)
-- `List(…)` の中の値型には、hook `encode_<名>` が通らない(jsonb の穴は `c.encode` の素の値)。musearch の `List(GroupId)` などは字なので影響しないと見たが、hook のある値型の並びは試していない
+- 確かめの `$n` の数えは SQL の字の `$<数字>` の最大。~~字の文字列や注記の中の `$3` も数える~~(r2 で注記と字の外だけにした)。`$1` と `$3` を使って `$2` を使わない SQL は、PostgreSQL の側で落ちる(第 63 条では止めていない)
+- ~~`List(…)` の中の値型には、hook `encode_<名>` が通らない~~(r2 で通すようにした。fixture の hook で確かめた)
 - Queue・cron の下で lock・checks の口を積む道は通していない
 - 1 つの要求で、別の Service から import した lock の口と自分の lock の口を両方呼ぶ形を止めるかどうかは決めていない。runtime の並べは test で見た
+
+---
+
+# r2(ゲート 2 の P1 3 件の裁定と P2 5 件)
+
+基点は BRIEF r2 の commit `c3ecab0`。DDL は無し。触った file は r1 で触った file と、r1 で足した fixture `gen/fixtures/manual_lock` の中の新しい `src/hooks.mjs` だけ。
+
+## 1〜9 の充足
+
+1. **P1-2 `$n` の数え:済**
+   - `manual_verb.placeholders` は数える前に、`--` の行の注記(`\n`・`\r\n` まで)、`/* */`(入れ子も)、`'…'`(`''` を含む)、`$tag$…$tag$`(`$$` も)を空白 1 つに替える。`$1` は tag にならない(数字で始まる)。閉じない注記・字は終わりまで外す
+   - test(`yumemi_016_b2b_test.gleam`)
+     - `placeholders_skip_comments_and_strings_test`:頭の注記の `-- … $1 note の id・$2 札の並び` と本文 `$1` で 1、`'$3 は字'`・`'it''s $4'` で 1、入れ子の `/* */`・`$$…$$`・`$tag$…$tag$` の中の `$5`〜`$9` で 2、`\r\n` で終わる注記で 2
+     - `check_with_comment_and_string_holes_test`:args 1 つの lock の口に、頭の注記が `$1 … $2 …`、本文の字が `'$3'` の確かめを付ける。第 63 条の止めは無く、表の行は `checks:[['note_edit/note_seen','note_seen',1]]`
+   - **直す前の形で 2 本とも落ちた**(`build/r2-before-p12.txt`):前者は `2 should equal 1`、後者は第 63 条の exit 4「`note_seen.sql が $3 を使う`」。直した後は 2 本とも pass(`build/r2-after-p12.txt`)
+2. **P1-3 40P01 のやり直し:済**
+   - `runtime.mjs` の `transactionWithRetry` が 40001 と 40P01 をやり直す。回数の上限は今のまま(3 回目で投げる)。lock の文の並べ替え・止めは足していない
+   - test:check の `retry:` の 1 行。偽の DB が 1 回目の transaction を 40P01 で落とし、2 回目は同じ文の並びで通って 2xx。gleam の `deadlock_is_retried_test` が見る
+3. **P1-5 `List(…)` の中の値型にも hook:済**
+   - 生成器:`List(<値型>)` の表の行は `['ja',i,'<名>']`(中が値型でない `List(String)`・`List(Key(…))` は `['ja',i]` のまま)
+   - runtime:`'ja'` の 3 つ目があれば、`c.encode` の並びの要素ごとに `encoders[<名>]` を通してから `JSON.stringify`(`jsonEach`)。None は SQL の NULL のまま。生成の verb の `['ja',i]` は 3 つ目が無いので今と同じ
+   - fixture:`manual_lock` に hook `encode_note_id`(`src/hooks.mjs`、uuid を大文字に)を足した
+   - test:check の `request:` の 1 行。単独の NoteId(`verb/edit_note` の `$1`)と `Option(List(NoteId))` の要素が同じ値(大文字の uuid)で DB へ渡る。既存の行の期待(表の行 `['ja',2,'note_id']`、`tags[0].params[2]`)も替えた
+   - README の案に 1 文足した(上の節)
+4. **P2-1:済**。上の「`checks` の失敗の符号の決め」の status と Queue・cron の行を直した。`manual_verb.gleam` の頭の注記の status も「今は 422 固定。B13 の表は B9 の merge の後」に合わせた
+   - README の案の `(status from failures, else 422)` は publish の時点(B9 の merge の後)の文として残した
+5. **P2-2:済**。第 63 条の写しの表の文言は `…・NoteBody・Key(Note) ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey`。b2a・b2b の test の期待も替えた
+6. **P2-3:済**。`runtime.mjs` の頭の `verbs` の欄に「`verbs` の表は要求の Service と照らさない ── 口の `<service>` は宣言した Service で、他の Service が `gen/verbs/<service>` を import して呼ぶ」を足した
+7. **P2-4:済**。README の案に「確かめの 1 列目は真偽値で書く ── `count(*)>0` か `EXISTS (…)`。`count(*)` だけでは非真偽値の 1 行で決して落ちない」を足した
+8. **P2-5:済**。上の「8 musearch の数え直し」の内訳を柏木の数え(B2a で型だけで止まっていた口から 35(Key 33・List 2)、type+json から 4、type+json の 14 口のうち 10 は残る)に直した。81 という数と理由は替えていない
+9. **test:済**(下)
+
+## test の数(r2)
+
+- `yumemi_016_b2b_test.gleam`:15 → **18 本**(`$n` の 2 本、deadlock の 1 本)
+- check の行:23 → **25 行**(`retry:` 1、`request:` 1)。`lock_first_and_checks_after_the_mouth_test` の数は 7 → 8
+
+## 確かめたこと(r2)
+
+- `node test/yumemi_016_b2b_check.mjs`:**ok 25・NG 0**(`build/r2-b2b-check.txt`)
+- `node test/yumemi_016_b2a_check.mjs`:**ok 27・NG 0**(`build/r2-b2a-check.txt`)
+- gleam の module(compile 済みの `*_test` を順に呼ぶ。r1 と同じ形の runner)
+  - `yumemi_016_b2b_test`:**passed 18 failures 0**(`build/r2-b2b-test.txt`)
+  - `yumemi_016_b2a_test`:**passed 15 failures 0**(`build/r2-b2a-test.txt`)
+- 直す前の形で落ちること
+  - P1-2:上の 1 のとおり
+  - P1-3・P1-5:`runtime.mjs` の 2 行(40P01 の条件と `'ja'` の 3 つ目)だけ戻して check を回すと、NG 4 行(`build/r2-b2b-check-old-runtime.txt`):`retry:`(503 `unavailable`)、hook の行、Key と List の行(要素が小文字のまま)、「unavailable が出ない」の行(40P01 の `request.unavailable`)。戻した後に build し直して上の ok 25 を取った
+- `gleam format --check`(この便で触った `.gleam` 4 file):exit 0
+
+## 確かめていないこと(r2)
+
+- root の `gleam test` は回していない(BRIEF のとおり)。d0 ほかの module も回していない
+- 40P01 は偽の DB の符号で見ただけ。本物の PostgreSQL で 2 つの要求に deadlock を起こしてのやり直しは見ていない
+- `$n` の数えは PostgreSQL の字句のうち BRIEF の 4 つだけを外す。`E'…'`(`\'` の escape)と `"…"` の識別子の中の `$n` は今までどおり数える
+- hook のある値型の並びは fixture の 1 つ(`encode_note_id`)だけ。musearch の `api/` で書いて生成・build はしていない

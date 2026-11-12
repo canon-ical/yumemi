@@ -14,7 +14,8 @@
 //   `<service>/<name>` の名で同じ表に入り、同じ `stageVerb` が積む(`at` は要求の at、`id` は `x.nextId` の通し番号)。
 //   B2b:`lock:true` の口の文は transaction の先頭(先に積んだ lock の後、他の文の前)に置く。`checks:[[key,符号,穴の数]]`
 //   は口の文の直後に積む確かめの文で、確かめの SQL を `framework.require_rows` で包む(0 行か 1 列目が偽・NULL の行が
-//   あれば符号を RAISE して transaction ごと取り消し、要求は業務の失敗 `<符号>`)
+//   あれば符号を RAISE して transaction ごと取り消し、要求は業務の失敗 `<符号>`)。`verbs` の表は要求の Service と
+//   照らさない ── 口の `<service>` は宣言した Service で、他の Service が `gen/verbs/<service>` を import して呼ぶ(B2b)
 // - `manualVerbs`: 手書きの verb の名の集合と ★ hook(`stage(name, input, x)`)
 // - `reads`: `<service>/<name>` -> { key, params(input, x), decode(rows, x) } または { hook }
 // - `connectors`: 口の名 -> async (input, x)(★ の実装)。`state.connectors[name]` が在ればそちらが勝つ
@@ -59,12 +60,14 @@ export function runtime(spec) {
  const statement=(key,params)=>({key,sql:SQL[key],params});
  const run=(db,key,params)=>db.query(SQL[key],params,key);
 
+ // 40001(serialization_failure)と 40P01(deadlock_detected)は transaction ごとやり直す(どちらも全体が取り消し
+ // 済み)。40P01 は lock の文が 2 つ以上入る要求(import した lock の口と自分の lock の口)の掴む順の食い違い(B2b r2)
  async function transactionWithRetry(db,operations) {
   let attempt=0;
   while(true) {
    try { return await db.transaction(operations); }
    catch(error) {
-    if(error?.code!=='40001'||attempt++>=2) throw error;
+    if((error?.code!=='40001'&&error?.code!=='40P01')||attempt++>=2) throw error;
    }
   }
  }
@@ -338,6 +341,13 @@ export function runtime(spec) {
   const raw=c.encode(value);
   return raw==null?null:JSON.stringify(raw);
  }
+ // 値型の並びの jsonb の穴(B2b の `List(<値型>)`)。要素ごとに `encodeValue` と同じ ★ の encoder を通す
+ function jsonEach(value,scalar) {
+  const raw=c.encode(value);
+  const encoder=spec.encoders?.[scalar];
+  if(raw==null) return null;
+  return JSON.stringify(encoder&&Array.isArray(raw)?raw.map(item=>item==null?item:encoder(item)):raw);
+ }
  // 行から: 読みの戻りの形(`out`)を解釈する
  function at(row,path) { return path?row?.[path]:row; }
  function decodeItem(item,row) {
@@ -449,7 +459,7 @@ export function runtime(spec) {
     case 'a': params.push(encodeValue(values[a],b)); break;
     case 'f': params.push(encodeValue(input[a],b)); break;
     case 'at': params.push(x.at); break;
-    case 'ja': params.push(json(values[a])); break;
+    case 'ja': params.push(b?jsonEach(values[a],b):json(values[a])); break;
     case 'jf': params.push(json(input[a])); break;
     case 'sealed': {
      const kek=await x.secret(b);

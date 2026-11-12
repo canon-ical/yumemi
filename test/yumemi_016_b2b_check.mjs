@@ -4,7 +4,7 @@
 //
 // 1. `gen/fixtures/manual_lock` を生成・build・束ねて偽の要求を通す:lock の文は Logic の最後に呼んでも transaction の
 //    先頭、確かめの文は口の文の直後で `framework.require_rows` に包まれ、穴は口の値の先頭から SQL の `$n` の数だけ
-// 2. 確かめが落ちた(P0001)要求は業務の失敗 `<符号>`(422)で、冪等の記録は残らない
+// 2. 確かめが落ちた(P0001)要求は業務の失敗 `<符号>`(422)で、冪等の記録は残らない。40P01 の transaction はやり直す
 // 3. header の hash は `server.verbs` の行を替えると変わり、替えなければ変わらない
 // 4. 宣言しない app(notes・article・cms)と B2a の fixture の生成物は commit した fixture / B2a の形と変わらない
 import fs from "node:fs";
@@ -62,8 +62,8 @@ const header = edit.split("\n")[0];
 check("generate: the header names the Service and server.verbs as its input",
   /^\/\/\/\/ GENERATED from service\.note_edit \+ server\.verbs\(note_edit\) \[sha256:[0-9a-f]{12}\] — 手で編集しない$/.test(header), header);
 const runtimeText = fs.readFileSync(path.join(app, "src/gen/runtime.mjs"), "utf8");
-check("generate: the table row has the Key hole as text, List holes as ['ja',i], lock:true and checks [[key, code, holes]]",
-  runtimeText.includes(" 'note_edit/tag':{key:'note_edit/tag',tuple:true,params:[['a',0,null],['ja',1],['ja',2],['at']],checks:[['note_edit/tag_missing','tag_missing',2]]},\n")
+check("generate: the table row has the Key hole as text, List holes as ['ja',i] (['ja',i,'<value type>'] for value types), lock:true and checks [[key, code, holes]]",
+  runtimeText.includes(" 'note_edit/tag':{key:'note_edit/tag',tuple:true,params:[['a',0,null],['ja',1],['ja',2,'note_id'],['at']],checks:[['note_edit/tag_missing','tag_missing',2]]},\n")
   && runtimeText.includes(" 'note_edit/hold':{key:'note_edit/hold',tuple:false,params:[['a',0,null]],lock:true,checks:[['note_edit/note_gone','note_gone',1]]},\n"), runtimeText.slice(0, 1600));
 check("generate: the check SQL reaches sql.mjs under <service>/<name>",
   fs.readFileSync(path.join(app, "src/gen/sql.mjs"), "utf8").includes('"note_edit/tag_missing": "-- ★ 入れた札が読めるかの確かめ'));
@@ -102,6 +102,7 @@ const noteId = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const idem = new Map();
 const writes = [];
 let failCheck = null;
+let deadlockOnce = false;
 const db = {
   async query(_text, params, key) {
     if (key === "note_edit/root") return [{ id: noteId, title: "old", body: "b", created_at: "2026-11-01T00:00:00Z" }];
@@ -114,6 +115,8 @@ const db = {
   },
   async transaction(operations) {
     writes.push([...operations]);
+    // 偽の DB の deadlock:`deadlockOnce` なら 1 回目だけ PostgreSQL の 40P01(deadlock_detected)で落ちる
+    if (deadlockOnce) { deadlockOnce = false; throw Object.assign(new Error("deadlock detected"), { code: "40P01" }); }
     // 偽の DB の確かめ:`failCheck` の文が在れば、PostgreSQL の RAISE(P0001、文言は符号)で transaction ごと落ちる
     const failing = operations.find((op) => op.key === failCheck);
     if (failing) throw Object.assign(new Error(failing.sql.match(/,'([a-z_0-9]+)'\)\nFROM \(/)?.[1] ?? "?"), { code: "P0001" });
@@ -145,8 +148,11 @@ try {
   const tags = ops.filter((op) => op.key === "note_edit/tag");
   const audit = ops.find((op) => op.key?.startsWith("framework/audit"));
   check("request: Key(Note) reaches the hole as the key's text, List(String) and Option(List(NoteId)) as jsonb text, None as SQL NULL",
-    tags.length === 2 && tags[0].params[0] === noteId && tags[0].params[1] === '["red","blue"]' && tags[0].params[2] === JSON.stringify([noteId]) && tags[0].params[3] === audit?.params?.[5]
+    tags.length === 2 && tags[0].params[0] === noteId && tags[0].params[1] === '["red","blue"]' && tags[0].params[2] === JSON.stringify([noteId.toUpperCase()]) && tags[0].params[3] === audit?.params?.[5]
     && tags[1].params[1] === "[]" && tags[1].params[2] === null, tags.map((op) => op.params));
+  const editNote = ops.find((op) => op.key === "verb/edit_note");
+  check("request: List(NoteId) passes each element through the hook encode_note_id, the same value a single NoteId reaches the database with",
+    editNote?.params?.[0] === noteId.toUpperCase() && tags[0]?.params?.[2] === JSON.stringify([editNote.params[0]]), [editNote?.params, tags[0]?.params]);
   const tagCheck = ops.find((op) => op.key === "note_edit/tag_missing");
   const holdCheck = ops.find((op) => op.key === "note_edit/note_gone");
   check("request: a check takes the mouth's values from the head, as many as its SQL's $n (tag_missing 2, note_gone 1)",
@@ -170,6 +176,13 @@ try {
   const gone = await send("PUT", `/api/notes/${noteId}`, { title: "x", body: "y" });
   failCheck = null;
   check("failure: the lock's check fails the same way (422 note_gone)", gone.status === 422 && parse(gone.body)?.code === "note_gone", gone);
+
+  // ── deadlock のやり直し ────────────────────────────────────────────────────────
+  writes.length = 0;
+  deadlockOnce = true;
+  const deadlocked = await send("PUT", `/api/notes/${noteId}`, { title: "x", body: "y" }, { "idempotency-key": "b2b-3" });
+  check("retry: a transaction that fails with 40P01 (deadlock_detected) runs again like 40001, and the request answers 2xx",
+    deadlocked.status < 300 && writes.length === 2 && JSON.stringify(writes[0].map((op) => op.key)) === JSON.stringify(writes[1].map((op) => op.key)), { deadlocked, writes: writes.map((w) => w.map((op) => op.key)) });
 
   // ── 他の Service から import した口 ──────────────────────────────────────────
   writes.length = 0;
