@@ -109,6 +109,21 @@ pub fn text_failure(
   live: Bool,
   failure: Bool,
 ) -> String {
+  text_cookies(header, gate, route_paths, live, failure, None)
+}
+
+/// `browser_cookie`(016-f2、app が `ConsentDeclaration` を宣言した browser の cookie の名):session の読み(門と shell)の
+/// 応答の `Set-Cookie` のうちその名の行だけを、その要求の応答(頁・門の redirect と失敗・失敗の頁)へ `serve` が足す。
+/// 他の名(session の cookie など)は通さない。行を足した応答の `cache-control` は `private, no-store`。None の出力は
+/// `text_failure` と同じ字。
+pub fn text_cookies(
+  header: String,
+  gate: Gate,
+  route_paths: List(String),
+  live: Bool,
+  failure: Bool,
+  browser_cookie: option.Option(String),
+) -> String {
   let reads_session = reads_session(gate)
   let #(pageview_routes, pageview_only) = case gate.pageview {
     Some(pageview) -> #(
@@ -134,6 +149,10 @@ pub fn text_failure(
     None -> "null"
   }
   <> ";\n"
+  <> case browser_cookie {
+    Some(name) -> "const browserCookie = " <> quoted(name) <> ";\n"
+    None -> ""
+  }
   <> "const rules = "
   <> js_list(list.map(gate.rules, rule_js), "\n  ")
   <> ";\n"
@@ -173,7 +192,109 @@ pub fn text_failure(
       )
     False -> runtime_for(gate, failure)
   }
+  |> with_cookies(browser_cookie, failure)
 }
+
+/// 016-f2:browser の cookie の行を通す runtime(`text_cookies`)。読みの応答の行を要求ごとに預け、`serve` を包んで足す。
+fn with_cookies(
+  runtime: String,
+  browser_cookie: option.Option(String),
+  failure: Bool,
+) -> String {
+  case browser_cookie {
+    None -> runtime
+    Some(_) ->
+      runtime
+      |> string.replace(read_session_head, cookie_lines <> read_session_head)
+      |> string.replace(read_session_ok, read_session_ok_held)
+      |> string.replace(routed_line, routed_line <> routed_held)
+      |> string.replace(
+        case failure {
+          True -> "export function serve(dispatch, failure = null) {\n"
+          False -> "export function serve(dispatch) {\n"
+        },
+        case failure {
+          True -> "function serveBare(dispatch, failure = null) {\n"
+          False -> "function serveBare(dispatch) {\n"
+        },
+      )
+      <> case failure {
+        True -> cookie_serve_failure
+        False -> cookie_serve
+      }
+  }
+}
+
+const read_session_head = "async function readSession(request, env) {\n"
+
+const read_session_ok = "    const session = await response.json();\n"
+
+const read_session_ok_held =
+  "    const session = await response.json();\n    holdBrowserCookies(request, response);\n"
+
+const routed_line = "    routed = new Request(target, request);\n"
+
+const routed_held = "    browserCookieLines.set(routed, heldFor(request));\n"
+
+const cookie_lines =
+  "// 016-f2:session の読みの応答の `Set-Cookie` のうち browser の cookie(`browserCookie` の名)の行だけを要求ごとに預け、
+// `serve` がその要求の応答(頁・門の redirect と失敗・失敗の頁)へ足す。他の名(session の cookie など)は通さない。
+// 預けるのは読みが 2xx で本文が JSON として読めたときだけ。shell が自分で session を読んだときも同じ口(`holdBrowserCookies`)で預ける。
+// 行を足した応答は人ごとの署名入りの cookie を持つので、`cache-control` を `private, no-store` に上書きする(元が `public` でも)
+const browserCookieLines = new WeakMap();
+
+function heldFor(request) {
+  let lines = browserCookieLines.get(request);
+  if (!lines) {
+    lines = [];
+    browserCookieLines.set(request, lines);
+  }
+  return lines;
+}
+
+export function holdBrowserCookies(request, response) {
+  for (const line of response.headers.getSetCookie()) {
+    const at = line.indexOf(\"=\");
+    if (at > 0 && line.slice(0, at).trim() === browserCookie) heldFor(request).push(line);
+  }
+}
+
+function withBrowserCookies(request, response) {
+  const lines = browserCookieLines.get(request) ?? [];
+  if (lines.length === 0) return response;
+  const headers = new Headers(response.headers);
+  for (const line of lines) headers.append(\"set-cookie\", line);
+  headers.set(\"cache-control\", \"private, no-store\");
+  return new Response(response.body, {status: response.status, statusText: response.statusText, headers});
+}
+
+"
+
+const cookie_serve =
+  "
+// 016-f2:応答に、その要求の session の読みが返した browser の cookie の行を足す
+export function serve(dispatch) {
+  const bare = serveBare(dispatch);
+  return {
+    async fetch(request, env) {
+      return withBrowserCookies(request, await bare.fetch(request, env));
+    },
+  };
+}
+"
+
+const cookie_serve_failure =
+  "
+// 016-f2:応答に、その要求の session の読みが返した browser の cookie の行を足す(失敗の頁に替えた後にも)
+export function serve(dispatch, failure = null) {
+  const bare = serveBare(dispatch, failure);
+  return {
+    async fetch(request, env) {
+      return withBrowserCookies(request, await bare.fetch(request, env));
+    },
+  };
+}
+"
 
 fn when_js(when: model.GateWhen) -> String {
   case when {

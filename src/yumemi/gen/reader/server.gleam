@@ -3,6 +3,7 @@
 //// 読めない形は `Error(<名指し>)` で返し、reader が exit 4 にする ── 黙って落とすと口が消える。
 
 import glance
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -292,6 +293,14 @@ fn browser_of(
             text(value, label) |> result.map_error(fn(e) { "browser: " <> e })
           }
           use cookie <- result.try(named("cookie"))
+          // 門と shell は session の読みの `Set-Cookie` をこの名で絞って頁へ通す(016-f2)── session の cookie と同じ名だと
+          // session の延長・消去の行まで頁に載る
+          use <- bool.guard(
+            cookie == "session",
+            Error(
+              "browser: cookie の名 \"session\" は session の cookie と同じ名(第 72 条)",
+            ),
+          )
           use key_binding <- result.try(named("key_binding"))
           use days <- result.try(
             integer(value, "max_age_days")
