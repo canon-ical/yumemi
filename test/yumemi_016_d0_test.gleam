@@ -196,7 +196,6 @@ pub fn declaration_stops_every_word_test() {
   pending(units)
   |> should.equal([
     line("targets の FaceEntry", "C8"),
-    line("reads の Read", "B1a"),
     line("wakes(Wake)", "B5"),
     line("quotas(Quota)", "B6"),
     line("before(Before)", "B7"),
@@ -212,8 +211,8 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が消え、14 → 13
-  list.length(notes) |> should.equal(13)
+  // 便 B2b で verbs の lock・checks の行が消え、14 → 13。便 B1a で reads の Read の行が消え、13 → 12
+  list.length(notes) |> should.equal(12)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -227,7 +226,8 @@ pub fn each_word_alone_test() {
     #("pub const targets: List(server.Target) = [server.Lambda(faces: [])]", []),
     #(
       "pub const reads: List(server.ManualRead) = [server.Read(service: \"note_list\", query: \"recent\", args: [], returns: \"List(note.Note)\", imports: [])]",
-      [line("reads の Read", "B1a")],
+      // 便 B1a で Entity の returns の生成が入り、止まらない(Entity でない returns の B1b の待ちの行と第 68 条は生成器の notes)
+      [],
     ),
     #(
       "pub const verbs: List(server.ManualVerb) = [server.ManualVerb(service: \"note_edit\", name: \"touch\", query: \"touch\", args: [], lock: False, checks: [])]",

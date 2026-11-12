@@ -225,6 +225,44 @@ fn column(entity: Entity, prop: Prop) -> String {
   }
 }
 
+/// Entity の decoder が生成の codec に在るか ── hook `decode_<module>` か、宣言から導けるか(B1a の `Read`)
+pub fn decodable(app: App, units: List(Unit), entity: Entity) -> Bool {
+  hooked(app, entity) || result.is_ok(decoder(app, units, entity))
+}
+
+/// 宣言から導いた decoder が行から読む列(Property, 列)。`prop_value` と同じ規則 ── `Split` は割った列、
+/// payload を持つ sum は `<prop>_kind` と payload の列。hook `decode_<module>` の Entity は None(★ が読む列は分からない)
+pub fn read_columns(
+  app: App,
+  entity: Entity,
+) -> Option(List(#(String, String))) {
+  case hooked(app, entity) {
+    True -> None
+    False ->
+      Some(
+        list.flat_map(entity.props, fn(prop) {
+          case storage.split_columns(app, entity, prop.name), prop.kind {
+            [_, ..] as pairs, _ ->
+              list.map(pairs, fn(pair) { #(prop.name, pair.1) })
+            [], model.SumProp(payloads: [_, ..] as payloads, ..) -> [
+              #(prop.name, prop.name <> "_kind"),
+              ..list.map(payloads, fn(payload) {
+                #(prop.name, naming.snake(payload.name))
+              })
+            ]
+            [], _ -> [#(prop.name, column(entity, prop))]
+          }
+        }),
+      )
+  }
+}
+
+fn hooked(app: App, entity: Entity) -> Bool {
+  list.any(app.server.hooks, fn(hook) {
+    hook.name == "decode_" <> entity.module
+  })
+}
+
 fn prop_value(
   app: App,
   units: List(Unit),
