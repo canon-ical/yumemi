@@ -17,6 +17,11 @@
 //// 重なる・Service の `Out` の欄に無い(`Out` が欄を持つ 1 構成子の record でない)・型が `Blob`・`List(Blob)`・
 //// `Option(Blob)` でない。置き場の名の形と Lambda の名との重なりは第 62 条(env の名)が見る。
 ////
+//// 第 86 条 媒体の変換と縁のキャッシュ(exit 4、B11c):`edge` を宣言したのに `blobs` が無い、`images` を書いたのに `media` の
+//// variant が無い、`images`・`cache` の `env` の名が `[A-Z][A-Z0-9_]*` でない、`cache` の `seconds` が 60〜2592000(30 日)の外。
+//// 条でない警告の行(exit 0):`targets` に `Lambda` を持つ app の `edge` は、Lambda で落とすもの(変換、関数の中の縁のキャッシュ)を
+//// 1 行で出す(決まったこと「落としてよいのは見た目と速さだけ、落としたものは health と警告の行に出す」)。
+////
 //// 第 78 条 媒体の戻し(exit 4、B11b r2):`reclaim: True` で、Entity の欄の `Blob` の在る所を述語にできない ── 構成子が
 //// 2 つ以上・欄に名の無い・opaque・型引数のある型や組の中、自分を欄に持つ record の中、text の列に key の字でも JSON の
 //// object でもなく入る(alias の `List` は SQL の配列の字)、`storage` の `Split` の列の奥・`Text`、Durable Object の器の Entity。
@@ -584,6 +589,7 @@ pub fn spec_js(app: App, units: List(Unit)) -> String {
         Some(_) -> ",detach:true"
         None -> ""
       }
+      <> edge_js(app)
       <> ",access:["
       <> string.join(
         list.map(blobs.access, fn(access) {
@@ -598,6 +604,52 @@ pub fn spec_js(app: App, units: List(Unit)) -> String {
         ",",
       )
       <> "]};\n"
+  }
+}
+
+/// `blobs` の宣言の表の `edge`(B11c)。宣言の無い app は空の字(B11a・B11b の字のまま)。`variants` は `media` の variant を
+/// 名 → `{width, height, fit}` にした表(`?v=<name>` の照合と変換の引数)
+fn edge_js(app: App) -> String {
+  case app.server.edge {
+    None -> ""
+    Some(edge) ->
+      ",edge:{images:"
+      <> case edge.images {
+        Some(name) -> quoted(name)
+        None -> "null"
+      }
+      <> ",cache:"
+      <> case edge.cache {
+        Some(cache) ->
+          "{env:"
+          <> quoted(cache.env)
+          <> ",seconds:"
+          <> int.to_string(cache.seconds)
+          <> "}"
+        None -> "null"
+      }
+      <> ",variants:{"
+      <> case app.server.media {
+        Some(media) ->
+          string.join(
+            list.map(media.variants, fn(variant) {
+              variant.name
+              <> ":{width:"
+              <> int.to_string(variant.width)
+              <> ",height:"
+              <> case variant.height {
+                Some(height) -> int.to_string(height)
+                None -> "null"
+              }
+              <> ",fit:"
+              <> quoted(variant.fit)
+              <> "}"
+            }),
+            ",",
+          )
+        None -> ""
+      }
+      <> "}}"
   }
 }
 
@@ -632,12 +684,134 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
           "secret",
         ),
       ]
+      |> list.append(case app.server.edge {
+        // 縁のキャッシュの purge(B11c、Lambda は CloudFront の distribution)。Workers の `<env>_ZONE`・`<env>_TOKEN` と
+        // Images の binding は Lambda の env に要らないので表に出さない
+        Some(model.Edge(cache: Some(cache), ..)) -> [
+          #(
+            "edge の cache の distribution(Lambda、任意 ── CloudFront の distribution の ID。無ければ縁に置かない)",
+            cache.env <> "_DISTRIBUTION",
+            "vars",
+          ),
+        ]
+        _ -> []
+      })
     }
   }
 }
 
-/// 第 73 条
+/// 第 73・78・86 条と、Lambda で落とすものの警告の行(B11c)
 pub fn notes(app: App, units: List(Unit)) -> List(Note) {
+  list.append(store_notes(app, units), edge_notes(app))
+}
+
+/// 第 86 条(B11c)と、`targets` に `Lambda` を持つ app の警告の行
+fn edge_notes(app: App) -> List(Note) {
+  case app.server.edge {
+    None -> []
+    Some(edge) -> {
+      let variants = case app.server.media {
+        Some(media) -> media.variants
+        None -> []
+      }
+      let names =
+        list.flatten([
+          case edge.images {
+            Some(name) -> [#("images", name)]
+            None -> []
+          },
+          case edge.cache {
+            Some(cache) -> [#("cache の env", cache.env)]
+            None -> []
+          },
+        ])
+      let conflicts =
+        list.flatten([
+          case app.server.blobs {
+            None -> ["blobs が無い(edge は blobs の媒体の読みの口に足す)"]
+            Some(_) -> []
+          },
+          case edge.images, variants {
+            Some(_), [] -> [
+              "images を書いたのに media の variant が無い(変換する形が無い)",
+            ]
+            _, _ -> []
+          },
+          list.filter_map(names, fn(item) {
+            case env_name(item.1) {
+              True -> Error(Nil)
+              False ->
+                Ok(
+                  item.0 <> " \"" <> item.1 <> "\" が [A-Z][A-Z0-9_]* でない",
+                )
+            }
+          }),
+          case edge.cache {
+            Some(cache) if cache.seconds < 60 || cache.seconds > 2_592_000 -> [
+              "cache の seconds が 60〜2592000(30 日)の外",
+            ]
+            _ -> []
+          },
+        ])
+        |> list.map(fn(text) {
+          Note(
+            class: stop.Conflict,
+            text: "server.gleam: [第 86 条 媒体の変換と縁のキャッシュ] edge の " <> text,
+          )
+        })
+      let lambda =
+        list.any(option.unwrap(app.server.targets, []), fn(target) {
+          case target {
+            model.LambdaTarget(..) -> True
+            _ -> False
+          }
+        })
+      let dropped =
+        list.flatten([
+          case edge.images {
+            Some(_) -> [
+              "媒体の変換(Images)── 変換済みの variant(置き場の <key>/<name>)だけを配り、無ければ原本を配る",
+            ]
+            None -> []
+          },
+          case edge.cache {
+            Some(cache) -> [
+              "関数の中の縁のキャッシュ(Cache API)── 公開の媒体は応答の s-maxage で CloudFront に持たせ、purge は CreateInvalidation(env "
+              <> cache.env
+              <> "_DISTRIBUTION、無ければ縁に置かない)",
+            ]
+            None -> []
+          },
+        ])
+      let warning = case lambda, dropped {
+        True, [_, ..] -> [
+          Note(
+            class: stop.Warning,
+            text: "server.gleam: edge ── Lambda では "
+              <> string.join(dropped, "、")
+              <> " を落とす(health の dropped にも出る)",
+          ),
+        ]
+        _, _ -> []
+      }
+      list.append(conflicts, warning)
+    }
+  }
+}
+
+fn env_name(text: String) -> Bool {
+  case string.to_graphemes(text) {
+    [first, ..rest] ->
+      string.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", first)
+      && list.all(rest, fn(c) {
+        string.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", c)
+      })
+    [] -> False
+  }
+}
+
+/// 第 73・78 条
+fn store_notes(app: App, units: List(Unit)) -> List(Note) {
   case app.server.blobs {
     None -> []
     Some(blobs) -> {

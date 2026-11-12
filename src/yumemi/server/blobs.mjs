@@ -17,7 +17,11 @@
 //   大きさちょうどしか置けない。`x.blobs.complete`・`x.blobs.abort` は自分の付いていない行だけを終える・やめる
 // - 外れた媒体(B11b):Entity の `Blob` の欄を生成器が述語にし(`framework/blob_detach`)、付いた行のうち生きた参照の無い行の
 //   印を戻して時刻を今にする。戻した行は `orphan_hours` の後、まだ参照が無ければ掃除が消す
+// - 変換と縁のキャッシュ(B11c、`config.edge`):媒体の読みの口の `?v=<name>` の variant を置き場の `<key>/<name>` に置いて配り、
+//   公開の媒体を縁に置く(`edge.mjs`・`http.mjs`)。掃除は原本と一緒に variant も消す。★ の口の `x.blobs.purge` が行の媒体を
+//   縁から消す
 import { TargetError } from './target.mjs';
+import { purgeRows } from './edge.mjs';
 
 /** 媒体の読みの口の path(入口の prefix の後) */
 export const mediaPath='/_yumemi/media/';
@@ -76,7 +80,7 @@ export function checkParts(parts) {
 // 呼び手の誤り(口の落ちでない)── `guarded` は包まずそのまま投げる。どれも status は null:★ の口の `x.blobs` の誤りは ★ の
 // 誤りなので、要求は内部の失敗の 503 `unavailable` と log の 1 行(code だけ、値は出さない)で終わる(B11a r3 ── ゲート 2 の
 // 2 回目の P2-2。`aws/apigateway.mjs` の `invalid_body` と同じ)
-const argumentCodes=new Set(['invalid_key','invalid_body','invalid_method','invalid_expires','content_type_missing','invalid_part','invalid_length','invalid_size','presign_put_key']);
+const argumentCodes=new Set(['invalid_key','invalid_body','invalid_method','invalid_expires','content_type_missing','invalid_part','invalid_length','invalid_size','presign_put_key','invalid_purge']);
 
 /** R2 の binding を契約 `BlobStore` に包む。binding が無ければ null */
 export function r2Store(binding) {
@@ -170,6 +174,8 @@ export function newKey(prefix,contentType,extension) {
  *   応答の `ETag` を集めて ★ の終えの口へ送る。Lambda は S3 へ直に(関数を通らない)、Workers は入口の部分の口へ
  * - `complete({key, upload, parts: [{part, etag}]})` と `abort({key, upload})` は、自分の(`recordParty` なら同じ party の)
  *   付いていない `orphan_hours` の内の行だけ。外れれば 404 `not_found`
+ * - `purge([{kind, id}])` は行の媒体を縁のキャッシュから消す(B11c、`edge` の `cache` を宣言した app。行を非表示にした・媒体を
+ *   外した書きの後に呼ぶ)。purge の設定の無い指し先・宣言の無い app は何もしない。返りは消した行の数
  */
 export function portBlobs(config,s,t,run) {
  const store=()=>guarded(storeOf(t,config.store));
@@ -234,6 +240,7 @@ export function portBlobs(config,s,t,run) {
    await pending(key);
    await store().abortMultipart(key,upload);
   },
+  purge:rows=>purgeRows(t,config.edge,s.entries.map(entry=>entry.prefix),mediaPath,rows),
  };
 }
 
@@ -324,6 +331,17 @@ export function declareSweep(config,run) {
 export const sweepDeclared=()=>declared!==null;
 
 /**
+ * 指し先 `target`(`'workers'`・`'lambda'`)で落とす働きの名(B11c、health の本文の `dropped`)。`edge` を宣言した app の Lambda
+ * だけが返す:`images` なら `transform`(変換しない)、`cache` なら `cache`(関数の中の縁 ── 公開の媒体は前の CloudFront が持つ)。
+ * 宣言の無い app・Workers は空
+ */
+export function droppedOn(target) {
+ const edge=declared?.config.edge;
+ if(!edge||target!=='lambda') return [];
+ return [...(edge.images?['transform']:[]),...(edge.cache?['cache']:[])];
+}
+
+/**
  * 外れた媒体の印を戻してから(B11b、`config.detach` ── Entity に `Blob` の欄の在る app だけ)、付かないまま `orphan_hours` を
  * 過ぎた媒体を消す。戻しは `framework/blob_detach`(付いた行のうち、どの Entity の `Blob` の欄にも key が無い行の
  * `attached_at` を NULL・`created_at` を今に)を満ちる限り回す ── 行から外した媒体・消した行の媒体は、戻してから
@@ -349,7 +367,8 @@ export async function sweepBlobs({db,t,at=new Date().toISOString()}) {
  for(let round=0;round<sweepRounds;round++) {
   const rows=await run(db,'framework/blob_sweep',[before,sweepBatch]);
   for(const {key} of rows??[]) {
-   try { await store.delete(key); removed++; }
+   // variant(B11c、置き場の `<key>/<name>`)を原本と一緒に消す。無い key の消しも成功
+   try { for(const name of Object.keys(config.edge?.variants??{})) await store.delete(key+'/'+name); await store.delete(key); removed++; }
    catch(error) {
     failure??=error;
     try { console.error(JSON.stringify({yumemi:'blobs.sweep_failed',code:error?.code??null})); } catch {}

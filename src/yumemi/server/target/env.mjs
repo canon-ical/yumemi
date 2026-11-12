@@ -11,9 +11,11 @@
 // - outbox:binding `OUTBOX` の `.send`。limit:Rate Limiting の binding(`RATELIMITS`・`API_RATE_LIMIT`・`ratelimits` の順に
 //   探す。無ければ数えず通す)。signal:DO の binding `YUMEMI_LIVE`。app:service binding `APP`。assets:`ASSETS`
 // - blobs:置き場の名の R2 の binding(yumemi-016-b11a)。無ければ null
+// - cache:Cache API と Cloudflare の purge、transform:Images の binding(yumemi-016-b11c)。設定・binding が無ければ null
 import { target, targetFor, isTarget, TargetError } from '../target.mjs';
 import { socketRequest } from '../live.mjs';
 import { r2Store, guarded } from '../blobs.mjs';
+import { workersCache, imagesTransform } from '../edge.mjs';
 
 const bindingOf=(env,name,method)=>{
  const binding=env?.[name];
@@ -62,6 +64,8 @@ export function envTarget(env,execution,options={}) {
   app:app&&{fetch:request=>app.fetch(request)},
   assets:assets&&{fetch:request=>assets.fetch(request)},
   blobs(store) { const r2=r2Store(env?.[store]); return r2&&guarded(r2); },
+  cache:name=>workersCache(env,name),
+  transform:binding=>imagesTransform(env?.[binding]),
  },env);
 }
 

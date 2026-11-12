@@ -65,6 +65,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
       use challenge <- result.try(single(module, "challenge", challenge_of))
       use systems <- result.try(items(module, "systems", system_of))
       use blobs <- result.try(single(module, "blobs", blobs_of))
+      use edge <- result.try(single(module, "edge", edge_of))
       use seals <- result.try(items(module, "seals", seal_of))
       use failures <- result.try(items(module, "failures", failure_of))
       use intake <- result.try(items(module, "intake", intake_of))
@@ -101,6 +102,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
           challenge: challenge,
           systems: systems,
           blobs: blobs,
+          edge: edge,
           seals: seals,
           failures: failures,
           intake: intake,
@@ -912,6 +914,44 @@ fn blobs_of(expression: glance.Expression) -> Result(model.Blobs, String) {
       ))
     }
     _ -> Error("Blobs でない")
+  }
+}
+
+fn edge_of(expression: glance.Expression) -> Result(model.Edge, String) {
+  case g.ctor_name(expression) {
+    Some("Edge") -> {
+      use images <- result.try(case g.labelled(expression, "images") {
+        Some(item) ->
+          case g.ctor_name(item), g.args(item) {
+            Some("None"), _ -> Ok(None)
+            Some("Some"), [inner] ->
+              g.string_value(inner)
+              |> option.map(Some)
+              |> option.to_result("images は Some(<字>) / None")
+            _, _ -> Error("images は Some(<字>) / None")
+          }
+        None -> Error("images が無い")
+      })
+      use cache <- result.try(case g.labelled(expression, "cache") {
+        Some(item) ->
+          case g.ctor_name(item), g.args(item) {
+            Some("None"), _ -> Ok(None)
+            Some("Some"), [inner] ->
+              case g.ctor_name(inner) {
+                Some("EdgeCache") -> {
+                  use env <- result.try(text(inner, "env"))
+                  use seconds <- result.try(integer(inner, "seconds"))
+                  Ok(Some(model.EdgeCache(env: env, seconds: seconds)))
+                }
+                _ -> Error("cache は Some(EdgeCache(..)) / None")
+              }
+            _, _ -> Error("cache は Some(EdgeCache(..)) / None")
+          }
+        None -> Error("cache が無い")
+      })
+      Ok(model.Edge(images: images, cache: cache))
+    }
+    _ -> Error("Edge でない")
   }
 }
 
