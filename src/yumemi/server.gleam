@@ -350,8 +350,10 @@ pub type Target {
 }
 
 pub type FaceEntry {
-  /// 面の入口を ★ の module にする(無ければ生成の `src/gen/shell.mjs`)。`face` は面(= 入口)の名、`module` は面の `src/`
-  /// からの道(拡張子無し)
+  /// 面の入口を ★ の module にする(無ければ生成の `src/gen/shell.mjs`)。`face` は面(= 入口)の名、`module` は面の dir
+  /// からの道(拡張子無し、`.mjs` の file)。面の `src/` の `.mjs` は第 5・6 条が止めるので `src/` の外に置く(例:musearch の
+  /// `www/worker/entry.mjs` は `module: "worker/entry"`)。module は Workers の main と同じ形 ── `default` の `fetch(request,
+  /// env, ctx)` か、名前の `fetch` を export する(yumemi-016-c8)
   FaceEntry(face: String, module: String)
 }
 

@@ -4,8 +4,8 @@
 ////
 //// | file | 中身 |
 //// |---|---|
-//// | `src/gen/shell.lambda.mjs` | `export const handler = lambda(app, {build, crons, secrets})`(`back.lambda_shell`) |
-//// | `src/gen/targets.json` | deploy の台本が読む表:関数の入口、env の名(字・秘密の別、framework か app の宣言か)、cron の式の組、SQS の受け、CloudFront の割り |
+//// | `src/gen/shell.lambda.mjs` | `export const handler = lambda(app, {build, crons, secrets, count})`(`back.lambda_shell`)。面を持つ app は `faces`・`statics` も渡す(下) |
+//// | `src/gen/targets.json` | deploy の台本が読む表:関数の入口、env の名(字・秘密の別、framework か app の宣言か)、cron の式の組、SQS の受け、面の入口の module と静的な file の dir、CloudFront の割り |
 //// | `src/gen/build.mjs` | back が書いた版の印の `input` を、生成物と ★ の中身まで含めた hash(`deploy_hash`)に替えて書き直す |
 ////
 //// 版の印の `input`(C2 のゲート 2 の P1-2 の裁定):宣言の字の hash(`back.back_hash`)だけでは、Service の ★ や ★ の JS を
@@ -13,6 +13,15 @@
 //// 生成の印の無い file を拡張子によらず全部、`db/queries/**/*.sql`)、`manifest.toml`(依存の版)と、この回の app の側の生成物
 //// (`src/` の下、`build.mjs`・`targets.json` を除く)を道の順に並べた sha256 の頭 12 桁。`back_hash` は生成物の頭の印にも
 //// 使うので替えず、この hash は health・`build.mjs`・`targets.json` の `input` にだけ使う。
+////
+//// 面(yumemi-016-c8、design.v0「契約の働き 7」「契約の働き 9〜11」):app と全部の面を 1 つの関数に入れる。殻は host と path で
+//// 振り分ける(`<prefix>` と `media.path` で始まる path は app、それ以外は host の入口の面 ── `target/faces.mjs`)。面の入口は生成の
+//// `<面>/src/gen/shell.mjs`、`FaceEntry(face:, module:)` を宣言した面は ★ の `<面の dir>/<module>.mjs`。束の形:殻は app の build
+//// (`<app>/build/dev/javascript/<app>/gen/`)から面の build(`<面の dir>/build/dev/javascript/<面の package>/gen/shell.mjs`)か
+//// ★ の module を相対の道で import する ── 面ごとに `gleam build` してから殻を束ねれば、面の依存は面の build から引かれる。静的な file は
+//// 面の `priv/static` を関数の束の `static/<面>/` に置き(`targets.json` の `statics`)、殻は生成器が書く表(道 → content-type と
+//// hash)にある道だけを返す。束ねた後に書き替わる `_yumemi/client.mjs` の hash は空で、殻が byte から引く。面を持たない app の
+//// 殻は C4b のまま。
 ////
 //// ★ の警告(条でない、exit 0):★ の JS が Workers の部品に触れていれば 1 行(`gear.workers_parts` の走査)。★ は利用者の
 //// 責任なので止めない。
@@ -57,6 +66,24 @@ const origin_secret = "YUMEMI_ORIGIN_SECRET"
 
 const queue_url = "YUMEMI_OUTBOX_QUEUE_URL"
 
+/// 面の静的な file(`<面の dir>/priv/static` の下、`/` から始まる道, byte の sha256 の頭 12 桁)
+@external(javascript, "./lambda_ffi.mjs", "static_files")
+pub fn static_files(face_dir: String) -> List(#(String, String))
+
+/// Lambda の 1 つの関数に入れる面(yumemi-016-c8)。`name` は面(= 入口)の名、`dir` は app の dir から面の package への道、
+/// `package` は面の `gleam.toml` の名、`statics` はこの回の面の `priv/static` の file(`static_files`)
+pub type Face {
+  Face(
+    name: String,
+    dir: String,
+    package: String,
+    statics: List(#(String, String)),
+  )
+}
+
+/// 束ねた後に中身が替わる生成の静的な file(gen の `bundle_front` が esbuild の束で書き替える)。表の hash は空にする
+const rebundled = "/_yumemi/client.mjs"
+
 /// viewer-request の CloudFront Function(`cloudfront-js-2.0`)。viewer の Host を `x-forwarded-host` に毎回上書きする
 /// (viewer が送った `x-forwarded-host` は捨てる)。PoC P5 で確かめた形
 pub const viewer_request =
@@ -81,6 +108,7 @@ pub fn emit(
   back_files: List(File),
   stars: List(#(String, String)),
   label: String,
+  faces: List(Face),
 ) -> #(List(File), List(Note)) {
   case app.server.targets {
     Some(declared) ->
@@ -88,6 +116,7 @@ pub fn emit(
         True -> {
           let header = back.back_hash(units, hashes)
           let crons = crons(app)
+          let faces = face_statics(faces, generated)
           let shell =
             File(
               path: "src/gen/shell.lambda.mjs",
@@ -96,7 +125,8 @@ pub fn emit(
                 header,
                 list.map(crons, fn(cron) { #(cron.0, cron.1) }),
                 secrets(app),
-              ),
+              )
+                |> with_faces(app, declared, faces),
             )
           let others =
             list.filter(back_files, fn(file) {
@@ -115,7 +145,7 @@ pub fn emit(
                 shell,
                 File(
                   path: "src/gen/targets.json",
-                  text: targets_json(app, units, declared, input, crons),
+                  text: targets_json(app, units, declared, input, crons, faces),
                 ),
               ],
             ])
@@ -124,6 +154,217 @@ pub fn emit(
         False -> #(back_files, [])
       }
     None -> #(back_files, [])
+  }
+}
+
+// ── 面(yumemi-016-c8)──────────────────────────────────────────────────────────
+
+/// 面ごとの静的な file に、この回の生成物(`<面>/priv/static/` の下)を重ねる。生成物の hash は字の sha256 の頭 12 桁で、
+/// 束ねた後に書き替わる `_yumemi/client.mjs` は空。道の順に並べる
+fn face_statics(faces: List(Face), generated: List(File)) -> List(Face) {
+  list.map(faces, fn(face) {
+    let head = face.name <> "/priv/static"
+    let made =
+      list.filter_map(generated, fn(file) {
+        case string.split_once(file.path, head) {
+          Ok(#("", rest)) ->
+            case string.starts_with(rest, "/") {
+              True ->
+                Ok(
+                  #(rest, case rest == rebundled {
+                    True -> ""
+                    False -> digest.short(file.text)
+                  }),
+                )
+              False -> Error(Nil)
+            }
+          _ -> Error(Nil)
+        }
+      })
+    let on_disk =
+      list.filter_map(face.statics, fn(row) {
+        case list.key_find(made, row.0), row.0 == rebundled {
+          Ok(_), _ -> Error(Nil)
+          Error(_), True -> Ok(#(row.0, ""))
+          Error(_), False -> Ok(row)
+        }
+      })
+    Face(
+      ..face,
+      statics: list.append(on_disk, made)
+        |> list.sort(fn(a, b) { string.compare(a.0, b.0) }),
+    )
+  })
+}
+
+/// 面の入口の module の、app の dir からの道(`targets.json` の `faces` の `module`)。`FaceEntry` を宣言した面は ★ の
+/// `<面の dir>/<module>.mjs`(面の dir からの道、`src/` の外 ── gleam の build に写らないので面の dir の file を指す)、無ければ
+/// 面の build の生成の shell
+fn face_build_path(declared: List(model.Target), face: Face) -> String {
+  let entry =
+    list.flat_map(declared, fn(target) {
+      case target {
+        model.LambdaTarget(faces: entries) -> entries
+        model.WorkersTarget -> []
+      }
+    })
+    |> list.find(fn(entry) { entry.face == face.name })
+  case entry {
+    Ok(model.FaceEntry(module: module, ..)) ->
+      face.dir <> "/" <> module <> ".mjs"
+    Error(_) ->
+      face.dir <> "/build/dev/javascript/" <> face.package <> "/gen/shell.mjs"
+  }
+}
+
+/// 殻(`<app>/build/dev/javascript/<app>/gen/shell.lambda.mjs`)から面の入口の module への import の道
+fn face_import(declared: List(model.Target), face: Face) -> String {
+  "../../../../../" <> face_build_path(declared, face)
+}
+
+fn face_binding(face: Face) -> String {
+  "face_" <> string.replace(face.name, "-", "_")
+}
+
+/// 面を持つ app の殻に、面の import と振り分けの表(`faces`)・静的な file の表(`statics`)を足し、`lambda` に渡す。面を
+/// 持たない app の殻は変えない
+fn with_faces(
+  shell: String,
+  app: App,
+  declared: List(model.Target),
+  faces: List(Face),
+) -> String {
+  case faces {
+    [] -> shell
+    _ -> {
+      let imports =
+        list.map(faces, fn(face) {
+          "import * as "
+          <> face_binding(face)
+          <> " from "
+          <> quoted(face_import(declared, face))
+          <> ";\n"
+        })
+        |> string.concat
+      let names = list.map(faces, fn(face) { face.name })
+      // 入口の宣言の順(app の `http.mjs` の host の照合と同じく、先に当たった入口を取る)
+      let routes =
+        list.map(app.entries, fn(entry) {
+          "{host:"
+          <> quoted(string.uppercase(entry.name) <> "_HOST")
+          <> ",prefix:"
+          <> quoted(entry.prefix)
+          <> ",face:"
+          <> case list.contains(names, entry.name) {
+            True -> quoted(entry.name)
+            False -> "null"
+          }
+          <> "}"
+        })
+      let media = case app.server.media {
+        Some(media) -> quoted(trim_slash(media.path))
+        None -> "null"
+      }
+      let modules =
+        list.map(faces, fn(face) {
+          quoted(face.name) <> ":" <> face_binding(face)
+        })
+      let statics =
+        list.map(faces, fn(face) {
+          quoted(face.name)
+          <> ":["
+          <> string.join(
+            list.map(face.statics, fn(row) {
+              "["
+              <> quoted(row.0)
+              <> ","
+              <> quoted(content_type(row.0))
+              <> ","
+              <> case row.1 {
+                "" -> "null"
+                hash -> quoted(hash)
+              }
+              <> "]"
+            }),
+            ",",
+          )
+          <> "]"
+        })
+      let assert Ok(#(head, rest)) = string.split_once(shell, "const observe=")
+      let assert Ok(#(body, _)) =
+        string.split_once(
+          rest,
+          "export const handler=lambda(app,{build,crons,secrets,count});\n",
+        )
+      head
+      <> imports
+      <> "const observe="
+      <> body
+      <> "const faces={routes:["
+      <> string.join(routes, ",")
+      <> "],media:"
+      <> media
+      <> ",modules:{"
+      <> string.join(modules, ",")
+      <> "}};\n"
+      <> "const statics={"
+      <> string.join(statics, ",")
+      <> "};\n"
+      <> "export const handler=lambda(app,{build,crons,secrets,count,faces,statics});\n"
+    }
+  }
+}
+
+fn quoted(text: String) -> String {
+  "'"
+  <> text
+  |> string.replace("\\", "\\\\")
+  |> string.replace("'", "\\'")
+  <> "'"
+}
+
+/// 静的な file の content-type(拡張子から。知らない拡張子は `application/octet-stream`)。字の形には `charset=utf-8` を付ける
+pub fn content_type(path: String) -> String {
+  let name = case list.last(string.split(path, "/")) {
+    Ok(name) -> name
+    Error(_) -> path
+  }
+  let extension = case string.split(name, ".") {
+    [_, _, ..] as parts ->
+      case list.last(parts) {
+        Ok(last) -> string.lowercase(last)
+        Error(_) -> ""
+      }
+    _ -> ""
+  }
+  case extension {
+    "html" | "htm" -> "text/html; charset=utf-8"
+    "css" -> "text/css; charset=utf-8"
+    "js" | "mjs" | "cjs" -> "text/javascript; charset=utf-8"
+    "json" | "map" -> "application/json; charset=utf-8"
+    "webmanifest" -> "application/manifest+json; charset=utf-8"
+    "txt" -> "text/plain; charset=utf-8"
+    "md" -> "text/markdown; charset=utf-8"
+    "csv" -> "text/csv; charset=utf-8"
+    "xml" -> "application/xml; charset=utf-8"
+    "svg" -> "image/svg+xml"
+    "png" -> "image/png"
+    "jpg" | "jpeg" -> "image/jpeg"
+    "gif" -> "image/gif"
+    "webp" -> "image/webp"
+    "avif" -> "image/avif"
+    "ico" -> "image/x-icon"
+    "woff" -> "font/woff"
+    "woff2" -> "font/woff2"
+    "ttf" -> "font/ttf"
+    "otf" -> "font/otf"
+    "pdf" -> "application/pdf"
+    "wasm" -> "application/wasm"
+    "mp4" -> "video/mp4"
+    "webm" -> "video/webm"
+    "mp3" -> "audio/mpeg"
+    "wav" -> "audio/wav"
+    _ -> "application/octet-stream"
   }
 }
 
@@ -329,6 +570,7 @@ fn targets_json(
   declared: List(model.Target),
   input: String,
   crons: List(#(String, String, String)),
+  faces: List(Face),
 ) -> String {
   // 長い prefix から(`/api/admin` を `/api` より先に)
   let prefixes =
@@ -365,6 +607,13 @@ fn targets_json(
           #("origin", Text("lambda")),
         ])
       }),
+      // 面を持つ app は残り全部(面の頁と静的な file)も同じ関数へ(yumemi-016-c8)。CloudFront の既定の behavior
+      case faces {
+        [] -> []
+        _ -> [
+          Fields([#("pattern", Text("*")), #("origin", Text("lambda"))]),
+        ]
+      },
     ])
   Fields([
     #("yumemi", Text(release)),
@@ -441,7 +690,31 @@ fn targets_json(
         #("maximumConcurrency", Number(2)),
       ]),
     ),
-    #("statics", Items([])),
+    #(
+      "faces",
+      Items(
+        list.map(faces, fn(face) {
+          Fields([
+            #("face", Text(face.name)),
+            #("dir", Text(face.dir)),
+            #("module", Text(face_build_path(declared, face))),
+          ])
+        }),
+      ),
+    ),
+    #(
+      "statics",
+      Items(
+        list.map(faces, fn(face) {
+          Fields([
+            #("face", Text(face.name)),
+            #("from", Text(face.dir <> "/priv/static")),
+            #("to", Text("static/" <> face.name)),
+            #("files", Number(list.length(face.statics))),
+          ])
+        }),
+      ),
+    ),
     #(
       "cloudfront",
       Fields([
@@ -463,12 +736,24 @@ fn targets_json(
         ),
         #(
           "notes",
-          Items([
-            Text("paths は上から先に当たる(狭い順に並べてある)。behavior はこの順に作る"),
-            Text(
-              "viewerRequest の Function を全ての behavior の viewer-request に付け、x-forwarded-host を viewer の Host から毎回上書きする。viewer の x-forwarded-host をそのまま origin へ通すと、利用者が app のどの <NAME>_HOST でも名乗れる",
+          Items(
+            list.append(
+              [
+                Text("paths は上から先に当たる(狭い順に並べてある)。behavior はこの順に作る"),
+                Text(
+                  "viewerRequest の Function を全ての behavior の viewer-request に付け、x-forwarded-host を viewer の Host から毎回上書きする。viewer の x-forwarded-host をそのまま origin へ通すと、利用者が app のどの <NAME>_HOST でも名乗れる",
+                ),
+              ],
+              case faces {
+                [] -> []
+                _ -> [
+                  Text(
+                    "faces の module は面の dir で gleam build した後の面の入口(殻が相対の道で import する)。statics の from を関数の束の to に置く(殻は LAMBDA_TASK_ROOT の下の to から読む)",
+                  ),
+                ]
+              },
             ),
-          ]),
+          ),
         ),
       ]),
     ),

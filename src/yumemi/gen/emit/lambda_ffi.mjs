@@ -43,3 +43,32 @@ export function star_scripts(appDir) {
 export function app_label(dir) {
   return path.basename(path.resolve(dir)) || "app";
 }
+
+// 面の静的な file(yumemi-016-c8)── `<面の dir>/priv/static` の下の file を (`/` から始まる道, byte の sha256 の頭 12 桁) で、
+// 道の順に返す。Workers の assets が配らない設定の file(根の `_headers`・`_redirects`・`.assetsignore`)は外す。dir が無ければ空。
+const assetConfig = new Set(["/_headers", "/_redirects", "/.assetsignore"]);
+
+export function static_files(faceDir) {
+  const base = path.join(faceDir, "priv", "static");
+  const found = [];
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        const at = "/" + path.relative(base, full).split(path.sep).join("/");
+        if (assetConfig.has(at)) continue;
+        found.push([at, crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex").slice(0, 12)]);
+      }
+    }
+  };
+  walk(base);
+  found.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return toList(found);
+}

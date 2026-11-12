@@ -3,7 +3,8 @@
 //// 設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「新しい条文」。
 ////
 //// - 第 58 条 指し先の宣言(exit 4):`targets` が空、同じ指し先が 2 つ、`FaceEntry` の面が入口に無い。
-////   `FaceEntry` の module の file が無いのは exit 3
+////   `FaceEntry` の module の file(面の dir からの道 + `.mjs`)が無いのは exit 3(yumemi-016-c8 で道の起点を面の `src/` から
+////   面の dir に替えた ── 面の `src/` の `.mjs` は第 5・6 条が止めるので、★ の入口は `src/` の外に置く)
 //// - 第 59 条 cron の式は全指し先へ写せる(exit 4、`Lambda` を宣言した app だけ):`server.cron` の Workers の 5 欄の式が
 ////   5 欄でない、日と曜日の両方が `*` でない、Scheduler に無い綴りと曜日の数・`L`(曜日は SUN〜SAT の名だけ)。文言に写した先の式(`scheduler`)を添える(yumemi-016-c4b)
 //// - 第 61 条 `<prefix>/_yumemi/` の下は FW のもの(exit 4):route・alias・attached の path が、どれかの入口の
@@ -139,23 +140,21 @@ fn declaration_notes(
                 <> face
                 <> " の package が無い ── module を探す "
                 <> face
-                <> "/src/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
+                <> "/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
               ))
-            Ok(path) -> {
-              let base = path <> "/src/" <> module
-              case exists(base <> ".mjs") || exists(base <> ".gleam") {
+            Ok(path) ->
+              case exists(path <> "/" <> module <> ".mjs") {
                 True -> Error(Nil)
                 False ->
                   Ok(missing(
                     named
                     <> " の file が無い: "
                     <> face
-                    <> "/src/"
+                    <> "/"
                     <> module
-                    <> ".mjs(.gleam も無い)── module は面の src/ からの道(拡張子無し)で書き、その file を置く",
+                    <> ".mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
                   ))
               }
-            }
           }
       }
     })

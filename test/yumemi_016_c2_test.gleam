@@ -228,16 +228,19 @@ pub fn clause_58_face_entry_test() {
   |> should.equal([
     "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"www\", module: \"worker/entry\") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く",
   ])
-  // module の file が無い(exit 3)。探すのは面の package の src/ の下の .mjs と .gleam
-  let asked = fn(path) { path == "/app/public/src/worker/entry.mjs" }
+  // module の file が無い(exit 3)。探すのは面の package の dir の下の .mjs(yumemi-016-c8 で面の src/ から面の dir へ)
+  let asked = fn(path) { path == "/app/public/worker/entry.mjs" }
   article(face_entry("public", "worker/entry"), asked) |> should.equal([])
+  // .gleam と src/ の下の道は数えない(面の src/ の .mjs は第 5・6 条が止める)
   article(face_entry("admin", "edge"), fn(path) {
-    path == "/app/admin/src/edge.gleam"
+    path == "/app/admin/edge.gleam" || path == "/app/admin/src/edge.mjs"
   })
-  |> should.equal([])
+  |> should.equal([
+    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"edge\") の file が無い: admin/edge.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+  ])
   article(face_entry("admin", "worker/entry"), asked)
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/src/worker/entry.mjs(.gleam も無い)── module は面の src/ からの道(拡張子無し)で書き、その file を置く",
+    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
   ])
   // 入口はあるが面の package が無い(exit 3)
   clause_lines(
@@ -248,7 +251,7 @@ pub fn clause_58_face_entry_test() {
     "58",
   )
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"edge\") の面 admin の package が無い ── module を探す admin/src/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
+    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"edge\") の面 admin の package が無い ── module を探す admin/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
   ])
 }
 
@@ -259,11 +262,11 @@ pub fn clause_58_through_the_generator_test() {
   }
   let #(lines, _) =
     generated(face_entry("public", "worker/entry"), [], [
-      #("admin/src/worker/entry.mjs", "export const handler = null;\n"),
+      #("admin/worker/entry.mjs", "export const handler = null;\n"),
     ])
   only_58(lines)
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"public\", module: \"worker/entry\") の file が無い: public/src/worker/entry.mjs(.gleam も無い)── module は面の src/ からの道(拡張子無し)で書き、その file を置く",
+    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"public\", module: \"worker/entry\") の file が無い: public/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
   ])
 }
 

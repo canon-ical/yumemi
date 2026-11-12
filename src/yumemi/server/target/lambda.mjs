@@ -29,6 +29,10 @@
 // binding の読み(limit を全部通し outbox を無しにする)へ落ちず、この Target を返す。実行ロールの一時の鍵
 // (`AWS_SECRET_ACCESS_KEY`・`AWS_SESSION_TOKEN`)は写しにも `vars` にも入れない。
 //
+// 面(yumemi-016-c8):`faces` を渡した殻は、app と全部の面を 1 つの関数で答える。Function URL の要求を host と path で app・面・
+// 面の静的な file に振り分け(`target/faces.mjs`)、面から app への呼び(`env.APP.fetch`)を同じ process の `app.fetch(request, t)`
+// にする。`faces` の無い殻は全部を app へ渡す(C4b のまま)。
+//
 // `cloudflare:workers`・`target/workers.mjs`・`worker.mjs` は import しない(Lambda の束に Workers の実装を入れない)。
 import { target, targetFor, envOf, TargetError } from '../target.mjs';
 import { recording, conflictRepeated } from '../outbox.mjs';
@@ -40,6 +44,7 @@ import { minuteStart } from '../counter.mjs';
 import { s3Store } from '../aws/s3.mjs';
 import { guarded } from '../blobs.mjs';
 import { cloudfrontCache } from '../aws/cloudfront.mjs';
+import { faceRouter } from './faces.mjs';
 
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
@@ -58,6 +63,8 @@ const encoder=new TextEncoder();
  *   `scheduled` を呼ばずに log の 1 行にする(古い版の予定の残り)
  * - `count`:`limit` の数え(yumemi-016-b6)。`(env, name, key, window) => Promise<number>` で、生成の殻が `framework/counter_take`
  *   の 1 文を渡す(`env` は `x.env` の写し、`window` は 1 分の窓の始まりの ISO の字)。無ければ `limit` は投げる(数えずに通さない)
+ * - `faces`・`statics`:面の振り分けの表と静的な file の表(yumemi-016-c8、`target/faces.mjs` の `faceRouter`)。無ければ全部を app へ
+ * - `root`:静的な file を読む関数の束の根(既定は env `LAMBDA_TASK_ROOT`、無ければ cwd)
  * - `env`(既定 `process.env`)・`fetch`・`now`(ms を返す関数)・`log`(1 行を受ける関数、既定 `console.error`)・
  *   `awslambda`(既定 `globalThis.awslambda`):test が差す口
  * `awslambda` が在れば `awslambda.streamifyResponse(async (event, responseStream, context) => ..)` を返し、無ければ
@@ -75,6 +82,7 @@ export function lambda(app,options={}) {
  const known=new Map();
  const creds=()=>({...fromEnv(env),...(options.fetch?{fetch:options.fetch}:{}),now:()=>new Date(now())});
  const shared={env,now,log,secrets,queueUrl,held,known,creds,count:options.count??null};
+ const route=options.faces?faceRouter(options.faces,options.statics,{root:options.root??(typeof env.LAMBDA_TASK_ROOT==='string'&&env.LAMBDA_TASK_ROOT?env.LAMBDA_TASK_ROOT:process.cwd()),log}):null;
  const crons=Array.isArray(options.crons)?new Set(options.crons.map(cron=>cron.workers)):null;
  // 失敗の 1 行。値(message・本文・秘密)は載せず、入口・名(字のときだけ)・code・殻が付ける reason・版の印だけ
  const failed=(entry,error,extra={})=>{
@@ -88,7 +96,7 @@ export function lambda(app,options={}) {
    try {
     if(isHttp(event)) {
      let out;
-     try {out=await respond(app,event,t);}
+     try {out=await respond(app,event,t,route);}
      catch(error) {failed('http',error);out=new Response(null,{status:error instanceof TargetError?error.status:500});}
      const meta={statusCode:out.status,headers:headerObject(out.headers),cookies:out.headers.getSetCookie()};
      const stream=awslambda.HttpResponseStream.from(responseStream,meta);
@@ -117,7 +125,7 @@ export function lambda(app,options={}) {
   const works=[];
   const t=lambdaTarget(shared,works);
   try {
-   if(isHttp(event)) return await toResult(await respond(app,event,t));
+   if(isHttp(event)) return await toResult(await respond(app,event,t,route));
    return await other(app,event,t,crons);
   } finally {await drain(works);}
  };
@@ -211,7 +219,8 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
  * blobs は S3 の API(yumemi-016-b11a):bucket は env `<store>` の字、endpoint は `<store>_ENDPOINT`(任意 ── R2 の S3 互換の口
  * `https://<account>.r2.cloudflarestorage.com` ほか、path-style)、署名の region は `<store>_REGION`(任意、既定は `AWS_REGION`。
  * R2 は `auto`)、鍵は秘密 `<store>_ACCESS_KEY_ID`・`<store>_SECRET_ACCESS_KEY`(任意 ── 両方在れば R2 の API token の鍵、無ければ
- * 実行ロールの一時の鍵)。bucket の字が無ければ null。signal・app・assets・cache は null。
+ * 実行ロールの一時の鍵)。bucket の字が無ければ null。signal・app・assets・cache は null(面 → app の呼びは面の env の `APP` に
+ * 差す、yumemi-016-c8 の `target/faces.mjs`)。
  */
 function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},works) {
  const copy={};
@@ -342,14 +351,16 @@ async function deliver(app,records,t) {
 
 // ── Function URL ─────────────────────────────────────────────────────────
 
-// event → Request → app.fetch。元の host を確かめられなければ app を呼ばずに 403
-async function respond(app,event,t) {
+// event → Request → app.fetch(面を持つ殻は `route` が app・面・静的な file へ振り分ける)。元の host を確かめられなければ app を
+// 呼ばずに 403
+async function respond(app,event,t,route) {
  const headers=event.headers??{};
  const expected=await t.secret('YUMEMI_ORIGIN_SECRET');
  const given=headers[originSecretHeader];
  const host=headers['x-forwarded-host'];
  if(!expected||typeof given!=='string'||!same(given,expected)||typeof host!=='string'||!host) return new Response(null,{status:403});
- return app.fetch(toRequest(event,host),t);
+ const request=toRequest(event,host);
+ return route?route(request,t,app):app.fetch(request,t);
 }
 
 /** Function URL(payload 2.0)の event を `Request` に写す。`host` は確かめた元の host。秘密の header は落とす。 */

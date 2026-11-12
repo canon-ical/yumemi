@@ -1359,14 +1359,6 @@ pub fn counted_call_notes(
 /// 語の便が生成を入れたら、その語の行をここから外す。
 pub fn pending_notes(app: model.App) -> List(stop.Note) {
   let server = app.server
-  let targets = option.unwrap(server.targets, [])
-  let face_entries =
-    list.any(targets, fn(target) {
-      case target {
-        model.LambdaTarget(faces: [_, ..]) -> True
-        _ -> False
-      }
-    })
   let jobs = list.flat_map(server.cron, fn(cron) { cron.jobs })
   let rekey =
     list.any(jobs, fn(job) {
@@ -1376,7 +1368,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
       }
     })
   [
-    #(face_entries, "targets の FaceEntry", "C8"),
     #(rekey, "cron の Rekey", "B12b"),
   ]
   |> list.filter_map(fn(row) {
