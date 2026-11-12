@@ -20,7 +20,8 @@ const seedOf=(schedule,at,job,row)=>schedule==null
  :derivedSeed('cron',row===undefined?[schedule,scheduledAt(at),job]:[schedule,scheduledAt(at),job,row]);
 
 /**
- * 列挙の読み(`query`、`$1` = 起動時刻)の行ごとに Service を 1 回ずつ呼ぶ。行の `id` を Args の 1 つ目へ。
+ * 列挙の読み(`query`、`$1` = `at`。`server.targets` を宣言した app は起床の予定の時刻、ほかは起動時刻)の行ごとに
+ * Service を 1 回ずつ呼ぶ。行の `id` を Args の 1 つ目へ。
  * 列挙は snapshot なので、同時の編集で CAS に負けた行は飛ばし、後の行にも機会を残す。基盤の失敗は
  * 投げ直して、scheduled の起動を観測できるようにする。畳んだ子(folded)は同じ commit で書かれるので、
  * 成功のたびに sweep で送る(毎時の sweep が回復の道)。
@@ -60,7 +61,8 @@ export async function rollupPageviews({db,run,at=new Date().toISOString()}) {
 
 /**
  * 冪等キーの古い行を消す(0.13)。保持期間は env `IDEMPOTENCY_RETENTION_HOURS`(正の数、既定 24、`t.vars` で読む)。
- * 生成の `shell.mjs` の scheduled が式によらず起動のたびに呼ぶ。期間を過ぎた後の再投稿は新しい要求になる。
+ * 生成の `shell.mjs` の scheduled が式によらず起動のたびに呼ぶ(`Lambda` を宣言した app は `shell.lambda.mjs` も呼び、
+ * どちらも起床の鍵を取った起床だけ)。期間を過ぎた後の再投稿は新しい要求になる。
  */
 export const defaultIdempotencyHours=24;
 export async function purgeIdempotency({db,env,run,at=new Date().toISOString()}) {
