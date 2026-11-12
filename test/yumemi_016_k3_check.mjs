@@ -22,6 +22,8 @@ const front = (name) => import(pathToFileURL(path.join(gleamBuild, "yumemi/yumem
 
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${detail}`}`);
+// k3f:途中で投げて落ちても、それまでの ok / NG を出す(test は残りの名が無いことと `NG exit` の行で落ちる)
+process.on("exit", (code) => { if (code !== 0) console.log(out.join("\n")); });
 
 // ── Gleam の字(SSR と同じ関数で作る)──────────────────────────────────────────
 
@@ -267,8 +269,13 @@ const copy = (name) => {
     const bin = path.join(dir, face, "node_modules/.bin");
     fs.mkdirSync(bin, { recursive: true });
     fs.symlinkSync(path.join(root, "node_modules/.bin/esbuild"), path.join(bin, "esbuild"));
-    const toml = path.join(dir, face, "gleam.toml");
-    fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace('yumemi = { path = "../../../.." }', `yumemi = { path = "${root}" }`));
+    // k3f:yumemi の path を gleam.toml と manifest.toml の両方で同じ相対に書き換える(片方だけだと gleam が版を解き直し、
+    // Hex の API に問う ── 他の便と同じ時間だと rate limit で落ちた)。依存の版は manifest のまま、Hex に問わない
+    const up = path.relative(path.join(dir, face), root);
+    for (const file of ["gleam.toml", "manifest.toml"]) {
+      const toml = path.join(dir, face, file);
+      fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replaceAll('path = "../../../.."', `path = "${up}"`));
+    }
   }
   return dir;
 };
@@ -290,8 +297,12 @@ const sendLine = `    publish.send(css.class([]), [el.text("公開する")]),\n`
 fs.writeFileSync(manage, manageText.replace(sendLine, `${sendLine}    html.p(css.class([css.Flow(css.Stack(css.Px(4.0))), css.State(publish.succeeded, [css.Hide])]), [], [el.text("公開の前")]),
     html.p(css.class([css.State(create.succeeded, [css.Hide])]), [], [el.text("写しの前")]),
 `));
+// k3f:生成器は親の build 済みの JS(`build/dev/javascript/yumemi/yumemi/gen.mjs`)を直に回す。`gleam run` で root の build を
+// 書き直さない(親の `gleam test` が root の build を持っている間に回る)
+const genMain = path.join(work, "gen-main.mjs");
+fs.writeFileSync(genMain, `import { main } from ${JSON.stringify(pathToFileURL(path.join(gleamBuild, "yumemi/yumemi/gen.mjs")).href)};\nmain();\n`);
 const generate = (dir, log) => {
-  const result = spawnSync("gleam", ["run", "-m", "yumemi/gen", "--", dir, dir], { cwd: root, encoding: "utf8", timeout: 300000 });
+  const result = spawnSync(process.execPath, [genMain, dir, dir], { cwd: root, encoding: "utf8", timeout: 300000 });
   const text = `${result.stdout ?? ""}${result.stderr ?? ""}`;
   fs.writeFileSync(path.join(work, log), text);
   return { status: result.status, lines: text.split("\n").filter((line) => /^\[exit|逃げ道|生の CSS|停止コード|第 \d+ 条/.test(line)).map((line) => line.trim()) };
@@ -303,13 +314,22 @@ check("gen: the escape / raw CSS / stop lines do not change (第 29〜31 条 and
 check("gen: the worded copy really uses publish.succeeded / create.succeeded in the two-send Component", manageText.includes(sendLine) && fs.readFileSync(manage, "utf8").includes("css.State(publish.succeeded, [css.Hide])"));
 const liveText = fs.readFileSync(path.join(worded, "public/src/gen/live/article_publish.gleam"), "utf8");
 check("gen: the live module carries `succeeded` as css.SentOk of its service", liveText.includes('pub const succeeded: css.Interaction = css.SentOk("article_publish")\n'), liveText.slice(0, 400));
-// 生成した face を型検査する(★ の `publish.succeeded` が生成の live module で解ける)。manifest は写しにあるので Hex の解決は無い
-const built = spawnSync("gleam", ["build"], { cwd: path.join(worded, "public"), encoding: "utf8", timeout: 300000 });
-fs.writeFileSync(path.join(work, "worded-build.txt"), `${built.stdout ?? ""}${built.stderr ?? ""}`);
+// 生成した face を型検査する(★ の `publish.succeeded` が生成の live module で解ける)。
+// k3f:gleam は path 依存(yumemi)の gleam.toml の指紋 `build/packages/yumemi.config_fingerprint` が無いと manifest を古いと見て
+// 版を解き直し、Hex の API に問う(写しの build は毎回まっさら)。指紋は gleam が版を解く前に書くので、先に Hex へ届かない
+// proxy で `gleam deps download` を 1 回回して gleam 自身に書かせる(解けずに落ちるのが正しい)。本番の build は manifest のまま版を解かない
+const face = path.join(worded, "public");
+const deadProxy = { ...process.env, HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", http_proxy: "http://127.0.0.1:9" };
+const primed = spawnSync("gleam", ["deps", "download"], { cwd: face, env: deadProxy, encoding: "utf8", timeout: 60000 });
+const fingerprint = fs.existsSync(path.join(face, "build/packages/yumemi.config_fingerprint"));
+const built = spawnSync("gleam", ["build"], { cwd: face, encoding: "utf8", timeout: 300000 });
+fs.writeFileSync(path.join(work, "worded-build.txt"), `── gleam deps download(Hex に届かない proxy、指紋だけ書かせる)exit ${primed.status} 指紋 ${fingerprint}\n${primed.stdout ?? ""}${primed.stderr ?? ""}\n── gleam build\n${built.stdout ?? ""}${built.stderr ?? ""}`);
 check("gen: the worded face type-checks with publish.succeeded (gleam build)", built.status === 0, `exit ${built.status} (build/k3-fx/worded-build.txt) ${`${built.stderr ?? ""}`.slice(-400)}`);
-const client = (dir) => fs.readFileSync(path.join(dir, "public/priv/static/_yumemi/client.mjs"), "utf8");
+// k3f:生成器が落ちて client.mjs が無いときは投げずに NG(以前は ENOENT で子が落ち、stderr の尾の `^` しか残らなかった)
+const client = (dir) => { const file = path.join(dir, "public/priv/static/_yumemi/client.mjs"); return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null; };
 // 頭の 1 行は Component の source の hash(r2 で worded の Component を替えたので違う)── 2 行目からを比べる
 const body = (text) => text.slice(text.indexOf("\n") + 1);
-check("gen: the bundled client.mjs of the two copies is the same below the source-hash line (the words are server-side)", body(client(plain)) === body(client(worded)));
+const [plainClient, wordedClient] = [client(plain), client(worded)];
+check("gen: the bundled client.mjs of the two copies is the same below the source-hash line (the words are server-side)", plainClient !== null && wordedClient !== null && body(plainClient) === body(wordedClient), `client.mjs plain ${plainClient !== null} worded ${wordedClient !== null} (build/k3-fx/*.txt)`);
 
 console.log(out.join("\n"));
