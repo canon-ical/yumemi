@@ -7,7 +7,7 @@
 //// | `src/gen/registry.mjs` | Service の宣言・entry・`server.routes` / `server.aliases`、`folded` は Service の source を生成時に判定 |
 //// | `src/gen/sql.mjs` | app の `db/queries/**` と、この回に生成した SQL のうち app に無い道 |
 //// | `src/gen/subject.gleam` | `subject: True` の Entity |
-//// | `src/gen/key.gleam` | key が値型 1 つの Entity |
+//// | `src/gen/key.gleam` | key が値型 1 つの Entity(`new_<entity>()` は key が Uuid のもの) |
 //// | `src/gen/<sum>.mjs` | payload を持つ sum の Property(`entity.visit.Source` -> `source.mjs`) |
 //// | `src/gen/queue_runtime.mjs` | Service が `queue.<kind>` で呼ぶ kind と、その Service の Args / root(kind が無ければ空の口) |
 //// | `src/gen/cron_runtime.mjs` | `server.cron` |
@@ -15,7 +15,7 @@
 //// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
 //// | `src/gen/attached.mjs` | `server.attached`(入口の検査が registry と並べて引く) |
 //// | `src/gen/codec.mjs` | Entity と値型(`emit/codec`) |
-//// | `src/gen/names.mjs` | 型の名の表に足す module(Entity・Service・collection・`entry` から import で届く app の module と、この回に書く `src/gen/**/*.gleam`) |
+//// | `src/gen/names.mjs` | 型の名の表に足す module の一覧 `modules`(registry が `named(...modules)` で足す)。Entity・Service・collection・`entry` から import で届く app の module と、この回に書く `src/gen/**/*.gleam` |
 //// | `src/gen/operations_ffi.mjs` | with の逆向き矢印(root の子の List) |
 //// | `src/gen/entry/{auth,queue,system}.gleam` | framework の session / outbox の契約(固定) |
 
@@ -540,9 +540,12 @@ fn registry_text(app: App, units: List(Unit), input: String) -> String {
   <> "import { validateWho } from '"
   <> framework
   <> "contracts.mjs';\n"
-  <> "import './names.mjs';\n\n"
+  <> "import { named as $named } from '"
+  <> framework
+  <> "codec.mjs';\n"
+  <> "import { modules as $modules } from './names.mjs';\n\n"
   <> imports
-  <> "\nexport const registry = [\n"
+  <> "\n$named(...$modules);\n\nexport const registry = [\n"
   <> string.concat(rows)
   <> string.concat(face_rows)
   <> string.concat(alias_rows)
@@ -554,7 +557,8 @@ fn registry_text(app: App, units: List(Unit), input: String) -> String {
 
 /// 型の名の表(0.16.0、yumemi-016-r0)。runtime の `tag`(`yumemi/server/codec.mjs`)は値の class を module の export の
 /// 名で引く ── `constructor.name` は束ね方(esbuild の `--minify`)で変わるので読まない。ここに並べるのは構成子を持つ
-/// 型を宣言する module だけで、registry が import して読み込みの時に `named(...)` で表に足す。
+/// 型を宣言する module だけで、`names.mjs` が `modules` の一覧で export し、registry がそれを `named(...modules)` で表に足す
+/// (名を使わない `import './names.mjs'` は `"sideEffects": false` の束で落とされるので、export を使う)。
 /// - app の module:Entity・Service・collection・`entry` から import で届くもの(届かない module は import しない ──
 ///   束に今まで無かった module(`cloudflare:workers` を読む ★ ほか)を引き込まない)
 /// - この回に書く `src/gen/**/*.gleam`。`src/gen/entry/` は除く(`http_runtime.mjs` を経て registry に戻る循環になる)
@@ -598,17 +602,14 @@ fn names_text(
   // `$` は Gleam の module の名に現れないので、`named` とも module どうしとも重ならない
   let alias = fn(module: String) { "$" <> string.replace(module, "/", "$") }
   js_header("entity / service / entry.gleam の import と src/gen の型", input)
-  <> "import { named } from '"
-  <> framework
-  <> "codec.mjs';\n"
   <> string.concat(
     list.map(modules, fn(module) {
       "import * as " <> alias(module.0) <> " from '" <> module.1 <> "';\n"
     }),
   )
-  <> "\nnamed("
+  <> "\nexport const modules = ["
   <> string.join(list.map(modules, fn(module) { alias(module.0) }), ", ")
-  <> ");\n"
+  <> "];\n"
 }
 
 /// `src/gen/names.mjs` から見た module の道。
@@ -785,27 +786,33 @@ fn subject_file(app: App, input: String) -> List(File) {
   }
 }
 
-/// key が値型 1 つ(`gen/types/<id>`、文字列の値)の Entity の `Key` を作る関数。
+/// key が値型 1 つ(`gen/types/<id>`、文字列の値)の Entity ── `#(Entity, 値型の path, 値型の型名, Uuid か)`。
+fn keyed_entities(app: App) -> List(#(Entity, String, String, Bool)) {
+  list.filter_map(app.entities, fn(entity) {
+    case entity.key_type {
+      Some(model.NamedShape(module: Some(path), name: name, parameters: [])) ->
+        case string.starts_with(path, "gen/types/") {
+          False -> Error(Nil)
+          True ->
+            case model.value_type_by_name(app.value_types, name) {
+              Some(model.ValueType(backing: model.StringValue, spec: spec, ..)) ->
+                Ok(#(entity, path, name, spec == "Uuid"))
+              _ -> Error(Nil)
+            }
+        }
+      _ -> Error(Nil)
+    }
+  })
+}
+
+/// key が値型 1 つの Entity の `Key` を作る関数(と、key が Uuid のものの `new_<entity>()`)。
 fn key_file(app: App, input: String) -> List(File) {
-  let keyed =
-    list.filter_map(app.entities, fn(entity) {
-      case entity.key_type {
-        Some(model.NamedShape(module: Some(path), name: name, parameters: [])) ->
-          case string.starts_with(path, "gen/types/") {
-            False -> Error(Nil)
-            True ->
-              case model.value_type_by_name(app.value_types, name) {
-                Some(model.ValueType(backing: model.StringValue, ..)) ->
-                  Ok(#(entity, path, name))
-                _ -> Error(Nil)
-              }
-          }
-        _ -> Error(Nil)
-      }
-    })
+  let keyed = keyed_entities(app)
   case keyed {
     [] -> []
     _ -> {
+      // `new_<entity>()`(0.16.0、B3)は key が Uuid の Entity だけ ── runtime が seed から作る id は UUID の形
+      let mintable = list.filter(keyed, fn(item) { item.3 })
       let entity_imports =
         keyed
         |> list.map(fn(item) { "import entity/" <> { item.0 }.module <> "\n" })
@@ -818,13 +825,17 @@ fn key_file(app: App, input: String) -> List(File) {
         list.flatten([
           entity_imports,
           ["import yumemi/er.{type Key}\n"],
+          case mintable {
+            [] -> []
+            _ -> ["import yumemi/io.{type Context, type Promise}\n"]
+          },
           type_imports,
         ])
         |> list.unique
         |> list.sort(string.compare)
       let functions =
         list.map(keyed, fn(item) {
-          let #(entity, path, name) = item
+          let #(entity, path, name, uuid) = item
           let value_module = last_path(path)
           "pub fn "
           <> entity.module
@@ -837,12 +848,32 @@ fn key_file(app: App, input: String) -> List(File) {
           <> ") {\n  er.key("
           <> value_module
           <> ".to_string(id))\n}\n"
+          <> case uuid {
+            False -> ""
+            // `step.read(key.new_<entity>(), fn(id) { .. })` ── 要求の中で呼ぶたびに別の id。通し番号は verb の
+            // `auto_key` の id と同じ列(`ctx.nextId`)なので、同じ seed と同じ呼びの順なら同じ id
+            True ->
+              "\npub fn new_"
+              <> entity.module
+              <> "() -> fn(Context) -> Promise("
+              <> name
+              <> ") {\n  fn(context) { seeded_new_id(context, "
+              <> "\""
+              <> value_module
+              <> "\") }\n}\n"
+          }
         })
+      let external = case mintable {
+        [] -> ""
+        _ ->
+          "\n@external(javascript, \"./operations_ffi.mjs\", \"new_id\")\nfn seeded_new_id(context: Context, scalar: String) -> Promise(id)\n"
+      }
       [
         File(
           path: "src/gen/key.gleam",
           text: gleam_header("entity declarations", input)
             <> string.concat(imports)
+            <> external
             <> "\n"
             <> string.join(functions, "\n"),
         ),
@@ -1611,6 +1642,11 @@ fn operations_text(app: App, input: String) -> String {
   <> "export { stage, read, read_of, call, enqueue } from '"
   <> framework
   <> "operations.mjs';\n"
+  // `new_<entity>()`(`src/gen/key.gleam`)が呼ぶ。key が Uuid の Entity が無い app には足さない
+  <> case list.any(keyed_entities(app), fn(item) { item.3 }) {
+    True -> "export { new_id } from '" <> framework <> "operations.mjs';\n"
+    False -> ""
+  }
   <> string.concat(
     list.map(children, fn(child) {
       "export const root"

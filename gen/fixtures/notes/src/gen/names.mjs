@@ -1,5 +1,4 @@
 //// GENERATED from entity / service / entry.gleam の import と src/gen の型 [sha256:54f6b8da8abb] — 手で編集しない
-import { named } from '../../yumemi/yumemi/server/codec.mjs';
 import * as $entity$note from '../entity/note.mjs';
 import * as $entry from '../entry.mjs';
 import * as $gen$allow$note from './allow/note.mjs';
@@ -22,4 +21,4 @@ import * as $service$note_edit from '../service/note_edit.mjs';
 import * as $service$note_list from '../service/note_list.mjs';
 import * as $service$note_read from '../service/note_read.mjs';
 
-named($entity$note, $entry, $gen$allow$note, $gen$draft$note, $gen$face, $gen$query, $gen$query$field, $gen$query$from, $gen$root$note_create, $gen$root$note_delete, $gen$root$note_edit, $gen$root$note_list, $gen$root$note_read, $gen$types$note_body, $gen$types$note_id, $gen$types$note_title, $service$note_create, $service$note_delete, $service$note_edit, $service$note_list, $service$note_read);
+export const modules = [$entity$note, $entry, $gen$allow$note, $gen$draft$note, $gen$face, $gen$query, $gen$query$field, $gen$query$from, $gen$root$note_create, $gen$root$note_delete, $gen$root$note_edit, $gen$root$note_list, $gen$root$note_read, $gen$types$note_body, $gen$types$note_id, $gen$types$note_title, $service$note_create, $service$note_delete, $service$note_edit, $service$note_list, $service$note_read];

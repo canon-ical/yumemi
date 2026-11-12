@@ -1,6 +1,7 @@
 //// GENERATED from service declarations / entry.gleam / server.gleam [sha256:6a5b1b1c95d8] — 手で編集しない
 import { validateWho } from '../../yumemi/yumemi/server/contracts.mjs';
-import './names.mjs';
+import { named as $named } from '../../yumemi/yumemi/server/codec.mjs';
+import { modules as $modules } from './names.mjs';
 
 import * as article_blob_save from '../service/article_blob_save.mjs';
 import * as root_article_blob_save from './root/article_blob_save.mjs';
@@ -18,6 +19,8 @@ import * as page_resolve from '../service/page_resolve.mjs';
 import * as root_page_resolve from './root/page_resolve.mjs';
 import * as widget_list from '../service/widget_list.mjs';
 import * as root_widget_list from './root/widget_list.mjs';
+
+$named(...$modules);
 
 export const registry = [
   { name: 'article_blob_save', module: article_blob_save, root: root_article_blob_save, method: 'POST', path: '/api/articles/:slug/blob_save', fields: ['slug', 'blob', 'existing'], folded: null, entry: 'public' },
