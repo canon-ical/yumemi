@@ -161,7 +161,8 @@ pub fn article_53_stops_a_local_package_without_gleam_toml_test() {
   ])
 }
 
-pub fn article_53_stops_an_unreadable_target_table_test() {
+/// G2 で第 55 条へ移した(G1 のゲート 2 の P2-5 ── gear だと分かった後の書き方の誤り)。
+pub fn article_55_stops_an_unreadable_target_table_test() {
   let dir =
     one_gear(
       "a53_table",
@@ -171,7 +172,7 @@ pub fn article_53_stops_an_unreadable_target_table_test() {
       ],
     )
   expect(gear.check(dir, ["workers"]), [
-    "manifest.toml: g が読めない", "[yumemi.targets.workers] の行が読めない", "第 53 条",
+    "g/gleam.toml: [yumemi.targets.workers] の行が読めない", "第 55 条 gear の指し先",
   ])
 }
 
@@ -219,7 +220,8 @@ pub fn article_55_stops_a_workers_gear_in_a_lambda_app_test() {
   let dir = one_gear("a55_cover", "targets = [\"workers\"]\n", [])
   expect(gear.check(dir, ["workers", "lambda"]), [
     "g/gleam.toml: gear g の指し先は Workers だけで、app は Workers・Lambda を宣言している",
-    "第 55 条 gear の指し先", "[yumemi.targets.lambda] module = \"…\"",
+    "第 55 条 gear の指し先", "gear の [yumemi] targets に \"lambda\" を足す",
+    "app の server.gleam の targets から Lambda を外す",
   ])
 }
 
@@ -410,7 +412,7 @@ pub fn scan_reads_code_not_comments_or_strings_test() {
   |> should.equal([
     #(4, "env.D.get("),
     #(5, "import \"cloudflare:workers\""),
-    #(6, "caches"),
+    #(6, "caches.default"),
     #(8, "request.cf"),
   ])
 }

@@ -11,14 +11,21 @@
 //// | 第 53 条 | gear の source が hex、app の lock の読めない package | 4 |
 //// | 第 54 条 | gear の module の `pub const service`・`collection`・`allow` | 4 |
 //// | 第 55 条 | gear の指し先(`targets`・指し先ごとの module)が app の宣言した指し先を覆わない、`targets` を書かない gear の Workers の部品、指し先の書き方 | 4(module の file が無いのは 3) |
-//// | 第 56 条 | gear の JS(と Gleam の `@external`)の import が gear の中・`yumemi/server/target.mjs`・許しの表の外、指し先の外の部品 | 4 |
+//// | 第 56 条 | gear の JS(と Gleam の `@external`)の import が gear の中・`yumemi/server/target.mjs`・許しの表の外、指し先の外の部品、`x.env`・`process.env` の読み。gear が Gleam で import する gear でない local・git の package にも同じ走査を当てる | 4 |
 //// | 第 57 条 | `x.secret("…")`・`x.vars("…")` の引数が字の literal | 4 |
 ////
 //// 走査(`scan`・`workers_parts`)は字を読む検査で、別名に入れて呼ぶ形(`const b = env.X; b.get()`)は抜ける。app の ★ の
 //// 警告(C4b、第 60 条)も同じ `workers_parts` を呼ぶ。
+////
+//// `yumemi gear check`(G2)は `gleam run -m yumemi/gen/gear -- --gear <gear の dir>` で、gear 1 つに app に依らない条
+//// (第 54・56・57 条、第 55 条の指し先の書き方)を当てる(`gear_check`)。gear の lock の package には app の生成と同じ
+//// 第 53 条を当てる。exit は生成器と同じ(0・3・4・5)。
+
+import argv
 
 import glance
 import gleam/int
+import gleam/io
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -48,30 +55,66 @@ fn read_text(file: String) -> #(String, Bool)
 @external(javascript, "./gear_ffi.mjs", "is_file")
 fn is_file(file: String) -> Bool
 
+type Entry =
+  #(
+    String,
+    String,
+    String,
+    Bool,
+    Bool,
+    List(String),
+    List(#(String, String)),
+    String,
+    Bool,
+    List(String),
+    String,
+  )
+
 @external(javascript, "./gear_ffi.mjs", "gear_entries")
-fn gear_entries(
-  dir: String,
-) -> #(
-  Bool,
-  List(
-    #(
-      String,
-      String,
-      String,
-      Bool,
-      Bool,
-      List(String),
-      List(#(String, String)),
-      String,
-      Bool,
-    ),
-  ),
-)
+fn gear_entries(dir: String) -> #(Bool, List(Entry))
+
+@external(javascript, "./gear_ffi.mjs", "gear_self")
+fn gear_self(dir: String) -> Entry
+
+@external(javascript, "../gen_ffi.mjs", "absolute")
+fn absolute(dir: String) -> String
+
+@external(javascript, "../gen_ffi.mjs", "halt")
+fn halt(code: Int) -> Nil
+
+// ── 入口(`yumemi gear check` が gear の dir で呼ぶ)─────────────────────────────────────
+
+pub fn main() {
+  case argv.load().arguments {
+    ["--gear", dir] -> {
+      let dir = absolute(dir)
+      let notes = gear_check(dir)
+      io.println("gear の条文を当てた: " <> dir)
+      case notes {
+        [] -> Nil
+        _ -> io.println_error(stop.report(notes))
+      }
+      case stop.worst(notes) {
+        0 -> Nil
+        code -> {
+          io.println_error("停止コード: " <> int.to_string(code))
+          halt(code)
+        }
+      }
+    }
+    _ -> {
+      io.println_error(
+        "使い方: gleam run -m yumemi/gen/gear -- --gear <gear の dir>",
+      )
+      halt(2)
+    }
+  }
+}
 
 // ── 走査 ───────────────────────────────────────────────────────────────────
 
 /// 走査で拾った 1 つ。`kind` は "import"(`text` は指し先、読めなければ "?")・"workers"(Workers の部品)・
-/// "name"(`secret("…")`・`vars("…")` の字の literal)。
+/// "env"(`x.env.<名>`・`x.env[…]`・`process.env` の読み)・"name"(`secret("…")`・`vars("…")` の字の literal)。
 pub type Finding {
   Finding(line: Int, kind: String, text: String)
 }
@@ -103,40 +146,47 @@ pub type Package {
     modules: List(#(String, String)),
     unreadable: String,
     toml_missing: Bool,
+    /// lock の requirements(gear 自身なら直接の依存の名)
+    requirements: List(String),
+    /// `[yumemi.targets.<指し先>]` の表の読めない理由(第 55 条)
+    targets_unreadable: String,
   )
 }
 
 /// app の依存の package(lock があれば lock、無ければ `gleam.toml` の path を辿った閉包)。
 pub fn packages(app_dir: String) -> #(Bool, List(Package)) {
   let #(present, entries) = gear_entries(app_dir)
-  #(
-    present,
-    list.map(entries, fn(entry) {
-      let #(
-        name,
-        source,
-        dir,
-        gear,
-        declared,
-        targets,
-        modules,
-        unreadable,
-        toml_missing,
-      ) = entry
-      Package(
-        name: name,
-        source: source,
-        dir: dir,
-        gear: gear,
-        targets: case declared {
-          True -> Some(targets)
-          False -> None
-        },
-        modules: modules,
-        unreadable: unreadable,
-        toml_missing: toml_missing,
-      )
-    }),
+  #(present, list.map(entries, package))
+}
+
+fn package(entry: Entry) -> Package {
+  let #(
+    name,
+    source,
+    dir,
+    gear,
+    declared,
+    targets,
+    modules,
+    unreadable,
+    toml_missing,
+    requirements,
+    targets_unreadable,
+  ) = entry
+  Package(
+    name: name,
+    source: source,
+    dir: dir,
+    gear: gear,
+    targets: case declared {
+      True -> Some(targets)
+      False -> None
+    },
+    modules: modules,
+    unreadable: unreadable,
+    toml_missing: toml_missing,
+    requirements: requirements,
+    targets_unreadable: targets_unreadable,
   )
 }
 
@@ -146,25 +196,107 @@ pub fn gears(app_dir: String) -> List(Package) {
   |> list.filter(fn(package) {
     package.gear
     && package.unreadable == ""
+    && package.targets_unreadable == ""
     && { package.source == "local" || package.source == "git" }
   })
 }
 
 // ── 条文 ───────────────────────────────────────────────────────────────────
 
+/// app の宣言した指し先と、それを app が書いたか(書いていなければ ["workers"] と読む)。
+type Cover {
+  Cover(declared: List(String), written: Bool)
+}
+
 /// 第 53〜57 条。`app_dir` の lock の package を読み、gear に条文を当てる。gear を使わない app は []。
 pub fn notes(app: App, app_dir: String) -> List(Note) {
-  check(app_dir, app_targets(app))
+  check_targets(
+    app_dir,
+    option.map(app.server.targets, fn(_) { app_targets(app) }),
+  )
 }
 
 /// 第 53〜57 条を、app の宣言した指し先("workers"・"lambda")に対して当てる。
 pub fn check(app_dir: String, declared: List(String)) -> List(Note) {
-  let #(present, all) = packages(app_dir)
-  let file = case present {
+  check_targets(app_dir, Some(declared))
+}
+
+/// `check` の、app が指し先を書いていない形も持つ口(None は書いていない ── ["workers"] と読み、第 55 条の文言を分ける)。
+pub fn check_targets(
+  app_dir: String,
+  declared: option.Option(List(String)),
+) -> List(Note) {
+  app_check(
+    app_dir,
+    Some(case declared {
+      Some(declared) -> Cover(declared, True)
+      None -> Cover(["workers"], False)
+    }),
+  )
+}
+
+/// `yumemi gear check` の段:gear 1 つ(`dir`)に app に依らない条を当てる(第 54・56・57 条と第 55 条の指し先の書き方 ──
+/// Workers の部品があるのに targets を書いていない、を含む)。gear の lock の package には app の生成と同じ第 53 条を当て、
+/// gear が Gleam で import する gear でない local・git の package に第 56 条の走査を当てる。
+pub fn gear_check(dir: String) -> List(Note) {
+  let self = package(gear_self(dir))
+  case self.unreadable, self.gear {
+    "", True -> {
+      let #(present, all) = packages(dir)
+      list.append(
+        gear_notes(self, all, None),
+        list.flat_map(all, package_notes(lock_file(present), all, _, None)),
+      )
+    }
+    "", False -> [
+      Note(
+        class: stop.Missing,
+        text: "gleam.toml: "
+          <> self.name
+          <> " に [yumemi] gear = true が無い(gear でない)── gear なら gleam.toml の [yumemi] に gear = true を書く",
+      ),
+    ]
+    reason, _ ->
+      case self.toml_missing {
+        True -> [
+          Note(
+            class: stop.Missing,
+            text: "gleam.toml が無い(" <> reason <> ")── gear の dir で打つ",
+          ),
+        ]
+        False -> [
+          conflict(
+            "gleam.toml が読めない(" <> reason <> ")",
+            53,
+            "gear の出どころ",
+            "読めない package は gear か見分けられないので止める",
+            "gleam.toml は gleam が読める形のまま置く",
+          ),
+        ]
+      }
+  }
+}
+
+fn lock_file(present: Bool) -> String {
+  case present {
     True -> "manifest.toml"
     False -> "gleam.toml(lock 無し)"
   }
-  list.flat_map(all, fn(package) {
+}
+
+fn app_check(app_dir: String, cover: option.Option(Cover)) -> List(Note) {
+  let #(present, all) = packages(app_dir)
+  list.flat_map(all, package_notes(lock_file(present), all, _, cover))
+}
+
+/// lock の 1 つの package への第 53〜57 条。`cover` は app の指し先(gear の check では None ── 第 55 条の覆いを見ない)。
+fn package_notes(
+  file: String,
+  all: List(Package),
+  package: Package,
+  cover: option.Option(Cover),
+) -> List(Note) {
+  {
     // Hex の package と yumemi は `gleam.toml` が無くても(`gleam deps download` の前)gear でない側に分ける
     let by_name =
       package.source == "hex"
@@ -177,7 +309,7 @@ pub fn check(app_dir: String, declared: List(String)) -> List(Note) {
       False, False -> []
       False, True ->
         case package.source {
-          "local" | "git" -> gear_notes(package, declared)
+          "local" | "git" -> gear_notes(package, all, cover)
           _ -> [
             conflict(
               file
@@ -196,7 +328,7 @@ pub fn check(app_dir: String, declared: List(String)) -> List(Note) {
           ]
         }
     }
-  })
+  }
 }
 
 fn unreadable_note(file: String, package: Package) -> Note {
@@ -244,17 +376,37 @@ fn label(target: String) -> String {
   }
 }
 
-fn gear_notes(package: Package, declared: List(String)) -> List(Note) {
-  let #(target_notes, supported, modules) = target_notes(package)
-  list.flatten([
-    target_notes,
-    case target_notes {
-      [] -> cover_notes(package, supported, declared)
-      _ -> []
-    },
-    const_notes(package),
-    script_notes(package, supported, modules),
-  ])
+fn gear_notes(
+  package: Package,
+  all: List(Package),
+  cover: option.Option(Cover),
+) -> List(Note) {
+  case package.targets_unreadable {
+    "" -> {
+      let #(target_notes, supported, modules) = target_notes(package)
+      list.flatten([
+        target_notes,
+        case target_notes, cover {
+          [], Some(cover) -> cover_notes(package, supported, cover)
+          _, _ -> []
+        },
+        const_notes(package),
+        script_notes(package, supported, modules),
+        helper_notes(package, all, supported),
+      ])
+    }
+    // 指し先の表が読めないときは指し先が分からないので、走査は当てない(第 55 条を直してから)
+    reason -> [
+      conflict(
+        package.name <> "/gleam.toml: " <> reason,
+        55,
+        "gear の指し先",
+        "指し先の書き方は [yumemi] targets か [yumemi.targets.<指し先>] module",
+        "[yumemi.targets.<指し先>] の表には module = \"<道>\" の 1 行だけを書く(指し先は workers・lambda)",
+      ),
+      ..const_notes(package)
+    ]
+  }
 }
 
 /// 第 55 条の書き方の検査と、gear の指し先(None は「宣言した全指し先」)、指し先ごとの module の file(`src` からの道)。
@@ -264,19 +416,24 @@ fn target_notes(
   let toml = package.name <> "/gleam.toml"
   let fix = "\"workers\"・\"lambda\" で 1 つずつ書く"
   case package.targets, package.modules {
-    Some(_), [_, ..] -> #(
-      [
-        conflict(
-          toml <> ": [yumemi] targets と [yumemi.targets.<指し先>] の両方がある",
-          55,
-          "gear の指し先",
-          "指し先の書き方は 1 つ",
-          "指し先ごとの module を持つなら [yumemi] の targets を消す(module を書いた指し先がその gear の指し先)",
-        ),
-      ],
-      None,
-      [],
-    )
+    // 両方を書いた gear は、指し先ごとの module の側で読む(走査の直し方が「targets を書く」と食い違わないよう)
+    Some(_), [_, ..] -> {
+      let #(notes, supported, files) = module_notes(package, toml)
+      #(
+        [
+          conflict(
+            toml <> ": [yumemi] targets と [yumemi.targets.<指し先>] の両方がある",
+            55,
+            "gear の指し先",
+            "指し先の書き方は 1 つ",
+            "指し先ごとの module を持つなら [yumemi] の targets を消す(module を書いた指し先がその gear の指し先)",
+          ),
+          ..notes
+        ],
+        supported,
+        files,
+      )
+    }
     Some(targets), [] -> {
       let unknown =
         list.filter(targets, fn(target) {
@@ -321,66 +478,73 @@ fn target_notes(
       #(notes, Some(targets), [])
     }
     None, [] -> #([], None, [])
-    None, modules -> {
-      let checked =
-        list.map(modules, fn(row) {
-          let #(target, module) = row
-          let place =
-            toml
-            <> ": [yumemi.targets."
-            <> target
-            <> "] module = \""
-            <> module
-            <> "\""
-          case valid_module(module) {
-            False -> #(
-              Error(conflict(
-                place <> " の道が読めない",
-                55,
-                "gear の指し先",
-                "module は gear の src/ からの道",
-                "拡張子を付けず、src/ からの道で書く(例 module = \"egress_do\")",
+    None, _ -> module_notes(package, toml)
+  }
+}
+
+/// 指し先ごとの module の検査と、gear の指し先・module の file。
+fn module_notes(
+  package: Package,
+  toml: String,
+) -> #(List(Note), option.Option(List(String)), List(#(String, String))) {
+  let modules = package.modules
+  let checked =
+    list.map(modules, fn(row) {
+      let #(target, module) = row
+      let place =
+        toml
+        <> ": [yumemi.targets."
+        <> target
+        <> "] module = \""
+        <> module
+        <> "\""
+      case valid_module(module) {
+        False -> #(
+          Error(conflict(
+            place <> " の道が読めない",
+            55,
+            "gear の指し先",
+            "module は gear の src/ からの道",
+            "拡張子を付けず、src/ からの道で書く(例 module = \"egress_do\")",
+          )),
+          target,
+        )
+        True -> {
+          let base = package.dir <> "/src/" <> module
+          case is_file(base <> ".mjs"), is_file(base <> ".gleam") {
+            True, _ -> #(Ok(module <> ".mjs"), target)
+            _, True -> #(Ok(module <> ".gleam"), target)
+            False, False -> #(
+              Error(Note(
+                class: stop.Missing,
+                text: place
+                  <> " の file が無い:"
+                  <> package.name
+                  <> "/src/"
+                  <> module
+                  <> ".mjs(.gleam も無い)(第 55 条 gear の指し先)── その file を置くか、表を消す",
               )),
               target,
             )
-            True -> {
-              let base = package.dir <> "/src/" <> module
-              case is_file(base <> ".mjs"), is_file(base <> ".gleam") {
-                True, _ -> #(Ok(module <> ".mjs"), target)
-                _, True -> #(Ok(module <> ".gleam"), target)
-                False, False -> #(
-                  Error(Note(
-                    class: stop.Missing,
-                    text: place
-                      <> " の file が無い:"
-                      <> package.name
-                      <> "/src/"
-                      <> module
-                      <> ".mjs(.gleam も無い)(第 55 条 gear の指し先)── その file を置くか、表を消す",
-                  )),
-                  target,
-                )
-              }
-            }
           }
-        })
-      let notes =
-        list.filter_map(checked, fn(row) {
-          case row.0 {
-            Error(note) -> Ok(note)
-            Ok(_) -> Error(Nil)
-          }
-        })
-      let files =
-        list.filter_map(checked, fn(row) {
-          case row.0 {
-            Ok(file) -> Ok(#(row.1, file))
-            Error(_) -> Error(Nil)
-          }
-        })
-      #(notes, Some(list.map(modules, fn(row) { row.0 })), files)
-    }
-  }
+        }
+      }
+    })
+  let notes =
+    list.filter_map(checked, fn(row) {
+      case row.0 {
+        Error(note) -> Ok(note)
+        Ok(_) -> Error(Nil)
+      }
+    })
+  let files =
+    list.filter_map(checked, fn(row) {
+      case row.0 {
+        Ok(file) -> Ok(#(row.1, file))
+        Error(_) -> Error(Nil)
+      }
+    })
+  #(notes, Some(list.map(modules, fn(row) { row.0 })), files)
 }
 
 fn valid_module(module: String) -> Bool {
@@ -397,42 +561,66 @@ fn valid_module(module: String) -> Bool {
 fn cover_notes(
   package: Package,
   supported: option.Option(List(String)),
-  declared: List(String),
+  cover: Cover,
 ) -> List(Note) {
   case supported {
     None -> []
     Some(targets) ->
       case
-        list.filter(declared, fn(target) { !list.contains(targets, target) })
+        list.filter(cover.declared, fn(target) {
+          !list.contains(targets, target)
+        })
       {
         [] -> []
-        missing -> [
-          conflict(
-            package.name
-              <> "/gleam.toml: gear "
-              <> package.name
-              <> " の指し先は "
-              <> string.join(list.map(targets, label), "・")
-              <> " だけで、app は "
-              <> string.join(list.map(declared, label), "・")
-              <> " を宣言している",
-            55,
-            "gear の指し先",
-            "gear は app の宣言した全指し先で動くものだけを入れる",
-            "gear に "
+        missing -> {
+          let labels = fn(names) { string.join(list.map(names, label), "・") }
+          // 直し方は gear の書き方(`[yumemi] targets` か指し先ごとの module)と、app が指し先を書いたかで分ける
+          let gear_fix = case package.modules {
+            [] ->
+              "gear の [yumemi] targets に "
               <> string.join(
-              list.map(missing, fn(target) {
-                "[yumemi.targets." <> target <> "] module = \"…\""
-              }),
-              "・",
-            )
+                list.map(missing, fn(target) { "\"" <> target <> "\"" }),
+                "・",
+              )
+              <> " を足す(gear がその指し先でも動くなら)か、[yumemi] targets を消して [yumemi.targets.<指し先>] module = \"…\" で指し先ごとの module に分ける"
+            _ ->
+              "gear に "
+              <> string.join(
+                list.map(missing, fn(target) {
+                  "[yumemi.targets." <> target <> "] module = \"…\""
+                }),
+                "・",
+              )
               <> " で "
-              <> string.join(list.map(missing, label), "・")
-              <> " の module を足すか、app の server.gleam の targets から "
-              <> string.join(list.map(missing, label), "・")
-              <> " を外す",
-          ),
-        ]
+              <> labels(missing)
+              <> " の module を足す"
+          }
+          let #(app_fact, app_fix) = case cover.written {
+            True -> #(
+              "app は " <> labels(cover.declared) <> " を宣言している",
+              "app の server.gleam の targets から " <> labels(missing) <> " を外す",
+            )
+            False -> #(
+              "app は targets を書いていない(Workers と読む)",
+              "app の server.gleam の targets に " <> labels(targets) <> " を書く",
+            )
+          }
+          [
+            conflict(
+              package.name
+                <> "/gleam.toml: gear "
+                <> package.name
+                <> " の指し先は "
+                <> labels(targets)
+                <> " だけで、"
+                <> app_fact,
+              55,
+              "gear の指し先",
+              "gear は app の宣言した全指し先で動くものだけを入れる",
+              gear_fix <> "か、" <> app_fix,
+            ),
+          ]
+        }
       }
   }
 }
@@ -510,14 +698,73 @@ fn script_notes(
         })
     }
   }
+  scan_package(package, fn(file, found) {
+    finding_note(package, None, supported, file, allowed(file), found)
+  })
+}
+
+/// gear が Gleam で import する、gear でない local・git の package(依存を辿った閉包。Hex・gear・yumemi で辿るのを止める)に、
+/// 第 56 条の走査を当てる(G1 のゲート 2 の P1-3、鷹野の裁定、fail closed)。部品を許すのは指し先が 1 つの gear のその指し先
+/// だけ(指し先ごとの module を持つ gear の依存は、どの指し先で読まれるか分からない)。読めない package は第 53 条が止める。
+fn helper_notes(
+  gear: Package,
+  all: List(Package),
+  supported: option.Option(List(String)),
+) -> List(Note) {
+  let allowed = case supported {
+    Some([only]) -> [only]
+    _ -> []
+  }
+  reach(gear.requirements, all, [])
+  |> list.sort(string.compare)
+  |> list.filter_map(fn(name) { list.find(all, fn(row) { row.name == name }) })
+  |> list.flat_map(fn(helper) {
+    scan_package(helper, fn(file, found) {
+      finding_note(helper, Some(gear.name), supported, file, allowed, found)
+    })
+  })
+}
+
+/// `names` から requirements を辿って届く、gear でない local・git の package の名。
+fn reach(
+  names: List(String),
+  all: List(Package),
+  seen: List(String),
+) -> List(String) {
+  case names {
+    [] -> seen
+    [name, ..rest] ->
+      case
+        list.contains(seen, name),
+        list.find(all, fn(row) { row.name == name })
+      {
+        False, Ok(row) ->
+          case
+            !row.gear
+            && row.unreadable == ""
+            && row.name != "yumemi"
+            && { row.source == "local" || row.source == "git" }
+          {
+            True ->
+              reach(list.append(rest, row.requirements), all, [name, ..seen])
+            False -> reach(rest, all, seen)
+          }
+        _, _ -> reach(rest, all, seen)
+      }
+  }
+}
+
+/// package の `src/` の JS と Gleam の `@external` を走査し、見つけた物を `note` で条文にする。
+fn scan_package(
+  package: Package,
+  note: fn(String, Finding) -> Result(Note, Nil),
+) -> List(Note) {
   let scripts =
     js_files(package.dir)
     |> list.flat_map(fn(file) {
       let #(text, _) = read_text(package.dir <> "/src/" <> file)
       scan(text)
-      |> list.filter_map(fn(found) {
-        finding_note(package, supported, file, allowed(file), found)
-      })
+      |> list.filter_map(fn(found) { note(file, found) })
     })
   let externals = case source.load(package.dir) {
     Error(_) -> []
@@ -526,33 +773,49 @@ fn script_notes(
         let file = unit.path <> ".gleam"
         gleam_externals(unit.text)
         |> list.filter_map(fn(row) {
-          finding_note(
-            package,
-            supported,
-            file,
-            allowed(file),
-            Finding(line: row.0, kind: "import", text: row.1),
-          )
+          note(file, Finding(line: row.0, kind: "import", text: row.1))
         })
       })
   }
   list.append(scripts, externals)
 }
 
+/// 走査で拾った 1 つを条文に。`via` は gear が import する package を見ているときの gear の名(第 56 条だけを当て、第 57 条は
+/// 当てない)。
 fn finding_note(
   package: Package,
+  via: option.Option(String),
   supported: option.Option(List(String)),
   file: String,
   allowed: List(String),
   found: Finding,
 ) -> Result(Note, Nil) {
   let place =
-    package.name <> "/src/" <> file <> ":" <> string.inspect(found.line) <> ": "
+    package.name
+    <> "/src/"
+    <> file
+    <> ":"
+    <> string.inspect(found.line)
+    <> ": "
+    <> case via {
+      Some(gear) -> "gear " <> gear <> " が import する package の "
+      None -> ""
+    }
   let workers = list.contains(allowed, "workers")
   let lambda = list.contains(allowed, "lambda")
   let workers_note = fn(what) {
-    case supported {
-      None ->
+    case via, supported {
+      Some(gear), _ ->
+        Ok(conflict(
+          place <> what <> " は Workers の部品",
+          56,
+          "gear の JS は契約だけを触る",
+          "gear が Gleam で import する package も gear と同じ走査を受ける",
+          "Workers の部品を gear "
+            <> gear
+            <> " の [yumemi.targets.workers] の module へ移すか、その package を gear にして([yumemi] gear = true)指し先を書く",
+        ))
+      None, None ->
         Ok(conflict(
           place <> what <> " は Workers の部品",
           55,
@@ -560,7 +823,7 @@ fn finding_note(
           "targets を書かない gear は宣言した全指し先で動くと読む",
           "gear の gleam.toml の [yumemi] に targets = [\"workers\"] を書くか、Workers の部品を [yumemi.targets.workers] module = \"…\" の module へ移し、Lambda の module を並べる",
         ))
-      Some(_) ->
+      None, Some(_) ->
         Ok(conflict(
           place <> what <> " は Workers の部品で、この file は Workers の module でない",
           56,
@@ -576,19 +839,31 @@ fn finding_note(
         True -> Error(Nil)
         False -> workers_note(found.text)
       }
-    "name" ->
+    "env" ->
       Ok(conflict(
-        place <> found.text <> " の名が字の literal",
-        57,
-        "gear はアプリの名を知らない",
-        "env の名はアプリの宣言が決める",
-        "名はアプリから引数で受け取り、x."
-          <> case string.starts_with(found.text, "vars") {
-          True -> "vars"
-          False -> "secret"
-        }
-          <> "(name) と書く",
+        place <> found.text <> " は env の読み",
+        56,
+        "gear の JS は契約だけを触る",
+        "gear は秘密と設定を x.secret・x.vars だけで読む。x.env・process.env は契約の口でなく、読めばアプリの名を知る",
+        "x.secret(name)・x.vars(name) で読み、名はアプリから引数で受け取る",
       ))
+    "name" ->
+      case via {
+        Some(_) -> Error(Nil)
+        None ->
+          Ok(conflict(
+            place <> found.text <> " の名が字の literal",
+            57,
+            "gear はアプリの名を知らない",
+            "env の名はアプリの宣言が決める",
+            "名はアプリから引数で受け取り、x."
+              <> case string.starts_with(found.text, "vars") {
+              True -> "vars"
+              False -> "secret"
+            }
+              <> "(name) と書く",
+          ))
+      }
     _ ->
       case import_class(package.name, file, found.text) {
         Ok(Nil) -> Error(Nil)
