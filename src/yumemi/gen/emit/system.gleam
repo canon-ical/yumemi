@@ -12,6 +12,10 @@
 //// 鍵は入口ごと(r2、ゲート 2 の P0-1):`AppSystem` の HTTP は `YUMEMI_APP_SYSTEM_KEY`、入口 `<名>` は `<NAME>_SYSTEM_KEY`(と
 //// それぞれの `_PREVIOUS`)。呼ぶ側の `SystemCall(system: "<名>")` は `<NAME>_SYSTEM_KEY` で署名する。
 ////
+//// やり直しの断り(yumemi-016-c10):署名は v2(要求ごとの nonce を含む)。殻の `systemHttp` に `database`・`observe`・`run` を
+//// 渡し、署名の合った要求の nonce を表 `framework.system_nonce` に入れる(DDL と SQL の既定は `emit/system_nonce`、出すのは
+//// この口を出す app だけ)。
+////
 //// 宣言しない app(`systems` も `SystemCall` も `Lambda` も無い)の生成物は 1 字も変わらない(`AppSystem` の HTTP の口は、
 //// `Lambda` を宣言した app にだけ足す。Workers の殻にも足すのは、片方の指し先だけを Lambda に切り替えても呼べるようにするため)。
 ////
@@ -195,7 +199,7 @@ fn http_value(app: App, mcp: Bool, with_app: Bool) -> String {
     list.map(app.server.systems, fn(system) { quoted(system.name) }),
     ",",
   )
-  <> "]})});\n"
+  <> "]}),database,observe,run});\n"
 }
 
 fn http_import(app: App, with_app: Bool) -> String {

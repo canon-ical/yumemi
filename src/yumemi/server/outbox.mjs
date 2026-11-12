@@ -40,6 +40,27 @@ export function recording(db) {
 /** root の行が無い(`runtime.mjs` の `loadRoot` の `not_found`)。cron の `eachDue` も同じ判定で行を飛ばす */
 export const missingRoot=error=>error?.message==='not_found'&&error?.status===404;
 
+// 受けが CAS の負け(P0001 の `conflict`)で投げた error → その行の `{kind, id}`(yumemi-016-c10)
+const conflicted=new WeakMap();
+/**
+ * `conflict` の受けを何回目の配達から log に出すか(Workers の Queue の `attempts`、SQS の `ApproximateReceiveCount` は 1 から)。
+ * 3 にしたのは、Queues の `max_retries` の既定 3 では配達が 4 回で DLQ へ落ち、毎時の sweep が送り直すと数が 1 に戻るから
+ * (5 だと既定の設定で 1 度も出ない)
+ */
+export const conflictRepeatedFrom=3;
+/**
+ * 殻の受け(Workers の `queue`、Lambda の `deliver`)が consume の投げを retry に回す前に呼ぶ。投げが CAS の負けの `conflict` で、
+ * 配達の回数 `attempts` が `conflictRepeatedFrom` 以上なら `{"yumemi":"outbox.conflict_repeated",kind,id,attempts}` を 1 行
+ * (値は出さない)。行は done にしない(retry に回る ── C9 のゲート 2 の P1-A:版付きの kind・消えた親の下の子は、log を
+ * 出さずに DLQ と毎時の sweep を回り続けた)
+ */
+export function conflictRepeated(error,attempts) {
+ const row=error!==null&&typeof error==='object'?conflicted.get(error):undefined;
+ if(!row||!Number.isInteger(attempts)||attempts<conflictRepeatedFrom) return false;
+ try { console.error(JSON.stringify({yumemi:'outbox.conflict_repeated',kind:row.kind,id:row.id,attempts})); } catch {}
+ return true;
+}
+
 export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
  const run=(...args)=>runtime.run(...args);
  async function sweep(db,target) {
@@ -105,7 +126,8 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
    try { outcome=await work(); }
    catch(error) {
     if(missingRoot(error)) { await failed(row,'not_found',null); return undefined; }
-    if(error?.code!=='P0001'||error.message==='conflict') throw error;
+    if(error?.code==='P0001'&&error.message==='conflict') { conflicted.set(error,{kind:row.kind,id:row.id}); throw error; }
+    if(error?.code!=='P0001') throw error;
     await failed(row,'P0001',typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)?error.message:null);
     return undefined;
    }
