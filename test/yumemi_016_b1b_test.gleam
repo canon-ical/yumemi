@@ -51,6 +51,11 @@ pub fn none_single_and_columns_test() {
   )
 }
 
+/// Option でない欄・素の値型の列・並びの要素の NULL は、欄か列の位置を名指して 503(B1c、B1b のゲート 2 の P1-1)
+pub fn nulls_fail_naming_the_field_test() {
+  all_ok(lines_with("null: "), 6)
+}
+
 /// B1a のゲート 2 の P1-2:全部の読みを `ManualRead` に戻しても、同じ module の import を 1 行へ束ねて build が通る
 pub fn every_read_back_to_manual_read_builds_test() {
   all_ok(lines_with("back: "), 2)
@@ -228,8 +233,8 @@ pub fn unwritable_returns_test() {
   ])
 }
 
-/// 組は字の `#(…)` でも別名(`pub type Pair = #(Int, Int)`)でも便 B1c の待ちの行(exit 1)
-pub fn tuples_wait_for_b1c_test() {
+/// 組は字の `#(…)` でも別名(`pub type Pair = #(Int, Int)`)でも便 B1c で入った ── 待ちの行は出ない
+pub fn tuples_generate_test() {
   let notes =
     generate("tuples", [
       #("src/odd.gleam", odd_module),
@@ -237,20 +242,12 @@ pub fn tuples_wait_for_b1c_test() {
         row("pairs", "List(#(String, Int))", ""),
         row("aliased", "List(odd.Pair)", "\"odd\""),
       ]),
-      sql("pairs", "SELECT 'a', 1;\n"),
-      sql("aliased", "SELECT 1, 2;\n"),
+      sql("pairs", "SELECT 'a' AS label, 1 AS n;\n"),
+      sql("aliased", "SELECT 1 AS a, 2 AS b;\n"),
     ])
-  waiting(notes)
-  |> should.equal([
-    "[exit 1 生成器の不足] server.gleam: "
-      <> label("pairs")
-      <> " の returns \"List(#(String, Int))\"(組) を宣言した ── 生成器の不足:0.16.0 の便 B1c で入る",
-    "[exit 1 生成器の不足] server.gleam: "
-      <> label("aliased")
-      <> " の returns \"List(odd.Pair)\"(組) を宣言した ── 生成器の不足:0.16.0 の便 B1c で入る",
-  ])
+  waiting(notes) |> should.equal([])
   clause(notes, "68") |> should.equal([])
-  stop.worst(notes) |> should.equal(1)
+  stop.worst(notes) |> should.equal(0)
 }
 
 /// 値型の読みは 1 列で写す。SELECT の列が 2 つ以上なら exit 4(名の無い式の 1 列は通る)

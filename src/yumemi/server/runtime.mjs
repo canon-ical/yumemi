@@ -368,10 +368,15 @@ export function runtime(spec) {
    case 'sum': return c.phase(spec.phaseModules[a],row?.[b]);
    case 'value': return c.parse(a,spec.decoders?.[a]?spec.decoders[a](row?.[b]):row?.[b]);
    case 'option': return c.option(row?.[b]??null,()=>decodeItem(a,row));
-   // `Read` の record・値型(B1b):生成器が returns の型から書いた写し(行 -> 値)
-   case 'row': return a(row);
+   // `Read` の record・値型・組(B1b・B1c):生成器が returns の型から書いた写し(行 -> 値)。`present` は Option でない
+   // 並びの要素の NULL を名指して落とす
+   case 'row': return a(row,present);
   }
   throw new Error('invalid read shape: '+head);
+ }
+ function present(value,where) {
+  if(value==null) throw Object.assign(new Error('read: '+where+' has a NULL item'),{nullAt:where});
+  return value;
  }
  function cursorText(keyset,row) {
   return btoa(JSON.stringify(keyset.columns.map(([column,kind])=>{
@@ -569,7 +574,26 @@ export function runtime(spec) {
     try { console.error(JSON.stringify({yumemi:'read.columns',read:entry.key,columns:width,message})); } catch {}
     throw new Error(message);
    }
-   return decodeRows(entry.out,rows,entry.keyset,size);
+   // `Read` の Option でない欄・素の値型・組の欄の列(B1c、`nonnull` は列の名か位置)が NULL なら、黙って 0・"null"・
+   // false・[] にせず列を名指して落ちる。見るのは写す行(並びは全部、ほかは先頭)
+   if(entry.nonnull&&rows.length) {
+    const nulls=[...new Set((entry.out[0]==='list'?rows:rows.slice(0,1)).flatMap(row=>entry.nonnull.filter(column=>
+     (typeof column==='number'?Object.values(row)[column]:row[column])==null).map(column=>
+     typeof column==='number'?'#'+(column+1)+' '+Object.keys(row)[column]:column)))];
+    if(nulls.length) {
+     const message='read '+entry.key+': the column '+nulls.join(', ')+' is NULL, the read copies it to a value that is not an Option';
+     try { console.error(JSON.stringify({yumemi:'read.columns',read:entry.key,null:nulls,message})); } catch {}
+     throw new Error(message);
+    }
+   }
+   try {
+    return decodeRows(entry.out,rows,entry.keyset,size);
+   } catch(cause) {
+    if(!cause?.nullAt) throw cause;
+    const message='read '+entry.key+': the column '+cause.nullAt+' holds a NULL item, the read copies it to a value that is not an Option';
+    try { console.error(JSON.stringify({yumemi:'read.columns',read:entry.key,null:[cause.nullAt],message})); } catch {}
+    throw new Error(message);
+   }
   },relation:relationCapability(db,state),async newId(scalar) {
    // 通し番号は verb の `auto_key` と同じ(`x.nextId`)── 別に数えると同じ id が 2 度出る
    return c.parse(scalar,await x.nextId());

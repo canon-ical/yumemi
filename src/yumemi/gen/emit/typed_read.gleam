@@ -12,7 +12,12 @@
 //// 写しの表(値型・`Option`・`List`・`Key(<Entity>)`)で写す。値型(`Option(値型)`・`List(値型)`・素の型)は 1 列で写す。
 //// 型は `imports` と、record の module の import・型の別名(`pub type X = …`)を辿って引く。写しは runtime の表の
 //// `out` に `['row', r=>…]`(行から値を組む JS の式)で書き、record の module は `gen/runtime.mjs` が import する。
-//// 組 `#(…)` は便 B1c の待ちの行(exit 1)。
+////
+//// B1c:組 `#(…)`(字のままと、別名 `pub type X = #(…)` を辿ったもの)は列の位置で写す ── 組の各欄は record の欄と同じ
+//// 写しの表、`width` は組の大きさ。Option でない欄・素の値型・組の欄の列が NULL なら黙って値にしない:runtime の表の
+//// `nonnull`(列の名か位置)を runtime が見て、列を名指して落ちる(`read.columns` と同じ 503)。`List` の欄の要素の NULL
+//// も写しが名指して落ちる。Entity の `Read` も、Option でない Property の列を `nonnull` に書く(codec の decoder は
+//// 変えない ── 宣言の無い app の読みは変わらない)。`List` の Property(jsonb の並び)の NULL は codec と同じく `[]`。
 ////
 //// 第 68 条 型から写す読み(exit 4、SQL の file が無いのは exit 3):`service` が宣言に無い、Service の query と同じ名・
 //// 同じ Service に同じ `query` が 2 つ(`ManualRead` と合わせて)、`query`・`args` の名が口に使えない、`args` の型の字が
@@ -22,6 +27,8 @@
 //// B1b で足したもの:`returns` の型が引けない・写せない(sum・opaque・型の引数を持つ型、Entity を包む別名、中の
 //// `Option`・`List`)、record の欄が写せない(入れ子の record・sum・組・Entity、2 段の包み)、SELECT の列が record の欄と
 //// 食い違う、値型の読みの SELECT の列が 2 つ以上。
+//// B1c で足したもの:組の欄が写せない(入れ子の組・record・sum・Entity、2 段の包み)、SELECT の列の数が組の大きさと
+//// 違う、組の読みの SELECT の列の名が重なる(行の object で 1 つに潰れる)・数字だけ(JS が鍵を並べ替える)。
 //// 宣言の無い app は 1 行も出さず、生成物も変えない。
 
 import glance
@@ -34,7 +41,6 @@ import yumemi/gen/emit/codec
 import yumemi/gen/emit/manual_verb
 import yumemi/gen/glance_util
 import yumemi/gen/model.{type App, type Entity}
-import yumemi/gen/reader/server as server_reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
 import yumemi/gen/storage
@@ -46,13 +52,12 @@ pub type Shape {
   One
 }
 
-/// `returns` の読み。Entity は `Rows`、Entity の module が `imports` に無ければ `Unimported`、字に組 `#(` があれば
-/// `Tuple`(B1c)、ほかは `Typed`(アプリの record か値型。`inner` は包みを外した字で、`target` が units で引く)
+/// `returns` の読み。Entity は `Rows`、Entity の module が `imports` に無ければ `Unimported`、ほかは `Typed`(アプリの
+/// record・値型・組。`inner` は包みを外した字で、`target` が units で引く)
 pub type Returns {
   Rows(entity: Entity, shape: Shape)
   Unimported(entity: Entity, written: String)
   Typed(shape: Shape, inner: String)
-  Tuple
 }
 
 pub fn returns_of(app: App, read: model.Read) -> Returns {
@@ -70,17 +75,38 @@ pub fn returns_of(app: App, read: model.Read) -> Returns {
     Ok(#(alias, name)) -> #(Some(alias), name)
     Error(_) -> #(None, inner)
   }
-  case
-    string.contains(text, "#("),
-    list.find(app.entities, fn(entity) { entity.type_name == name })
-  {
-    True, _ -> Tuple
-    False, Error(_) -> Typed(shape: shape, inner: inner)
-    False, Ok(entity) ->
-      case imported(read.imports, entity, alias, name) {
-        True -> Rows(entity: entity, shape: shape)
-        False -> Unimported(entity: entity, written: inner)
+  // 型の名は `imports` で引く ── Entity と同じ名の app の型(`digest.Note`)は Entity でない(B1b のゲート 2 の P1-2)
+  let found = case string.contains(text, "#(") {
+    True -> Error(Nil)
+    False -> lookup(Scope(None, read_imports(read)), alias, name)
+  }
+  let entity =
+    list.find(app.entities, fn(entity) {
+      case found {
+        Ok(#(path, real)) ->
+          path == "entity/" <> entity.module && real == entity.type_name
+        Error(_) ->
+          entity.type_name == name
+          && option.unwrap(alias, entity.module) == entity.module
       }
+    })
+  case string.contains(text, "#("), found, entity {
+    False, Ok(_), Ok(entity) -> Rows(entity: entity, shape: shape)
+    False, Error(_), Ok(entity) -> Unimported(entity: entity, written: inner)
+    _, _, _ -> Typed(shape: shape, inner: inner)
+  }
+}
+
+/// 宣言の `imports` の行を glance の import に
+fn read_imports(read: model.Read) -> List(glance.Import) {
+  case
+    glance.module(string.join(
+      list.map(read.imports, fn(line) { "import " <> line }),
+      "\n",
+    ))
+  {
+    Ok(module) -> list.map(module.imports, fn(item) { item.definition })
+    Error(_) -> []
   }
 }
 
@@ -91,51 +117,34 @@ fn wrapped(text: String, head: String) -> Result(String, Nil) {
   }
 }
 
-/// `imports` の行が Entity の module を `alias` で入れるか(`entity/note`・`entity/note as n`)、型の名を unqualified で
-/// 入れるか(`entity/note.{type Note}`)
-fn imported(
-  imports: List(String),
-  entity: Entity,
-  alias: Option(String),
-  name: String,
-) -> Bool {
-  let path = "entity/" <> entity.module
-  list.any(imports, fn(line) {
-    let line = string.trim(line)
-    let #(module, rest) = case string.split_once(line, ".{") {
-      Ok(#(module, rest)) -> #(module, Some(rest))
-      Error(_) -> #(line, None)
-    }
-    let #(module, renamed) = case string.split_once(module, " as ") {
-      Ok(#(module, renamed)) -> #(
-        string.trim(module),
-        Some(string.trim(renamed)),
-      )
-      Error(_) -> #(string.trim(module), None)
-    }
-    case module == path, alias {
-      False, _ -> False
-      True, Some(alias) -> option.unwrap(renamed, entity.module) == alias
-      True, None ->
-        case rest {
-          Some(names) -> string.contains(names, "type " <> name)
-          None -> False
-        }
-    }
-  })
-}
-
-/// Service の `Read` のうち口を書くもの(`returns` が Entity か、アプリの record・値型)と、口に `Option` の import を足すか。
-/// 組と、module が `imports` に無い Entity は口を書かない(待ちの行・第 68 条で止まる)
+/// Service の `Read` のうち口を書くもの(`returns` が Entity か、アプリの record・値型・組)と、口に `Option` の import を
+/// 足すか。module が `imports` に無い Entity は口を書かない(第 68 条で止まる)
 pub fn mouth_reads(app: App, service: String) -> List(#(model.Read, Bool)) {
   app.server.generated_reads
   |> list.filter(fn(read) { read.service == service })
   |> list.filter_map(fn(read) {
     case returns_of(app, read) {
-      Rows(_, shape) | Typed(shape, _) -> Ok(#(read, shape == Maybe))
-      _ -> Error(Nil)
+      Rows(..) | Typed(..) -> Ok(#(read, needs_option(app, read)))
+      Unimported(..) -> Error(Nil)
     }
   })
+}
+
+/// 口の returns の綴りに `Option` が要るか ── `Option(…)` の returns と、組の欄の `Option(…)`(B1c)。`Option` の import は
+/// 生成器が入れる(args の型の import と同じ)
+fn needs_option(app: App, read: model.Read) -> Bool {
+  case returns_of(app, read) {
+    Rows(_, Maybe) | Typed(Maybe, _) -> True
+    Typed(..) -> string.contains(read.returns, "#(") && option_written(read)
+    _ -> False
+  }
+}
+
+/// 修飾の無い `Option(` が字に在るか(`option.Option(` は宣言の import で入る)
+fn option_written(read: model.Read) -> Bool {
+  let parts = string.split(read.returns, "Option(")
+  list.take(parts, list.length(parts) - 1)
+  |> list.any(fn(before) { !string.ends_with(before, ".") })
 }
 
 /// 口の module の入力の hash に足す `Read` の行(宣言を替えれば header の hash が変わる)
@@ -158,8 +167,9 @@ pub fn hash_rows(reads: List(model.Read)) -> String {
 
 /// runtime の読みの表の行(`emit/runtime` の `reads` に足す)。穴は `args` の順に `['enc', 値型]`(`Key` と素の型は
 /// `['enc']`)、`List(…)` は `['json', 値型]`。Entity の `out` は `['list'|'option'|'single',['entity','<module>']]`、
-/// `columns` は decoder が読む列(hook `decode_<module>` の Entity は書かない)。record・値型の `out` は
-/// `['row', r=>…]` の写しで、record は `columns` に欄の名、値型は `width:1`(1 列)
+/// `columns` は decoder が読む列(hook `decode_<module>` の Entity は書かない)。record・値型・組の `out` は
+/// `['row', r=>…]` の写しで、record は `columns` に欄の名、値型は `width:1`(1 列)、組は `width:<組の大きさ>`。
+/// `nonnull` は NULL を許さない列(Entity・record は列の名、値型・組は列の位置。B1c)
 pub fn runtime_rows(app: App, units: List(Unit)) -> List(String) {
   app.server.generated_reads
   |> list.filter_map(fn(read) {
@@ -220,11 +230,76 @@ fn row(app: App, read: model.Read, entity: Entity, shape: Shape) -> String {
   <> entity.module
   <> "']]"
   <> columns
+  <> nonnull(list.map(entity_nonnull(app, entity), quote))
   <> "},\n"
 }
 
-/// record・値型の読みの行。record は `new <module>.<構成子>(欄ごとの写し)`、値型は行の唯一の列の写し。
-/// `Option(値型)` は先頭の行の列が NULL でも None(行が無いのと同じ)
+/// Entity の Option でない Property の列(decoder が NULL を値にする列)。`Split` の列・payload の列・`Link` は見ない
+/// (NULL を持ちうる)。`List` の Property(jsonb の並び)も見ない ── codec は NULL を `[]` に読むので、宣言した読みも
+/// 揃える(B1c のゲート 2 の P1-1)。payload を持つ sum は `<prop>_kind`。hook `decode_<module>` の Entity は空
+fn entity_nonnull(app: App, entity: Entity) -> List(String) {
+  case codec.read_columns(app, entity) {
+    None -> []
+    Some(pairs) ->
+      list.filter_map(pairs, fn(pair) {
+        case list.find(entity.props, fn(prop) { prop.name == pair.0 }) {
+          Ok(
+            model.Prop(optional: False, repeated: False, kind: kind, ..) as prop,
+          ) ->
+            case storage.split_columns(app, entity, prop.name), kind {
+              [_, ..], _ -> Error(Nil)
+              _, model.RelProp(kind: model.Link, ..) -> Error(Nil)
+              _, model.SumProp(payloads: [_, ..], ..) ->
+                case pair.1 == prop.name <> "_kind" {
+                  True -> Ok(pair.1)
+                  False -> Error(Nil)
+                }
+              _, _ -> Ok(pair.1)
+            }
+          _ -> Error(Nil)
+        }
+      })
+      |> list.unique
+  }
+}
+
+fn quote(text: String) -> String {
+  "'" <> text <> "'"
+}
+
+fn nonnull(items: List(String)) -> String {
+  case items {
+    [] -> ""
+    _ -> ",nonnull:[" <> string.join(items, ",") <> "]"
+  }
+}
+
+/// 写しが Option でない並びの要素を持つか(行の写しは要素の NULL を runtime の `n` で名指して落とす)
+fn guarded(copy: Copy) -> Bool {
+  case copy {
+    Listed(Optional(_)) -> False
+    Listed(_) -> True
+    Optional(inner) -> guarded(inner)
+    _ -> False
+  }
+}
+
+fn lambda(copies: List(Copy)) -> String {
+  case list.any(copies, guarded) {
+    True -> "(r,n)=>"
+    False -> "r=>"
+  }
+}
+
+fn optional(copy: Copy) -> Bool {
+  case copy {
+    Optional(_) -> True
+    _ -> False
+  }
+}
+
+/// record・値型・組の読みの行。record は `new <module>.<構成子>(欄ごとの写し)`、値型は行の唯一の列の写し、組は列の
+/// 位置ごとの写しの並び(Gleam の組は JS の配列)。`Option(値型)` は先頭の行の列が NULL でも None(行が無いのと同じ)
 fn typed_row(
   app: App,
   read: model.Read,
@@ -232,49 +307,90 @@ fn typed_row(
   found: Target,
 ) -> String {
   let key = read.service <> "/" <> read.query
+  let many = case shape {
+    Many -> "list"
+    Maybe -> "option"
+    One -> "single"
+  }
   let #(head, item, tail) = case found, shape {
-    RecordOf(path, name, fields), _ -> #(
-      case shape {
-        Many -> "list"
-        Maybe -> "option"
-        One -> "single"
-      },
-      "r=>new "
-        <> record_alias(path)
-        <> "."
-        <> name
-        <> "("
-        <> string.join(
-        list.map(fields, fn(field) {
-          case field.1 {
-            Ok(copy) -> js(copy, "r." <> field.0, 0)
-            Error(_) -> "undefined"
-          }
-        }),
-        ",",
+    RecordOf(path, name, fields), _ -> {
+      let copies = list.filter_map(fields, fn(field) { field.1 })
+      #(
+        many,
+        lambda(copies)
+          <> "new "
+          <> record_alias(path)
+          <> "."
+          <> name
+          <> "("
+          <> string.join(
+          list.map(fields, fn(field) {
+            case field.1 {
+              Ok(copy) -> js(copy, "r." <> field.0, 0, field.0)
+              Error(_) -> "undefined"
+            }
+          }),
+          ",",
+        )
+          <> ")",
+        ",columns:["
+          <> string.join(list.map(fields, fn(field) { quote(field.0) }), ",")
+          <> "]"
+          <> nonnull(
+          list.filter_map(fields, fn(field) {
+            case field.1 {
+              Ok(copy) ->
+                case optional(copy) {
+                  True -> Error(Nil)
+                  False -> Ok(quote(field.0))
+                }
+              Error(_) -> Error(Nil)
+            }
+          }),
+        ),
       )
-        <> ")",
-      ",columns:["
-        <> string.join(
-        list.map(fields, fn(field) { "'" <> field.0 <> "'" }),
-        ",",
+    }
+    TupleOf(elements), _ -> {
+      let copies = list.filter_map(elements, fn(element) { element })
+      let indexed = list.index_map(copies, fn(copy, index) { #(index, copy) })
+      #(
+        many,
+        lambda(copies)
+          <> "(p=>["
+          <> string.join(
+          list.map(indexed, fn(pair) {
+            let at = int.to_string(pair.0)
+            js(pair.1, "p[" <> at <> "]", 0, "#" <> int.to_string(pair.0 + 1))
+          }),
+          ",",
+        )
+          <> "])(Object.values(r))",
+        ",width:"
+          <> int.to_string(list.length(copies))
+          <> nonnull(
+          list.filter_map(indexed, fn(pair) {
+            case optional(pair.1) {
+              True -> Error(Nil)
+              False -> Ok(int.to_string(pair.0))
+            }
+          }),
+        ),
       )
-        <> "]",
-    )
+    }
     Single(copy), Many -> #(
       "list",
-      "r=>" <> js(copy, "Object.values(r)[0]", 0),
-      ",width:1",
+      "r=>" <> js(copy, "Object.values(r)[0]", 0, "#1"),
+      ",width:1,nonnull:[0]",
     )
     Single(copy), Maybe -> #(
       "one",
-      "r=>" <> js(Optional(copy), "Object.values(r)[0]", 0),
+      "r=>" <> js(Optional(copy), "Object.values(r)[0]", 0, "#1"),
       ",width:1",
     )
     Single(copy), One -> #(
       "single",
-      "r=>" <> js(copy, "Object.values(r)[0]", 0),
-      ",width:1",
+      "r=>" <> js(copy, "Object.values(r)[0]", 0, "#1"),
+      ",width:1,nonnull:[0]",
     )
   }
   " '"
@@ -332,7 +448,8 @@ pub type Copy {
   Listed(Copy)
 }
 
-/// `returns` の中身。`RecordOf` は record の module の道・構成子の名・欄(写せない欄は Error に型の字)、`Single` は値型
+/// `returns` の中身。`RecordOf` は record の module の道・構成子の名・欄(写せない欄は Error に型の字)、`Single` は値型、
+/// `TupleOf` は組の欄(位置の順、写せない欄は Error に型の字と理由。B1c)
 pub type Target {
   RecordOf(
     path: String,
@@ -340,11 +457,11 @@ pub type Target {
     fields: List(#(String, Result(Copy, String))),
   )
   Single(Copy)
+  TupleOf(elements: List(Result(Copy, #(String, String))))
 }
 
-/// 型の引けなさ。`Tupled` は組(B1c)、`Unwritable` は写せない理由
+/// 型の引けなさ。`Unwritable` は写せない理由
 pub type Problem {
-  Tupled
   Unwritable(String)
 }
 
@@ -361,13 +478,15 @@ type Resolved {
     fields: List(#(String, glance.Type)),
     scope: Scope,
   )
+  Elements(types: List(glance.Type), scope: Scope)
 }
 
-/// 欄が写せるか(record の写しを書くのは全部の欄が写せるときだけ)
+/// 欄が写せるか(record・組の写しを書くのは全部の欄が写せるときだけ)
 fn written(found: Target) -> Bool {
   case found {
     RecordOf(_, _, fields) ->
       list.all(fields, fn(field) { result.is_ok(field.1) })
+    TupleOf(elements) -> list.all(elements, result.is_ok)
     Single(_) -> True
   }
 }
@@ -379,19 +498,10 @@ pub fn target(
   read: model.Read,
   inner: String,
 ) -> Result(Target, Problem) {
-  let imports = case
-    glance.module(string.join(
-      list.map(read.imports, fn(line) { "import " <> line }),
-      "\n",
-    ))
-  {
-    Ok(module) -> list.map(module.imports, fn(item) { item.definition })
-    Error(_) -> []
-  }
   case parse_type(inner) {
     Error(_) -> Error(Unwritable("型の字が読めない"))
     Ok(parsed) ->
-      case resolve(app, units, Scope(None, imports), parsed, 0) {
+      case resolve(app, units, Scope(None, read_imports(read)), parsed, 0) {
         Error(problem) -> Error(problem)
         Ok(Value(copy)) ->
           case copy {
@@ -406,17 +516,42 @@ pub fn target(
             path: path,
             name: name,
             fields: list.map(fields, fn(field) {
-              #(field.0, case resolve(app, units, scope, field.1, 0) {
-                Ok(Value(copy)) ->
-                  case allowed(copy) {
-                    True -> Ok(copy)
-                    False -> Error(type_text(field.1))
-                  }
-                _ -> Error(type_text(field.1))
-              })
+              #(
+                field.0,
+                slot(app, units, scope, field.1)
+                  |> result.map_error(fn(_) { type_text(field.1) }),
+              )
             }),
           ))
+        Ok(Elements(types, scope)) ->
+          Ok(
+            TupleOf(
+              list.map(types, fn(type_) {
+                slot(app, units, scope, type_)
+                |> result.map_error(fn(reason) { #(type_text(type_), reason) })
+              }),
+            ),
+          )
       }
+  }
+}
+
+/// record・組の欄 1 つの写し。写せなければ理由
+fn slot(
+  app: App,
+  units: List(Unit),
+  scope: Scope,
+  type_: glance.Type,
+) -> Result(Copy, String) {
+  case resolve(app, units, scope, type_, 0) {
+    Ok(Value(copy)) ->
+      case allowed(copy) {
+        True -> Ok(copy)
+        False -> Error("包みは Option(…)・List(…)・Option(List(…)) まで")
+      }
+    Ok(RecordType(..)) -> Error("入れ子の record")
+    Ok(Elements(..)) -> Error("入れ子の組")
+    Error(Unwritable(reason)) -> Error(reason)
   }
 }
 
@@ -447,7 +582,7 @@ fn resolve(
 ) -> Result(Resolved, Problem) {
   case type_, depth > 16 {
     _, True -> Error(Unwritable("型の別名が深すぎる"))
-    glance.TupleType(..), _ -> Error(Tupled)
+    glance.TupleType(elements: elements, ..), _ -> Ok(Elements(elements, scope))
     glance.NamedType(name: name, module: None, parameters: parameters, ..), _
       if name == "String" || name == "Int" || name == "Float" || name == "Bool"
     ->
@@ -483,6 +618,10 @@ fn wrap_value(
     Ok(Value(copy)) -> Ok(Value(wrap(copy)))
     Ok(RecordType(..)) ->
       Error(Unwritable("包みの中の record " <> type_text(inner) <> " は写せない"))
+    Ok(Elements(..)) ->
+      Error(Unwritable(
+        "包みの中の組 " <> type_text(inner) <> " は写せない(組は外の List(…)・Option(…) の中だけ)",
+      ))
     Error(problem) -> Error(problem)
   }
 }
@@ -521,35 +660,54 @@ fn named(
           Ok(Value(ValueOf(value.name, value.backing == model.IntValue)))
         None -> Error(Unwritable("値型 " <> name <> " が types.gleam に無い"))
       }
-    "entity/" <> _, _, _ ->
-      Error(Unwritable(
-        "Entity " <> name <> " を包む別名・欄は写せない(Entity は returns に e.E と書く)",
-      ))
-    _, _, _ ->
-      case list.find(units, fn(unit) { unit.path == path }) {
-        Error(_) ->
-          Error(Unwritable("型 " <> type_text(written) <> " が src/ に無い"))
-        Ok(unit) -> {
-          let local =
-            Scope(
-              Some(path),
-              list.map(unit.module.imports, fn(item) { item.definition }),
-            )
-          case
-            glance_util.find_type_alias(unit.module, name),
-            glance_util.find_custom_type(unit.module, name)
-          {
-            Some(alias), _ ->
-              case alias.parameters, parameters {
-                [], [] -> resolve(app, units, local, alias.aliased, depth + 1)
-                _, _ -> Error(Unwritable("型の引数を持つ別名 " <> name <> " は写せない"))
-              }
-            None, Some(custom) -> record_type(path, custom, local)
-            None, None ->
-              Error(Unwritable("型 " <> name <> " が " <> path <> " に無い"))
-          }
-        }
+    "entity/" <> module, _, _ if module != "" ->
+      case
+        list.any(app.entities, fn(entity) {
+          entity.module == module && entity.type_name == name
+        })
+      {
+        True ->
+          Error(Unwritable(
+            "Entity " <> name <> " を包む別名・欄は写せない(Entity は returns に e.E と書く)",
+          ))
+        // `entity/` の下の Entity でない型は app の型と同じに引く(B1b のゲート 2 の P1-2)
+        False -> local_type(app, units, path, name, parameters, written, depth)
       }
+    _, _, _ -> local_type(app, units, path, name, parameters, written, depth)
+  }
+}
+
+/// `src/` の下の module の型:別名は辿り、record は欄を引く
+fn local_type(
+  app: App,
+  units: List(Unit),
+  path: String,
+  name: String,
+  parameters: List(glance.Type),
+  written: glance.Type,
+  depth: Int,
+) -> Result(Resolved, Problem) {
+  case list.find(units, fn(unit) { unit.path == path }) {
+    Error(_) -> Error(Unwritable("型 " <> type_text(written) <> " が src/ に無い"))
+    Ok(unit) -> {
+      let local =
+        Scope(
+          Some(path),
+          list.map(unit.module.imports, fn(item) { item.definition }),
+        )
+      case
+        glance_util.find_type_alias(unit.module, name),
+        glance_util.find_custom_type(unit.module, name)
+      {
+        Some(alias), _ ->
+          case alias.parameters, parameters {
+            [], [] -> resolve(app, units, local, alias.aliased, depth + 1)
+            _, _ -> Error(Unwritable("型の引数を持つ別名 " <> name <> " は写せない"))
+          }
+        None, Some(custom) -> record_type(path, custom, local)
+        None, None -> Error(Unwritable("型 " <> name <> " が " <> path <> " に無い"))
+      }
+    }
   }
 }
 
@@ -661,8 +819,9 @@ fn type_text(type_: glance.Type) -> String {
   }
 }
 
-/// 列の値 `value`(JS の式)から Gleam の値を組む JS の式。codec の Entity の decoder と同じ写し
-fn js(copy: Copy, value: String, depth: Int) -> String {
+/// 列の値 `value`(JS の式)から Gleam の値を組む JS の式。codec の Entity の decoder と同じ写し。`where` は欄の名か組の
+/// 位置(`#1`)── Option でない並びの要素の NULL を runtime の `n` が名指す(B1c)
+fn js(copy: Copy, value: String, depth: Int, where: String) -> String {
   let next = "v" <> int.to_string(depth)
   case copy {
     Leaf("Int") | Leaf("Float") -> "Number(" <> value <> ")"
@@ -682,9 +841,13 @@ fn js(copy: Copy, value: String, depth: Int) -> String {
       <> ","
       <> next
       <> "=>"
-      <> js(inner, next, depth + 1)
+      <> js(inner, next, depth + 1, where)
       <> ")"
-    Listed(inner) ->
+    Listed(inner) -> {
+      let element = case inner {
+        Optional(_) -> next
+        _ -> "n(" <> next <> ",'" <> where <> "[]')"
+      }
       "c.toList((Array.isArray("
       <> value
       <> ")?"
@@ -696,8 +859,9 @@ fn js(copy: Copy, value: String, depth: Int) -> String {
       <> "):[]).map("
       <> next
       <> "=>"
-      <> js(inner, next, depth + 1)
+      <> js(inner, element, depth + 1, where)
       <> "))"
+    }
   }
 }
 
@@ -747,13 +911,24 @@ fn lex(
         quoted,
       )
     ["/", "*", ..rest] -> lex(block_comment(rest, 1), [" ", ..kept], quoted)
-    ["'", ..rest] -> lex(literal(rest), [" ", ..kept], quoted)
+    // `E'…'` は `\'` で字が閉じない(B1b のゲート 2 の P1-3)
+    [e, "'", ..rest] if e == "E" || e == "e" ->
+      case kept {
+        [before, ..] ->
+          case word_char(before) || before == "." {
+            True -> lex(literal(rest), ["'", "'", e, ..kept], quoted)
+            False -> lex(escaped(rest), ["'", "'", ..kept], quoted)
+          }
+        [] -> lex(escaped(rest), ["'", "'", ..kept], quoted)
+      }
+    // 字は空の字 `''` 1 つに(列の数を変えない ── `SELECT 'a', 1` は 2 列。B1c)
+    ["'", ..rest] -> lex(literal(rest), ["'", "'", ..kept], quoted)
     ["$", ..rest] ->
       case dollar_tag(rest, []) {
         Ok(#(tag, after)) ->
           case string.split_once(string.concat(after), "$" <> tag <> "$") {
             Ok(#(_, tail)) ->
-              lex(string.to_graphemes(tail), [" ", ..kept], quoted)
+              lex(string.to_graphemes(tail), ["'", "'", ..kept], quoted)
             Error(_) -> #(list.reverse([" ", ..kept]), list.reverse(quoted))
           }
         Error(_) -> lex(rest, ["$", ..kept], quoted)
@@ -788,6 +963,17 @@ fn literal(chars: List(String)) -> List(String) {
     ["'", "'", ..rest] -> literal(rest)
     ["'", ..rest] -> rest
     [_, ..rest] -> literal(rest)
+  }
+}
+
+/// `E'…'` の後ろ(`\` の次の字と `''` は字の中)
+fn escaped(chars: List(String)) -> List(String) {
+  case chars {
+    [] -> []
+    ["\\", _, ..rest] -> escaped(rest)
+    ["'", "'", ..rest] -> escaped(rest)
+    ["'", ..rest] -> rest
+    [_, ..rest] -> escaped(rest)
   }
 }
 
@@ -1067,8 +1253,8 @@ fn find_top(
   }
 }
 
-/// `::` の後ろの空白を含む型(`double precision`・`timestamp [(n)] with[out] time zone`・`character varying` ほか)を
-/// 1 つの塊へ
+/// `::` の後ろの空白を含む型(`double precision`・`timestamp [(n)] with[out] time zone`・`character varying`・
+/// `char varying`・`national character varying`・`interval second`・`interval day to second` ほか)を 1 つの塊へ
 fn joined_types(tokens: List(String), kept: List(String)) -> List(String) {
   case tokens {
     [] -> list.reverse(kept)
@@ -1094,7 +1280,22 @@ fn joined_types(tokens: List(String), kept: List(String)) -> List(String) {
             | "time", ["with", "time", "zone" <> _, ..]
             | "time", ["without", "time", "zone" <> _, ..]
             -> 3
-            "character", ["varying" <> _, ..] | "bit", ["varying" <> _, ..] -> 1
+            "national", [_, "varying" <> _, ..] -> 2
+            "character", ["varying" <> _, ..]
+            | "char", ["varying" <> _, ..]
+            | "bit", ["varying" <> _, ..]
+            | "national", [_, ..]
+            -> 1
+            "interval", [field, "to", last, ..] ->
+              case interval_field(field) && interval_field(last) {
+                True -> 3
+                False -> 0
+              }
+            "interval", [field, ..] ->
+              case interval_field(field) {
+                True -> 1
+                False -> 0
+              }
             _, _ -> 0
           }
           joined_types(list.drop(rest, take), [
@@ -1104,6 +1305,15 @@ fn joined_types(tokens: List(String), kept: List(String)) -> List(String) {
         }
       }
   }
+}
+
+/// `interval` の後ろの欄の語(`second(3)` も)
+fn interval_field(word: String) -> Bool {
+  let base = case string.split_once(word, "(") {
+    Ok(#(head, _)) -> head
+    Error(_) -> word
+  }
+  list.contains(["year", "month", "day", "hour", "minute", "second"], base)
 }
 
 /// AS の無い別名の前の塊が式の途中(演算子か、後ろに式が続く語)か
@@ -1129,7 +1339,8 @@ const not_labels = [
   "null", "true", "false", "end", "and", "or", "not", "is", "as", "in", "like",
   "ilike", "between", "current_date", "current_time", "current_timestamp",
   "localtime", "localtimestamp", "current_user", "session_user", "user",
-  "default", "unknown", "zone", "time", "asc", "desc", "from",
+  "default", "unknown", "zone", "time", "asc", "desc", "from", "isnull",
+  "notnull",
 ]
 
 /// 深さ 0 の空白で割った字の塊(括弧の中の空白では割らない)
@@ -1211,7 +1422,7 @@ const reserved = [
   "macro", "opaque", "panic", "pub", "test", "todo", "type", "use",
 ]
 
-/// 第 68 条と B1c の待ちの行。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)、`keyed` は生成の key の在る
+/// 第 68 条の行。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)、`keyed` は生成の key の在る
 /// Entity の型名(第 63 条と同じ判定)
 pub fn notes(
   app: App,
@@ -1348,10 +1559,8 @@ pub fn notes(
         },
       ])
     let typed = case returns_of(app, read) {
-      Tuple -> [tuple_note(label, read)]
       Typed(_, inner) ->
         case target(app, units, read, inner) {
-          Error(Tupled) -> [tuple_note(label, read)]
           Error(Unwritable(reason)) -> [
             conflict(
               label
@@ -1394,6 +1603,32 @@ pub fn notes(
                   text,
                   list.map(fields, fn(field) { #(field.0, field.0) }),
                 )
+              _, _ -> unwritten
+            }
+          }
+          Ok(TupleOf(elements)) -> {
+            let unwritten =
+              list.index_map(elements, fn(element, index) { #(index, element) })
+              |> list.filter_map(fn(pair) {
+                case pair.1 {
+                  Ok(_) -> Error(Nil)
+                  Error(#(text, reason)) ->
+                    Ok(conflict(
+                      label
+                      <> " の returns の組の "
+                      <> int.to_string(pair.0 + 1)
+                      <> " 番目の欄の型 "
+                      <> text
+                      <> " は写せない: "
+                      <> reason
+                      <> "(写すのは値型・yumemi の時刻と party・Key(<Entity>) と、その Option(…)・List(…)・Option(List(…)) ── 入れ子の組・record・sum・Entity は写さない)── "
+                      <> back(app, read),
+                    ))
+                }
+              })
+            case unwritten, sql {
+              [], Ok(text) ->
+                positions(label, place, read, list.length(elements), text, app)
               _, _ -> unwritten
             }
           }
@@ -1497,12 +1732,188 @@ fn type_note(
   )
 }
 
-/// 組の returns は便 B1c の待ちの行(exit 1)
-fn tuple_note(label: String, read: model.Read) -> Note {
-  server_reader.pending_note(
-    "server.gleam: " <> label <> " の returns \"" <> read.returns <> "\"(組)",
-    "B1c",
-  )
+/// 組の読みの SELECT の列(B1c)。列の数が字から分かれば組の大きさと突き合わせ、列の名が重なれば止める ── 行は列の名を
+/// 鍵にした object で来るので、同じ名の列は 1 つに潰れ、位置がずれる。`*` の在る SELECT は runtime が列の数を見る。
+/// 数字だけの列の名(`AS "2"`)も止める ── JS の object は数字の鍵を数の順に先へ並べ替えるので、型が同じ欄どうしなら
+/// 値が黙って入れ替わる(B1c のゲート 2 の P1-2)
+fn positions(
+  label: String,
+  place: String,
+  read: model.Read,
+  size: Int,
+  sql: String,
+  app: App,
+) -> List(Note) {
+  case select_columns(sql) {
+    Error(_) -> []
+    Ok(columns) ->
+      case list.filter_map(columns, digit_name) {
+        [_, ..] as digits -> [
+          conflict(
+            label
+            <> " の "
+            <> place
+            <> " の SELECT の列の名 "
+            <> string.join(digits, "・")
+            <> " が数字だけ ── 行の object は数字の鍵を数の順に並べ替えるので、列の位置で写すと欄がずれる。`AS <字で始まる名>` を付けるか、"
+            <> back(app, read),
+          ),
+        ]
+        [] -> sized(label, place, read, size, columns, app)
+      }
+  }
+}
+
+fn digit_name(column: Column) -> Result(String, Nil) {
+  case column {
+    Named(name) ->
+      case
+        name != ""
+        && list.all(string.to_graphemes(name), fn(char) {
+          string.contains("0123456789", char)
+        })
+      {
+        True -> Ok(name)
+        False -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn sized(
+  label: String,
+  place: String,
+  read: model.Read,
+  size: Int,
+  columns: List(Column),
+  app: App,
+) -> List(Note) {
+  case list.contains(columns, Star), list.length(columns) == size {
+    True, _ -> []
+    False, False -> [
+      conflict(
+        label
+        <> " の "
+        <> place
+        <> " の SELECT の列が "
+        <> int.to_string(list.length(columns))
+        <> " 個 ── 組の returns \""
+        <> read.returns
+        <> "\" は "
+        <> int.to_string(size)
+        <> " 個の欄を列の位置で写す。列の数を揃えるか、"
+        <> back(app, read),
+      ),
+    ]
+    False, True -> {
+      let names = list.filter_map(columns, row_name)
+      case
+        list.filter(list.unique(names), fn(name) {
+          list.count(names, fn(other) { other == name }) > 1
+        })
+      {
+        [] -> []
+        twice -> [
+          conflict(
+            label
+            <> " の "
+            <> place
+            <> " の SELECT の列の名 "
+            <> string.join(twice, "・")
+            <> " が重なる ── 行は列の名で引くので同じ名の列は 1 つに潰れる。`AS <別の名>` を付けるか、"
+            <> back(app, read),
+          ),
+        ]
+      }
+    }
+  }
+}
+
+/// PostgreSQL が列に付ける名(近似):名の在る列はその名、名の無い式は関数の名(後ろは `FILTER (…)`・`OVER …`・
+/// `WITHIN GROUP (…)` だけ)・`CASE … END` の `case`・`ARRAY` の `array`・型の付いた字の型の名、字・数と演算の式は
+/// `?column?`。名が字から決まらない式は見ない(Error)── `::型` の式・括弧で始まる式(副問い合わせ)・`CAST`・関数の後ろの
+/// 演算・語の後ろの括弧(`EXISTS (…)`)・`COLLATE`・`AT TIME ZONE`・`x[1]`・語の後ろの字。見落としは runtime の `width` が拾う
+fn row_name(column: Column) -> Result(String, Nil) {
+  case column {
+    Named(name) -> Ok(name)
+    Star -> Error(Nil)
+    Unnamed(text) ->
+      case top_split(text, "::"), top_tokens(text) {
+        Ok(_), _ -> Error(Nil)
+        _, [first, "''"] if first != "''" -> Ok(string.lowercase(first))
+        _, [first, ..rest] -> {
+          let lower = string.lowercase(first)
+          let words = list.map(rest, string.lowercase)
+          case string.split_once(lower, "(") {
+            Ok(#("", _)) | Ok(#("cast", _)) -> Error(Nil)
+            Ok(#(head, _)) ->
+              case
+                reference(head)
+                && {
+                  string.ends_with(lower, ")") || string.ends_with(lower, "]")
+                }
+                && call_tail(words)
+              {
+                True -> Ok(last_part(head, []))
+                False -> Error(Nil)
+              }
+            Error(_) ->
+              case lower, words {
+                "case", _ ->
+                  case list.last(words) {
+                    Ok("end") -> Ok("case")
+                    _ -> Error(Nil)
+                  }
+                "array", ["(" <> _] | "array", ["[" <> _] -> Ok("array")
+                "array[" <> _, [] -> Ok("array")
+                _, [] ->
+                  case string.first(lower) {
+                    Ok(char) ->
+                      case string.contains("0123456789'.-+$~!@", char) {
+                        True -> Ok("?column?")
+                        False -> Error(Nil)
+                      }
+                    Error(_) -> Error(Nil)
+                  }
+                _, ["(" <> _, ..] -> Error(Nil)
+                _, _ ->
+                  case
+                    list.contains(words, "collate")
+                    || list.contains(words, "at")
+                    || typed_literal([lower, ..words])
+                  {
+                    True -> Error(Nil)
+                    False -> Ok("?column?")
+                  }
+              }
+          }
+        }
+        _, [] -> Error(Nil)
+      }
+  }
+}
+
+/// 関数の呼びの後ろに続いてよい塊(`FILTER (…)`・`OVER w`・`OVER (…)`・`WITHIN GROUP (…)`)。ほか(演算・`IS`・
+/// `COLLATE`・`AT TIME ZONE` ほか)が続けば、列の名は関数の名でない
+fn call_tail(words: List(String)) -> Bool {
+  case words {
+    [] -> True
+    ["filter", "(" <> _, ..rest] | ["over", "(" <> _, ..rest] -> call_tail(rest)
+    ["within", "group", "(" <> _, ..rest] -> call_tail(rest)
+    ["over", name, ..rest] ->
+      identifier(name) && !operator(name) && call_tail(rest)
+    _ -> False
+  }
+}
+
+/// 語の後ろに字が続く(`interval '1' day`・`timestamp with time zone '…'`・`LIKE '…'`)── 型の付いた字は名が型から決まり、
+/// 演算の語と字からは見分けない
+fn typed_literal(words: List(String)) -> Bool {
+  case words {
+    [word, "''", ..rest] -> identifier(word) || typed_literal(["''", ..rest])
+    [_, ..rest] -> typed_literal(rest)
+    [] -> False
+  }
 }
 
 /// SELECT の列と、写しが読む列(Entity の欄の列・record の欄の名)の突き合わせ。`*` の在る SELECT は runtime が見る。
@@ -1623,9 +2034,9 @@ fn back(app: App, read: model.Read) -> String {
         _ -> #(arg, [])
       }
     })
-  let option = case returns_of(app, read) {
-    Rows(_, Maybe) | Typed(Maybe, _) -> [#("gleam/option", "Option")]
-    _ -> []
+  let option = case needs_option(app, read) {
+    True -> [#("gleam/option", "Option")]
+    False -> []
   }
   let imports =
     list.append(

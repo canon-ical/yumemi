@@ -73,17 +73,17 @@ check("generate: the imports come one line per module (gen/types/note_title once
   mouths.includes("\nimport digest.{type Digest}\nimport gen/root/note_stats.{type Root}\nimport gen/types/note_id.{type NoteId}\nimport gen/types/note_title.{type NoteTitle}\nimport gleam/option.{type Option}\nimport yumemi/io.{type Context, type Promise}\nimport yumemi/step.{type Step}\nimport yumemi/time.{type Datetime}\n\n"), mouths.slice(0, 600));
 const header = mouths.split("\n")[0];
 const runtimeText = fs.readFileSync(path.join(app, "src/gen/runtime.mjs"), "utf8");
-const digestCopy = "r=>new rec_digest.Digest(c.parse('note_id',String(r.id)),c.parse('note_title',String(r.title)),c.checked(c.time.datetime(String(c.timeText(r.created_at)))),Number(r.words),Number(r.score),Boolean(r.pinned),c.option(r.tag,v0=>String(v0)),c.parse('note_rank',Number(r.rank)),c.toList((Array.isArray(r.related)?r.related:typeof r.related==='string'?JSON.parse(r.related):[]).map(v0=>c.parse('note_id',String(v0)))),c.er.key(String(r.note)),c.option(r.seen_on,v0=>c.checked(c.time.date(c.dateText(v0).slice(0,10)))),c.option(r.labels,v0=>c.toList((Array.isArray(v0)?v0:typeof v0==='string'?JSON.parse(v0):[]).map(v1=>String(v1)))),c.option(r.owner,v0=>c.checked(c.party.parse(String(v0)))))";
-const digestColumns = "columns:['id','title','created_at','words','score','pinned','tag','rank','related','note','seen_on','labels','owner']";
+const digestCopy = "(r,n)=>new rec_digest.Digest(c.parse('note_id',String(r.id)),c.parse('note_title',String(r.title)),c.checked(c.time.datetime(String(c.timeText(r.created_at)))),Number(r.words),Number(r.score),Boolean(r.pinned),c.option(r.tag,v0=>String(v0)),c.parse('note_rank',Number(r.rank)),c.toList((Array.isArray(r.related)?r.related:typeof r.related==='string'?JSON.parse(r.related):[]).map(v0=>c.parse('note_id',String(n(v0,'related[]'))))),c.er.key(String(r.note)),c.option(r.seen_on,v0=>c.checked(c.time.date(c.dateText(v0).slice(0,10)))),c.option(r.labels,v0=>c.toList((Array.isArray(v0)?v0:typeof v0==='string'?JSON.parse(v0):[]).map(v1=>String(n(v1,'labels[]'))))),c.option(r.owner,v0=>c.checked(c.party.parse(String(v0)))))";
+const digestColumns = "columns:['id','title','created_at','words','score','pinned','tag','rank','related','note','seen_on','labels','owner'],nonnull:['id','title','created_at','words','score','pinned','rank','related','note']";
 check("generate: the record rows copy each field by its name through the copy table, the module imported once",
   runtimeText.includes("\nimport * as rec_digest from '../digest.mjs';\n")
   && runtimeText.includes(` 'note_stats/digests':{key:'note_stats/digests',args:[['enc','note_title']],allow:[],out:['list',['row',${digestCopy}]],${digestColumns}},\n`)
   && runtimeText.includes(` 'note_stats/latest_digest':{key:'note_stats/latest_digest',args:[],allow:[],out:['option',['row',${digestCopy}]],${digestColumns}},\n`), runtimeText.slice(0, 2400));
 check("generate: the value rows copy the one column (width:1)",
-  runtimeText.includes(" 'note_stats/count':{key:'note_stats/count',args:[],allow:[],out:['single',['row',r=>Number(Object.values(r)[0])]],width:1},\n")
-  && runtimeText.includes(" 'note_stats/titles':{key:'note_stats/titles',args:[['json','note_id']],allow:[],out:['list',['row',r=>c.parse('note_title',String(Object.values(r)[0]))]],width:1},\n")
+  runtimeText.includes(" 'note_stats/count':{key:'note_stats/count',args:[],allow:[],out:['single',['row',r=>Number(Object.values(r)[0])]],width:1,nonnull:[0]},\n")
+  && runtimeText.includes(" 'note_stats/titles':{key:'note_stats/titles',args:[['json','note_id']],allow:[],out:['list',['row',r=>c.parse('note_title',String(Object.values(r)[0]))]],width:1,nonnull:[0]},\n")
   && runtimeText.includes(" 'note_stats/first_title':{key:'note_stats/first_title',args:[],allow:[],out:['one',['row',r=>c.option(Object.values(r)[0],v0=>c.parse('note_title',String(v0)))]],width:1},\n")
-  && runtimeText.includes(" 'note_stats/newest':{key:'note_stats/newest',args:[],allow:[],out:['single',['row',r=>c.checked(c.time.datetime(String(c.timeText(Object.values(r)[0]))))]],width:1},\n"), runtimeText.slice(0, 2400));
+  && runtimeText.includes(" 'note_stats/newest':{key:'note_stats/newest',args:[],allow:[],out:['single',['row',r=>c.checked(c.time.datetime(String(c.timeText(Object.values(r)[0]))))]],width:1,nonnull:[0]},\n"), runtimeText.slice(0, 2400));
 
 const built = build(app, "build.txt");
 check("build: the Service calls the six generated mouths and the package compiles", built.status === 0, built.text.slice(-800));
@@ -214,6 +214,28 @@ try {
   const missing = await get(`/api/notes/${first}/stats`);
   check("columns: a record row without a field's column fails (503), the log naming the read and the column",
     missing.status === 503 && errors.some((line) => line.includes('"yumemi":"read.columns","read":"note_stats/digests","missing":["labels"]')), { missing, errors });
+
+  // ── 2b. NULL の列(B1c、B1b のゲート 2 の P1-1)──────────────────────────────────
+  // 欄が Option でない列の NULL(LEFT JOIN の集約)は 0・"null"・false・[] にせず、欄を名指して落ちる
+  const nullCase = async (name, patch, read, named) => {
+    rows = { ...base(), ...patch };
+    errors.length = 0;
+    const reply = await get(`/api/notes/${first}/stats`);
+    check(name, reply.status === 503 && errors.some((line) => line.includes(`"yumemi":"read.columns","read":"${read}","null":${JSON.stringify(named)}`)), { reply, errors });
+  };
+  await nullCase("null: a record row whose Int field's column is NULL fails (503), naming the field (no silent 0)",
+    { "note_stats/digests": [digest(first, "one"), digest(second, "two", { words: null })] }, "note_stats/digests", ["words"]);
+  await nullCase("null: a record row whose String value type, Bool and List fields are NULL fails (503), naming each field (no \"null\", false, [])",
+    { "note_stats/latest_digest": [digest(second, "two", { title: null, pinned: null, related: null })] }, "note_stats/latest_digest", ["title", "pinned", "related"]);
+  await nullCase("null: a record row whose List field holds a NULL item fails (503), naming the field",
+    { "note_stats/digests": [digest(first, "one", { related: [second, null] })] }, "note_stats/digests", ["related[]"]);
+  await nullCase("null: a bare value read whose one column is NULL fails (503), naming the position and the column (no silent 0)",
+    { "note_stats/count": [{ count: null }] }, "note_stats/count", ["#1 count"]);
+  await nullCase("null: a List(value) read with a NULL row fails (503)",
+    { "note_stats/titles": [{ title: "one" }, { title: null }] }, "note_stats/titles", ["#1 title"]);
+  rows = { ...base(), "note_stats/digests": [digest(first, "one", { tag: null, seen_on: null, labels: null, owner: null })] };
+  const optional = await get(`/api/notes/${first}/stats`);
+  check("null: NULL in the Option fields is None (the read answers 200)", optional.status === 200 && parse(optional.body)?.digests?.[0]?.tag === null, optional);
 } finally {
   console.error = original;
 }
