@@ -13,6 +13,7 @@
 //// | `src/gen/cron_runtime.mjs` | `server.cron` |
 //// | `src/gen/shell.mjs` | `server.cron` / `server.durable_objects`(`server.targets` を宣言した app は `build` と `/_yumemi/health` を足す) |
 //// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
+//// | `src/gen/shell.lambda.mjs` | `server.targets` に `Lambda`(`lambda_shell` の字を `emit/lambda` が書く。`targets.json` も同じ) |
 //// | `src/gen/attached.mjs` | `server.attached`(入口の検査が registry と並べて引く) |
 //// | `src/gen/codec.mjs` | Entity と値型(`emit/codec`) |
 //// | `src/gen/names.mjs` | 型の名の表に足す module の一覧 `modules`(registry が `named(...modules)` で足す)。Entity・Service・collection・`entry` から import で届く app の module と、この回に書く `src/gen/**/*.gleam` |
@@ -215,7 +216,7 @@ fn root_sql_notes(
   })
 }
 
-fn back_hash(units: List(Unit), hashes: hash.Hashes) -> String {
+pub fn back_hash(units: List(Unit), hashes: hash.Hashes) -> String {
   let server =
     units
     |> list.filter(fn(unit) { unit.path == "server" })
@@ -1059,7 +1060,7 @@ fn sum_text(
 // ── queue ───────────────────────────────────────────────────────────────────
 
 /// Service の source が `step.call_write(queue.<kind>(` で呼ぶ kind。kind は同じ名の Service。
-fn queue_kinds(app: App, units: List(Unit)) -> List(String) {
+pub fn queue_kinds(app: App, units: List(Unit)) -> List(String) {
   app.services
   |> list.flat_map(fn(service) {
     queue_calls(service_source(units, service.module))
@@ -1443,24 +1444,29 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
 fn build_files(app: App, input: String) -> List(File) {
   case app.server.targets {
     None -> []
-    Some(targets) -> [
-      File(
-        path: "src/gen/build.mjs",
-        text: js_header("server.targets", input)
-          <> "export const build={yumemi:"
-          <> quoted(release)
-          <> ",input:"
-          <> quoted(input)
-          <> ",targets:"
-          <> "["
-          <> string.join(
-          list.map(targets, target_name) |> list.map(quoted),
-          ",",
-        )
-          <> "]};\n",
-      ),
-    ]
+    Some(targets) -> [build_file(targets, input, input)]
   }
+}
+
+/// `build.mjs`。頭の印は `header`(back の生成物の頭と同じ hash)、版の印の `input` は `input`。`Lambda` を宣言した app は
+/// `emit/lambda` が `input` を生成物と ★ の中身まで含めた hash に替えて書き直す(yumemi-016-c4b)。
+pub fn build_file(
+  targets: List(model.Target),
+  header: String,
+  input: String,
+) -> File {
+  File(
+    path: "src/gen/build.mjs",
+    text: js_header("server.targets", header)
+      <> "export const build={yumemi:"
+      <> quoted(release)
+      <> ",input:"
+      <> quoted(input)
+      <> ",targets:"
+      <> "["
+      <> string.join(list.map(targets, target_name) |> list.map(quoted), ",")
+      <> "]};\n",
+  )
 }
 
 fn target_name(target: model.Target) -> String {
@@ -1491,6 +1497,101 @@ fn shell_health(app: App) -> #(String, String) {
         <> "]})",
     )
   }
+}
+
+/// Lambda の殻 `src/gen/shell.lambda.mjs`(yumemi-016-c4b)。framework の `target/lambda.mjs` の `lambdaApp` に Workers の殻と
+/// 同じ部品(dispatch・database・sweep・consume・health)と cron の分岐を渡し、`lambda(app, {build, crons, secrets})` を
+/// `handler` の 1 本で export する(PoC P4:streamify した 1 本で Function URL・SQS・Scheduler の 3 つが届く)。
+/// cron の分岐は Workers の `scheduled` と同じ形で、仕事を `waitUntil` に包まずに並べて返す(`lambdaApp` が全部待つ)。
+/// `crons` は (Workers の式, Scheduler の式)、`secrets` は Secrets Manager から読む名。
+pub fn lambda_shell(
+  app: App,
+  input: String,
+  crons: List(#(String, String)),
+  secrets: List(String),
+) -> String {
+  let cron_imports = case jobs(app) {
+    [] -> ""
+    all ->
+      "import { "
+      <> string.join(list.map(all, job_name), ", ")
+      <> " } from './cron_runtime.mjs';\n"
+  }
+  let branches =
+    list.map(app.server.cron, fn(cron) {
+      "  if(cron==="
+      <> quoted(cron.schedule)
+      <> ") work.push("
+      <> string.join(
+        list.map(cron.jobs, fn(job) { job_name(job) <> "(db,t)" }),
+        ",",
+      )
+      <> ");\n  else"
+    })
+  js_header("entry.entries / server.gleam / framework Lambda adapter", input)
+  <> "import { lambda, lambdaApp } from '"
+  <> framework
+  <> "target/lambda.mjs';\n"
+  <> "import { health } from '"
+  <> framework
+  <> "health.mjs';\n"
+  <> "import { build } from './build.mjs';\n"
+  <> "import { "
+  <> case pageview.stored(app) {
+    True -> "purgeIdempotency, rollupPageviews"
+    False -> "purgeIdempotency"
+  }
+  <> " } from '"
+  <> framework
+  <> "cron.mjs';\n"
+  <> "import { database } from '"
+  <> framework
+  <> "driver.mjs';\n"
+  <> "import { dispatch } from './entry/http.mjs';\n"
+  <> "import { run } from './runtime.mjs';\n"
+  <> cron_imports
+  <> "import { sweep,consume } from './queue_runtime.mjs';\n"
+  <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
+  <> "const crons=["
+  <> string.join(
+    list.map(crons, fn(cron) {
+      "{workers:" <> quoted(cron.0) <> ",scheduler:" <> quoted(cron.1) <> "}"
+    }),
+    ",",
+  )
+  <> "];\n"
+  <> "const secrets="
+  <> js_list(secrets)
+  <> ";\n"
+  <> "const app=lambdaApp({dispatch,database,observe,sweep,consume,"
+  <> "health:health({build,target:'lambda',prefixes:"
+  <> "["
+  <> string.join(
+    list.map(app.entries, fn(entry) { entry.prefix })
+      |> list.unique
+      |> list.map(quoted),
+    ",",
+  )
+  <> "]}),\n"
+  <> " scheduled(cron,db,t) {\n"
+  // 冪等キーの古い行(0.13)。どの式の起動でも、保持期間を過ぎた行を消す
+  <> "  const work=[purgeIdempotency({db,env:t,run})];\n"
+  <> case pageview.stored(app) {
+    True ->
+      "  if(cron==="
+      <> quoted(pageview.rollup_schedule)
+      <> ") work.push(rollupPageviews({db,run}));\n"
+    False -> ""
+  }
+  <> case branches {
+    [] -> "  "
+    _ -> string.concat(branches) <> " "
+  }
+  <> "work.push(sweep(db,t));\n"
+  <> "  return work;\n"
+  <> " },\n"
+  <> "});\n"
+  <> "export const handler=lambda(app,{build,crons,secrets});\n"
 }
 
 fn shell_text(app: App, input: String) -> String {

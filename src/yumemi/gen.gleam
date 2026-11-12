@@ -26,6 +26,7 @@ import yumemi/gen/emit/draft
 import yumemi/gen/emit/entry
 import yumemi/gen/emit/front as front_emit
 import yumemi/gen/emit/hash
+import yumemi/gen/emit/lambda as lambda_emit
 import yumemi/gen/emit/manual_verb
 import yumemi/gen/emit/phase
 import yumemi/gen/emit/query
@@ -346,7 +347,21 @@ fn generate_with_faces(
       allow_emit.emit(app, allow_usages, units),
     ])
   let back_output = back.emit(app, units, hashes, app_queries, made)
-  let notes = list.append(notes, back_output.notes)
+  // 0.16.0:`Lambda` を宣言した app だけ、Lambda の殻・deploy の表を足し、版の印の input を ★ まで含めた hash にする
+  // (yumemi-016-c4b)。宣言しない app は back の生成物をそのまま返す
+  let #(back_files, lambda_notes) =
+    lambda_emit.emit(
+      app,
+      units,
+      hashes,
+      app_queries,
+      made,
+      back_output.files,
+      lambda_stars(app, app_dir),
+      dir_name(app_dir),
+    )
+  let back_output = back.Output(files: back_files, notes: back_output.notes)
+  let notes = list.flatten([notes, back_output.notes, lambda_notes])
   let diagnostics = case notes {
     [] -> []
     _ -> [
@@ -364,6 +379,23 @@ fn generate_with_faces(
     notes,
     list.map(discovered.packages, fn(package) { #(package.name, package.path) }),
   ))
+}
+
+/// ★ の JS(`Lambda` を宣言した app だけ読む ── 宣言しない app の生成は今までと同じ file しか読まない)
+fn lambda_stars(app: model.App, app_dir: String) -> List(#(String, String)) {
+  case app.server.targets {
+    Some(declared) ->
+      case targets.has_lambda(declared) {
+        True -> lambda_emit.star_scripts(app_dir)
+        False -> []
+      }
+    None -> []
+  }
+}
+
+/// 警告の頭に出す app の名(app の dir を解いてから最後の名 ── `.` も `api` になる)
+fn dir_name(dir: String) -> String {
+  lambda_emit.app_label(dir)
 }
 
 fn read_note(error: reader.Error) -> Note {
