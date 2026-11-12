@@ -11,10 +11,14 @@
 // `_PREVIOUS` も受ける。Workers の service binding が入口ごとに能力を分けるのと同じ形。
 //
 // 署名(v2、yumemi-016-c10):その入口の鍵(32 字以上)の HMAC-SHA256 を
-// `yumemi-system-v2\n<時刻>\n<nonce>\nPOST\n<path>\n<本文の sha256 の hex>` に掛けた hex。時刻は unix の秒で header
+// `yumemi-system-v2\n<時刻>\n<nonce>\nPOST\n<host>\n<path>\n<本文の sha256 の hex>` に掛けた hex。時刻は unix の秒で header
 // `x-yumemi-system-time`、nonce は要求ごとに呼ぶ側が引く 16 bytes の乱数の hex(32 字)で header `x-yumemi-system-nonce`、
-// 署名は `x-yumemi-system-signature: v2=<hex>`。path は URL の pathname(query は持たない)。v1(nonce の無い字)は受けない
-// (0.16.0 の publish の前に替えたので、v1 で署名する呼ぶ側は無い)。
+// 署名は `x-yumemi-system-signature: v2=<hex>`。host は URL の `host`(小文字、既定の port を外す)で、呼ぶ側は送る先の URL、
+// 受ける側は自分が受けた要求の URL(入口の検査が見る host ── Lambda は origin の秘密が合ったときの `x-forwarded-host`、
+// Workers は Host)から取る。同じ鍵を持つ 2 つの受け(staging と production など)の間で、写した要求を流し直せない
+// (nonce の表は受けの DB ごとなので、host を縛らないと別の受けでは 1 回目として通る ── C10 のゲート 2 の P1-1)。
+// path は URL の pathname(query は持たない)。v1(nonce の無い字)は受けない(0.16.0 の publish の前に替えたので、v1 で
+// 署名する呼ぶ側は無い)。
 // 受けは時刻のずれが 5 分(`skewSeconds`)を越えたら断り、比べは字の中身で時間の変わらない形。署名の合った要求の nonce は
 // 表 `framework.system_nonce` に入れ(`framework/system_nonce_take`、主キーで 2 回目は 0 行)、入れられなければ同じ要求の
 // やり直しとして断る(reason `replay`、C9 のゲート 2 の P1-1)。表の行は同じ文で、時刻が `nonceKeepSeconds` より前のものを消す。
@@ -61,19 +65,22 @@ async function hmac(key,text) {
  return hex(await crypto.subtle.sign('HMAC',imported,encoder.encode(text)));
 }
 
-/** 署名する字。`body` は字か bytes */
-export async function canonical(time,nonce,path,body) {
+/** 署名する字。`host` は URL の `host`(`hostOf`)、`body` は字か bytes */
+export async function canonical(time,nonce,host,path,body) {
  const bytes=typeof body==='string'?encoder.encode(body):body;
- return [scheme,String(time),nonce,'POST',path,hex(await crypto.subtle.digest('SHA-256',bytes))].join('\n');
+ return [scheme,String(time),nonce,'POST',String(host).toLowerCase(),path,hex(await crypto.subtle.digest('SHA-256',bytes))].join('\n');
 }
+
+/** 署名に入れる host(URL の `host` ── 小文字で、`https:` の 443・`http:` の 80 は外れる) */
+export const hostOf=url=>new URL(url).host;
 
 /** 要求ごとの nonce(16 bytes の乱数の hex) */
 export const freshNonce=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
 
-/** 要求の header(`{time, nonce, signature}`)。`now` は ms、`nonce` は test が差す口 */
-export async function sign(key,path,body,now=Date.now(),nonce=freshNonce()) {
+/** 要求の header(`{time, nonce, signature}`)。`host` は送る先の URL の `host`、`now` は ms、`nonce` は test が差す口 */
+export async function sign(key,host,path,body,now=Date.now(),nonce=freshNonce()) {
  const time=Math.floor(now/1000);
- return {[timeHeader]:String(time),[nonceHeader]:nonce,[signatureHeader]:'v2='+await hmac(key,await canonical(time,nonce,path,body))};
+ return {[timeHeader]:String(time),[nonceHeader]:nonce,[signatureHeader]:'v2='+await hmac(key,await canonical(time,nonce,host,path,body))};
 }
 
 // 長さの漏れの外は、字の中身で時間の変わらない比べ
@@ -88,10 +95,10 @@ function same(a,b) {
 
 /**
  * 要求の署名を確かめる。返りは `{ok: true, time, nonce}`(time は秒)か `{ok: false, reason}`(`key_missing`・`key_short`・`unsigned`・`stale`・
- * `mismatch`)。v1 の署名・nonce の無い要求は `unsigned`。やり直しの断り(`replay`)は `systemHttp` が nonce の表で見る。`keys` は今の鍵と前の鍵(無ければ null)、`bytes` は本文、`now` は ms。今の鍵が無い・短いと断る(前の鍵だけでは
+ * `mismatch` ── 別の host へ宛てた署名も)。`host` は受けた要求の URL の `host`。v1 の署名・nonce の無い要求は `unsigned`。やり直しの断り(`replay`)は `systemHttp` が nonce の表で見る。`keys` は今の鍵と前の鍵(無ければ null)、`bytes` は本文、`now` は ms。今の鍵が無い・短いと断る(前の鍵だけでは
  * 通さない)。前の鍵は 32 字以上のときだけ使う(短い前の鍵の 1 行は `verifyingKeys` が出す)。
  */
-export async function verify({keys,path,headers,bytes,now=Date.now()}) {
+export async function verify({keys,host,path,headers,bytes,now=Date.now()}) {
  const [current,...rest]=keys;
  if(typeof current!=='string'||current==='') return {ok:false,reason:'key_missing'};
  if(current.length<keyMin) return {ok:false,reason:'key_short'};
@@ -101,7 +108,8 @@ export async function verify({keys,path,headers,bytes,now=Date.now()}) {
  const given=/^v2=([0-9a-f]{64})$/.exec(headers.get(signatureHeader)??'')?.[1];
  if(!/^[0-9]{1,12}$/.test(time)||!/^[0-9a-f]{32}$/.test(nonce)||!given) return {ok:false,reason:'unsigned'};
  if(Math.abs(Math.floor(now/1000)-Number(time))>skewSeconds) return {ok:false,reason:'stale'};
- const text=await canonical(time,nonce,path,bytes);
+ if(typeof host!=='string'||host==='') return {ok:false,reason:'mismatch'};
+ const text=await canonical(time,nonce,host,path,bytes);
  let ok=false;
  for(const key of usable) ok=same(await hmac(key,text),given)||ok;
  return ok?{ok:true,time:Number(time),nonce}:{ok:false,reason:'mismatch'};
@@ -143,7 +151,7 @@ export async function takeNonce({db,run,nonce,time,now}) {
 /**
  * HTTP の口(Lambda の `lambdaApp` と Workers の `handlers` が使う)。`systems` は名 → `(t) => 口の表`(口は引数を受けて
  * `Answer` か値を返す。`AppSystem` は値)。返る口は `(request, t)` を受け、`<prefix>/_yumemi/system/` の外の要求には null。
- * POST の外は 405、署名の合わない要求は 401。鍵はその名の鍵(`keyNames`)だけで、知らない名は確かめる鍵が無いので 401
+ * POST の外は 405、署名の合わない要求(別の host へ宛てた署名も ── host は `request.url` の host)は 401。鍵はその名の鍵(`keyNames`)だけで、知らない名は確かめる鍵が無いので 401
  * (reason `unknown`)。署名の合った要求の nonce を `database`・`run` で表に入れ、入れられなければ 401(reason `replay`)、
  * 表に届かなければ 503 `{code:"unavailable"}`(`system.failed` の 1 行)。知らない口は本文の無い 404(署名と nonce を
  * 確かめた後)。`now` は test が差す時計(ms)。
@@ -151,8 +159,8 @@ export async function takeNonce({db,run,nonce,time,now}) {
 export function systemHttp({prefixes,systems,database,observe,run,now=Date.now}) {
  if(typeof database!=='function'||typeof run!=='function') throw new Error('systemHttp needs database and run (the nonce table)');
  return async(request,t)=>{
-  let pathname;
-  try { pathname=new URL(request.url).pathname; } catch { return null; }
+  let pathname,host;
+  try { ({pathname,host}=new URL(request.url)); } catch { return null; }
   const prefix=prefixes.find(prefix=>pathname.startsWith(prefix+systemPath));
   if(prefix===undefined) return null;
   const [system,method,...rest]=pathname.slice(prefix.length+systemPath.length).split('/');
@@ -164,7 +172,7 @@ export function systemHttp({prefixes,systems,database,observe,run,now=Date.now})
   const keys=await verifyingKeys(t,system);
   if(!keys.keys) return refused(keys.reason);
   const at=now();
-  const checked=await verify({keys:keys.keys,path:pathname,headers:request.headers,bytes,now:at});
+  const checked=await verify({keys:keys.keys,host,path:pathname,headers:request.headers,bytes,now:at});
   if(!checked.ok) return refused(checked.reason);
   let fresh;
   try { fresh=await takeNonce({db:database(t[envOf],observe),run,nonce:checked.nonce,time:checked.time,now:at}); }
@@ -295,9 +303,10 @@ export function httpSystems({app,methods,names}) {
 /**
  * 呼ぶ側の connector の口(`SystemCall`)。返る関数は runtime の `ctx.call` が `(input, x)` で呼ぶ。input は codec の encode で
  * JSON に落とし、`x.env` に service binding `<SYSTEM>`(`fetch` を関数で持つ object。yumemi-016-c10 ── wrangler で app が決める
- * DO の namespace・KV・R2・Secret Store の binding は `fetch` を持たないので使わない。名が重なっても、その `get` の返りを業務の結果に
- * しない。C9 のゲート 2 の P1-B)があればその RPC、無ければ `x.vars('<SYSTEM>_URL')`(呼ぶ先の
- * 入口の prefix までの `https:` の URL)の `/_yumemi/system/<名>/<口>` へ、`x.secret('<SYSTEM>_SYSTEM_KEY')` で署名した POST
+ * binding のうち `fetch` を持たないものは使わない。名が重なっても、その `get` の返りを業務の結果にしない。workerd で `fetch` を
+ * 持たないと確かめたのは R2・KV・DO の namespace で、Secret Store は確かめていない。C9 のゲート 2 の P1-B)があればその RPC、
+ * 無ければ `x.vars('<SYSTEM>_URL')`(呼ぶ先の入口の prefix までの `https:` の URL)の `/_yumemi/system/<名>/<口>` へ、
+ * `x.secret('<SYSTEM>_SYSTEM_KEY')` で署名した POST(署名に送る先の URL の host を入れる)
  * (redirect は追わない ── `redirect:'manual'` で 3xx をそのまま受けて投げる。workerd は `'error'` を受けない、r3)。返りは
  * 200 の本文、yumemi の `{code}` の付いた 4xx は `{error, status}`(業務の 401 も ── 署名の断りの 401 は本文が無いので
  * `{code}` の有無で分かれる、r3。Workers の RPC と揃う)、`{code}` の無い 4xx・3xx・5xx・届かないは投げ(runtime が 503
@@ -320,7 +329,7 @@ export function systemCall(system,method,{fetchImpl,now=Date.now,timeoutMs=10000
   const key=await x.secret(keyNames(system).key);
   if(typeof key!=='string'||key.length<keyMin) throw new Error('system key is missing or too short');
   const body=JSON.stringify([value]);
-  const headers={'content-type':'application/json; charset=utf-8',...await sign(key,url.pathname,body,now())};
+  const headers={'content-type':'application/json; charset=utf-8',...await sign(key,url.host,url.pathname,body,now())};
   const signal=typeof AbortSignal?.timeout==='function'?AbortSignal.timeout(timeoutMs):undefined;
   const response=await (fetchImpl??globalThis.fetch)(url.href,{method:'POST',headers,body,signal,redirect:'manual'});
   let parsed=null;

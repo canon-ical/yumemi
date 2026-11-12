@@ -209,3 +209,81 @@
 - IdP の呼び手(後の便)が v2 で署名すること。この便の `sign` を使えば揃うが、呼び手はまだ無い
 - staging / production への DDL の当て(鷹野さん専管)
 - 新しい条は取っていないので、merge の順での振り直しは要らない
+
+---
+
+# r2(真壁 Opus、`--p0`、2026-11-13)
+
+BRIEF:`briefs/BRIEF-yumemi-016-c10-r2.md`。ゲート 2 の P1-1(署名に呼ぶ先の host)、release/0.16.0 の取り込み、P2-1・P2-2。
+
+| # | 完了条件 | 状態 | 証拠 |
+|---|---|---|---|
+| 1 | `git merge forgejo/release/0.16.0`(rebase しない)、`back.gleam` は両方の行、fixture は生成し直し | 済(merge commit `768b637`) | 下の「merge」、`build/c10r2-gen-*.txt`・`build/c10r2-golden.txt` |
+| 2 | P1-1 署名の字に呼ぶ先の host、受けは自分が受けた要求の host、違えば 401 `mismatch` | 済 | 下の「v2 の字」、`build/c10r2-c10check.txt`・`build/c10r2-c9check.txt` |
+| 3 | P2-1 `manual_verb.gleam` の doc comment を元の関数へ | 済 | `conflict_code` の 2 行を `/// 写しの表に載る…` の上へ |
+| 4 | P2-2 「workerd で確かめたのは R2・KV・DO」に揃える | 済 | `system.mjs` の `systemCall` の JSDoc、`test/yumemi_016_c10_check.mjs` の頭の 3 |
+| 5 | c10・c9・b6 の全 case の check と root の `gleam test` 1 回 | 済 | 下の「test」 |
+
+## merge(`768b637`)
+
+`git fetch forgejo` の上で `git merge --no-ff forgejo/release/0.16.0`(`5eb3d00`、B6・B1b・F3)。自動で合わなかったのは `back.gleam` の 5 か所と 2 つの fixture の `build.mjs`・`targets.json`。`lambda.mjs` ほかは自動で合った。
+
+| 所 | 解き方 |
+|---|---|
+| `back.gleam` の頭の表の行(`system_nonce.sql` と `counter.sql`) | 両方の行を残す(C10 の行、B6 の行の順) |
+| `back.gleam` の `generate` の queries(`nonce_queries(app)` と `counter_queries(app)`) | 両方を残す |
+| `back.gleam` の `generate` の files(`nonce_files(app)` と `counter_files(app)`) | 両方を残す |
+| `back.gleam` の `signed`・`nonce_queries` と `counted`・`counter_queries` | 両方の関数を残す(`signed` → `nonce_queries` → `counted` → `counter_queries`) |
+| `back.gleam` の `nonce_files` と `counter_files` | 両方の関数を残す |
+| `gen/fixtures/{lambda_target,challenge}/src/gen/{build.mjs,targets.json}` | release の側を取ってから、merge 後の生成器で生成し直し(`input` の sha が変わる) |
+| `gen/fixtures/quota`(B6 の新しい fixture、衝突ではない) | `Lambda` を宣言するので `signed` が真 ── 生成し直して `db/framework/system_nonce.sql`・SQL の既定・殻の `,database,observe,run` が入った |
+
+- 生成:`gleam run -m yumemi/gen -- gen/fixtures/<f> gen/fixtures/<f>` を lambda_target・challenge・quota で 3 回、どれも exit 0(`build/c10r2-gen-{lambda_target,challenge,quota}.txt`)
+- 確かめ:`gen/fixtures` の 36 dir を scratchpad に写して merge 後の生成器で書き、commit した木と `diff -rq`(`build/c10r2-golden.txt`)。`system_nonce`・`counter`・`shell`・`sql.mjs`・`build.mjs`・`targets.json` の差は `notes/src/gen/sql.mjs` の `framework/audit_entry` の 1 行だけで、これは `57d19af`(0.13.0)からの古い commit の写し。この便の差ではないので触っていない。ほかの差(article の reads、`client.mjs` など)も同じく前からのもの
+
+## v2 の字(全文)
+
+```
+yumemi-system-v2
+<時刻 ── unix の秒>
+<nonce ── 16 bytes の乱数の hex、32 字>
+POST
+<host ── URL の host。小文字、https の 443・http の 80 は外れる、ほかの port は残る>
+<path ── URL の pathname、query は持たない>
+<本文の sha256 の hex>
+```
+
+7 行を `\n` で繋いだ字に、入口の鍵(32 字以上)で HMAC-SHA256 を掛けた hex を `x-yumemi-system-signature: v2=<hex>`。header は r1 と同じ(`x-yumemi-system-time`・`x-yumemi-system-nonce`)。まだ出していないので版の名は v2 のまま。
+
+- **呼ぶ側**(`systemCall` の HTTP の道):送る先の `new URL(<SYSTEM>_URL + /_yumemi/system/<名>/<口>)` の `url.host` を `sign(key, host, path, body)` に渡す
+- **受ける側**(`systemHttp`):`new URL(request.url).host`。入口の検査(`http.mjs:364` の `s.url.host`)と同じ host になる
+  - Lambda:`toRequest(event, host)` が URL を `https://<x-forwarded-host>…` で組み、`x-forwarded-host` は origin の秘密が合ったときだけ使う(合わなければ 403 で systemHttp に来ない)。Function URL の `host` header は `toRequest` が落とすので見ない
+  - Workers:`request.url` の host(= Host)
+- 正規化:両方とも WHATWG URL の `host`(`hostOf`)。小文字にし、既定の port を外す。`canonical` も念のため host を小文字にする
+- 受けに host が無い(空・undefined)ときは `mismatch`
+- 違う host の要求は署名の比べで `mismatch` になる。nonce の表より前なので表に触れない(流し直しで staging の表は埋まらない)
+- Workers の service binding の RPC は今のまま(署名を使わない)
+- 公開した名:`canonical(time, nonce, host, path, body)`・`sign(key, host, path, body, now?, nonce?)`・`verify({keys, host, path, headers, bytes, now?})`・`hostOf(url)`。呼ぶ所は `system.mjs` の中と test だけ(grep で確かめた)
+
+## DDL
+
+無し(r2 は表を変えない。r1 の `framework.system_nonce` のまま)。
+
+## test
+
+| 回したもの | 結果 | 証拠 |
+|---|---|---|
+| `node test/yumemi_016_c10_check.mjs` | 29 ok、NG 0(r1 の 25 + host の 4:`hostOf` の正規化、別の host・port・空の host で `mismatch`、`systemHttp` で別の host の受けは 401 `mismatch` で表に触れず宛てた host は 200、`SystemCall` の署名が `FILES_URL` の host で合う。Workers の殻の check に別の Host で 401 を足した) | `build/c10r2-c10check.txt` |
+| `node test/yumemi_016_c9_check.mjs` | 80 ok、NG 0(79 + Lambda の handler で `x-forwarded-host` を見る 1 件:別の `x-forwarded-host` へ流すと 401 `mismatch`、Function URL の Host 宛ての署名も 401、宛てた host は 200) | `build/c10r2-c9check.txt` |
+| `node test/yumemi_016_b6_check.mjs <case>`(party・browser・day・order・lambda・sweep) | 6・5・7・10・9・2 ok、NG 0 | `build/c10r2-b6-<case>.txt` |
+| root の `gleam test` 1 回(00:58:33〜01:05:33) | **901 passed, no failures**、`Framework checks passed: 25 groups`。rate limit で落ちた module は無い | `build/c10r2-gleam-test.txt` |
+
+- gleam の件数の test(`yumemi_016_c10_test` の 25 → 29、`yumemi_016_c9_test` の 79 → 80)を合わせた
+- 1 回目の `gleam test` は Bash の 590 秒の timeout で切った(出力は残っていない)。2 回目を切り離して走らせ、前景で process の終わりを待った
+
+## 確かめていないこと(r2)
+
+- 本物の CloudFront → Function URL で、`x-forwarded-host` に port や大文字が付いて来る形は見ていない(URL の正規化で揃う前提)
+- IdP の呼び手(後の便)が host 入りの v2 で署名すること。呼び手はまだ無い
+- P1-2(Secret Store の binding の形)・P1-3(README)は BRIEF のとおり触っていない。r1 の README の案(「README に足す文の案」)にも host のことは足していない
+- 設計の正典 `design.v0.md` の署名の字(鷹野さんの持ち物)

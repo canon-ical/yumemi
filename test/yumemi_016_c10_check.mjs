@@ -2,12 +2,12 @@
 // `yumemi_016_c10_test.gleam` が子の node で回し、1 行 1 件の ok / NG を読む。framework の module は gleam build の写し
 // (`build/dev/javascript/yumemi/yumemi/server/*.mjs`)を直に import する(DB と Queue は偽)。
 //
-// 1. 署名の v2:nonce の header、v1 の字・nonce の無い要求の断り
+// 1. 署名の v2:nonce の header、呼ぶ先の host(r2)、v1 の字・nonce の無い要求の断り
 // 2. やり直しの断り:`systemHttp` が nonce の表(偽の `run`、主キーと掃除の境を真似る)で 2 回目を 401 `replay` にする。
 //    窓の外の掃除の境、表に届かないときの 503、署名の合わない要求は表に触れない。Workers の `handlers` と Lambda の
-//    `lambdaApp` の殻を通しても同じ
-// 3. 呼ぶ側の binding:R2・KV・DO の namespace・Secret Store の形の object(workerd 2026-09-15 で `fetch` を持たない、results)は
-//    使わず `<SYSTEM>_URL` へ、無ければ投げ。`fetch` を持つ service binding だけ RPC
+//    `lambdaApp` の殻を通しても同じ。同じ鍵・同じ nonce の要求を別の host の受けへ流すと 401 `mismatch`(r2、ゲート 2 の P1-1)
+// 3. 呼ぶ側の binding:`fetch` を持たない object(workerd 2026-09-15 で確かめたのは R2・KV・DO の namespace、results。Secret Store の
+//    形は偽の object だけ)は使わず `<SYSTEM>_URL` へ、無ければ投げ。`fetch` を持つ service binding だけ RPC
 // 4. `conflict` が続く受け:Workers の Queue の `attempts`・SQS の `ApproximateReceiveCount` が 3 以上で
 //    `outbox.conflict_repeated` の 1 行、retry のまま done にしない
 import path from "node:path";
@@ -37,6 +37,7 @@ const system = await load("server/system.mjs");
 const { target, envOf } = await load("server/target.mjs");
 const KEY = "k".repeat(32) + "-system-key";
 const PATH = "/api/_yumemi/system/crm_read/digest";
+const HOST = "crm.example.com";
 const encoder = new TextEncoder();
 const hex = (bytes) => [...new Uint8Array(bytes)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const hmac = async (key, text) => hex(await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), encoder.encode(text)));
@@ -47,13 +48,14 @@ const sha = async (text) => hex(await crypto.subtle.digest("SHA-256", encoder.en
   const body = JSON.stringify([{ slug: "a" }]);
   const bytes = encoder.encode(body);
   const now = Date.parse("2026-11-13T03:00:00.000Z");
-  const a = await system.sign(KEY, PATH, body, now);
-  const b = await system.sign(KEY, PATH, body, now);
+  const a = await system.sign(KEY, HOST, PATH, body, now);
+  const b = await system.sign(KEY, HOST, PATH, body, now);
   check("v2:sign は x-yumemi-system-nonce(32 字の hex)と v2=<64 字の hex> を付け、同じ要求でも nonce と署名が毎回違う", /^[0-9a-f]{32}$/.test(a["x-yumemi-system-nonce"]) && /^v2=[0-9a-f]{64}$/.test(a["x-yumemi-system-signature"]) && a["x-yumemi-system-nonce"] !== b["x-yumemi-system-nonce"] && a["x-yumemi-system-signature"] !== b["x-yumemi-system-signature"], [a, b]);
   const fixed = "0123456789abcdef0123456789abcdef";
-  const text = await system.canonical(1794538800, fixed, PATH, body);
-  check("v2:署名する字は yumemi-system-v2・時刻・nonce・POST・path・本文の sha256 の 6 行", text === ["yumemi-system-v2", "1794538800", fixed, "POST", PATH, await sha(body)].join("\n"), text);
-  const v = (headers, opts = {}) => system.verify({ keys: [KEY], path: PATH, headers: new Headers(headers), bytes, now, ...opts });
+  const text = await system.canonical(1794538800, fixed, HOST, PATH, body);
+  check("v2:署名する字は yumemi-system-v2・時刻・nonce・POST・host・path・本文の sha256 の 7 行", text === ["yumemi-system-v2", "1794538800", fixed, "POST", HOST, PATH, await sha(body)].join("\n"), text);
+  check("v2:host は URL の host(小文字、https の 443・http の 80 を外す、ほかの port は残す)、canonical も小文字にする", system.hostOf("https://CRM.Example.COM:443" + PATH) === HOST && system.hostOf("http://crm.example.com:80/") === HOST && system.hostOf("https://crm.example.com:8443/") === HOST + ":8443" && (await system.canonical(1794538800, fixed, "CRM.Example.com", PATH, body)) === text);
+  const v = (headers, opts = {}) => system.verify({ keys: [KEY], host: HOST, path: PATH, headers: new Headers(headers), bytes, now, ...opts });
   const ok = await v(a);
   check("v2:合う要求は {ok, time(秒), nonce} を返す", ok.ok === true && ok.time === Math.floor(now / 1000) && ok.nonce === a["x-yumemi-system-nonce"], ok);
   const time = String(Math.floor(now / 1000));
@@ -64,6 +66,7 @@ const sha = async (text) => hex(await crypto.subtle.digest("SHA-256", encoder.en
   delete noNonce["x-yumemi-system-nonce"];
   const swapped = { ...a, "x-yumemi-system-nonce": fixed };
   const upper = { ...a, "x-yumemi-system-nonce": a["x-yumemi-system-nonce"].toUpperCase() };
+  check("v2:別の host の受けへ持っていくと mismatch(staging・port の違い・host の無い受けも)", (await v(a, { host: "staging." + HOST })).reason === "mismatch" && (await v(a, { host: HOST + ":8443" })).reason === "mismatch" && (await v(a, { host: "" })).reason === "mismatch" && (await v(a, { host: undefined })).reason === "mismatch");
   check("v2:nonce の無い・形の違う要求は unsigned、nonce を差し替えると mismatch(nonce は署名に入る)", (await v(noNonce)).reason === "unsigned" && (await v(upper)).reason === "unsigned" && (await v(swapped)).reason === "mismatch");
 }
 
@@ -87,8 +90,8 @@ let clock = T0;
 const http = system.systemHttp({ prefixes: ["/api"], systems, database, observe: null, run, now: () => clock });
 const env = { DATABASE_URL: "postgres://fake", CRM_READ_SYSTEM_KEY: KEY };
 const t = target({ after: null, async secret(name) { return typeof env[name] === "string" ? env[name] : null; }, vars: () => undefined, outbox: null, async limit() { return true; }, signal: null, app: null, assets: null }, env);
-const request = (headers, body) => new Request("https://crm.example.com" + PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
-const signedAt = async (at, slug = "a") => { const body = JSON.stringify([{ slug }]); return { headers: await system.sign(KEY, PATH, body, at), body }; };
+const request = (headers, body, host = HOST) => new Request("https://" + host + PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+const signedAt = async (at, slug = "a") => { const body = JSON.stringify([{ slug }]); return { headers: await system.sign(KEY, HOST, PATH, body, at), body }; };
 {
   logs.length = 0;
   const first = await signedAt(clock);
@@ -131,6 +134,20 @@ const signedAt = async (at, slug = "a") => { const body = JSON.stringify([{ slug
   table.down = false;
   const failed = lines("system.failed");
   check("表に届かない:503 {code: unavailable} と {yumemi: system.failed, system, method, name, code} の 1 行、口は走らない", r5.status === 503 && (await r5.text()) === JSON.stringify({ code: "unavailable" }) && calls.length === before && failed.length === 1 && failed[0].code === "08006" && failed[0].system === "crm_read" && !logs.some((l) => l.includes(downReq.headers["x-yumemi-system-nonce"])), { status: r5.status, failed });
+  // 別の host の受け(同じ鍵、nonce の表は受けの DB ごと):staging は production 宛ての要求を、production が受けた後でも前でも
+  // mismatch で断り、表に触れない。宛てた host の受けは通る
+  logs.length = 0;
+  const STAGING = "staging." + HOST;
+  const prod = await signedAt(clock, "p");
+  const p1 = await http(request(prod.headers, prod.body), t);
+  const runs2 = table.runs.length;
+  const s1 = await http(request(prod.headers, prod.body, STAGING), t);
+  const early = await signedAt(clock, "q");
+  const s2 = await http(request(early.headers, early.body, STAGING), t);
+  const touched = table.runs.length - runs2;
+  const p2 = await http(request(early.headers, early.body), t);
+  const reasons = lines("system.refused").map((l) => l.reason);
+  check("host:同じ鍵・同じ nonce の要求を別の host の受けへ流すと本文の無い 401(reason mismatch、表に触れない)、宛てた host の受けは通る", p1.status === 200 && s1.status === 401 && s2.status === 401 && touched === 0 && p2.status === 200 && JSON.stringify(reasons) === JSON.stringify(["mismatch", "mismatch"]), { p1: p1.status, s1: s1.status, s2: s2.status, p2: p2.status, touched, reasons });
   check("systemHttp:database・run を渡さなければ組む時に投げる(nonce の表を引けない殻を作らない)", (() => { try { system.systemHttp({ prefixes: ["/api"], systems }); return false; } catch { return true; } })());
 }
 // 殻を通す:Workers の handlers と Lambda の lambdaApp
@@ -143,7 +160,9 @@ const signedAt = async (at, slug = "a") => { const body = JSON.stringify([{ slug
   const execution = { waitUntil() {} };
   const w1 = await worker.fetch(request(w.headers, w.body), env, execution);
   const w2 = await worker.fetch(request(w.headers, w.body), env, execution);
-  check("Workers の殻:同じ要求の 2 回目は 401(1 回目は 200)", w1.status === 200 && w2.status === 401, [w1.status, w2.status]);
+  const wOther = await signedAt(Date.now(), "w2");
+  const w3 = await worker.fetch(request(wOther.headers, wOther.body, "staging." + HOST), env, execution);
+  check("Workers の殻:同じ要求の 2 回目は 401(1 回目は 200)、別の Host の受けへ流すと 401", w1.status === 200 && w2.status === 401 && w3.status === 401, [w1.status, w2.status, w3.status]);
   const { lambdaApp } = await load("server/target/lambda.mjs");
   const app = lambdaApp({ dispatch: async () => new Response("dispatched"), database, observe: null, sweep: async () => 0, consume: async () => {}, health: null, scheduled: null, system: live });
   const l = await signedAt(Date.now(), "l");
@@ -170,6 +189,8 @@ const signedAt = async (at, slug = "a") => { const body = JSON.stringify([{ slug
   const viaUrl = {};
   for (const [kind, make] of Object.entries(shapes)) viaUrl[kind] = await call({ key: "k" }, x(make(), "https://files.example.com/api"));
   check("binding:R2・KV・DO の namespace・Secret Store の形(fetch を持たない)は使わず、FILES_URL へ署名付きの POST", Object.values(viaUrl).every((v) => v?.title === "from-http") && touched === 0 && sent.length === 4 && sent.every((s) => s.url === "https://files.example.com/api/_yumemi/system/files/get" && /^v2=/.test(s.init.headers["x-yumemi-system-signature"])), { viaUrl, touched, sent: sent.length });
+  const sentVerify = (host) => system.verify({ keys: [KEY], host, path: "/api/_yumemi/system/files/get", headers: new Headers(sent[0].init.headers), bytes: encoder.encode(sent[0].init.body) });
+  check("SystemCall:署名に送る先の URL の host(FILES_URL の host)を入れる", (await sentVerify("files.example.com")).ok === true && (await sentVerify("staging.files.example.com")).reason === "mismatch");
   const thrown = {};
   for (const [kind, make] of Object.entries(shapes)) thrown[kind] = await call({ key: "k" }, x(make(), undefined)).then(() => null, (e) => e.message);
   check("binding:FILES_URL が無ければ投げ(binding の get の返りを業務の結果にしない)", Object.values(thrown).every((m) => m === "system is unreachable: FILES_URL is missing") && touched === 0 && sent.length === 4, thrown);

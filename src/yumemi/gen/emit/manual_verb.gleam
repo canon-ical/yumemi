@@ -44,10 +44,10 @@ pub type Slot {
   NewKey
 }
 
-/// 写しの表に載る yumemi の型(型の字, Gleam の型, module)
 /// verb の CAS の負けの符号(`framework.require_rows(…,'conflict')` の P0001)。`checks` の名に使えない(yumemi-016-c10)
 const conflict_code = "conflict"
 
+/// 写しの表に載る yumemi の型(型の字, Gleam の型, module)
 const framework_types = [
   #("yumemi.Datetime", "Datetime", "yumemi/time"),
   #("yumemi.Date", "Date", "yumemi/time"),

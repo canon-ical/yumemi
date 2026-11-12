@@ -122,13 +122,13 @@ fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) { string.contains(line, "第 69 条") })
 }
 
-/// 署名・両方の殻・呼ぶ側・Queue・sweep・cron の道の計 79 件が全部 ok(r2 で 18 件、r3 で 4 件足した)。
+/// 署名・両方の殻・呼ぶ側・Queue・sweep・cron の道の計 80 件が全部 ok(r2 で 18 件、r3 で 4 件、C10 r2 で署名の host の 1 件を足した)。
 pub fn system_and_consumer_paths_test() {
   let out = c9_check()
   string.split(out, "\n")
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
-  string.split(out, "\n") |> list.length |> should.equal(79)
+  string.split(out, "\n") |> list.length |> should.equal(80)
 }
 
 /// 宣言した app:Workers の殻は入口ごとの `WorkerEntrypoint` と HTTP の口、Lambda の殻は B10 と `AppSystem` の HTTP の口、

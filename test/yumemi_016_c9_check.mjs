@@ -60,9 +60,9 @@ const PATH = "/api/_yumemi/system/crm_read/digest";
   const body = JSON.stringify([{ slug: "a" }]);
   const bytes = new TextEncoder().encode(body);
   const now = Date.parse("2026-11-12T13:00:00.000Z");
-  const signed = await system.sign(KEY, PATH, body, now);
+  const signed = await system.sign(KEY, "crm.example.com", PATH, body, now);
   const headers = (h) => new Headers(h);
-  const v = (opts) => system.verify({ keys: [KEY, null], path: PATH, headers: headers(signed), bytes, now, ...opts });
+  const v = (opts) => system.verify({ keys: [KEY, null], host: "crm.example.com", path: PATH, headers: headers(signed), bytes, now, ...opts });
   check("署名:形は x-yumemi-system-time(秒)と x-yumemi-system-nonce(32 字の hex)と x-yumemi-system-signature: v2=<64 字の hex>(C10 で v2)", /^[0-9]+$/.test(signed["x-yumemi-system-time"]) && /^[0-9a-f]{32}$/.test(signed["x-yumemi-system-nonce"]) && /^v2=[0-9a-f]{64}$/.test(signed["x-yumemi-system-signature"]), signed);
   check("署名:合う要求は通る", (await v({})).ok === true);
   check("署名:鍵が違えば mismatch", (await v({ keys: [OLD, null] })).reason === "mismatch");
@@ -75,8 +75,8 @@ const PATH = "/api/_yumemi/system/crm_read/digest";
   check("署名:今の鍵が無く前の鍵だけなら key_missing(前の鍵だけでは通さない、live と同じ)", (await v({ keys: [null, KEY] })).reason === "key_missing");
   check("署名:前の鍵が短くても、今の鍵で通る(短い前の鍵は使わない)", (await v({ keys: [KEY, "short"] })).ok === true);
   check("鍵の名:AppSystem は YUMEMI_APP_SYSTEM_KEY、入口 crm_read は CRM_READ_SYSTEM_KEY(と _PREVIOUS)", JSON.stringify(system.keyNames("app")) === JSON.stringify({ key: "YUMEMI_APP_SYSTEM_KEY", previous: "YUMEMI_APP_SYSTEM_KEY_PREVIOUS" }) && JSON.stringify(system.keyNames("crm_read")) === JSON.stringify({ key: "CRM_READ_SYSTEM_KEY", previous: "CRM_READ_SYSTEM_KEY_PREVIOUS" }) && system.keyName === undefined);
-  const old = await system.sign(OLD, PATH, body, now);
-  check("署名:前の鍵(<NAME>_SYSTEM_KEY_PREVIOUS)で署名した要求も、差し替えの間は通る", (await system.verify({ keys: [KEY, OLD], path: PATH, headers: headers(old), bytes, now })).ok === true && (await system.verify({ keys: [KEY, null], path: PATH, headers: headers(old), bytes, now })).reason === "mismatch");
+  const old = await system.sign(OLD, "crm.example.com", PATH, body, now);
+  check("署名:前の鍵(<NAME>_SYSTEM_KEY_PREVIOUS)で署名した要求も、差し替えの間は通る", (await system.verify({ keys: [KEY, OLD], host: "crm.example.com", path: PATH, headers: headers(old), bytes, now })).ok === true && (await system.verify({ keys: [KEY, null], host: "crm.example.com", path: PATH, headers: headers(old), bytes, now })).reason === "mismatch");
 }
 
 // ── 生成と木 ───────────────────────────────────────────────────────────────────
@@ -205,7 +205,7 @@ const shell = await import(pathToFileURL(path.join(gendir, "shell.mjs")).href);
   const keyed = { DATABASE_URL: "postgres://fake", CRM_READ_SYSTEM_KEY: KEY, YUMEMI_APP_SYSTEM_KEY: APP_KEY };
   const wpost = async (p, args, key) => {
     const body = JSON.stringify(args);
-    const headers = { "content-type": "application/json", ...(key ? await system.sign(key, p, body) : {}) };
+    const headers = { "content-type": "application/json", ...(key ? await system.sign(key, "crm.example.com", p, body) : {}) };
     return shell.default.fetch(new Request("https://crm.example.com" + p, { method: "POST", headers, body }), keyed, { waitUntil() {} });
   };
   fresh();
@@ -240,7 +240,7 @@ const event = (rawPath, body, headers = {}, method = "POST") => ({
 });
 const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, signedPath, headers } = {}) => {
   const body = JSON.stringify(args);
-  const signed = key === null ? {} : await system.sign(key, signedPath ?? rawPath, signedBody ?? body, now);
+  const signed = key === null ? {} : await system.sign(key, "api.example.com", signedPath ?? rawPath, signedBody ?? body, now);
   return handler(event(rawPath, body, headers ?? signed));
 };
 {
@@ -295,17 +295,25 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   const keyless = await lambdaHandler();
   logs.length = 0;
   const body = JSON.stringify([{ slug: "a" }]);
-  const r = await keyless(event(PATH, body, await system.sign(KEY, PATH, body)));
+  const r = await keyless(event(PATH, body, await system.sign(KEY, "api.example.com", PATH, body)));
   check("Lambda:CRM_READ_SYSTEM_KEY の無い関数は、前の鍵だけが合っても 401(reason key_missing)", r.statusCode === 401 && lines("system.refused")[0]?.reason === "key_missing", r);
   // 前の鍵が短い:1 行出して今の鍵だけで続ける(P1-4、live と同じ。前は全部の要求が key_short の 401)
   secretValues.CRM_READ_SYSTEM_KEY = KEY;
   secretValues.CRM_READ_SYSTEM_KEY_PREVIOUS = "short";
   const shortPrevious = await lambdaHandler();
   logs.length = 0;
-  const r2 = await shortPrevious(event(PATH, body, await system.sign(KEY, PATH, body)));
+  const r2 = await shortPrevious(event(PATH, body, await system.sign(KEY, "api.example.com", PATH, body)));
   const keyLines = lines("system.key_missing");
   check("Lambda:前の鍵が短ければ {yumemi: system.key_missing, binding, reason: short, system} を 1 行出し、今の鍵の要求は 200", r2.statusCode === 200 && keyLines.length === 1 && keyLines[0].binding === "CRM_READ_SYSTEM_KEY_PREVIOUS" && keyLines[0].reason === "short" && keyLines[0].system === "crm_read" && !logs.some((line) => line.includes(KEY)), { status: r2.statusCode, keyLines });
   delete secretValues.CRM_READ_SYSTEM_KEY_PREVIOUS;
+  // 署名の host(C10 r2):受けは origin の秘密が合ったときの x-forwarded-host で確かめる。Function URL の Host は見ない
+  const lambdaHost = (await lambdaHandler());
+  logs.length = 0;
+  const forProd = await system.sign(KEY, "api.example.com", PATH, body);
+  const staged = await lambdaHost(event(PATH, body, { ...forProd, "x-forwarded-host": "staging.example.com", host: "api.example.com" }));
+  const viaUrlHost = await lambdaHost(event(PATH, body, { ...(await system.sign(KEY, "abc.lambda-url.ap-northeast-1.on.aws", PATH, body)), host: "abc.lambda-url.ap-northeast-1.on.aws" }));
+  const prodOk = await lambdaHost(event(PATH, body, { ...forProd, host: "abc.lambda-url.ap-northeast-1.on.aws" }));
+  check("Lambda:署名の host は x-forwarded-host で確かめる(別の x-forwarded-host へ流すと 401 mismatch、Function URL の Host 宛ての署名も 401、宛てた host は 200)", staged.statusCode === 401 && viaUrlHost.statusCode === 401 && prodOk.statusCode === 200 && JSON.stringify(lines("system.refused").map((l) => l.reason)) === JSON.stringify(["mismatch", "mismatch"]), { staged: staged.statusCode, viaUrlHost: viaUrlHost.statusCode, prodOk: prodOk.statusCode });
 }
 
 // ── 4. 呼ぶ側の connector ─────────────────────────────────────────────────────────

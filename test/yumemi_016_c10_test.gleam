@@ -113,13 +113,13 @@ fn has(files: List(#(String, String)), path: String) -> Bool {
 
 const take = "\"framework/system_nonce_take\": "
 
-/// 署名・やり直し・掃除の境・binding・受けの log の計 25 件が全部 ok
+/// 署名・やり直し・掃除の境・binding・受けの log の計 29 件が全部 ok(r2 で呼ぶ先の host の 4 件を足した)
 pub fn nonce_binding_and_conflict_paths_test() {
   let out = c10_check()
   string.split(out, "\n")
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
-  string.split(out, "\n") |> list.length |> should.equal(25)
+  string.split(out, "\n") |> list.length |> should.equal(29)
 }
 
 /// `Lambda` を宣言した app(commit した lambda_target):nonce の表の DDL と SQL の既定が出て、両方の殻の `systemHttp` が
