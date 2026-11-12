@@ -675,6 +675,9 @@ pub type Server {
     failures: List(Failure),
     /// `intake`(B15)
     intake: List(Intake),
+    /// 殻が import する gear の指し先ごとの module(G3)。`#(指し先, "<gear>/<道>")`、指し先は "workers"・"lambda"。
+    /// `src/server.gleam` の宣言でなく、生成器が app の lock の gear から足す(`counted` と同じ)。gear の無い app は []
+    gear_shells: List(#(String, String)),
   )
 }
 
@@ -780,6 +783,7 @@ pub fn empty_server() -> Server {
     seals: [],
     failures: [],
     intake: [],
+    gear_shells: [],
   )
 }
 

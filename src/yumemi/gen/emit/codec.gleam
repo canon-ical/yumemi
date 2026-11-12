@@ -25,6 +25,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import yumemi/gen/gear
 import yumemi/gen/glance_util as g
 import yumemi/gen/emit/seals
 import yumemi/gen/model.{type App, type Entity, type Prop}
@@ -97,7 +98,7 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
       "export { "
       <> camel(hook.name)
       <> " } from '../"
-      <> hook.module
+      <> gear.import_path(hook.module)
       <> ".mjs';\n"
     })
   let names =

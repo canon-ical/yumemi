@@ -106,6 +106,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
           seals: seals,
           failures: failures,
           intake: intake,
+          gear_shells: [],
         ),
         attached: attached,
       ))

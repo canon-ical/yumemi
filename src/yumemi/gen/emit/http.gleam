@@ -26,6 +26,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import yumemi/gen/emit/blobs
 import yumemi/gen/emit/root
+import yumemi/gen/gear
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Service}
 import yumemi/gen/naming
@@ -228,7 +229,7 @@ pub fn text(
       <> " as h_"
       <> camel(hook.name)
       <> " } from '../"
-      <> hook.module
+      <> gear.import_path(hook.module)
       <> ".mjs';\n"
     })
     |> string.concat

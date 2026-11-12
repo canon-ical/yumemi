@@ -49,6 +49,7 @@ import yumemi/gen/emit/system_nonce
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/emit/wake
 import yumemi/gen/emit/window
+import yumemi/gen/gear
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Entity, type Service}
 import yumemi/gen/naming
@@ -1399,7 +1400,7 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
                     "import { "
                     <> camel(hook)
                     <> " } from '../"
-                    <> module
+                    <> gear.import_path(module)
                     <> ".mjs';\n",
                   )
                 None -> Error(Nil)
@@ -1734,6 +1735,7 @@ pub fn lambda_shell(
   <> "counter.mjs';\n"
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
+  <> gear_imports(app, "lambda", [])
   <> system_imports
   <> before_imports
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
@@ -1791,6 +1793,20 @@ pub fn lambda_shell(
   <> "export const handler=lambda(app,{build,crons,secrets,count});\n"
 }
 
+/// 殻が import する gear の指し先ごとの module(G3)。module の上の段で gear の中の共有の file へ実装を渡すので、名を引かずに
+/// import だけを書く。`DurableObject` の行が同じ file を import していれば足さない。gear の無い app は ""。
+fn gear_imports(app: App, target: String, taken: List(String)) -> String {
+  app.server.gear_shells
+  |> list.filter_map(fn(row) {
+    let path = "../../" <> row.1 <> ".mjs"
+    case row.0 == target && !list.contains(taken, path) {
+      True -> Ok("import '" <> path <> "';\n")
+      False -> Error(Nil)
+    }
+  })
+  |> string.concat
+}
+
 fn shell_text(app: App, input: String) -> String {
   let #(health_imports, health_option) = shell_health(app)
   let cron_imports = case jobs(app) {
@@ -1805,7 +1821,7 @@ fn shell_text(app: App, input: String) -> String {
       "import { "
       <> object.adapter
       <> " } from '../"
-      <> object.module
+      <> gear.import_path(object.module)
       <> ".mjs';\n"
     })
     |> list.unique
@@ -1890,6 +1906,13 @@ fn shell_text(app: App, input: String) -> String {
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
   <> string.concat(object_imports)
+  <> gear_imports(
+    app,
+    "workers",
+    list.map(app.server.durable_objects, fn(object) {
+      "../" <> gear.import_path(object.module) <> ".mjs"
+    }),
+  )
   <> system_imports
   <> before_imports
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
@@ -2134,7 +2157,7 @@ fn port_text(port: model.ConnectorPort) -> String {
     model.FetchPort(name: name, module: module, js: js, arity: arity) -> {
       let names = port_arguments(arity)
       "@external(javascript, \"../../"
-      <> module
+      <> gear.import_path(module)
       <> ".mjs\", \""
       <> js
       <> "\")\nfn "
@@ -2156,7 +2179,7 @@ fn port_text(port: model.ConnectorPort) -> String {
     model.PurePort(name: name, module: module, js: js, arity: arity) -> {
       let names = port_arguments(arity)
       "@external(javascript, \"../../"
-      <> module
+      <> gear.import_path(module)
       <> ".mjs\", \""
       <> js
       <> "\")\npub fn "

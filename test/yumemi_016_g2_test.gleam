@@ -431,10 +431,13 @@ pub fn p1_4_env_reads_are_found_test() {
     #(4, "env", "this.env?.REGION"),
     #(5, "env", "process.env"),
     #(6, "workers", "env.KV.get("),
+    // G3:env を丸ごと入れる形(`f(x.env)` の引数は抜ける)
+    #(7, "env_whole", "env"),
   ])
 }
 
-pub fn p1_4_env_reads_stop_even_in_a_workers_only_gear_test() {
+/// G3 で裁定 (a) に替えた(G2 のゲート 2 の P1-1):Workers だけの gear では `x.env.<名>` を止めない
+pub fn p1_4_env_reads_pass_in_a_workers_only_gear_test() {
   let dir =
     lone_gear("p14_workers", "targets = [\"workers\"]\n", [
       #(
@@ -442,12 +445,7 @@ pub fn p1_4_env_reads_stop_even_in_a_workers_only_gear_test() {
         "export const get = (x) => x.env.KV.get(\"k\");\nexport const key = (x) => x.env.API_KEY;\n",
       ),
     ])
-  let notes = gear.gear_check(dir)
-  expect(notes, [
-    "g/src/g/kv.mjs:2: x.env.API_KEY は env の読み", "第 56 条",
-    "x.secret(name)・x.vars(name) で読み",
-  ])
-  list.length(notes) |> should.equal(1)
+  gear.gear_check(dir) |> should.equal([])
 }
 
 pub fn p1_5_more_workers_methods_are_found_test() {

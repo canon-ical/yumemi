@@ -15,6 +15,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
+import yumemi/gen/gear
 import yumemi/gen/model.{type App}
 import yumemi/gen/naming
 import yumemi/gen/stop.{type Note, Note}
@@ -65,7 +66,7 @@ pub fn shell_text(app: App) -> #(String, String) {
             <> " as before"
             <> int.to_string(index)
             <> " } from '../"
-            <> result.unwrap(module_of(app, hook), "")
+            <> gear.import_path(result.unwrap(module_of(app, hook), ""))
             <> ".mjs';\n"
           }),
         ),
@@ -119,7 +120,25 @@ pub fn notes(app: App, app_dir: String) -> List(Note) {
 }
 
 fn star_notes(app_dir: String, hook: String, module: String) -> List(Note) {
-  let file = "src/" <> module <> ".mjs"
+  // `"<gear>:<道>"` は gear の `src/<道>.mjs` を読む(G3)。lock の gear でなければ gear の第 53 条が止めるので、ここは見ない
+  case gear.reference(module) {
+    Error(_) ->
+      exported_notes(app_dir, hook, module, "src/" <> module <> ".mjs")
+    Ok(#(name, path)) ->
+      case gear.gear_dir(app_dir, name) {
+        Ok(dir) ->
+          exported_notes(dir, hook, path, name <> "/src/" <> path <> ".mjs")
+        Error(_) -> []
+      }
+  }
+}
+
+fn exported_notes(
+  app_dir: String,
+  hook: String,
+  module: String,
+  file: String,
+) -> List(Note) {
   let name = function_name(hook)
   case module_exports(app_dir, module) {
     #(False, _, _) -> [
