@@ -148,3 +148,64 @@ outbox の受けの seed は行の id から、cron の仕事の seed は `(式,
   - 生成の分岐は冪等キーの掃除と同じ `at_arg` を使う
 - 既にあった振る舞い(この便で変えていない):生成の `scheduled` の `else execution.waitUntil(sweep(db,env))` は式の分岐の `else` に繋がっている。そのため、app の式に当たった起床では outbox の sweep が回らない(0.11 からの形)
 - 鍵で「多くとも 1 回」になったので、Lambda の timeout の後の非同期の再試行は仕事を走らせない。走りの途中で落ちた仕事の続きは、次の起床に任せる形になる(上の「付随」)
+
+## r2(ゲート 2 の P1-1・P1-5、BRIEF r2 `efb3a0c`)
+
+実装: 真壁[IM](claude-makabe、Opus `--p0`)、2026-11-12
+
+### 1. P1-1 生成の cron の仕事の引数の並び ── 済
+
+`server.targets` を宣言した app の仕事は、式 `schedule` を**最後の引数**で受ける。
+
+- `eachDue` の仕事:`(db,env,at=…,invokeImpl=invoke,sweepImpl=sweep,schedule=null)`
+- `Hooked` の仕事:`(db,env,at=…,invokeImpl=invoke,schedule=null)`
+- 殻の呼び:間を `undefined` で既定に落とす(`back.gleam` の `woke_call`)
+  - Workers:`listArticle(db,t,at,undefined,controller.cron)`・`publishDue(db,t,at,undefined,undefined,controller.cron)`
+  - Lambda:`listArticle(db,t,at,undefined,cron)`・`publishDue(db,t,at,undefined,undefined,cron)`
+- 基点の位置引数 `releaseDue(db,env,at,invoke,sweep)`(musearch の `cron-10b.test.mjs:11`・`services-10b.test.mjs:668` の形)は、宣言の後も同じ意味で通る。式を渡さない呼びの seed は今までどおり試行ごと
+- 宣言しない app の字は変わらない(`undeclared_app_keeps_the_shell_test` が r1 のまま通る)
+
+test:
+- check の 5 節:写しの `0 16 * * *` に `EachDue(article_publish, due)` を足して生成し、生成の `publishDue({}, {}, AT, myInvoke, mySweep)` と `listArticle({}, {}, AT, myInvoke)` を位置で呼ぶ。渡した invoke・sweep が使われ、偽の runtime の invoke は使われない。殻から起こすと `publishDue` の行の seed は `derivedSeed('cron', [式, at, 'publishDue', 行の id])`
+- gleam:`declared_app_keeps_the_job_arguments_test`(仕事の引数の字と、両方の殻の呼びの字)
+
+### 2. P1-5 予定の時刻を分に揃える ── 済
+
+`seed.mjs` の `scheduledAt` は分に切り捨ててから ISO の ms 付きの字にする(`setUTCSeconds(0,0)`)。Workers の殻(`scheduledAt(controller.scheduledTime)`)と Lambda の殻(`lambdaApp.scheduled`)の両方がこれを通る。そのため、鍵・seed・`state.at`・hook の `at`・掃除は、全部同じ字を使う。
+
+test(check の 5 節と 4 節):
+- Workers が `16:00:00.250`、Scheduler が `16:00:07Z` で起きても、鍵は `[式, 16:00:00.000Z]` で 1 つ。2 つ目は走らず `cron.skipped` の `at` も分の頭
+- ずれた 2 つの起床の seed は同じで、分の頭の `derivedSeed` とも同じ
+- `scheduledAt`:`+59999 ms`・`:42` 秒・`.001` は同じ字、`16:01` は別の字
+
+### 生成物
+
+`gen/fixtures/lambda_target` を生成し直して commit した。変わったのは次の 5 file。
+
+- `cron_runtime.mjs`:`schedule=null` が最後の位置へ
+- `shell.mjs`・`shell.lambda.mjs`:仕事の呼びが `(db,t,at,undefined,…)` に
+- `build.mjs`・`targets.json`:`input` の値だけ
+
+ほかの fixture の file(`*.gleam` の format・`db/queries`)は生成器の生の出力と字が違うが、元から commit の形のまま。触っていない。
+
+### DDL
+
+無し。
+
+### test(r2)
+
+| コマンド | 結果 | 出力 |
+|---|---|---|
+| `node test/yumemi_016_c5_check.mjs` | ok 31・NG 0(r1 の 22 件 + r2 の 9 件) | `build/c5r2-yumemi_016_c5_check.txt` |
+| `node test/yumemi_016_c4b_shell_check.mjs` | ok 15・NG 0 | `build/c5r2-yumemi_016_c4b_shell_check.txt` |
+| `node test/yumemi_016_c4b_lambda_check.mjs` | ok 20・NG 0 | `build/c5r2-yumemi_016_c4b_lambda_check.txt` |
+| gleam `yumemi_016_c5_test`・`yumemi_016_c4b_test`(`gleam build` の後、module の `*_test` を node で回す) | 16 passed・0 failures(`regenerated_fixture_matches_test` を含む) | `build/c5r2-mod.txt` |
+| gleam `yumemi_gen_wgy_test`(宣言しない app の殻の字 `listArticle(db,t),publishDue(db,t)`) | 27 passed・0 failures | `build/c5r2-wgy.txt` |
+
+root の `gleam test` は回していない(BRIEF のとおり)。
+
+### 確かめていないこと(r2)
+
+- 実機の `scheduledTime` と `scheduled-time` の字・値。分に切り捨てたので、どちらかが秒・ms でずれても同じ鍵になる。ただし、分の境目をまたいでずれる(片方が `15:59:59.9`)場合は別の鍵になる。cron の予定の時刻は分の頭のはずなので起きないと見ているが、確かめていない
+- musearch の test(`cron-10b.test.mjs`・`services-10b.test.mjs`)そのものは回していない。同じ形の位置引数の呼びを check の 5 節で真似た
+- 柏木の P1-2・P1-3・P1-4・P1-6 は BRIEF のとおり触っていない

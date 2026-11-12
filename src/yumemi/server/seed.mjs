@@ -15,7 +15,12 @@ export async function derivedSeed(use, parts) {
  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
 
-/** 予定の時刻を ISO の字(ms 付き、UTC)に揃える。Workers の `scheduledTime`(ms の数)と Scheduler の字(秒まで)が同じ字になる。 */
+/**
+ * 予定の時刻を分に切り捨て、ISO の字(ms 付き、UTC)に揃える。Workers の `scheduledTime`(ms の数)と Scheduler の字(秒まで)が
+ * 同じ字になり、どちらかが秒・ms でずれても同じ起床の鍵・seed になる(cron の最小の粒は分、yumemi-016-c5 r2)。
+ */
 export function scheduledAt(value) {
- return new Date(value).toISOString();
+ const at=new Date(value);
+ at.setUTCSeconds(0,0);
+ return at.toISOString();
 }

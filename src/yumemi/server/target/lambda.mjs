@@ -150,7 +150,7 @@ const drained=stream=>new Promise(resolve=>{
  * Workers の `worker.mjs` の `handlers` と同じ順で動く:fetch は health を先に答え、202 か outbox へ書いた要求の後に sweep を
  * `t.after` に渡す。deliver は message ごとに consume し、投げた message を `retry` に返す。scheduled は生成の
  * `scheduled(cron, db, t, at)` が返す仕事を全部待ち、落ちた仕事があれば最初の 1 つを投げる(殻が log の 1 行にする)。
- * `at` は Scheduler の予定の時刻を ISO の ms 付きに揃えた字(Workers の `scheduledTime` と同じ字、yumemi-016-c5)。生成の
+ * `at` は Scheduler の予定の時刻を分に切り捨てて ISO の ms 付きに揃えた字(Workers の `scheduledTime` と同じ字、yumemi-016-c5 r2)。生成の
  * scheduled は async で、起床の鍵を取れなければ空の仕事を返す(`Lambda` を宣言した app の殻)。
  * DB は `database(x.env, observe)` で、`x.env` は Target の字だけの写し。dispatch には env の欄にも同じ写しを渡す。
  */

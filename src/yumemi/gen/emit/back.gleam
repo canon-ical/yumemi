@@ -1362,10 +1362,11 @@ fn hook_module(app: App, name: String) -> Option(String) {
 }
 
 fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
-  // `server.targets` を宣言した app の仕事は起床の式(`schedule`)を受け、仕事の名と一緒に framework へ渡す
-  // (seed を起床から導く、yumemi-016-c5)。宣言しない app の字は変わらない
+  // `server.targets` を宣言した app の仕事は起床の式(`schedule`)を最後の引数で受け、仕事の名と一緒に framework へ渡す
+  // (seed を起床から導く、yumemi-016-c5)。最後に置くので、`invokeImpl` / `sweepImpl` を位置で渡す既存の呼び
+  // (`releaseDue(db,env,at,invoke,sweep)`)は宣言の後も同じ意味で通る。宣言しない app の字は変わらない
   let #(wake_param, wake_arg) = case woken(app) {
-    True -> #("schedule=null,", fn(job) { ",schedule,job:" <> quoted(job) })
+    True -> #(",schedule=null", fn(job) { ",schedule,job:" <> quoted(job) })
     False -> #("", fn(_) { "" })
   }
   case jobs(app) {
@@ -1401,9 +1402,9 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
                 |> option.unwrap("id")
               "export async function "
               <> job_name(job)
-              <> "(db,env,at=new Date().toISOString(),"
+              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke,sweepImpl=sweep"
               <> wake_param
-              <> "invokeImpl=invoke,sweepImpl=sweep) {\n"
+              <> ") {\n"
               <> " return cron.eachDue({record:byName."
               <> service
               <> ",query:"
@@ -1417,9 +1418,9 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
             model.HookedJob(service: service, hook: hook) ->
               "export async function "
               <> job_name(job)
-              <> "(db,env,at=new Date().toISOString(),"
+              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke"
               <> wake_param
-              <> "invokeImpl=invoke) {\n"
+              <> ") {\n"
               <> " const record=byName."
               <> service
               <> ";\n const {args,report}="
@@ -1462,6 +1463,15 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
 /// app の殻は 0.15.0 のまま(`at` は仕事ごとの `new Date()`、seed は試行ごと)。
 fn woken(app: App) -> Bool {
   option.is_some(app.server.targets)
+}
+
+/// 宣言した app の殻が仕事を呼ぶ引数。式は仕事の最後の引数なので、間の `invokeImpl`(`eachDue` の仕事は `sweepImpl` も)は
+/// `undefined` で既定に落とす。
+fn woke_call(job: model.CronJob, schedule: String) -> String {
+  case job {
+    model.EachDue(..) -> "(db,t,at,undefined,undefined," <> schedule <> ")"
+    _ -> "(db,t,at,undefined," <> schedule <> ")"
+  }
 }
 
 /// `Lambda` を宣言したか。宣言した app の殻は起床の頭で鍵(`framework/cron_lease`)を取り、取れなければその起床の仕事を
@@ -1590,7 +1600,7 @@ pub fn lambda_shell(
       <> quoted(cron.schedule)
       <> ") work.push("
       <> string.join(
-        list.map(cron.jobs, fn(job) { job_name(job) <> "(db,t,at,cron)" }),
+        list.map(cron.jobs, fn(job) { job_name(job) <> woke_call(job, "cron") }),
         ",",
       )
       <> ");\n  else"
@@ -1682,8 +1692,8 @@ fn shell_text(app: App, input: String) -> String {
   // (yumemi-016-c5)。宣言しない app の殻は変わらない
   let woke = woken(app)
   let #(at_arg, job_args) = case woke {
-    True -> #(",at", "(db,t,at,controller.cron)")
-    False -> #("", "(db,t)")
+    True -> #(",at", woke_call(_, "controller.cron"))
+    False -> #("", fn(_) { "(db,t)" })
   }
   let branches =
     list.map(app.server.cron, fn(cron) {
@@ -1691,7 +1701,7 @@ fn shell_text(app: App, input: String) -> String {
       <> quoted(cron.schedule)
       <> ") execution.waitUntil(Promise.all(["
       <> string.join(
-        list.map(cron.jobs, fn(job) { job_name(job) <> job_args }),
+        list.map(cron.jobs, fn(job) { job_name(job) <> job_args(job) }),
         ",",
       )
       <> "]));\n  else"

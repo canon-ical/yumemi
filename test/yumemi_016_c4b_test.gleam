@@ -135,7 +135,7 @@ pub fn lambda_target_writes_the_shell_and_the_table_test() {
   // 仕事には予定の時刻と式も渡す(yumemi-016-c5)
   string.contains(
     shell,
-    "  if(cron==='0 16 * * *') work.push(listArticle(db,t,at,cron));\n",
+    "  if(cron==='0 16 * * *') work.push(listArticle(db,t,at,undefined,cron));\n",
   )
   |> should.be_true
   // Workers の殻は今のまま(build と health を持ち、Lambda の部品を import しない)

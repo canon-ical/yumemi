@@ -15,8 +15,8 @@ const app=lambdaApp({dispatch,database,observe,sweep,consume,health:health({buil
  async scheduled(cron,db,t,at) {
   if(!await takeLease({db,run,cron,at})) return [];
   const work=[purgeIdempotency({db,env:t,run,at}),sweepLeases({db,run,at})];
-  if(cron==='0 16 * * *') work.push(listArticle(db,t,at,cron));
-  else  if(cron==='*/15 * * * MON-FRI') work.push(listArticle(db,t,at,cron));
+  if(cron==='0 16 * * *') work.push(listArticle(db,t,at,undefined,cron));
+  else  if(cron==='*/15 * * * MON-FRI') work.push(listArticle(db,t,at,undefined,cron));
   else work.push(sweep(db,t));
   return work;
  },

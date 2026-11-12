@@ -21,8 +21,8 @@ export default {
   if(!await takeLease({db,run,cron:controller.cron,at})) return;
   execution.waitUntil(purgeIdempotency({db,env,run,at}));
   execution.waitUntil(sweepLeases({db,run,at}));
-  if(controller.cron==='0 16 * * *') execution.waitUntil(Promise.all([listArticle(db,t,at,controller.cron)]));
-  else  if(controller.cron==='*/15 * * * MON-FRI') execution.waitUntil(Promise.all([listArticle(db,t,at,controller.cron)]));
+  if(controller.cron==='0 16 * * *') execution.waitUntil(Promise.all([listArticle(db,t,at,undefined,controller.cron)]));
+  else  if(controller.cron==='*/15 * * * MON-FRI') execution.waitUntil(Promise.all([listArticle(db,t,at,undefined,controller.cron)]));
   else execution.waitUntil(sweep(db,env));
  }
 };

@@ -59,13 +59,13 @@ const undeclared = #(
 )
 
 /// 両方の殻で同じ (cron, at) を 2 回起こしても仕事は 1 回、予定の時刻が仕事・掃除まで届く、鍵の取りの失敗は走らせない、
-/// seed の安定(cron・eachDue・outbox)の計 22 件が全部 ok。
+/// seed の安定(cron・eachDue・outbox)、生成の仕事の位置引数と分に揃えた予定の時刻(r2)の計 31 件が全部 ok。
 pub fn lease_and_seed_on_both_shells_test() {
   let out = c5_check()
   string.split(out, "\n")
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
-  string.split(out, "\n") |> list.length |> should.equal(22)
+  string.split(out, "\n") |> list.length |> should.equal(31)
 }
 
 /// `Lambda` を宣言した app:鍵の DDL と SQL の既定、両方の殻が起床の頭で鍵を取り、予定の時刻と式を仕事へ渡す。
@@ -100,7 +100,7 @@ pub fn lambda_app_takes_the_lease_test() {
     "  if(!await takeLease({db,run,cron:controller.cron,at})) return;\n  execution.waitUntil(purgeIdempotency({db,env,run,at}));\n  execution.waitUntil(sweepLeases({db,run,at}));\n",
   )
   |> should.be_true
-  string.contains(shell, "listArticle(db,t,at,controller.cron)")
+  string.contains(shell, "listArticle(db,t,at,undefined,controller.cron)")
   |> should.be_true
   let lambda = text_of(files, "src/gen/shell.lambda.mjs")
   string.contains(
@@ -108,12 +108,12 @@ pub fn lambda_app_takes_the_lease_test() {
     " async scheduled(cron,db,t,at) {\n  if(!await takeLease({db,run,cron,at})) return [];\n",
   )
   |> should.be_true
-  string.contains(lambda, "work.push(listArticle(db,t,at,cron))")
+  string.contains(lambda, "work.push(listArticle(db,t,at,undefined,cron))")
   |> should.be_true
   let jobs = text_of(files, "src/gen/cron_runtime.mjs")
   string.contains(
     jobs,
-    "export async function listArticle(db,env,at=new Date().toISOString(),schedule=null,invokeImpl=invoke) {",
+    "export async function listArticle(db,env,at=new Date().toISOString(),invokeImpl=invoke,schedule=null) {",
   )
   |> should.be_true
   string.contains(jobs, "invoke:invokeImpl,schedule,job:'listArticle'});")
@@ -136,7 +136,7 @@ pub fn workers_only_app_passes_at_without_the_lease_test() {
     "execution.waitUntil(purgeIdempotency({db,env,run,at}));",
   )
   |> should.be_true
-  string.contains(shell, "listArticle(db,t,at,controller.cron)")
+  string.contains(shell, "listArticle(db,t,at,undefined,controller.cron)")
   |> should.be_true
 }
 
@@ -159,4 +159,37 @@ pub fn undeclared_app_keeps_the_shell_test() {
   )
   |> should.be_true
   string.contains(jobs, "schedule") |> should.be_false
+}
+
+const each_due = #(
+  "src/server.gleam",
+  "    server.Hooked(service: \"article_list\", hook: \"list_args\"),\n  ]),\n  server.Cron(schedule: \"*/15",
+  "    server.Hooked(service: \"article_list\", hook: \"list_args\"),\n    server.EachDue(service: \"article_publish\", query: \"due\"),\n  ]),\n  server.Cron(schedule: \"*/15",
+)
+
+/// 宣言した app の仕事は式を最後の引数で受ける(r2)。基点と同じ位置引数 `(db,env,at,invoke,sweep)` が同じ意味で通り、
+/// 殻は間の `invokeImpl` / `sweepImpl` を `undefined` で既定に落として式を渡す。
+pub fn declared_app_keeps_the_job_arguments_test() {
+  let files = generated(fixture, [each_due])
+  let jobs = text_of(files, "src/gen/cron_runtime.mjs")
+  string.contains(
+    jobs,
+    "export async function publishDue(db,env,at=new Date().toISOString(),invokeImpl=invoke,sweepImpl=sweep,schedule=null) {",
+  )
+  |> should.be_true
+  string.contains(
+    jobs,
+    "export async function listArticle(db,env,at=new Date().toISOString(),invokeImpl=invoke,schedule=null) {",
+  )
+  |> should.be_true
+  string.contains(
+    text_of(files, "src/gen/shell.mjs"),
+    "Promise.all([listArticle(db,t,at,undefined,controller.cron),publishDue(db,t,at,undefined,undefined,controller.cron)])",
+  )
+  |> should.be_true
+  string.contains(
+    text_of(files, "src/gen/shell.lambda.mjs"),
+    "work.push(listArticle(db,t,at,undefined,cron),publishDue(db,t,at,undefined,undefined,cron));",
+  )
+  |> should.be_true
 }
