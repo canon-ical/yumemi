@@ -10,7 +10,7 @@ import gleeunit/should
 @external(javascript, "./yumemi_016_c4a_test_ffi.mjs", "c4a_check")
 fn c4a_check() -> String
 
-/// import の木・Function URL・origin・SQS と Scheduler と知らない event・after・Target・cron の計 47 件が全部 ok。
+/// import の木・Function URL・origin・SQS と Scheduler と知らない event・after・Target・cron・秘密の古い値の計 51 件が全部 ok。
 pub fn lambda_shell_and_target_test() {
   let out = c4a_check()
   string.split(out, "\n")
@@ -18,5 +18,5 @@ pub fn lambda_shell_and_target_test() {
   |> should.equal([])
   string.split(out, "\n")
   |> list.length
-  |> should.equal(47)
+  |> should.equal(51)
 }
