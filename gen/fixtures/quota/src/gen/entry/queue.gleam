@@ -1,4 +1,4 @@
-//// GENERATED from service commit continuations / framework outbox [sha256:a555f4decf84] — 手で編集しない
+//// GENERATED from service commit continuations / framework outbox [sha256:947a509f0f1c] — 手で編集しない
 
 import yumemi/io.{type Context, type Promise}
 import yumemi/step.{type Committed, type Outcome, type Step}

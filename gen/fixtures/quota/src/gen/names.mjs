@@ -1,4 +1,4 @@
-//// GENERATED from entity / service / entry.gleam の import と src/gen の型 [sha256:a555f4decf84] — 手で編集しない
+//// GENERATED from entity / service / entry.gleam の import と src/gen の型 [sha256:947a509f0f1c] — 手で編集しない
 import * as $entity$note from '../entity/note.mjs';
 import * as $entry from '../entry.mjs';
 import * as $gen$allow$note from './allow/note.mjs';

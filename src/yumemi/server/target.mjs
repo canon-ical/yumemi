@@ -16,6 +16,8 @@
  * @property {{send(message: {id: string}): Promise<void>}|null} outbox   outbox の行の配達(行の id だけを送る)
  * @property {(name: string, key: string, perMinute: number) => Promise<boolean>} limit   この鍵のこの 1 分が上限の内か。
  *   数える所の無い指し先は常に true
+ * @property {boolean} [limitAfterResolve]   API key の入口の `limit` を鍵が引けてから数える指し先か(Lambda ── 数えが DB の
+ *   行なので、知らない鍵の要求で行を増やさない。yumemi-016-b6)。無ければ鍵を引く前に数える(Workers の binding)
  * @property {{publish(to: string): Promise<number>, accept(request: Request, verified: object): Promise<Response>}|null} signal
  *   合図(`live.mjs` の札を確かめた後の socket の受けと、宛先への合図)。null なら札も合図も無い
  * @property {{fetch(request: Request): Promise<Response>}|null} app      面 → app

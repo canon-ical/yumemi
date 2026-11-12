@@ -1,6 +1,7 @@
-//// GENERATED from db/queries/** [sha256:a555f4decf84] — 手で編集しない
+//// GENERATED from db/queries/** [sha256:947a509f0f1c] — 手で編集しない
 export const SQL = {
   "framework/audit_entry": "-- GENERATED from framework.audit_entry — 手で編集しない\nINSERT INTO framework.audit(request_id,stage,service,party,result,at,entry,medium,client) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9);\n",
+  "framework/counter_give": "-- GENERATED from framework.counter_give — 手で編集しない\nUPDATE framework.counter SET n=n-1 WHERE name=$1 AND key=$2 AND window_start=$3::timestamptz AND n>0;\n",
   "framework/counter_sweep": "-- GENERATED from framework.counter_sweep — 手で編集しない\nDELETE FROM framework.counter WHERE window_start<$1::timestamptz;\n",
   "framework/counter_take": "-- GENERATED from framework.counter_take — 手で編集しない\nINSERT INTO framework.counter(name,key,window_start,n) VALUES($1,$2,$3::timestamptz,1)\nON CONFLICT (name,key,window_start) DO UPDATE SET n=framework.counter.n+1 RETURNING n;\n",
   "framework/cron_lease_sweep": "-- GENERATED from framework.cron_lease_sweep — 手で編集しない\nDELETE FROM framework.cron_lease WHERE at<$1::timestamptz;\n",

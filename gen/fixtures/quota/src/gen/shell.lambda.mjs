@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / server.gleam / framework Lambda adapter [sha256:a555f4decf84] — 手で編集しない
+//// GENERATED from entry.entries / server.gleam / framework Lambda adapter [sha256:947a509f0f1c] — 手で編集しない
 import { lambda, lambdaApp } from '../../yumemi/yumemi/server/target/lambda.mjs';
 import { health } from '../../yumemi/yumemi/server/health.mjs';
 import { build } from './build.mjs';
@@ -12,7 +12,7 @@ import { systemHttp, httpSystems, appMethods } from '../../yumemi/yumemi/server/
 const observe=event=>console.log(JSON.stringify({component:'database',...event}));
 const system=systemHttp({prefixes:['/api'],systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:null,names:[]})});
 const crons=[];
-const secrets=['SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET', 'YUMEMI_APP_SYSTEM_KEY', 'YUMEMI_APP_SYSTEM_KEY_PREVIOUS'];
+const secrets=['QUOTA_BROWSER_KEY', 'SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET', 'YUMEMI_APP_SYSTEM_KEY', 'YUMEMI_APP_SYSTEM_KEY_PREVIOUS'];
 const app=lambdaApp({dispatch,database,observe,sweep,consume,system,health:health({build,target:'lambda',prefixes:['/api']}),
  async scheduled(cron,db,t,at) {
   if(!await takeLease({db,run,cron,at})) return [];

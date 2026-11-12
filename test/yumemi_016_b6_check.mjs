@@ -1,12 +1,16 @@
 // yumemi-016-b6(0.16.0 B6)── 回数の天井(`quotas`)と数えの 1 文(`framework/counter_take`)、Lambda の `limit`。
 // `yumemi_016_b6_test_ffi.mjs` が `node test/yumemi_016_b6_check.mjs <which>` で走らせ、1 行 1 件の ok / NG を出す。
 // DB は偽の `run`(`framework/counter_take` を (name, key, window_start) の表で数える)。
-// `party`:session の party の鍵で数え、上限を超えた要求は 429 `quota_exceeded`(本文に `quota`)。同じ天井の 2 つの Service は 1 つの数え。
-// `browser`:party の無い要求は browser の印の鍵と上限。party も印も無い要求・上限 0 は数えずに 429。
+// `party`:session の party の鍵で数え、上限を超えた要求は 429 `quota_exceeded`(本文に `quota` と `reason: exhausted`)。
+//   同じ天井の 2 つの Service は 1 つの数え。
+// `browser`:party の無い要求は browser の印の鍵と上限。party も印も無い要求(`reason: unidentified`)・上限 0
+//   (`reason: exhausted`)は数えずに 429。
 // `day`:暦日の窓は `zone` の 0 時で替わる(Asia/Tokyo の 0 時の前後、UTC、夏時刻の在る時刻帯)。
-// `order`:数えは Service の前で Service の transaction の外、Service が落ちても戻さない。送り直し(記録の応答)・通らない
-//   要求(400)は数えない。天井の外の Service と、`quotas` の無い spec は数えの 1 文を書かない。
+// `order`:数えは Service の前で Service の transaction の外。Service が 5xx で終わった要求は数えを 1 戻し、業務の失敗(4xx)は
+//   戻さない。冪等キーの要求が 5xx の後に同じ鍵で送り直されても二重に数えない。送り直し(記録の応答)・通らない要求(400)は
+//   数えない。天井の外の Service と、`quotas` の無い spec は数えの 1 文を書かない。
 // `lambda`:Lambda の `limit` は 1 分の窓で `count` を呼び、上限の内か。分が替われば数え直し。`count` が無ければ投げる。
+//   API key の入口は鍵が引けてから数える(知らない鍵は数えずに 401)。
 // `sweep`:古い窓の掃除は窓の始まりが 2 日より前の行。
 const out = [];
 const check = (name, ok, detail) => out.push((ok ? "ok " : "NG ") + name + (ok ? "" : " " + JSON.stringify(detail)));
@@ -60,6 +64,12 @@ function database() {
       rows.set(id, n);
       return [{ n }];
     }
+    if (name === "framework/counter_give") {
+      const [counter, key, window] = params;
+      const id = counter + "|" + key + "|" + window;
+      if (rows.get(id) > 0) rows.set(id, rows.get(id) - 1);
+      return [];
+    }
     return [];
   };
   return { rows, events, run, takes: () => events.filter((e) => e.name === "framework/counter_take") };
@@ -91,7 +101,7 @@ async function send(h, { rec = list, party = null, browser = null, at = "2026-11
   const text = await value.text();
   return { status: value.status, body: text ? JSON.parse(text) : null };
 }
-const exceeded = (got, name) => got.status === 429 && got.body?.code === "quota_exceeded" && got.body?.quota === name;
+const exceeded = (got, name, reason = "exhausted") => got.status === 429 && got.body?.code === "quota_exceeded" && got.body?.quota === name && got.body?.reason === reason;
 
 async function party() {
   const dbx = database();
@@ -121,9 +131,9 @@ async function browser() {
   check("browser: keyed b:<id>", dbx.takes().every((t) => t.params[1] === "b:" + id), dbx.takes().map((t) => t.params));
   const before = dbx.takes().length;
   const none = await send(h, {});
-  check("browser: no party and no browser mark is 429 without a count", exceeded(none, "search") && dbx.takes().length === before, none);
+  check("browser: no party and no browser mark is 429 reason unidentified without a count", exceeded(none, "search", "unidentified") && dbx.takes().length === before, none);
   const zero = await send(h, { rec: create, browser: id });
-  check("browser: browser: 0 (post) is 429 without a count", exceeded(zero, "post") && dbx.takes().length === before, zero);
+  check("browser: browser: 0 (post) is 429 reason exhausted without a count", exceeded(zero, "post") && dbx.takes().length === before, zero);
   const first = await send(h, { rec: create, party: "p-1" });
   const second = await send(h, { rec: create, party: "p-1" });
   check("browser: party: 1 (post) lets 1 write through", first.status === 200 && exceeded(second, "post"), [first, second]);
@@ -156,7 +166,7 @@ async function order() {
   let h = build(dbx);
   await send(h, { party: "p-1" });
   check("order: one count, then the Service", JSON.stringify(dbx.events.map((e) => e.name)) === JSON.stringify(["framework/counter_take", "invoke"]) && dbx.events[0].db.marker === "db", dbx.events);
-  // Service が落ちても数えは戻さない
+  // Service が 5xx で落ちたら数えを 1 戻す(一時の失敗で人の 1 日を潰さない)
   dbx = database();
   h = build(dbx, {}, () => { throw new Error("boom"); });
   // 落ちた Service の 503 は log の 1 行(request.unavailable)を出す ── 子の stderr を汚さないよう受けて捨てる
@@ -164,7 +174,26 @@ async function order() {
   console.error = () => {};
   let failed;
   try { failed = await send(h, { party: "p-1" }); } finally { console.error = quiet; }
-  check("order: a failing Service keeps its count", failed.status === 503 && dbx.rows.get("quota:search|p:p-1|2026-11-11T15:00:00.000Z") === 1 && !dbx.events.some((e) => e.name.includes("counter") && e.name !== "framework/counter_take"), [failed, dbx.events]);
+  check("order: a Service failing with 5xx gives its count back (one counter_give after the Service)", failed.status === 503 && dbx.rows.get("quota:search|p:p-1|2026-11-11T15:00:00.000Z") === 0 && JSON.stringify(dbx.events.map((e) => e.name)) === JSON.stringify(["framework/counter_take", "invoke", "framework/counter_give"]) && JSON.stringify(dbx.events[2].params) === JSON.stringify(dbx.events[0].params), [failed, dbx.events]);
+  // connector の失敗(503 upstream_unavailable)も戻す
+  dbx = database();
+  h = build(dbx, {}, () => { throw Object.assign(new Error("upstream_unavailable"), { status: 503, connector: "mail" }); });
+  const connector = await send(h, { party: "p-1" });
+  check("order: a connector failure (503) gives its count back", connector.status === 503 && dbx.rows.get("quota:search|p:p-1|2026-11-11T15:00:00.000Z") === 0, [connector, dbx.events]);
+  // 業務の失敗(4xx)は戻さない ── 落ちる要求を只にしない
+  dbx = database();
+  h = build(dbx, {}, () => new Fail("not_found"));
+  const business = await send(h, { party: "p-1" });
+  check("order: a business failure (4xx) keeps its count", business.status >= 400 && business.status < 500 && dbx.rows.get("quota:search|p:p-1|2026-11-11T15:00:00.000Z") === 1 && !dbx.events.some((e) => e.name === "framework/counter_give"), [business, dbx.events]);
+  // 戻しの 1 文が落ちても応答は 503 のまま(log の 1 行)
+  dbx = database();
+  const giveDown = async (db, name, params) => { if (name === "framework/counter_give") throw new Error("db down"); return dbx.run(db, name, params); };
+  h = build({ ...dbx, run: giveDown }, {}, () => { throw new Error("boom"); });
+  const logged = [];
+  console.error = (line) => logged.push(line);
+  let unreturned;
+  try { unreturned = await send(h, { party: "p-1" }); } finally { console.error = quiet; }
+  check("order: a failing give back keeps the 503 and logs quota.give_failed", unreturned.status === 503 && logged.some((line) => String(line).includes('"quota.give_failed"')), [unreturned, logged]);
   // 天井の外の Service・quotas の無い spec は数えない
   dbx = database();
   h = build(dbx);
@@ -194,6 +223,22 @@ async function order() {
   const firstKeyed = await sendKeyed();
   const replay = await sendKeyed();
   check("order: a replay of the same Idempotency-Key returns the record without a count (post: party 1)", firstKeyed.status === 200 && replay.status === 200 && dbx.takes().length === 1, [firstKeyed, replay, dbx.takes().length]);
+  // 5xx で落ちた冪等キーの要求(記録は残らない)を同じ鍵で送り直す:party: 1 の post でも通り、数えは 1
+  dbx = database();
+  stored.request_hash = null;
+  stored.result = null;
+  let flaky = true;
+  h = build({ ...dbx, run: replayRun }, {}, (s) => {
+    if (flaky) { flaky = false; throw new Error("boom"); }
+    stored.request_hash = s.idempotency.hash; stored.result = { status: 200, body: { done: true }, headers: {} }; return [{ done: true }];
+  });
+  console.error = () => {};
+  let broken;
+  try { broken = await sendKeyed(); } finally { console.error = quiet; }
+  const retried = await sendKeyed();
+  const again = await sendKeyed();
+  const postRow = "quota:post|p:p-9|2026-11-11T15:00:00.000Z";
+  check("order: a keyed request that failed with 5xx and is resent with the same key counts once (post: party 1 passes)", broken.status === 503 && retried.status === 200 && again.status === 200 && again.replayed === "true" && dbx.rows.get(postRow) === 1 && dbx.takes().length === 2, [broken, retried, again, dbx.rows.get(postRow), dbx.takes().length]);
   dbx = database();
   h = build(dbx);
   const bad = await send(h, { rec: create, party: "p-1", body: { title: 1 } });
@@ -232,6 +277,31 @@ async function lambdaLimit() {
   thrown = null;
   try { await t.limit("api_key", "digest-1", 2); } catch (error) { thrown = error; }
   check("lambda: a failing count throws (the entry makes it 503 rate_limit)", thrown?.message === "db down", thrown);
+  // API key の入口は鍵が引けてから数える:知らない鍵は何本流しても 401 で行が増えず、引けた鍵は limit:api_key の 1 行
+  rows.clear();
+  seen.length = 0;
+  await lambda(app, { env, now: () => now, count, awslambda: null, log: () => {} })(event, {});
+  const keyEntry = { name: "api", prefix: "/api", credential: { tag: "api_key", per_minute: 2 } };
+  const hk = http({
+    c, registry: [list], attached: [], Ok, Error: Er, hosts: { api: "API_HOST" }, roles: {}, ports: {}, accepted: {}, args: {}, modules: {}, phaseGates: {},
+    entryCredential: (e) => e.credential, apiKeyPattern: "[a-z0-9_]{8,64}",
+    runtime: {
+      step: { Fail, Accepted }, run: async () => [], invoke: async () => [], resolveSession: async () => null,
+      apiKeyHmac: async (_t, raw) => "d:" + raw, resolveApiKey: async (_db, digest) => (digest === "d:key_known_0001" ? { id: "k-1", party: "p-1" } : null),
+    },
+  });
+  const ask = async (raw) => {
+    const request = new Request("https://api.app.test/api/note_list", { headers: { authorization: "Bearer " + raw } });
+    const s = { request, url: new URL(request.url), target: t, trace: [], setCookies: [], cookies: {}, pathArgs: {}, entry: keyEntry, record: list, hosts: ["api.app.test"], at: new Date(now).toISOString(), db: {} };
+    for (const stage of [hk.admit, hk.resolve]) { const passed = await stage(s); if (passed instanceof Er) return passed[0].status; }
+    return 200;
+  };
+  const unknown = [];
+  for (let i = 0; i < 5; i++) unknown.push(await ask("key_unknown_000" + i));
+  check("lambda: unknown API keys are 401 and never counted (no row however many)", unknown.every((status) => status === 401) && seen.length === 0 && rows.size === 0, [unknown, seen]);
+  const knownGot = [];
+  for (let i = 0; i < 3; i++) knownGot.push(await ask("key_known_0001"));
+  check("lambda: a resolved key is counted as limit:api_key and the 3rd is 429", JSON.stringify(knownGot) === "[200,200,429]" && rows.size === 1 && seen.every((x) => x.name === "limit:api_key" && x.key === "d:key_known_0001"), [knownGot, seen]);
   // takeCount は返りの n を数にして返し、行が無ければ投げる
   const n = await takeCount({ db: {}, run: async (_db, name, params) => (name === "framework/counter_take" && params.length === 3 ? [{ n: "7" }] : []), name: "limit:x", key: "k", window: "w" });
   let missing = null;

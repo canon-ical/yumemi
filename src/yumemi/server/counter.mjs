@@ -4,7 +4,8 @@
 //
 // 行は (name, key, window_start) で、`window_start` は窓の始まりの時刻。名は使い手の頭で分ける(回数の天井は `quota:<名>`、
 // 流量は `limit:<名>`)── 宣言の名が framework の名と重なっても行が混ざらない。上限を超えた要求も 1 足す(数えは 1 文で、
-// 足す前に読まない)。古い窓の行は cron の掃除が消す(`cron.mjs` の `sweepCounters`)。
+// 足す前に読まない)。回数の天井は Service が 5xx で終わった要求の数えを 1 戻す(`giveCount`、`framework/counter_give`)。
+// 古い窓の行は cron の掃除が消す(`cron.mjs` の `sweepCounters`)。
 
 /** (name, key, window_start) の行に 1 足し、足した後の数を返す。`window` は ISO の時刻の字。 */
 export async function takeCount({db,run,name,key,window}) {
@@ -12,6 +13,11 @@ export async function takeCount({db,run,name,key,window}) {
  const n=Number(rows?.[0]?.n);
  if(!Number.isSafeInteger(n)) throw new Error('counter: no count');
  return n;
+}
+
+/** `takeCount` で足した (name, key, window_start) の行から 1 引く(0 より下には引かない)。 */
+export async function giveCount({db,run,name,key,window}) {
+ await run(db,'framework/counter_give',[name,key,window]);
 }
 
 /** `ms`(epoch ms)を含む 1 分の窓の始まり(ISO の字、秒と ms は 0)。 */
@@ -43,7 +49,8 @@ function offsetOf(ms,zone) {
 
 /**
  * `ms` を含む時刻帯 `zone`(IANA の名)の暦日の始まり(その日の 0 時、ISO の字)。同じ暦日の時刻からは同じ字。
- * 0 時が夏時刻の切り替えで飛ぶ日は、その日の最初の時刻に寄った字(暦日ごとに 1 つに決まることだけを使う)。
+ * 0 時が夏時刻の切り替えで飛ぶ日も、暦日ごとに 1 つに決まる字(その日の最初の時刻とは限らない ── America/Santiago の
+ * 2026-09-06 は前日の 23:00 の字)。使うのは暦日ごとに 1 つに決まることだけ。
  */
 export function dayStart(ms,zone) {
  const p=partsOf(ms,zone);

@@ -1,3 +1,3 @@
-//// GENERATED from server.attached [sha256:a555f4decf84] — 手で編集しない
+//// GENERATED from server.attached [sha256:947a509f0f1c] — 手で編集しない
 export const attached=[
 ];

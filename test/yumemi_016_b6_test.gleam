@@ -235,26 +235,63 @@ pub fn quota_shape_test() {
   |> should.equal(#(4, [head <> "search\" の上限(party・browser)が負(第 71 条)"]))
 }
 
-/// `zone` は IANA の時刻帯の名だけ(ずれの字・略称・知らない名は exit 4)。`UTC` と `Area/Location` の形は通る。
+/// `zone` は IANA の時刻帯の名だけ(ずれの字・略称・知らない名・大文字小文字の違う綴りは exit 4)。`UTC` と
+/// `Area/Location` の形は通る(ICU が別の名へ寄せる別名も)。
 pub fn quota_zone_test() {
-  list.each(["+09:00", "JST", "Asia/Nowhere", "asia/tokyo", ""], fn(zone) {
-    stops(search_with("search", "[\"note_list\"]", "3", zone))
-    |> should.equal(
-      #(4, [
-        head
-        <> "search\" の zone \""
-        <> zone
-        <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC)でない(第 71 条)",
-      ]),
-    )
-  })
   list.each(
-    ["UTC", "America/New_York", "America/Argentina/Buenos_Aires", "Etc/GMT-9"],
+    [
+      "+09:00",
+      "JST",
+      "Asia/Nowhere",
+      "asia/tokyo",
+      "Asia/tokyo",
+      "ASIA/TOKYO",
+      "",
+    ],
+    fn(zone) {
+      stops(search_with("search", "[\"note_list\"]", "3", zone))
+      |> should.equal(
+        #(4, [
+          head
+          <> "search\" の zone \""
+          <> zone
+          <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC、大文字小文字も正しい綴り)でない(第 71 条)",
+        ]),
+      )
+    },
+  )
+  list.each(
+    [
+      "UTC", "America/New_York", "America/Argentina/Buenos_Aires", "Etc/GMT-9",
+      "US/Eastern",
+    ],
     fn(zone) {
       stops(search_with("search", "[\"note_list\"]", "3", zone))
       |> should.equal(#(0, []))
     },
   )
+}
+
+const browser_cookie =
+  "pub const browser: server.BrowserCookie =\n  server.BrowserCookie(\n    cookie: \"_qb\",\n    key_binding: \"QUOTA_BROWSER_KEY\",\n    max_age_days: 400,\n    declarations: [],\n  )\n"
+
+/// `browser` が 0 より大きい天井は browser の印の宣言を要する(ゲート 2 P1-2)。宣言が無い app で `browser: 2` は exit 4、
+/// 全部の天井が `browser: 0` なら宣言が無くても通る。
+pub fn quota_browser_needs_cookie_test() {
+  let #(code, lines, _) = generated(fixture, [#(server, browser_cookie, "")])
+  #(code, clause_71(lines))
+  |> should.equal(
+    #(4, [
+      head
+      <> "search\" の browser が 0 より大きいのに browser の印(BrowserCookie)の宣言が無い ── 匿名の要求はいつも 429(browser を 0 にするか、browser を宣言する)(第 71 条)",
+    ]),
+  )
+  let #(code, lines, _) =
+    generated(fixture, [
+      #(server, browser_cookie, ""),
+      #(server, "    browser: 2,", "    browser: 0,"),
+    ])
+  #(code, clause_71(lines)) |> should.equal(#(0, []))
 }
 
 // ── 入口の数え(子の node)──────────────────────────────────────────────────

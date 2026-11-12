@@ -36,6 +36,7 @@ import { fromEnv } from '../aws/sigv4.mjs';
 import { sendMessage } from '../aws/sqs.mjs';
 import { getSecretValue } from '../aws/secrets.mjs';
 import { scheduledAt } from '../seed.mjs';
+import { minuteStart } from '../counter.mjs';
 
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
@@ -231,9 +232,10 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},work
   // 違い厳密で、上限を超えた要求も 1 文書く。数えが無い・落ちたら投げる(入口が 503 `rate_limit` にする ── 数えずに通さない)
   async limit(name,key,perMinute) {
    if(typeof count!=='function') throw new TargetError('limit_unavailable');
-   const window=new Date(Math.floor(now()/60000)*60000).toISOString();
-   return await count(copy,'limit:'+name,key,window)<=perMinute;
+   return await count(copy,'limit:'+name,key,minuteStart(now()))<=perMinute;
   },
+  // 数えが DB の行なので、API key の入口は鍵が引けた要求だけを数える(知らない鍵で行を増やさない、ゲート 2 P1-4)
+  limitAfterResolve:true,
   signal:null,
   app:null,
   assets:null,

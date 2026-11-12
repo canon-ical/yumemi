@@ -263,7 +263,8 @@ fn iana_zone(name: String) -> Bool
 /// 回数の天井(0.16.0 B6、第 71 条)。名は英小文字・数字・`_` の名で `quotas` の中で 1 つ、`services` は 1 つ以上で全部が
 /// 在る Service、上限は 0 以上(0 は「その主体には使わせない」)、`zone` は IANA の時刻帯の名(`Area/Location` の形か
 /// `UTC`)。`+09:00` のようなずれの字・`JST` のような略称は受けない ── 夏時刻の在る地域で暦日の区切りがずれ、略称は
-/// 地域で意味が割れる。
+/// 地域で意味が割れる。綴りは大文字小文字まで正しいものだけ(`Asia/tokyo` は断る)。`browser` が 0 より大きい天井は
+/// browser の印(`browser: BrowserCookie`)の宣言を要する ── 無ければ印が焼かれず、上限は飾りで匿名の要求はいつも 429。
 fn quota_notes(app: model.App) -> List(Note) {
   let quotas = app.server.quotas
   list.flat_map(quotas, fn(quota) {
@@ -292,13 +293,21 @@ fn quota_notes(app: model.App) -> List(Note) {
         True -> [where <> " の上限(party・browser)が負"]
         False -> []
       },
+      case quota.browser > 0, app.server.browser {
+        True, None -> [
+          where
+          <> " の browser が 0 より大きいのに browser の印(BrowserCookie)の宣言が無い ── 匿名の要求はいつも 429"
+          <> "(browser を 0 にするか、browser を宣言する)",
+        ]
+        _, _ -> []
+      },
       case iana_zone(quota.zone) {
         True -> []
         False -> [
           where
           <> " の zone \""
           <> quota.zone
-          <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC)でない",
+          <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC、大文字小文字も正しい綴り)でない",
         ]
       },
     ])

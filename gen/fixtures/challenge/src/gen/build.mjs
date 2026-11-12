@@ -1,2 +1,2 @@
 //// GENERATED from server.targets [sha256:7e538c4a30ae] — 手で編集しない
-export const build={yumemi:'0.16.0',input:'7a603b386741',targets:['workers','lambda']};
+export const build={yumemi:'0.16.0',input:'6e243645fa3b',targets:['workers','lambda']};

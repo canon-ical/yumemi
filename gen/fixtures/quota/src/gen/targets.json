@@ -1,6 +1,6 @@
 {
   "yumemi": "0.16.0",
-  "input": "e0b71431578d",
+  "input": "29545c023cc4",
   "targets": [
     "workers",
     "lambda"
@@ -18,6 +18,12 @@
       "kind": "vars",
       "by": "app",
       "source": "入口 api の host(入口の名の大文字 + _HOST)"
+    },
+    {
+      "name": "QUOTA_BROWSER_KEY",
+      "kind": "secret",
+      "by": "app",
+      "source": "browser の key_binding"
     },
     {
       "name": "DATABASE_URL",

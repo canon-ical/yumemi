@@ -117,3 +117,70 @@ Targets の節(Lambda の違いの箇条):
 - `quotas` の Service が ★ の port のときの数えは、置いた(確かめの後)だけで test は無い
 - cron を持たない app で掃除が走らないこと(冪等キーと同じ)への手当てはしていない
 - Lambda の殻の `count` は呼ぶたびに `database(env, observe)` を組む(neon の HTTP の client で接続を持たない)。同時実行が多いときの重さは見ていない
+
+---
+
+# r2 ── ゲート 2 の P1 4 件の裁定と P2、release/0.16.0 の取り込み
+
+真壁[IM]、2026-11-13。BRIEF `briefs/BRIEF-yumemi-016-b6-r2.md`(基点 `0feea93`)。
+
+## 1 release/0.16.0 の取り込み(merge commit `1e1de65`)
+
+`git fetch forgejo` の上で `git merge forgejo/release/0.16.0`(`15eb120`、C9・F2 が入った後)。衝突 8 file を hunk ごとに:
+
+| file | 解き方 |
+|---|---|
+| `src/yumemi/gen/emit/back.gleam`(`lambda_shell` の import) | release の `runtime.mjs` の import(MCP の有無の `case`)を取り、その後に B6 の `counter.mjs` の `takeCount` の import を足す。殻の末尾(`count` と `lambda(app,{build,crons,secrets,count})`)は自動で混ざった |
+| `test/yumemi_016_d0_test.gleam`(notes の件数) | 待ちの行は自動で混ざり C9 の 2 行・B6 の 1 行が外れて 7 行。件数の注記を両方の便を書いた 1 文にし、14 → 7 |
+| `gen/fixtures/lambda_target/src/gen/{build.mjs,shell.lambda.mjs,targets.json}` | release の側を取ってから merge 後の生成器で生成し直し(C9 の `system` の殻と B6 の `count`・`sweepCounters` の両方が入る) |
+| `gen/fixtures/challenge/src/gen/{build.mjs,shell.lambda.mjs,targets.json}` | 同上 |
+
+衝突しなかった `gen/fixtures/quota` も merge 後の生成器で生成し直して merge commit に入れた(C9 の殻の行が入る)。条の番号は B6 が第 71 条、F2 が第 72 条で重ならない。
+
+## 2〜8 の充足
+
+| # | 項 | どこ |
+|---|---|---|
+| 2 P1-1 | 429 `quota_exceeded` の本文に `reason`。使い切った(数えた後の数が上限を超えた、と上限 0)は `"exhausted"`、party も印も無ければ `"unidentified"`。status と code は今のまま | `http.mjs` の `quota` |
+| 3 P1-2 | 第 71 条:`browser` が 0 より大きい天井で `browser`(BrowserCookie)の宣言が無い app を exit 4。fixture `quota` に申告の種類の無い印 `BrowserCookie(cookie: "_qb", key_binding: "QUOTA_BROWSER_KEY", max_age_days: 400, declarations: [])` を足した | `reader/cms.gleam` の `quota_notes`、`gen/fixtures/quota/src/server.gleam` |
+| 4 P1-3 | Service が 5xx で終わった要求は数えを 1 戻す(`framework/counter_give`:`UPDATE … SET n=n-1 WHERE name=$1 AND key=$2 AND window_start=$3 AND n>0` の 1 文)。4xx は戻さない | `http.mjs` の `execute` → `quotaReturned`、`counter.mjs` の `giveCount`、`emit/counter.gleam` |
+| 5 P1-4 | Lambda の API key の入口は鍵が resolve できた要求だけを数える(知らない鍵は数えずに 401)。行の名 `limit:api_key`・1 分の窓は今のまま | `target/lambda.mjs` の `limitAfterResolve:true`、`http.mjs` の検査 5・6、`target.mjs` の typedef |
+| 6 P2-1 | `dayStart` の注記を「暦日ごとに 1 つに決まる字(その日の最初の時刻とは限らない ── America/Santiago の 2026-09-06 は前日の 23:00 の字)」に。Santiago は node で `2026-09-06T03:00:00.000Z` を確かめた | `counter.mjs` |
+| 7 P2-2 | **検査を締めた**(下) | `gen_ffi.mjs` の `iana_zone` |
+| 8 P2-3 | Lambda の 1 分の窓を `counter.mjs` の `minuteStart` に | `target/lambda.mjs` の `limit` |
+
+### 決めたこと
+
+- **P1-3 の戻しの範囲**:最後の応答の status が 500 以上なら、この要求で数えた天井を全部 1 戻す(DB・connector の失敗、`unavailable`、★ の port の 5xx も)。`execute` の出口 1 か所で見るので、返り道ごとに書かない。ほかに、並んで来た同じ冪等キーの 2 本目(一意の制約で落ちて 1 本目の記録の応答を返す道)も戻す ── 送り直し(記録の応答)は数えない、の r1 の決めの穴を同じ 1 文で塞いだ。上限を超えた要求(429)と、2 つ目の天井で 429 になった要求の 1 つ目の数えは戻さない(4xx)
+- **戻しの 1 文が落ちたとき**:応答は 503 のまま、log の 1 行 `{yumemi:'quota.give_failed',service,quota}`(値は載せない)。数えは 1 多く残る(DB が落ちている時なので、人の 1 日より応答の確かさを取った)
+- **P1-4 を Lambda だけにした理由**:Workers の `limit` は binding の数え(行を作らない)で、鍵を引く前に数えると知らない鍵の洪水を DB の前で 429 にできる。Lambda は数え自体が DB の 1 文なので、引く(読み 1 文)の方が安い。Target に `limitAfterResolve`(任意、無ければ今まで)を足し、Lambda の Target だけが立てる。Workers の `target/env.mjs` は差分 0
+- **P2-2 の締め方**:Intl は大文字小文字を見ずに正しい綴りへ寄せる(`asia/tokyo`・`Asia/tokyo`・`ASIA/TOKYO` → `Asia/Tokyo`)。寄せた名と大文字小文字だけが違う綴りを断る。ICU が別の名へ寄せる別名(`US/Eastern` → `America/New_York`、`America/Argentina/Buenos_Aires` → `America/Buenos_Aires`)は寄せた先と比べられないので、頭の大文字の形だけを見る(通る)。r1 の報告 52 行目の「小文字の綴りは断る」は、この r2 で「大文字小文字の違う綴りは断る(ICU が別の名へ寄せる別名は頭の 1 字だけ)」になった。診断の文に「大文字小文字も正しい綴り」を足した
+
+## DDL
+
+- path:`db/framework/counter.sql` は**変えていない**(表・列・制約・索引は r1 のまま)。足したのは SQL の既定 `framework/counter_give` の 1 本(`sql.mjs`、DDL ではない)
+- schema の全体像への追随:無し。staging / production には当てていない
+
+## test
+
+- `node test/yumemi_016_b6_check.mjs <case>`(`build/b6r2-check-*.txt`):party 6・browser 5・day 7・order 10・lambda 9・sweep 2、**計 39 ok・0 NG**
+  - 足した/変えた:429 の `reason`(`exhausted` を全部の 429 の判定に、`unidentified` を両方無い要求に)、Service の 5xx で `counter_take` → `invoke` → `counter_give` の順と同じ (name, key, window) で行が 0、connector の 503 も戻す、業務の失敗(Fail `not_found`)は戻さない、戻しの 1 文が落ちても 503 と `quota.give_failed` の log、**冪等キーの要求が 5xx の後に同じ鍵で送り直されて party: 1 の post でも通り、3 回目は記録の応答、行は 1**、**Lambda の Target で知らない鍵を 5 本流して全部 401・`count` の呼び 0・行 0、引けた鍵は `limit:api_key` で 3 回目が 429**
+  - mutation(build の写しで):`limitAfterResolve` を false にすると lambda の 2 件が NG、`quotaReturned` を外すと order の 4 件が NG(戻して全部 ok)
+- gleam(`build/b6r2-yumemi_016_*_test.txt`):`yumemi_016_b6_test` 13/0(足した `quota_browser_needs_cookie_test`:宣言を外すと第 71 条の 1 行で exit 4、天井を `browser: 0` にすれば宣言が無くても 0。`quota_zone_test` に `Asia/tokyo`・`ASIA/TOKYO` の止まりと `US/Eastern` の通り)、`yumemi_016_d0_test` 7/0、`yumemi_016_c4b_test` 11/0
+- node:`yumemi_016_c4a_check.mjs` 51 ok・0 NG、`yumemi_target_check.mjs` 33 ok・0 NG
+- root の `gleam test` を 1 回(`build/b6r2-test.txt`、他の便の `gleam test` が 3 本並んで走る中):**870 passed, 1 failures**。落ちたのは `yumemi_live_test.live_on_workerd_test` の 1 件で、Hex の rate limit ではない。子の `test/yumemi_live_check.mjs` を単独で回すと 1 回目は `expiry:`(期限の 2 秒前の札・close の 4001)の 2 件 NG で他 91 ok(`build/b6r2-live-rerun.txt`)、続けて 2 回回して **2 回とも 93 ok・0 NG**(`build/b6r2-live-rerun{1,2}.txt`)。期限の秒に寄る検査が並走の負荷で揺れたものと見ている(live の socket の道は `quota` を通らず、`quotaReturned` は数えの無い要求をそのまま返す)
+- 宣言しない fixture の golden は回し直していない:r2 で生成器に入れた変えは `counter.queries`(`quotas` か `Lambda` の app だけ)・`quota_notes`(`quotas` の行ごと)・`iana_zone`(`quota_notes` からだけ呼ぶ)で、宣言しない app の道に入らない
+
+## README に足す文の案の直し(r1 の案から)
+
+- `429 {"code":"quota_exceeded","quota":<name>}` → `429 {"code":"quota_exceeded","quota":<name>,"reason":"exhausted"|"unidentified"}`(`unidentified` は party も browser の印も無い要求)
+- 「a request whose Service fails stays counted」→「a request whose Service fails with a 5xx (database or connector failure) is given its count back, so a transient failure followed by a retry with the same `Idempotency-Key` is counted once; business failures (4xx) stay counted」
+- `browser` の文に「A quota with `browser` above 0 needs a `browser` (BrowserCookie) declaration (rule 71)」、zone の文に「spelled with the exact case (`Asia/tokyo` stops)」
+- Lambda の箇条の「every API key request writes one statement」→「every API key request whose key resolves writes one statement; unknown keys are refused with 401 without being counted」
+
+## 確かめていないこと(r2)
+
+- `framework/counter_give` の SQL を実 PG で流していない(r1 の使い捨ての PG は残していない)。偽の DB の test でだけ見た
+- Lambda で知らない鍵を数えない道は、Lambda の Target と http の検査 5・6 を node でつないだ test でだけ見た。本物の Lambda では回していない
+- root の `gleam test` は 1 回で 1 件落ち、その module の子を単独で回して通した(上)。root を通しで回し直してはいない
+- P1-5(cron の無い app の掃除)はこの便で触っていない(BRIEF のとおり)

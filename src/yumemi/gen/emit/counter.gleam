@@ -3,11 +3,11 @@
 //// `_drafts/yumemi-lambda/design.v0.md` の「B6 回数の天井」「契約の働き 8」。
 ////
 //// - `db/framework/counter.sql` ── 表と索引の DDL。生成器が ▲ として吐き、app の DB に当てるのは DDL の便(鷹野専管)
-//// - SQL の既定 `framework/counter_{take,sweep}` ── `sql.mjs` に足す(app に ★ があれば勝つ)
+//// - SQL の既定 `framework/counter_{give,sweep,take}` ── `sql.mjs` に足す(app に ★ があれば勝つ)
 ////
 //// 回数の天井(`http.mjs` の `quota`)は暦日の窓、Lambda の流量の制限(`target/lambda.mjs` の `limit`)は 1 分の窓で、どちらも
-//// `framework/counter_take` の 1 文で数える(`yumemi/server/counter.mjs`)。古い窓の行は冪等キーの掃除と同じ起床で消す
-//// (`sweepCounters`、窓の始まりの 2 日より前)。
+//// `framework/counter_take` の 1 文で数える(`yumemi/server/counter.mjs`)。回数の天井は Service が 5xx で終わった要求の数えを
+//// `framework/counter_give` の 1 文で 1 戻す。古い窓の行は冪等キーの掃除と同じ起床で消す(`sweepCounters`、窓の始まりの 2 日より前)。
 
 import yumemi/gen/digest
 import yumemi/gen/emit/types.{type File, File}
@@ -20,6 +20,13 @@ pub fn files() -> List(File) {
 pub fn queries() -> List(#(String, String)) {
   let f = schema.framework
   [
+    #(
+      "framework/counter_give",
+      "-- GENERATED from framework.counter_give — 手で編集しない\n"
+        <> "UPDATE "
+        <> f
+        <> ".counter SET n=n-1 WHERE name=$1 AND key=$2 AND window_start=$3::timestamptz AND n>0;\n",
+    ),
     #(
       "framework/counter_sweep",
       "-- GENERATED from framework.counter_sweep — 手で編集しない\n"

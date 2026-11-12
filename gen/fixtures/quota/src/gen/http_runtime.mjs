@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / service declarations / framework dispatch [sha256:a555f4decf84] — 手で編集しない
+//// GENERATED from entry.entries / service declarations / framework dispatch [sha256:947a509f0f1c] — 手で編集しない
 import { Ok, Error } from '../gleam.mjs';
 import { registry, live } from './registry.mjs';
 import { attached } from './attached.mjs';
@@ -20,7 +20,7 @@ const ports={};
 const hooks={};
 const subjects=[];
 const roles={};
-const browserCookie=null;
+const browserCookie={cookie:'_qb',binding:'QUOTA_BROWSER_KEY',maxAgeDays:400,declarations:[]};
 const pageviews={};
 const subjectFree=[];
 const quotas=[{name:'search',services:['note_list','note_read'],party:3,browser:2,zone:'Asia/Tokyo'},{name:'post',services:['note_create'],party:1,browser:0,zone:'Asia/Tokyo'}];
