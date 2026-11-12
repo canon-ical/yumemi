@@ -170,9 +170,14 @@ try {
   const effect = await import(pathToFileURL(path.join(gleamBuild, "effect.mjs")).href);
   const entryTypes = await import(pathToFileURL(path.join(gleamBuild, "entry.mjs")).href);
   check("typeName: framework classes are named without being added", typeName(new effect.Read()) === "read" && typeName(new entryTypes.ReadOnly()) === "read_only");
-  class Mystery { constructor() { this.slug = "x"; } }
+  // 欄の名は Gleam の値(prelude の CustomType)のときだけ(0.16.0 B13 ── B15b のゲート 2 P1-4)
+  const { CustomType } = await import(pathToFileURL(path.join(gleamBuild, "../gleam.mjs")).href);
+  class Mystery extends CustomType { constructor() { super(); this.slug = "x"; } }
   const thrown = caught(() => typeName(new Mystery()));
   check("typeName: a class not in the table throws with its name and fields", thrown?.code === "unnamed_type" && thrown.message.includes("'Mystery'") && thrown.message.includes("slug"), String(thrown));
+  class Plain { constructor() { this.secret_key = "x"; } }
+  const plain = caught(() => typeName(new Plain()));
+  check("typeName: a plain JS object does not put its keys in the message", plain?.code === "unnamed_type" && plain.message.includes("'Plain'") && !plain.message.includes("secret_key") && !caught(() => typeName({ secret_key: 1 }))?.message.includes("secret_key"), String(plain));
   const empty = caught(() => typeName(null));
   check("typeName: null throws a readable error (not a TypeError on .constructor)", empty?.code === "unnamed_type" && empty.message.includes("null"), String(empty));
   class SystemCaller {}

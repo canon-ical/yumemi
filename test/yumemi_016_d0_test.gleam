@@ -210,13 +210,12 @@ pub fn declaration_stops_every_word_test() {
     line("blobs(Blobs)", "B11a"),
     line("seals(Seal)", "B12a"),
     line("cron の Rekey", "B12b"),
-    line("failures(Failure)", "B13"),
     line("cron の Windowed", "B14"),
   ])
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(17)
+  list.length(notes) |> should.equal(16)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -280,7 +279,7 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const failures: List(server.Failure) = [server.Status(code: \"x\", status: 409)]",
-      [line("failures(Failure)", "B13")],
+      [],
     ),
     #(
       "pub const cron: List(server.Cron) = [server.Cron(schedule: \"0 16 * * *\", jobs: [server.Windowed(service: \"note_edit\", windows: [server.ScheduledAt(arg: \"now\")])])]",

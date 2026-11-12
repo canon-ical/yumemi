@@ -22,7 +22,13 @@
 // - `origins`: 入口の名 -> env の名(0.16.0 B15b、`intake` の `Origins`)。在る入口の検査 3 は、App の全 host の origin で
 //   なく env の値(`t.vars`。`,` か空白で区切った origin の並び、`https://` の無い項は host と読む)の origin だけを通す。
 //   socket の口の Origin もその表。値が無い・空なら書きを全部断る(fail closed)
+// - `failures`: 失敗の符号と status・制約名と符号(0.16.0 B13、`failures` の宣言)。`{status: 符号 -> status, services: Service ->
+//   符号 -> status, constraints: DB の制約名 -> 符号}`。業務の失敗の status は `services`、`status`、★ の `failure_status`、422 の順で
+//   引く。DB の失敗(SQLSTATE 23)の `constraint` が `constraints` に在れば、その符号の業務の失敗に写す(★ の `failure` より先)。無ければ null
 // - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい
+//
+// 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
+// route の宣言がその Service を名指すのは生成器が止める(第 64 条)
 //
 // 冪等キー(0.13):書きの Service(effect が write、`runtime.invoke` で走るもの)への要求が `Idempotency-Key` を
 // 持てば、(party, key) で `framework.idempotency` を引く。同じ本文(`request_hash`)の記録があれば記録した応答を
@@ -95,15 +101,22 @@ export function http(spec) {
  // browser の鍵(`t.secret`)。無い・32 字より短いなら投げる(署名は 503、確かめは印なし)。`env` は env か Target(★ は env を渡す)
  async function browserKey(env) {
   const value=await targetOf(env).secret(bc.binding);
-  if(value===null) throw new Error('browser key is missing');
-  if(value.length<browserKeyMin) throw new Error('browser key is too short');
+  if(value===null) throw Object.assign(new Error('browser key is missing'),{browserKey:'absent'});
+  if(value.length<browserKeyMin) throw Object.assign(new Error('browser key is too short'),{browserKey:'short'});
   return crypto.subtle.importKey('raw',encoder.encode(value),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
  }
  // payload は `{id, <申告の claim>: 時刻, ..}`。`claims` は申告の claim の名 -> 時刻(印だけなら空)
  async function signBrowser(env,id,claims={}) {
   if(!bc) throw new Error('browser の宣言が無い');
   const payload=base64(encoder.encode(JSON.stringify({id,...claims})));
-  return payload+'.'+base64(new Uint8Array(await crypto.subtle.sign('HMAC',await browserKey(env),encoder.encode(payload))));
+  let key;
+  // 鍵が無い・短いので署名できない(応答は 503)。理由と binding の名を 1 行(値は出さない、0.16.0 B13 ── B15b のゲート 2 P1-1)
+  try { key=await browserKey(env); }
+  catch(error) {
+   if(error?.browserKey) try { console.error(JSON.stringify({yumemi:'browser.key_missing',binding:bc.binding,reason:error.browserKey})); } catch {}
+   throw error;
+  }
+  return payload+'.'+base64(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(payload))));
  }
  // 署名が合い印(`id`)の形が正しければ `{id, claims, declared}`。`declared` は申告の種類 -> true で、申告の時刻が
  // その種類の `maxAgeDays` より古い・未来の申告は「申告なし」と読む(cookie が有効でも)。印は cookie の Max-Age が持つ
@@ -255,8 +268,10 @@ export function http(spec) {
   const encoded=c.encode(value);
   return hook('api_encode')?.(name,encoded)??encoded;
  }
+ // 表の引き(`failures`、0.16.0 B13)。符号は宣言の名なので、Object の継ぎの名(`constructor` など)を引かない
+ const own=(table,key)=>table&&typeof key==='string'&&Object.hasOwn(table,key)?table[key]:undefined;
  function failureStatus(service,code) {
-  return hook('failure_status')?.(service,code)??422;
+  return own(own(spec.failures?.services,service),code)??own(spec.failures?.status,code)??hook('failure_status')?.(service,code)??422;
  }
  const allowed=['not_found','forbidden','unauthorized','rate_limited','suspended','declaration_missing','consent_missing','invalid_argument','conflict'];
  function failure(s,error) {
@@ -265,6 +280,9 @@ export function http(spec) {
   // socket の口は、門の段(session・入口)の拒否も 403 と log の 1 行。DB に届かないなどの 5xx は下の道
   if(s.live&&error?.status!==undefined&&error.status<500) return liveRefused(s,error.message);
   if(error.connector) return response(s,{code:'upstream_unavailable',connector:error.connector},503);
+  // DB の制約の違反(SQLSTATE 23)を宣言した符号の業務の失敗に写す(0.16.0 B13、`Constraint`)。★ の `failure` より先
+  const mapped=typeof error?.code==='string'&&error.code.startsWith('23')?own(spec.failures?.constraints,error.constraint):undefined;
+  if(mapped) return response(s,{code:mapped},failureStatus(s.record?.name,mapped));
   const custom=hook('failure')?.(s,error,{response});
   if(custom) return custom;
   // 業務の失敗(logic の Fail と同じ綴り、status 422 か 400)はその名で、それ以外の内部の失敗は unavailable
@@ -331,10 +349,12 @@ export function http(spec) {
  // `tools/call` がこの 1 本を呼ぶ ── HTTP で 404 の Service は MCP でも無い tool、HTTP にある Service は必ず tool
  const targets=new Map([...registry,...attached].map(r=>[r.name,r]));
  const depth=r=>r.path.split('/').filter(x=>x&&!x.startsWith(':')).length;
+ // 数える口の Service(0.16.0 B13)。受け口(`pageviewService`)だけが呼び、HTTP の照合と MCP の tool に出さない(別名の行も)
+ const countedOnly=new Set(Object.values(spec.pageviews??{}).filter(p=>p?.sink?.type==='service').map(p=>p.sink.service));
  function routesFor(entry) {
   const apiEntry=isApiKeyEntry(entry);
   const readOnly=c.tag(entry.services)==='read_only';
-  return [...registry.filter(r=>!r.module||![...r.module.service.allow].some(x=>c.tag(x.who)==='system')),...attached]
+  return [...registry.filter(r=>!r.module||![...r.module.service.allow].some(x=>c.tag(x.who)==='system')).filter(r=>!countedOnly.has(r.target??r.name)),...attached]
    .filter(r=>apiEntry===(r.credential==='api_key'))
    .filter(r=>!readOnly||(r.module?c.tag(r.module.effect)==='read':r.method==='GET'))
    .sort((a,b)=>depth(b)-depth(a));
@@ -382,10 +402,25 @@ export function http(spec) {
   fail('not_found',404);
  });
  // 入口が `Origins` で宣言した origin の並び(0.16.0 B15b)。宣言の無い入口は null。env の値が無い・空なら空の並び(全部断る)
+ // 比べは scheme と host の小文字・既定の port(`:443`・`:80`)を除いた origin で揃える(0.16.0 B13 ── B15b のゲート 2 P1-3)
  function entryOrigins(s) {
   const variable=s.entry?spec.origins?.[s.entry.name]:undefined;
   if(!variable) return null;
-  return (varsOf(s,variable)??'').split(/[\s,]+/).filter(Boolean).map(item=>(/^https?:\/\//.test(item)?item:'https://'+item).replace(/\/+$/,''));
+  return (varsOf(s,variable)??'').split(/[\s,]+/).filter(Boolean).map(item=>originOf(/^https?:\/\//i.test(item)?item:'https://'+item)).filter(Boolean);
+ }
+ // URL として読める origin の正規の形(`URL.origin`)。読めない・`null` の Origin は null
+ function originOf(value) {
+  if(typeof value!=='string'||!value) return null;
+  try { const url=new URL(value); return /^https?:$/.test(url.protocol)?url.origin:null; } catch { return null; }
+ }
+ // 宣言した origin の並びに要求の Origin が在るか。`log` なら外れたとき要求の origin と入口の名を 1 行(秘密の値は無い。
+ // socket の口は `liveRefused` が理由 `origin` の 1 行を出すので出さない)
+ function declaredOriginPasses(s,allowed,log) {
+  const raw=s.request.headers.get('origin');
+  const found=originOf(raw);
+  if(found&&allowed.includes(found)) return true;
+  if(log) try { console.error(JSON.stringify({yumemi:'origin.refused',entry:s.entry?.name??null,origin:raw===null?null:String(raw).slice(0,200)})); } catch {}
+  return false;
  }
  const origin=check('entry',3,s=>{
   if(isApiKeyEntry(s.entry)) return;
@@ -393,7 +428,10 @@ export function http(spec) {
   if(['POST','PUT','DELETE'].includes(s.request.method)) {
    if(expected) {
     if(s.request.headers.get('origin')!==expected) fail('forbidden',403);
-   } else if(!(entryOrigins(s)??s.hosts.map(h=>'https://'+h)).includes(s.request.headers.get('origin'))) fail('forbidden',403);
+   } else {
+    const declared=entryOrigins(s);
+    if(declared?!declaredOriginPasses(s,declared,true):!s.hosts.map(h=>'https://'+h).includes(s.request.headers.get('origin'))) fail('forbidden',403);
+   }
   } else if(expected&&s.request.headers.get('origin')!==expected&&hook('origin_always')?.(s)) fail('forbidden',403);
  });
  const browser=check('resolve',4,async s=>{
@@ -615,8 +653,8 @@ export function http(spec) {
   // Origin は面の host(この入口の host)だけ。cross-site の WebSocket の乗っ取りを塞ぐ。★ の origin の hook が在ればその値、
   // 入口が `Origins` を宣言していればその並び(0.16.0 B15b)
   const expected=hook('origin')?.(s);
-  const allowed=expected?[expected]:entryOrigins(s)??['https://'+s.url.host];
-  if(!allowed.includes(s.request.headers.get('origin'))) return liveRefused(s,'origin');
+  const declared=expected?null:entryOrigins(s);
+  if(declared?!declaredOriginPasses(s,declared,false):!(expected?[expected]:['https://'+s.url.host]).includes(s.request.headers.get('origin'))) return liveRefused(s,'origin');
   const verified=await live.verify(current.keys,s.url.searchParams.get('token'),s.resolved?.party==null?null:String(s.resolved.party),s.browser?.id??null,Math.floor(Date.parse(s.at)/1000));
   if(!verified.to) return liveRefused(s,verified.reason);
   // 札の期限と party を DO へ渡す(DO が期限で閉じる。張った後も札の期限が上限)

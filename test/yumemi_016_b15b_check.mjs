@@ -104,6 +104,8 @@ async function targetOnly() {
 }
 
 async function keys() {
+  // 署名できない鍵の 1 行(`browser.key_missing`、B13)は `yumemi_016_b13_check.mjs` が見るので黙らせる
+  console.error = () => {};
   const h = build({ browserCookie: { cookie: "b", binding: "BROWSER_KEY", maxAgeDays: 30, declarations: [] } });
   const short = targetWith({}, { BROWSER_KEY: "k".repeat(31) });
   const good = targetWith({}, { BROWSER_KEY: longKey });
@@ -119,6 +121,8 @@ async function keys() {
 }
 
 async function origins() {
+  // 外れた origin の 1 行(`origin.refused`、B13)は `yumemi_016_b13_check.mjs` が見るので黙らせる
+  console.error = () => {};
   const t = (value) => targetWith({ API_HOST: "api.test", ADMIN_HOST: "admin.test", ...(value === undefined ? {} : { ADMIN_ORIGINS: value }) });
   const entries = [entry("api"), entry("admin")];
   const run = async (declared, value, origin, method = "POST", url = "https://admin.test/x") => {
