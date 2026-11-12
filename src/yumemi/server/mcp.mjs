@@ -33,9 +33,9 @@ export function challenge(s) {
  return json(s,{code:'unauthorized'},401,{'www-authenticate':`Bearer resource_metadata="${metadata}"`});
 }
 
-/// 保護されたリソースのメタデータ(RFC 9728)。認可サーバーは env(無ければ空 ── y-mcp-b が埋める)
-export function metadata(s) {
- const server=s.env?.[authorizationServerEnv];
+/// 保護されたリソースのメタデータ(RFC 9728)。認可サーバーは `server`(入口が `t.vars` の `MCP_AUTHORIZATION_SERVER` を渡す、
+/// 0.16.0 B15b。無ければ空 ── y-mcp-b が埋める)
+export function metadata(s,server) {
  return json(s,{
   resource:'https://'+s.url.host+s.entry.prefix+path,
   authorization_servers:typeof server==='string'&&server?[server]:[],

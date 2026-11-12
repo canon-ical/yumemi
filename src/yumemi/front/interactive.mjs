@@ -94,6 +94,15 @@ function wireValue(wire, value) {
   return scalar(wire, Array.isArray(value) ? value[0] ?? "" : value ?? "");
 }
 
+/// GET の query で JSON の 1 欄に載せる値か。wire が "json"(`Option` の中も)なら object・配列、wire が無ければ object か
+/// object を含む配列
+function jsonQuery(wire, value) {
+  if (typeof value !== "object" || value === null) return false;
+  if (wire === "json" || (typeof wire === "object" && wire !== null && wire.option === "json")) return true;
+  if (wire !== undefined) return false;
+  return !Array.isArray(value) || value.some((item) => item !== null && typeof item === "object");
+}
+
 function fillPath(path, values) {
   return path.replace(/:([A-Za-z0-9_]+)/g, (_match, name) => encodeURIComponent(String(values?.[name] ?? "")));
 }
@@ -263,7 +272,10 @@ async function call(spec, args, signal, uploadFile, key = null) {
       if (holes.has(arg.name)) continue;
       const value = args[arg.name];
       if (value === null || value === undefined) continue;
-      if (Array.isArray(value)) for (const item of value) query.append(arg.name, String(item));
+      // JSON で送る欄(record・組・Dict・record の List ── wire が "json")は、読めた値(object・配列)を JSON の本文で 1 つの欄に載せる。
+      // 空の List も `[]` を送る(送らないと必須の欄が無いことになる)。wire の無い spec は値の形で見る(0.16.0 B15b)
+      if (jsonQuery(arg.wire, value)) query.append(arg.name, JSON.stringify(value));
+      else if (Array.isArray(value)) for (const item of value) query.append(arg.name, String(item));
       else query.append(arg.name, String(value));
     }
     const text = query.toString();

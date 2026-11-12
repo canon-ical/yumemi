@@ -212,12 +212,11 @@ pub fn declaration_stops_every_word_test() {
     line("cron の Rekey", "B12b"),
     line("failures(Failure)", "B13"),
     line("cron の Windowed", "B14"),
-    line("intake の Idempotent・Origins", "B15b"),
   ])
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(18)
+  list.length(notes) |> should.equal(17)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -293,7 +292,7 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const intake: List(server.Intake) = [server.Origins(entry: \"api\", env: \"O\")]",
-      [line("intake の Idempotent・Origins", "B15b")],
+      [],
     ),
   ]
   |> list.each(fn(row) {

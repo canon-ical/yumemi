@@ -66,6 +66,12 @@ function wireValue(wire, value) {
   }
   return scalar(wire, Array.isArray(value) ? value[0] ?? "" : value ?? "");
 }
+function jsonQuery(wire, value) {
+  if (typeof value !== "object" || value === null) return false;
+  if (wire === "json" || typeof wire === "object" && wire !== null && wire.option === "json") return true;
+  if (wire !== void 0) return false;
+  return !Array.isArray(value) || value.some((item) => item !== null && typeof item === "object");
+}
 function fillPath(path, values) {
   return path.replace(/:([A-Za-z0-9_]+)/g, (_match, name) => encodeURIComponent(String(values?.[name] ?? "")));
 }
@@ -221,7 +227,8 @@ async function call(spec, args, signal, uploadFile, key = null) {
       if (holes.has(arg.name)) continue;
       const value = args[arg.name];
       if (value === null || value === void 0) continue;
-      if (Array.isArray(value)) for (const item of value) query.append(arg.name, String(item));
+      if (jsonQuery(arg.wire, value)) query.append(arg.name, JSON.stringify(value));
+      else if (Array.isArray(value)) for (const item of value) query.append(arg.name, String(item));
       else query.append(arg.name, String(value));
     }
     const text = query.toString();

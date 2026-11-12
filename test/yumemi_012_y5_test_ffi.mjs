@@ -90,7 +90,7 @@ const entries = [
   { name: "svc", hosts: [t("svc")], prefix: "/s", admit: t("anonymous"), subject: t("any_subject"), services: t("all") },
   { name: "plain", hosts: [t("plain")], prefix: "/p", admit: t("anonymous"), subject: t("any_subject"), services: t("all") },
 ];
-const env = { WWW_HOST: "www.example", PLAIN_HOST: "plain.example", SVC_HOST: "svc.example", COOKIE_DOMAIN: "example", KEY: { get: async () => "secret" } };
+const env = { WWW_HOST: "www.example", PLAIN_HOST: "plain.example", SVC_HOST: "svc.example", COOKIE_DOMAIN: "example", KEY: { get: async () => "secret-browser-key-0123456789abcdef" } };
 async function call(method, p, { cookie, body, headers = {}, at, host = "www.example" } = {}) {
   const request = new Request("https://" + host + p, { method, body,
     headers: { origin: "https://" + host, ...(cookie ? { cookie } : {}), ...headers } });

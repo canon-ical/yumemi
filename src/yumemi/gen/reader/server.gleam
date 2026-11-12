@@ -1300,13 +1300,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
       list.any(browser.declarations, fn(d) { option.is_some(d.consent) })
     None -> False
   }
-  let intake_b =
-    list.any(server.intake, fn(row) {
-      case row {
-        model.EmptyIsNone(..) -> False
-        _ -> True
-      }
-    })
   [
     #(lambda, "targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     #(face_entries, "targets の FaceEntry", "C8"),
@@ -1329,7 +1322,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
     #(rekey, "cron の Rekey", "B12b"),
     #(server.failures != [], "failures(Failure)", "B13"),
     #(windowed, "cron の Windowed", "B14"),
-    #(intake_b, "intake の Idempotent・Origins", "B15b"),
   ]
   |> list.filter_map(fn(row) {
     let #(declared, word, flight) = row

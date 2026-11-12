@@ -29,6 +29,7 @@ import yumemi/gen/kit/lock as kit_lock
 import yumemi/gen/model
 import yumemi/gen/naming
 import yumemi/gen/raw_css
+import yumemi/gen/reader
 import yumemi/gen/reader/cms
 import yumemi/gen/reader/front as reader_front
 import yumemi/gen/reader/gate as reader_gate
@@ -1726,9 +1727,8 @@ fn arg_wire(
   }
 }
 
-/// 構成子が 1 つで、欄が全部名付きの opaque でない custom type(record)か。構成子が複数の sum
-/// (`Place` など)と値型(`gen/types/*`・framework の opaque な型、`LinkId(value: String)` の形)は
-/// back が文字列で読むので record としない。
+/// record か ── back の decode と同じ判定(`reader.record_of`、0.16.0 B15b)。構成子が複数の sum(`Place` など)と
+/// 値型(`gen/types/*`・framework の型)は back が文字列で読むので record としない。
 fn record_type(
   units: List(Unit),
   service: model.Service,
@@ -1739,23 +1739,7 @@ fn record_type(
     Some(path) -> path
     None -> "service/" <> service.module
   }
-  let value_type =
-    string.starts_with(path, "gen/") || string.starts_with(path, "yumemi/")
-  case value_type, unit_for(units, path) {
-    True, _ | _, None -> False
-    False, Some(unit) ->
-      case g.find_custom_type(g.in_order(unit.module), name) {
-        Some(glance.CustomType(opaque_: False, variants: [variant], ..)) ->
-          variant.fields != []
-          && list.all(variant.fields, fn(field) {
-            case field {
-              glance.LabelledVariantField(..) -> True
-              glance.UnlabelledVariantField(..) -> False
-            }
-          })
-        _ -> False
-      }
-  }
+  option.is_some(reader.record_of(units, path, name))
 }
 
 fn path_holes(path: String) -> List(String) {

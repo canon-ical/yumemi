@@ -153,7 +153,7 @@ const h = http({
 });
 const entries = ["a", "b", "c", "d", "e", "f", "g"].map((name) =>
   ({ name, hosts: [t(name)], prefix: "/api", admit: t("anonymous"), subject: t("any_subject"), services: t("all") }));
-const env = { COOKIE_DOMAIN: "example", KEY: { get: async () => "secret" },
+const env = { COOKIE_DOMAIN: "example", KEY: { get: async () => "secret-browser-key-0123456789abcdef" },
   ...Object.fromEntries(["a", "b", "c", "d", "e", "f", "g"].map((n) => [n.toUpperCase() + "_HOST", n + ".example"])) };
 async function call(method, host, p, { cookie, body, headers = {} } = {}) {
   const request = new Request("https://" + host + ".example" + p, { method, body,
