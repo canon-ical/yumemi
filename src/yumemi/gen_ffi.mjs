@@ -71,9 +71,10 @@ function dependencyCacheDirectory(sourceFace, face) {
     ? fs.readFileSync(sourceManifest, "utf8")
     : "";
   const rootToml = fs.readFileSync(path.join(root, "gleam.toml"), "utf8");
+  // key は面が宣言した字(gleam.toml・manifest.toml)と yumemi の gleam.toml だけ。面の置き場の path は入れない(F1):入れると
+  // 同じ宣言の写しが置き場ごとに冷えた cache を持ち、冷えた cache には path 依存の指紋(`<名>.config_fingerprint`)が無く、
+  // gleam が版を解き直して Hex の API に問う。相対の path 依存の行き先が置き場で違っても、その指紋は gleam が照らし直す
   const key = createHash("sha256")
-    .update(path.resolve(sourceFace))
-    .update("\n")
     .update(toml)
     .update("\n")
     .update(manifest)

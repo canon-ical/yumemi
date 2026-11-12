@@ -13,6 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright-core");
@@ -319,11 +320,10 @@ check("gen: the live module carries `succeeded` as css.SentOk of its service", l
 // 版を解き直し、Hex の API に問う(写しの build は毎回まっさら)。指紋は gleam が版を解く前に書くので、先に Hex へ届かない
 // proxy で `gleam deps download` を 1 回回して gleam 自身に書かせる(解けずに落ちるのが正しい)。本番の build は manifest のまま版を解かない
 const face = path.join(worded, "public");
-const deadProxy = { ...process.env, HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", http_proxy: "http://127.0.0.1:9" };
-const primed = spawnSync("gleam", ["deps", "download"], { cwd: face, env: deadProxy, encoding: "utf8", timeout: 60000 });
-const fingerprint = fs.existsSync(path.join(face, "build/packages/yumemi.config_fingerprint"));
+// F1:この逃げ方は他の写しの build と共通の `yumemi_hex_quiet.mjs` に移した
+const { status: primedStatus, fingerprint, text: primedText } = primeFingerprint(face);
 const built = spawnSync("gleam", ["build"], { cwd: face, encoding: "utf8", timeout: 300000 });
-fs.writeFileSync(path.join(work, "worded-build.txt"), `── gleam deps download(Hex に届かない proxy、指紋だけ書かせる)exit ${primed.status} 指紋 ${fingerprint}\n${primed.stdout ?? ""}${primed.stderr ?? ""}\n── gleam build\n${built.stdout ?? ""}${built.stderr ?? ""}`);
+fs.writeFileSync(path.join(work, "worded-build.txt"), `── gleam deps download(Hex に届かない proxy、指紋だけ書かせる)exit ${primedStatus} 指紋 ${fingerprint}\n${primedText}\n── gleam build\n${built.stdout ?? ""}${built.stderr ?? ""}`);
 check("gen: the worded face type-checks with publish.succeeded (gleam build)", built.status === 0, `exit ${built.status} (build/k3-fx/worded-build.txt) ${`${built.stderr ?? ""}`.slice(-400)}`);
 // k3f:生成器が落ちて client.mjs が無いときは投げずに NG(以前は ENOENT で子が落ち、stderr の尾の `^` しか残らなかった)
 const client = (dir) => { const file = path.join(dir, "public/priv/static/_yumemi/client.mjs"); return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null; };

@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const work = path.join(root, "build", "r0-fx");
@@ -83,6 +84,7 @@ check("generate: the notes copy with a System Service generates (exit 0)", gener
 const registry = fs.readFileSync(path.join(app, "src/gen/registry.mjs"), "utf8");
 check("generate: note_sweep is in the registry without a path", registry.includes("{ name: 'note_sweep', module: note_sweep, root: root_note_sweep, method: null, path: null,"));
 
+primeFingerprint(app);
 let built = run("gleam", ["build", "--target", "javascript"], app, "build.txt");
 for (let attempt = 0; attempt < 5 && built.status !== 0 && /rate limit|Hex API/i.test(built.text); attempt += 1) {
   spawnSync("sleep", [String(20 * (attempt + 1))]);

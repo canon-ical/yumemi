@@ -12,6 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { registerHooks } from "node:module";
+import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -70,6 +71,7 @@ check("generate: the runtime table has one row per mouth, keyed <service>/<name>
   && runtimeText.includes("const manualVerbs={names:new Set([]),stage:()=>{throw new Error('no manual verb')}};"), runtimeText.slice(0, 1600));
 check("generate: the ★ SQL reaches sql.mjs under the same key", fs.readFileSync(path.join(app, "src/gen/sql.mjs"), "utf8").includes('"note_edit/touch": "-- ★ 題を直した印を 1 行。'));
 
+primeFingerprint(app);
 let built = run("gleam", ["build", "--target", "javascript"], app, "build.txt");
 for (let attempt = 0; attempt < 5 && built.status !== 0 && /rate limit|Hex API/i.test(built.text); attempt += 1) {
   spawnSync("sleep", [String(20 * (attempt + 1))]);
