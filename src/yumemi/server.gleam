@@ -37,6 +37,7 @@
 //// - `pub const challenge: Challenge` ── 人の確かめの業者(B8)。要件は `yumemi/require` の `Challenged`
 //// - `pub const systems: List(System)` ── アプリの間の読みの入口(B10)。呼ぶ側は connector の `SystemCall`
 //// - `pub const blobs: Blobs` ── 媒体の置き場と認可(B11)
+//// - `pub const edge: Edge` ── 媒体の variant の変換と縁のキャッシュ(B11c)。`blobs` と `media` の上に置く
 //// - `pub const seals: List(Seal)` ── `Sealed` の持ち主ごとの鍵(B12)。鍵の替えは cron の `Rekey`
 //// - `pub const failures: List(Failure)` ── 失敗の符号と status、制約名と符号(B13)
 //// - `pub const intake: List(Intake)` ── 入力の形と入口の検査(B15)
@@ -423,6 +424,23 @@ pub type Blobs {
 /// 口の在る Service で、その門(入口・相・`requires` の申告と同意・allow)は直に呼ぶときと同じに当たる(403 は 403 のまま)
 pub type BlobAccess {
   BlobAccess(kind: String, service: String, fields: List(String))
+}
+
+/// 媒体の variant の変換と縁のキャッシュ(B11c、`pub const edge: Edge`)。`blobs` の媒体の読みの口
+/// (`<入口の prefix>/_yumemi/media/<kind>/<id>/<key>`)に `?v=<name>`(`media` の variant の名)を足すと variant を配る。
+/// `images` は Workers の Images の binding の名で、在れば無い variant をその場で WebP に変換して置き場の `<key>/<name>` に置く。
+/// Lambda は変換しない(変換済みの `<key>/<name>` だけを配り、無ければ原本を配る)。`cache` は公開の媒体の縁のキャッシュ。
+/// 見た目と速さのための宣言で、認可は変えない(公開でない媒体は縁に置かない)
+pub type Edge {
+  Edge(images: Option(String), cache: Option(EdgeCache))
+}
+
+/// 縁のキャッシュ(B11c)。`env` は purge の設定の env の名の頭、`seconds` は縁に残す長さ(秒)。Workers は Cache API と
+/// Cloudflare の purge(`<env>_ZONE` の zone の ID と秘密 `<env>_TOKEN` の API token)、Lambda は CloudFront の
+/// キャッシュ(応答の `s-maxage`)と `CreateInvalidation`(`<env>_DISTRIBUTION` の distribution の ID、実行ロールの鍵)。
+/// purge の設定が無い指し先は縁に置かない(消せない物は置かない)。縁に置くのは、session も印も無い閲覧者が読めた媒体だけ
+pub type EdgeCache {
+  EdgeCache(env: String, seconds: Int)
 }
 
 /// `Sealed` の持ち主ごとの鍵(B12a、`pub const seals: List(Seal)`)。`kek` は今の KEK の秘密の env の名、`previous` は

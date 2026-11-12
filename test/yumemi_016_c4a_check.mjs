@@ -378,7 +378,7 @@ const rejects = async (run) => {
   const uncounted = await rejects(() => t.limit("api", "k", 1));
   check("limit は数え(count)が無ければ limit_unavailable で投げる(B6)", uncounted?.code === "limit_unavailable" && uncounted?.status === 503, { code: uncounted?.code });
   // blobs は B11a から置き場の名を受ける関数(bucket の env が無ければ null)
-  check("signal・app・assets・cache は null、blobs は bucket の env が無ければ null、outbox は queue の URL が無ければ null", t.signal === null && t.app === null && t.assets === null && typeof t.blobs === "function" && t.blobs("MEDIA") === null && t.cache === null && t.outbox === null, { signal: t.signal, app: t.app, assets: t.assets, outbox: t.outbox });
+  check("signal・app・assets・transform は null、blobs は bucket の env が無ければ null、cache は distribution の env が無ければ null(B11c)、outbox は queue の URL が無ければ null", t.signal === null && t.app === null && t.assets === null && t.transform === null && typeof t.blobs === "function" && t.blobs("MEDIA") === null && typeof t.cache === "function" && t.cache("MEDIA_CACHE") === null && t.outbox === null, { signal: t.signal, app: t.app, assets: t.assets, outbox: t.outbox });
 }
 {
   const queueUrl = "https://sqs.ap-northeast-1.amazonaws.com/123456789012/yumemi-outbox";

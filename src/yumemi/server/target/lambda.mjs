@@ -39,6 +39,7 @@ import { scheduledAt } from '../seed.mjs';
 import { minuteStart } from '../counter.mjs';
 import { s3Store } from '../aws/s3.mjs';
 import { guarded } from '../blobs.mjs';
+import { cloudfrontCache } from '../aws/cloudfront.mjs';
 
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
@@ -269,6 +270,9 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},work
    const lazy=name=>async(...args)=>(await opened)[name](...args);
    return guarded({get:lazy('get'),put:lazy('put'),delete:lazy('delete'),list:lazy('list'),presign:lazy('presign')});
   },
+  // 縁のキャッシュは前の CloudFront(`<name>_DISTRIBUTION`、実行ロールの鍵で CreateInvalidation)。変換は落とす(yumemi-016-b11c)
+  cache:name=>cloudfrontCache(copy[name+'_DISTRIBUTION'],creds),
+  transform:null,
  },copy);
  Object.defineProperty(copy,targetFor,{value:t});
  Object.freeze(copy);

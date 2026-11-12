@@ -25,7 +25,22 @@
  * @property {((store: string) => BlobStore|null)|null} blobs   媒体の置き場(yumemi-016-b11a)。`store` は宣言の置き場の env の名。
  *   Workers は R2 の binding `<store>`、Lambda は S3 の bucket(env `<store>` の字、`<store>_ENDPOINT` で R2 の S3 互換の口へも
  *   向けられる)。置き場が無ければ null。落ちた口は `TargetError('blobs_unavailable')`
- * @property {null} cache     B11c で定める
+ * @property {((name: string) => EdgeCache|null)|null} cache   縁のキャッシュ(yumemi-016-b11c)。`name` は宣言の `EdgeCache` の env の名の頭。
+ *   Workers は Cache API と Cloudflare の purge(`<name>_ZONE`・秘密 `<name>_TOKEN`)、Lambda は CloudFront(`<name>_DISTRIBUTION`)。
+ *   purge の設定が無ければ null(縁に置かない)
+ * @property {((binding: string) => Transform|null)|null} transform   媒体の変換(yumemi-016-b11c)。Workers は Images の binding
+ *   `<binding>`、Lambda は null(変換しない ── 変換済みの variant だけを配る)
+ */
+/** @typedef {object} EdgeCache 縁のキャッシュの契約(yumemi-016-b11c、`edge.mjs`)
+ * @property {boolean} front   関数の前の縁(CloudFront)が応答の `cache-control` の `s-maxage` で持つか
+ * @property {((url: string) => Promise<Response|null>)|null} match   関数の中の縁で引く(Workers の Cache API)。無い指し先は null
+ * @property {((url: string, response: Response) => Promise<void>)|null} put
+ * @property {((url: string) => Promise<unknown>)|null} delete   その場の縁から 1 つ消す
+ * @property {(targets: {tags: string[], paths: string[]}) => Promise<void>} purge   全部の縁から消す。Workers は行の tag、
+ *   Lambda は行の path の頭(`<prefix>/_yumemi/media/<kind>/<id>/*`)を使う。落ちた口は `TargetError('cache_unavailable')`
+ */
+/** @typedef {object} Transform 媒体の変換の契約(yumemi-016-b11c)
+ * @property {(body: Uint8Array, variant: {width: number, height: number|null, fit: string}) => Promise<{body: Uint8Array, contentType: string}>} transform
  */
 /** @typedef {object} BlobStore 媒体の置き場の契約(yumemi-016-b11a)
  * @property {(key: string) => Promise<{body: Uint8Array, contentType: string|null, size: number, etag: string|null}|null>} get   無ければ null
@@ -59,7 +74,7 @@ export const targetFor=Symbol.for('yumemi.target.for');
 
 /** 指し先の実装が組んだ欄に印を付けて返す。`env` は `x.env` に見せる値。 */
 export function target(fields,env) {
- return Object.freeze({blobs:null,cache:null,...fields,[mark]:true,[envOf]:env});
+ return Object.freeze({blobs:null,cache:null,transform:null,...fields,[mark]:true,[envOf]:env});
 }
 
 /** Target か(印で見る)。 */

@@ -6,6 +6,9 @@
 // - 本文は `{"target":"workers","yumemi":"0.16.0","input":"<hash>","db":"ok"}`(`db` は `ok`・`error`・`timeout`)。
 //   版の印(生成の `build.mjs`)の `yumemi` と `input` だけを載せ、秘密も行も DB の失敗の字も載せない
 // - 待機の側が古い版のまま眠っていないかは、この `input` と手元の生成物の `input` を比べて見る(deploy の台本の仕事)
+// - `server.edge` を宣言した app の Lambda は、落とした働きの名を `dropped` に足す(B11c、`["transform","cache"]` ── 変換と関数の
+//   中の縁のキャッシュ)。宣言の無い app・Workers の本文は変わらない
+import { droppedOn } from './blobs.mjs';
 export const healthPath='/_yumemi/health';
 const timeoutMs=2000;
 
@@ -21,7 +24,8 @@ export function health({build,target,prefixes}) {
   try { pathname=new URL(request.url).pathname; } catch { return null; }
   if(!paths.has(pathname)) return null;
   const db=await probe(open);
-  return new Response(JSON.stringify({target,yumemi:build.yumemi,input:build.input,db}),{
+  const dropped=droppedOn(target);
+  return new Response(JSON.stringify({target,yumemi:build.yumemi,input:build.input,db,...(dropped.length?{dropped}:{})}),{
    status:db==='ok'?200:503,
    headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'},
   });

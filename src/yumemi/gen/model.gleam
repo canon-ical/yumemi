@@ -559,6 +559,15 @@ pub type Blobs {
   )
 }
 
+/// `server.edge`(B11c)。`images` は Workers の Images の binding の名
+pub type Edge {
+  Edge(images: Option(String), cache: Option(EdgeCache))
+}
+
+pub type EdgeCache {
+  EdgeCache(env: String, seconds: Int)
+}
+
 pub type BlobAccess {
   BlobAccess(kind: String, service: String, fields: List(String))
 }
@@ -658,6 +667,8 @@ pub type Server {
     systems: List(System),
     /// `blobs`(B11)
     blobs: Option(Blobs),
+    /// `edge`(B11c)
+    edge: Option(Edge),
     /// `seals`(B12a)
     seals: List(Seal),
     /// `failures`(B13)
@@ -765,6 +776,7 @@ pub fn empty_server() -> Server {
     challenge: None,
     systems: [],
     blobs: None,
+    edge: None,
     seals: [],
     failures: [],
     intake: [],

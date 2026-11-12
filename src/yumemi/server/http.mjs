@@ -84,6 +84,7 @@ import * as live from './live.mjs';
 import { targetOf } from './target/env.mjs';
 import { takeCount, giveCount, dayStart } from './counter.mjs';
 import { mediaPath, partPath, storeOf, guarded, portBlobs, claimBlobs, declareSweep, validKey, verifyPart } from './blobs.mjs';
+import { cacheOf, transformOf, edgeTag, edgePaths, edgeVersion, edgeId } from './edge.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
@@ -428,9 +429,24 @@ export function http(spec) {
    const record=access&&routesFor(s.entry).find(r=>r.name===access.service&&r.module&&!r.target);
    const types=record&&(spec.args[record.name]??record.args??[]);
    if(!record||c.tag(record.module.effect)!=='read'||!types.length||!validKey(parts[2])||hook('route_skip')?.(record,s)) fail('not_found',404);
-   s.media={access,key:parts[2]};
+   // variant(B11c、`server.edge` を宣言した app だけ):`?v=<name>` は `media` の variant の名。知らない名は 404。宣言の無い app は
+   // 今までどおり query を読まない
+   const edge=blobs.edge??null;
+   let variant=null;
+   if(edge&&s.url.searchParams.has('v')) {
+    const name=s.url.searchParams.get('v');
+    if(!Object.hasOwn(edge.variants,name)) fail('not_found',404);
+    variant={name,...edge.variants[name]};
+   }
+   // id は列の型の正規の綴り(縁の key・tag・purge を ★ の purge と同じ字に、B11c r2 ── ゲート 2 の P0-1)。`canonical` は要求の
+   // path の kind と id の区間がその綴りの符号そのものか(前の CloudFront は届いた path のままで持つので、Lambda はそのときだけ置く)
+   const id=edgeId(blobs.access,parts[0],parts[1]);
+   s.media={access,key:parts[2],kind:parts[0],id,variant,canonical:match[1]===encodeURIComponent(parts[0])&&match[2]===encodeURIComponent(id)};
    s.record=record;
    s.pathArgs={[types[0][0]]:match[2]};
+   // 縁のキャッシュ(B11c):関数の中の縁(Workers の Cache API)に在れば、session・DB・置き場を通さずに返す。縁に在るのは
+   // session も印も無い閲覧者が読めた媒体だけ(`mediaRead`)なので、誰に返しても読める物の外は出ない。Range は引かない
+   if(edge?.cache&&!s.request.headers.has('range')) s.earlyResponse=await edgeHit(s);
    return;
   }
   // 部分の上げの口(0.16.0 B11b):入口の prefix + `/_yumemi/blobs/part?t=<札>` の PUT。`server.blobs` を宣言した app だけ。
@@ -769,22 +785,123 @@ export function http(spec) {
    if(error?.message==='invalid_argument'||error?.code==='P0001'||error?.code==='22P02'||(Number.isInteger(status)&&status>=400&&status<500)) return hidden();
    throw error;
   }
-  if(outcome instanceof spec.runtime.step.Fail||outcome instanceof spec.runtime.step.Accepted) return hidden();
+  if(!holdsKey(s,outcome)) return hidden();
+  const store=guarded(storeOf(targetIn(s),blobs.store));
+  const {object,exact}=s.media.variant?await variantOf(s,store,key,s.media.variant):{object:await store.get(key),exact:true};
+  if(!object) return hidden();
+  // 縁に置くのは、session も印も API key も Set-Cookie も無い要求が読めた媒体だけ(誰が読んでも同じ答え)。人の確かめを要る
+  // Service と、variant の代わりに原本を配った応答は置かない。置いた後の読み直しが要るので、応答の後の仕事の無い指し先も置かない。
+  // 前の縁(CloudFront)は届いた path で持つので、kind と id が正規の綴りでない path は置かない(purge の path が届かない)
+  const t=targetIn(s);
+  const edged=exact&&blobs.edge?.cache&&t.after&&publicViewer(s)?cacheOf(t,blobs.edge.cache.env):null;
+  const cache=edged&&(!edged.front||s.media.canonical)?edged:null;
+  const headers=mediaHeaders(s,object.contentType,object.size,object.etag);
+  if(!exact) headers.set('x-yumemi-variant','original');
+  if(cache) {
+   headers.set('cache-control','public, max-age=60'+(cache.front?', s-maxage='+blobs.edge.cache.seconds:''));
+   headers.delete('vary');
+   headers.set('x-yumemi-edge','miss');
+   if(cache.put&&s.request.method==='GET') t.after(edgePut(s,cache,object));
+   else if(cache.front) t.after(recheck(s,cache));
+  }
+  for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
+  return mediaAnswer(s,headers,object.body,object.etag);
+ }
+ // 読みの Service の返り `outcome` の `fields` のどれか(字か字の並び)に要求の key が在るか
+ function holdsKey(s,outcome) {
+  if(outcome instanceof spec.runtime.step.Fail||outcome instanceof spec.runtime.step.Accepted) return false;
   const encoded=apiEncode(s.record.name,outcome[0]);
   const source=encoded&&typeof encoded==='object'?encoded:{};
-  const holds=access.fields.some(field=>{
+  return s.media.access.fields.some(field=>{
    const value=Object.hasOwn(source,field)?source[field]:undefined;
-   return value===key||(Array.isArray(value)&&value.includes(key));
+   return value===s.media.key||(Array.isArray(value)&&value.includes(s.media.key));
   });
-  if(!holds) return hidden();
-  const object=await guarded(storeOf(targetIn(s),blobs.store)).get(key);
-  if(!object) return hidden();
-  const headers=new Headers({'content-type':object.contentType||'application/octet-stream','cache-control':'private, max-age=60','vary':'Cookie',
-   'content-security-policy':"default-src 'none'; sandbox",'x-content-type-options':'nosniff','content-length':String(object.size),'x-control-path':s.trace.join(',')});
-  if(object.etag) headers.set('etag',object.etag);
-  for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
-  if(object.etag&&s.request.headers.get('if-none-match')===object.etag) { headers.delete('content-length'); return new Response(null,{status:304,headers}); }
-  return new Response(s.request.method==='HEAD'?null:object.body,{status:200,headers});
+ }
+ // 媒体の応答の header(閉じた形 ── B11a r2)。`cache-control` は閲覧者ごと(縁に置く応答は `mediaRead` が public に替える)
+ function mediaHeaders(s,contentType,size,etag) {
+  const headers=new Headers({'content-type':contentType||'application/octet-stream','cache-control':'private, max-age=60','vary':'Cookie',
+   'content-security-policy':"default-src 'none'; sandbox",'x-content-type-options':'nosniff','x-control-path':s.trace.join(',')});
+  if(size!==null&&size!==undefined) headers.set('content-length',String(size));
+  if(etag) headers.set('etag',etag);
+  return headers;
+ }
+ // 200・HEAD・`If-None-Match` の 304
+ function mediaAnswer(s,headers,body,etag) {
+  if(etag&&s.request.headers.get('if-none-match')===etag) { headers.delete('content-length'); return new Response(null,{status:304,headers}); }
+  return new Response(s.request.method==='HEAD'?null:body,{status:200,headers});
+ }
+ // ── 変換と縁のキャッシュ(0.16.0 B11c)───────────────────────────────────────
+ // variant は置き場の `<key>/<name>`。在ればそれを配る。無ければ、変換の在る指し先(Workers の Images)は原本を WebP にして
+ // 置いてから配り、無い指し先(Lambda)・画像でない原本・変換の落ちは原本を配る(`exact: false` ── 縁に置かない)。置き場の落ちは 503
+ async function variantOf(s,store,key,variant) {
+  const variantKey=key+'/'+variant.name;
+  const stored=await store.get(variantKey);
+  if(stored) return {object:stored,exact:true};
+  const original=await store.get(key);
+  if(!original) return {object:null,exact:false};
+  const transform=transformOf(targetIn(s),blobs.edge.images);
+  if(!transform||!/^image\//i.test(original.contentType??'')) return {object:original,exact:false};
+  let made;
+  try { made=await transform.transform(original.body,variant); }
+  catch(error) { edgeLog('media.transform_failed',error); return {object:original,exact:false}; }
+  await store.put(variantKey,made.body,{contentType:made.contentType});
+  return {object:(await store.get(variantKey))??{body:made.body,contentType:made.contentType,size:made.body.byteLength,etag:null},exact:true};
+ }
+ // 誰が読んでも同じ答えになる閲覧者か:session の party も API key も印(申告・同意の欄)も無く、応答に Set-Cookie も無く、
+ // 人の確かめを要る Service でない
+ function publicViewer(s) {
+  return !s.resolved&&!s.browser&&!isApiKeyEntry(s.entry)&&!s.setCookies.length&&!challengeOf(s.record);
+ }
+ // 縁の物の URL(入口の origin と path、variant の名と置き方の版)。kind・id・key の区間は符号にし直して揃える(id は列の型の
+ // 正規の綴り ── 大文字の uuid で読んでも小文字の行の tag と同じ物に置く)
+ function edgeUrl(s) {
+  const {kind,id,key,variant}=s.media;
+  const path=[kind,id,...key.split('/')].map(encodeURIComponent).join('/');
+  return s.url.origin+s.entry.prefix+mediaPath+path+'?y='+edgeVersion+'&v='+encodeURIComponent(variant?.name??'');
+ }
+ // 検査 2 の縁の引き。在れば応答(`x-yumemi-edge: hit`)、無い・引けない・関数の中の縁の無い指し先は null(いつもの道)
+ async function edgeHit(s) {
+  const cache=cacheOf(targetIn(s),blobs.edge.cache.env);
+  if(!cache?.match) return null;
+  let hit=null;
+  try { hit=await cache.match(edgeUrl(s)); }
+  catch(error) { edgeLog('media.edge_match_failed',error); return null; }
+  if(!hit) return null;
+  const length=hit.headers.get('content-length');
+  const headers=mediaHeaders(s,hit.headers.get('content-type'),length,hit.headers.get('etag'));
+  headers.set('cache-control','public, max-age=60');
+  headers.delete('vary');
+  headers.set('x-yumemi-edge','hit');
+  const answer=mediaAnswer(s,headers,hit.body,hit.headers.get('etag'));
+  if(!answer.body) await hit.body?.cancel?.();
+  return answer;
+ }
+ // 関数の中の縁に置き(行の tag を付ける ── purge は行ごと)、置いた後に読み直す
+ async function edgePut(s,cache,object) {
+  try {
+   const headers=new Headers({'content-type':object.contentType||'application/octet-stream','content-length':String(object.size),
+    'cache-control':'public, max-age='+blobs.edge.cache.seconds,'cache-tag':await edgeTag(s.media.kind,s.media.id)});
+   if(object.etag) headers.set('etag',object.etag);
+   await cache.put(edgeUrl(s),new Response(object.body,{status:200,headers}));
+  } catch(error) { edgeLog('media.edge_put_failed',error); return; }
+  await recheck(s,cache);
+ }
+ // 置いた後の読み直し(musearch の `recheckAfterPut` と同じ考え):読んでから置くまでの間に行が非表示になり、その purge が置くより
+ // 先に終わると、置いた物は誰にも消されず縁に残る。置いた後に同じ読みを走らせ、読めない・落ちたならその場の縁から消し(Workers)、
+ // 前の縁(CloudFront)は行の path を purge する
+ async function recheck(s,cache) {
+  let still=false;
+  try { still=holdsKey(s,await spec.runtime.invoke(s)); } catch {}
+  if(still) return;
+  try {
+   if(cache.delete) await cache.delete(edgeUrl(s));
+   if(cache.front) await cache.purge({tags:[await edgeTag(s.media.kind,s.media.id)],paths:edgePaths(s.entries.map(entry=>entry.prefix),mediaPath,s.media.kind,s.media.id)});
+   edgeLog('media.edge_rechecked',null);
+  } catch(error) { edgeLog('media.edge_recheck_failed',error); }
+ }
+ // 縁と変換の 1 行(key・id・値は出さない)
+ function edgeLog(kind,error) {
+  try { console.error(JSON.stringify({yumemi:kind,code:error?.code??null,name:error?.name??null})); } catch {}
  }
  // ── 部分の上げ(0.16.0 B11b)──────────────────────────────────────────────────
  // 札を確かめ(形・署名・期限、外れれば 403)、本文が札の大きさちょうど(外れれば 400 ── `content-length` で読む前に断る)なら
