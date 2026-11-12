@@ -1,0 +1,363 @@
+//// `Sealed` の持ち主ごとの鍵(0.16.0、yumemi-016-b12a)── `pub const seals: List(server.Seal)` を宣言した app にだけ出す(宣言しない
+//// app の生成物は 1 字も変わらない)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「B12 `Sealed` の持ち主ごとの鍵」。
+////
+//// - `db/framework/seal_<name>.sql` ── 持ち主ごとの DEK の表 `framework.<name>_key` の DDL。生成器が ▲ として吐き、app の DB に
+////   当てるのは DDL の便(鷹野専管)
+//// - SQL の既定 `framework/seal_<name>_{get,put}` ── `sql.mjs` に足す(app に ★ があれば勝つ)
+//// - `runtime.mjs` の `seals`(名 → kek・previous)── runtime は `yumemi/server/seal.mjs`
+//// - verb の穴 `['owner_sealed', prop, [seal, Entity, 持ち主の prop | null]]`(`verb.gleam`)、decoder の
+////   `sealedOwner(..)`(`codec.gleam`)
+////
+//// 第 76 条 封じの宣言(exit 4):`name` が `[a-z_][a-z0-9_]*` でない・重なる、`kek` が空、`previous` が `kek` と同じ、
+//// `PerOwner` の `entity` が Entity に無い・`InObject`・key が 1 つでない。env の名の形と重なりは第 62 条が見る
+//// 第 77 条 持ち主ごとの欄(exit 4):`Sealed(String, OwnerKey)` の欄の Entity が、どの `seals` の持ち主でもなく持ち主への関係
+//// (Option でも List でもない `Held` / `Has`)も持たない・2 つ以上の `seals` に当たる・その欄を 2 つ以上持つ(AAD は欄の名を
+//// 持たない)・key が 1 つでない・`InObject`、欄が `Option` か `List`、`seals` を宣言していない
+
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/string
+import yumemi/gen/digest
+import yumemi/gen/emit/types.{type File, File}
+import yumemi/gen/model.{type App, type Entity}
+import yumemi/gen/storage
+import yumemi/gen/stop.{type Note, Note}
+import yumemi/schema
+
+/// 宣言した app か
+pub fn declared(app: App) -> Bool {
+  app.server.seals != []
+}
+
+/// 型が `Sealed(String, OwnerKey)` か
+pub fn owner_type(type_ref: model.TypeRef) -> Bool {
+  case type_ref.name, type_ref.parameters {
+    "Sealed", [_, model.NamedShape(name: "OwnerKey", ..)] -> True
+    _, _ -> False
+  }
+}
+
+/// 列 1 本が `Sealed(String, OwnerKey)` か
+pub fn owner_field(field: model.FieldDef) -> Bool {
+  case field.value {
+    model.TypeValue(reference) -> owner_type(reference)
+    _ -> False
+  }
+}
+
+fn owner_props(entity: Entity) -> List(model.Prop) {
+  list.filter(entity.props, fn(prop) {
+    case prop.kind {
+      model.ValueProp(type_ref) -> owner_type(type_ref)
+      _ -> False
+    }
+  })
+}
+
+/// Entity の欄が使う封じ:(封じ, 持ち主への関係の Property)。持ち主が Entity 自身なら関係は None。当たりが 1 つでなければ Error
+pub fn seal_of(
+  app: App,
+  entity: Entity,
+) -> Result(#(model.Seal, Option(String)), Nil) {
+  let found =
+    list.flat_map(app.server.seals, fn(seal) {
+      let model.PerOwner(entity: owner) = seal.dek
+      case owner == entity.module {
+        True -> [#(seal, None)]
+        False ->
+          list.filter_map(entity.props, fn(prop) {
+            case prop.kind, prop.optional, prop.repeated {
+              model.RelProp(kind: model.Held, target_module: target, ..),
+                False,
+                False
+              | model.RelProp(kind: model.Has, target_module: target, ..),
+                False,
+                False
+              if target == owner
+              -> Ok(#(seal, Some(prop.name)))
+              _, _, _ -> Error(Nil)
+            }
+          })
+      }
+    })
+  case found {
+    [one] -> Ok(one)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn files(app: App) -> List(File) {
+  list.map(app.server.seals, fn(seal) {
+    File(path: "db/framework/seal_" <> seal.name <> ".sql", text: ddl(seal))
+  })
+}
+
+fn owner_column(seal: model.Seal) -> String {
+  let model.PerOwner(entity: owner) = seal.dek
+  owner <> "_id"
+}
+
+/// header の hash は DDL の本文から(app の入力は封じの名と持ち主だけ)。
+fn ddl(seal: model.Seal) -> String {
+  let body = ddl_body(seal)
+  "-- GENERATED from yumemi framework.seal_key [sha256:"
+  <> digest.short(body)
+  <> "] — 手で編集しない\n"
+  <> body
+}
+
+fn ddl_body(seal: model.Seal) -> String {
+  let f = schema.framework
+  let model.PerOwner(entity: owner) = seal.dek
+  let table = seal.name <> "_key"
+  let column = owner_column(seal)
+  "-- ▲ app の DB に当てるのは DDL の便。封じ `" <> seal.name <> "` の持ち主(Entity `" <> owner <> "`)1 行に DEK 1 行。
+-- DEK は 32 byte の乱数を KEK(`" <> seal.kek <> "`)の AES-GCM で包んだ bytes(版 1 byte・nonce 12 byte・暗号文と tag)、AAD は
+-- `" <> seal.name <> "_key` と持ち主の鍵。key_id は包んだ KEK の `sha256:` 指紋。行は最初に封じるとき runtime が作る(書きの
+-- transaction の外)ので、持ち主の表への外部 key は張らない(持ち主と封じる値を同じ要求で作れるように)。
+CREATE SCHEMA IF NOT EXISTS " <> f <> ";
+
+CREATE TABLE IF NOT EXISTS " <> f <> "." <> table <> " (
+  " <> column <> " text NOT NULL,
+  dek bytea NOT NULL CHECK (octet_length(dek) BETWEEN 16 AND 256),
+  key_id text NOT NULL CHECK (char_length(key_id) BETWEEN 1 AND 80),
+  CONSTRAINT " <> table <> "_pkey PRIMARY KEY (" <> column <> ")
+);
+"
+}
+
+pub fn queries(app: App) -> List(#(String, String)) {
+  let f = schema.framework
+  list.flat_map(app.server.seals, fn(seal) {
+    let table = f <> "." <> seal.name <> "_key"
+    let column = owner_column(seal)
+    // 持ち主の鍵の穴に型を付けない ── 既にある表の列(musearch の `framework.chat_key` は uuid)にも text の列にも合う
+    [
+      #(
+        "framework/seal_" <> seal.name <> "_get",
+        "-- GENERATED from framework.seal_get — 手で編集しない\n"
+          <> "SELECT encode(dek,'hex') AS dek, key_id FROM "
+          <> table
+          <> " WHERE "
+          <> column
+          <> "=$1;\n",
+      ),
+      // 同時の 2 本は 1 本だけ入る。負けた側(0 行)は get で入った行を読み直す
+      #(
+        "framework/seal_" <> seal.name <> "_put",
+        "-- GENERATED from framework.seal_put — 手で編集しない\n"
+          <> "INSERT INTO "
+          <> table
+          <> "("
+          <> column
+          <> ",dek,key_id) VALUES($1,decode($2,'hex'),$3) ON CONFLICT ("
+          <> column
+          <> ") DO NOTHING RETURNING "
+          <> column
+          <> ";\n",
+      ),
+    ]
+  })
+}
+
+/// `runtime.mjs` の spec の `seals` の欄(宣言の無い app は空の字)
+pub fn spec_js(app: App) -> String {
+  case app.server.seals {
+    [] -> ""
+    seals ->
+      "const seals={"
+      <> string.join(
+        list.map(seals, fn(seal) {
+          seal.name
+          <> ":{name:"
+          <> quoted(seal.name)
+          <> ",kek:"
+          <> quoted(seal.kek)
+          <> ",previous:"
+          <> case seal.previous {
+            Some(previous) -> quoted(previous)
+            None -> "null"
+          }
+          <> "}"
+        }),
+        ",",
+      )
+      <> "};\n"
+  }
+}
+
+/// verb の穴の 3 つ目(`[seal, Entity, 持ち主の prop | null]`)
+pub fn token_js(app: App, entity: Entity) -> String {
+  case seal_of(app, entity) {
+    Ok(#(seal, owner)) ->
+      "["
+      <> quoted(seal.name)
+      <> ","
+      <> quoted(entity.module)
+      <> ","
+      <> case owner {
+        Some(prop) -> quoted(prop)
+        None -> "null"
+      }
+      <> "]"
+    Error(_) -> "null"
+  }
+}
+
+/// decoder の式(`raw` は欄の列の JS の式、`column` は Property の列)。当たる封じが無ければ Error
+pub fn decoder_js(
+  app: App,
+  entity: Entity,
+  raw: String,
+  column: fn(String) -> String,
+) -> Result(String, String) {
+  case seal_of(app, entity), entity.key_props {
+    Ok(#(seal, owner)), [key] -> {
+      let owner_raw = case owner {
+        Some(prop) -> "r." <> column(prop)
+        None -> "r." <> column(key)
+      }
+      Ok(
+        "sealedOwner("
+        <> raw
+        <> ","
+        <> quoted(seal.name)
+        <> ","
+        <> quoted(entity.module)
+        <> ","
+        <> owner_raw
+        <> ",r."
+        <> column(key)
+        <> ")",
+      )
+    }
+    _, _ -> Error(entity.module <> " の Sealed(String, OwnerKey) に当たる seals が 1 つでない")
+  }
+}
+
+/// decoder が `sealedOwner` を使う app か(codec の import)
+pub fn used(app: App) -> Bool {
+  list.any(app.entities, fn(entity) { owner_props(entity) != [] })
+}
+
+fn quoted(text: String) -> String {
+  "'"
+  <> text
+  |> string.replace("\\", "\\\\")
+  |> string.replace("'", "\\'")
+  <> "'"
+}
+
+fn snake_name(name: String) -> Bool {
+  case string.to_graphemes(name) {
+    [] -> False
+    [first, ..rest] ->
+      string.contains("abcdefghijklmnopqrstuvwxyz_", first)
+      && list.all(rest, fn(c) {
+        string.contains("abcdefghijklmnopqrstuvwxyz0123456789_", c)
+      })
+  }
+}
+
+/// 第 76 条・第 77 条
+pub fn notes(app: App) -> List(Note) {
+  let names = list.map(app.server.seals, fn(seal) { seal.name })
+  let declarations =
+    list.flat_map(app.server.seals, fn(seal) {
+      let model.PerOwner(entity: owner) = seal.dek
+      let name = case snake_name(seal.name) {
+        True -> []
+        False -> ["name \"" <> seal.name <> "\" が [a-z_][a-z0-9_]* の名でない"]
+      }
+      let twice = case list.count(names, fn(other) { other == seal.name }) > 1 {
+        True -> ["name \"" <> seal.name <> "\" が 2 つ以上"]
+        False -> []
+      }
+      let kek = case seal.kek == "", seal.previous {
+        True, _ -> [seal.name <> " の kek が空"]
+        False, Some(previous) if previous == seal.kek -> [
+          seal.name <> " の previous が kek と同じ \"" <> seal.kek <> "\"",
+        ]
+        False, _ -> []
+      }
+      let entity = case
+        list.find(app.entities, fn(entity) { entity.module == owner })
+      {
+        Error(_) -> [
+          seal.name <> " の PerOwner(entity: \"" <> owner <> "\") が Entity に無い",
+        ]
+        Ok(found) ->
+          list.flatten([
+            case storage.in_object(app, owner) {
+              True -> [
+                seal.name
+                <> " の持ち主 "
+                <> owner
+                <> " が InObject(DEK の表は Postgres に置く)",
+              ]
+              False -> []
+            },
+            case found.key_props {
+              [_] -> []
+              _ -> [seal.name <> " の持ち主 " <> owner <> " の key が 1 つでない"]
+            },
+          ])
+      }
+      list.flatten([name, twice, kek, entity])
+    })
+    |> list.unique
+    |> list.map(fn(text) {
+      Note(
+        class: stop.Conflict,
+        text: "server.gleam: [第 76 条 封じの宣言] seals の " <> text,
+      )
+    })
+  let fields =
+    list.flat_map(app.entities, fn(entity) {
+      case owner_props(entity) {
+        [] -> []
+        props -> {
+          let shape =
+            list.filter_map(props, fn(prop) {
+              case prop.optional || prop.repeated {
+                True ->
+                  Ok(prop.name <> " が Option か List(持ち主ごとの欄は 1 つの値)")
+                False -> Error(Nil)
+              }
+            })
+          let count = case props {
+            [_, _, ..] -> [
+              "Sealed(String, OwnerKey) の欄が 2 つ以上(AAD は欄の名を持たない)",
+            ]
+            _ -> []
+          }
+          let seal = case app.server.seals, seal_of(app, entity) {
+            [], _ -> ["seals を宣言していない"]
+            _, Ok(_) -> []
+            _, Error(_) -> [
+              "当たる seals が 1 つでない(持ち主が自身か、Option でも List でもない Held / Has の関係の先が PerOwner の entity)",
+            ]
+          }
+          let key = case entity.key_props {
+            [_] -> []
+            _ -> ["key が 1 つでない(AAD は行の鍵 1 つ)"]
+          }
+          let object = case storage.in_object(app, entity.module) {
+            True -> ["InObject(持ち主ごとの鍵は Postgres の行)"]
+            False -> []
+          }
+          list.flatten([shape, count, seal, key, object])
+          |> list.map(fn(text) {
+            Note(
+              class: stop.Conflict,
+              text: "entity/"
+                <> entity.module
+                <> ".gleam: [第 77 条 持ち主ごとの欄] "
+                <> text,
+            )
+          })
+        }
+      }
+    })
+  list.append(declarations, fields)
+}

@@ -17,6 +17,7 @@ import gleam/string
 import yumemi/gen/emit/accepted
 import yumemi/gen/emit/manual_verb
 import yumemi/gen/emit/root
+import yumemi/gen/emit/seals
 import yumemi/gen/emit/system
 import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types.{type File}
@@ -193,6 +194,8 @@ pub fn text(
       "};\n",
       outbox_text(app, units, kinds),
       tables_text(app, used_hooks),
+      // 持ち主ごとの鍵(0.16.0 B12a)── 宣言した app だけ(ほかの app の生成物は変えない)
+      seals.spec_js(app),
       "const labels={apiKeyLabel:",
       case list.contains(used_hooks, "api_key_label") {
         True -> "apiKeyLabel"
@@ -211,7 +214,12 @@ pub fn text(
           "grantHmac,resolveGrant,grantSubjects,issueGrant,refreshGrant,revokeGrant,"
         False -> ""
       },
-      "connectorFailureDiagnostic,actorFor,loadRoot,makeContext,invoke}=runtime({SQL,c,cursorArgs:c.cursorArgs,roots,actors,verbs,manualVerbs,reads,readAliases,connectors,connectorNames,folds,enqueues,boundaries,relationDecoders,phaseModules,drafts,subjects,encoders,carried,...labels});\n",
+      "connectorFailureDiagnostic,actorFor,loadRoot,makeContext,invoke}=runtime({SQL,c,cursorArgs:c.cursorArgs,roots,actors,verbs,manualVerbs,reads,readAliases,connectors,connectorNames,folds,enqueues,boundaries,relationDecoders,phaseModules,drafts,subjects,encoders,carried,...labels",
+      case seals.declared(app) {
+        True -> ",seals"
+        False -> ""
+      },
+      "});\n",
     ])
   #(header <> imports <> body, notes)
 }

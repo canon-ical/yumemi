@@ -198,15 +198,14 @@ pub fn declaration_stops_every_word_test() {
     line("targets の FaceEntry", "C8"),
     line("wakes(Wake)", "B5"),
     line("before(Before)", "B7"),
-    line("seals(Seal)", "B12a"),
     line("cron の Rekey", "B12b"),
     line("cron の Windowed", "B14"),
   ])
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が消え、14 → 6
-  list.length(notes) |> should.equal(6)
+  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が、便 B12a で seals の行が消え、14 → 5
+  list.length(notes) |> should.equal(5)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -267,7 +266,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const seals: List(server.Seal) = [server.Seal(name: \"chat\", kek: \"K\", previous: None, dek: server.PerOwner(entity: \"note\"))]",
-      [line("seals(Seal)", "B12a")],
+      // 便 B12a で持ち主ごとの鍵が入り、止まらない(宣言の止めは第 76・77 条、生成器の notes)
+      [],
     ),
     #(
       "pub const cron: List(server.Cron) = [server.Cron(schedule: \"* * * * *\", jobs: [server.Rekey(seal: \"chat\")])]",

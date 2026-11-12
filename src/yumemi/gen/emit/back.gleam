@@ -31,6 +31,7 @@ import gleam/result
 import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/blobs
+import yumemi/gen/emit/seals
 import yumemi/gen/emit/codec
 import yumemi/gen/emit/counter
 import yumemi/gen/emit/cron_lease
@@ -94,6 +95,7 @@ pub fn emit(
             nonce_queries(app),
             counter_queries(app),
             blobs.queries(app),
+            seals.queries(app),
             mcp.queries(app),
           ]),
         )

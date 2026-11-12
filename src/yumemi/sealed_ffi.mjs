@@ -1,6 +1,9 @@
 const inputs=new WeakMap();
 class SealRequest {toJSON(){throw new Error('Sealed input cannot be serialized');}}
 export function forStaff(value){const request=Object.freeze(new SealRequest());inputs.set(request,value);return request;}
+export function forOwner(value){const request=Object.freeze(new SealRequest());inputs.set(request,value);return request;}
+// 持ち主ごとの鍵(0.16.0 B12a、`server/seal.mjs`)が封じる平文を取り出す。封じの口の外へ出さない
+export function inputOf(request){if(!inputs.has(request))throw new Error('Invalid sealed input');return inputs.get(request);}
 export async function encrypt(request,base64Key){
  if(!inputs.has(request))throw new Error('Invalid sealed input');
  const raw=Uint8Array.from(atob(base64Key),c=>c.charCodeAt(0));

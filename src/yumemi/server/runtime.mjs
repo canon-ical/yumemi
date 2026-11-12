@@ -50,6 +50,7 @@
 import * as step from '../step.mjs';
 import { value as secretValue } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
+import { sealForOwner, openOut } from './seal.mjs';
 import { targetOf } from './target/env.mjs';
 
 // `SECRET_HMAC` が短いときの警告を出したか(isolate に 1 つ。`runtime(spec)` を何度呼んでも 1 度)
@@ -466,6 +467,7 @@ export function runtime(spec) {
   const values=verb.tuple?[...input]:[input];
   let id=null;
   const params=[];
+  const owned=[];
   for(const [kind,a,b] of verb.params) {
    switch(kind) {
     case 'id': id=await x.nextId(); params.push(id); break;
@@ -483,6 +485,8 @@ export function runtime(spec) {
      break;
     }
     case 'sealed_key': params.push(x.memo.sealed?.[a]?.key_id); break;
+    // 持ち主ごとの鍵(0.16.0 B12a):行の鍵(`id`)が決まってから封じる ── 穴の位置だけ取っておく
+    case 'owner_sealed': owned.push([params.length,a,b]); params.push(null); break;
     case 'from': case 'to': {
      const transition=verb.transitions[c.tag(values[a])];
      if(!transition) throw new Error('invalid transition: '+name);
@@ -491,6 +495,13 @@ export function runtime(spec) {
     }
     default: throw new Error('invalid verb param: '+kind);
    }
+  }
+  for(const [index,prop,[sealName,entity,ownerProp]] of owned) {
+   const sealDecl=spec.seals?.[sealName];
+   if(!sealDecl||id===null) throw new Error('invalid sealed owner: '+name);
+   const owner=ownerProp===null?id:c.encode(input[ownerProp]);
+   // KEK は Target の `secret` だけで読む(`x.secret` は Target の secret)
+   params[index]=await sealForOwner({SQL,db:x.state.unclaimedDb??x.db,t:{secret:x.secret},seal:sealDecl,entity,owner,row:id,request:input[prop]});
   }
   const out={key:verb.key,params};
   if(verb.before) out.before=verb.before.map(([key,tokens])=>({key,params:tokens.map(([kind,a,b])=>kind==='f'?encodeValue(input[a],b):encodeValue(values[a],b))}));
@@ -725,7 +736,14 @@ export function runtime(spec) {
  async function invoke(state) {
   await loadRoot(state);
   const context=makeContext(state);
-  return step.interpret(state.record.module.logic(state.actor,state.root,state.args),context);
+  const outcome=await step.interpret(state.record.module.logic(state.actor,state.root,state.args),context);
+  // 持ち主ごとの鍵(0.16.0 B12a):返りの `Sealed(String, OwnerKey)` は、読みの Service の allow が通ったとき(入口の門・System の
+  // 入口・cron が置いた句が 1 つ以上)だけ開く。書きの Service・句の無い呼び(★ の読み、門を通らない invoke)は閉じたまま返り、
+  // 応答の欄は null。業務の失敗・受け付けの返りは開かない
+  if(spec.seals&&c.tag(state.record.module.effect)==='read'&&Array.isArray(state.clauses)&&state.clauses.length
+   &&!(outcome instanceof step.Fail)&&!(outcome instanceof step.Accepted))
+   await openOut({SQL,db:state.unclaimedDb??state.db,t:targetOf(state.target??state.env,state.execution),seals:spec.seals},outcome);
+  return outcome;
  }
  return {statement,run,step,seededId,labeledHmac,apiKeyHmac,claimHmac,resolveSession,resolveApiKey,issueSession,revokeParty,
   grantHmac,resolveGrant,grantSubjects,issueGrant,refreshGrant,revokeGrant,
