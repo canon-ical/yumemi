@@ -50,8 +50,8 @@ fn text_of(files: List(#(String, String)), path: String) -> String {
   }
 }
 
-fn clause_68(lines: List(String)) -> List(String) {
-  list.filter(lines, fn(line) { string.contains(line, "第 68 条") })
+fn clause_70(lines: List(String)) -> List(String) {
+  list.filter(lines, fn(line) { string.contains(line, "第 70 条") })
 }
 
 /// 子の node の出力が 1 件以上の ok を持ち、NG を持たない。
@@ -88,6 +88,12 @@ pub fn challenge_is_generated_test() {
     "\"name\": \"CHALLENGE_PROVIDER\",\n      \"kind\": \"vars\"",
   )
   |> should.be_true
+  // 試験用の秘密を認める印(r2)。本番に置かないことを表に書く
+  string.contains(
+    table,
+    "\"name\": \"YUMEMI_CHALLENGE_TEST\",\n      \"kind\": \"vars\",\n      \"by\": \"app\",\n      \"source\": \"challenge の試験の印(任意、1 のときだけ業者の公開の試験用の秘密を認める。本番に置かない)\"",
+  )
+  |> should.be_true
   string.contains(
     text_of(files, "src/gen/shell.lambda.mjs"),
     "const secrets=['CHALLENGE_SECRET', ",
@@ -110,8 +116,12 @@ pub fn regenerated_fixture_matches_test() {
   )
 }
 
-/// 宣言しない app(notes)の `http_runtime.mjs` は業者の表を持たない。
+/// 宣言しない app(notes)の `http_runtime.mjs` は業者の表を持たない。Lambda の app(lambda_target)の env の表に試験の印の行は無い。
 pub fn undeclared_app_has_no_challenge_test() {
+  let #(_, _, files) = generated("gen/fixtures/lambda_target", [])
+  let table = text_of(files, "src/gen/targets.json")
+  string.contains(table, "\"name\": \"DATABASE_URL\"") |> should.be_true
+  string.contains(table, "YUMEMI_CHALLENGE_TEST") |> should.be_false
   let #(_, _, files) = generated("gen/fixtures/notes", [])
   let http = text_of(files, "src/gen/http_runtime.mjs")
   string.contains(http, "challenge") |> should.be_false
@@ -120,7 +130,7 @@ pub fn undeclared_app_has_no_challenge_test() {
   http |> should.equal(committed)
 }
 
-// ── 第 68 条 ────────────────────────────────────────────────────────────────
+// ── 第 70 条 ────────────────────────────────────────────────────────────────
 
 const server = "src/server.gleam"
 
@@ -142,22 +152,31 @@ pub fn challenged_needs_a_challenge_test() {
       ),
     ])
   code |> should.equal(4)
-  clause_68(lines)
+  clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(第 68 条)",
+    "[exit 4 宣言の矛盾] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(第 70 条)",
   ])
 }
 
-/// action は業者の widget に載る字(英数字・_・- の 32 字まで)の literal。
+/// action は両方の業者の widget に載る字(英数字・_ の 32 字まで)の literal。`-` は Turnstile だけが通すので止める。
 pub fn challenged_action_shape_test() {
   let #(code, lines, _) =
     generated(fixture, [
       #(create, required, "[Challenged(action: \"note create\")]"),
     ])
   code |> should.equal(4)
-  clause_68(lines)
+  clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action \"note create\" が英数字・_・- の 32 字までの名でない(業者の widget に載らない)(第 68 条)",
+    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action \"note create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(第 70 条)",
+  ])
+  let #(code, lines, _) =
+    generated(fixture, [
+      #(create, required, "[Challenged(action: \"note-create\")]"),
+    ])
+  code |> should.equal(4)
+  clause_70(lines)
+  |> should.equal([
+    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action \"note-create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(第 70 条)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -168,9 +187,9 @@ pub fn challenged_action_shape_test() {
       ),
     ])
   code |> should.equal(4)
-  clause_68(lines)
+  clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action は文字列の literal で書く(第 68 条)",
+    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action は文字列の literal で書く(第 70 条)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -181,7 +200,7 @@ pub fn challenged_action_shape_test() {
       ),
     ])
   code |> should.equal(4)
-  list.length(clause_68(lines)) |> should.equal(1)
+  list.length(clause_70(lines)) |> should.equal(1)
   let #(code, _, _) =
     generated(fixture, [
       #(create, required, "[Challenged(\"" <> string.repeat("a", 32) <> "\")]"),
@@ -205,9 +224,9 @@ pub fn challenged_read_service_stops_test() {
       ),
     ])
   code |> should.equal(4)
-  clause_68(lines)
+  clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_list requires の Challenged が読みの Service にある ── token は本文で運ぶので、書きの Service だけに置く(第 68 条)",
+    "[exit 4 宣言の矛盾] service.note_list requires の Challenged が読みの Service にある ── token は本文で運ぶので、書きの Service だけに置く(第 70 条)",
   ])
 }
 
@@ -218,18 +237,18 @@ pub fn challenge_field_test() {
       #(server, "field: \"challenge\",", "field: \"title\","),
     ])
   code |> should.equal(4)
-  clause_68(lines)
+  clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の Service の Args に challenge の field \"title\" と同じ名の欄がある(token は本文のその欄から外す)(第 68 条)",
+    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の Service の Args に challenge の field \"title\" と同じ名の欄がある(token は本文のその欄から外す)(第 70 条)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
       #(server, "field: \"challenge\",", "field: \"cf-turnstile-response\","),
     ])
   code |> should.equal(4)
-  clause_68(lines)
+  clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: challenge の field \"cf-turnstile-response\" が [a-z_][a-z0-9_]* の名でない(第 68 条)",
+    "[exit 4 宣言の矛盾] server.gleam: challenge の field \"cf-turnstile-response\" が [a-z_][a-z0-9_]* の名でない(第 70 条)",
   ])
 }
 
@@ -253,6 +272,14 @@ pub fn provider_switches_by_env_test() {
 
 pub fn undeclared_is_unchanged_test() {
   all_ok("plain")
+}
+
+pub fn test_secret_needs_the_mark_test() {
+  all_ok("testkey")
+}
+
+pub fn idempotent_retry_and_fresh_token_test() {
+  all_ok("order")
 }
 
 pub fn p0001_status_reads_the_failures_table_test() {

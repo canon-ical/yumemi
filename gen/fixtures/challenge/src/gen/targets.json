@@ -32,6 +32,12 @@
       "source": "challenge の provider"
     },
     {
+      "name": "YUMEMI_CHALLENGE_TEST",
+      "kind": "vars",
+      "by": "app",
+      "source": "challenge の試験の印(任意、1 のときだけ業者の公開の試験用の秘密を認める。本番に置かない)"
+    },
+    {
       "name": "DATABASE_URL",
       "kind": "vars",
       "by": "framework",

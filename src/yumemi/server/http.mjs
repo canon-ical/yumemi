@@ -35,8 +35,10 @@
 //   残さない)、冪等の記録の引きの後・Service の前に siteverify へ送る。通らない・`action` が違う・hostname が入口の host に
 //   無い(reCAPTCHA は score が 0.5 より下も)は 400 `invalid_argument`(field は `field`)。siteverify の不通・timeout・
 //   読めない応え・鍵の誤りの code・秘密が無い・`provider` の値が知らない名は閉じる側の 503 `upstream_unavailable`
-//   (connector `challenge`)と log の 1 行(値・token は出さない)。業者の試験用の鍵では hostname を見ず、応えに `action` が
-//   無くても通す(musearch `turnstile.mjs` と同じ)。宣言が無ければ null
+//   (connector `challenge`)と log の 1 行(値・token は出さない)。業者の試験用の鍵は秘密と vars `YUMEMI_CHALLENGE_TEST` で
+//   見分ける ── 秘密が業者の公開の試験用の秘密で、かつ指し先に `YUMEMI_CHALLENGE_TEST=1` があるときだけ、hostname を見ず、
+//   応えに `action` が無くても通し、reCAPTCHA の score も見ない(通したら log `challenge.test_key` の 1 行)。印が無いのに
+//   試験用の秘密なら siteverify へ送らず 503(reason `key`)。試験用の秘密と印は本番に置かない。宣言が無ければ null
 //
 // 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
 // route の宣言がその Service を名指すのは生成器が止める(第 66 条)
@@ -737,6 +739,9 @@ export function http(spec) {
   let secret;
   try { secret=await targetIn(s).secret(spec.challenge.secret); } catch { closed('secret_unreadable'); }
   if(typeof secret!=='string'||!secret) closed('secret_missing');
+  // 試験用の秘密はどの token も通しうるので、明示の印のある指し先でだけ認める(秘密 1 つの置き間違いで開かない)
+  const test=provider.test(secret);
+  if(test&&varsOf(s,'YUMEMI_CHALLENGE_TEST')!=='1') closed('key');
   if(typeof token!=='string'||!token||token.length>challengeTokenMax) rejected('token_missing');
   const {result,reason}=await siteverify(provider.url,secret,token);
   if(reason) closed(reason);
@@ -744,11 +749,11 @@ export function http(spec) {
   const codes=Array.isArray(result['error-codes'])?result['error-codes']:[];
   if(!result.success) { if(codes.some(code=>challengeBroken.includes(code))) closed('key'); rejected('token'); }
   // 試験用の鍵の応えは `action` を載せず、hostname も入口の host でない(Turnstile は example.com)
-  const test=provider.test(secret);
   if(result.action!==req.action&&!(test&&(result.action===undefined||result.action===''))) rejected('action');
   const hostname=typeof result.hostname==='string'?result.hostname.toLowerCase():null;
   if(!test&&!(s.hosts??[]).some(host=>host.toLowerCase().replace(/:[0-9]+$/,'')===hostname)) rejected('hostname');
   if(name==='recaptcha'&&!test&&!(typeof result.score==='number'&&result.score>=challengeScoreMin)) rejected('score');
+  if(test) challengeLog(s,'challenge.test_key',known);
  }
  // ── 合図(0.14)────────────────────────────────────────────────────────────
  const effectOf=s=>s.record?.module?c.tag(s.record.module.effect):null;

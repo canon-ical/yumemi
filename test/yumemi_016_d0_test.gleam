@@ -363,7 +363,7 @@ pub fn unreadable_new_word_is_named_test() {
 
 // ── 要件の Challenged(B8)───────────────────────────────────────────────────
 
-/// Service の `requires` の `Challenged(action)` は、便 B8 で生成が入った。業者の宣言 `challenge` が無ければ exit 4(第 68 条)。
+/// Service の `requires` の `Challenged(action)` は、便 B8 で生成が入った。業者の宣言 `challenge` が無ければ exit 4(第 70 条)。
 pub fn challenged_requirement_needs_a_challenge_test() {
   let assert Ok(units) = source.load(fixture)
   let units =
@@ -384,6 +384,6 @@ pub fn challenged_requirement_needs_a_challenge_test() {
   |> list.map(stop.line)
   |> list.filter(fn(text) { string.contains(text, "Challenged") })
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(第 68 条)",
+    "[exit 4 宣言の矛盾] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(第 70 条)",
   ])
 }

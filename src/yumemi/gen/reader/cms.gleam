@@ -180,8 +180,8 @@ fn requirement_notes(app: model.App, units: List(Unit)) -> List(Note) {
   })
 }
 
-/// 人の確かめ(0.16.0 B8、第 68 条)。要件 `Challenged(action)` は業者の宣言 `challenge` を要し、`action` は業者が
-/// widget に載せられる字(英数字・`_`・`-` の 32 字まで)の literal。token は本文で運ぶので、読みの Service(GET で本文を
+/// 人の確かめ(0.16.0 B8、第 70 条)。要件 `Challenged(action)` は業者の宣言 `challenge` を要し、`action` は業者が
+/// widget に載せられる字(英数字・`_` の 32 字まで ── Turnstile は `-` も通すが reCAPTCHA は通さない)の literal。token は本文で運ぶので、読みの Service(GET で本文を
 /// 持たない)には置けず、`challenge.field` は Service の Args の欄と重ならない。`field` は英小文字・数字・`_` の名。
 fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
   let field_notes = case app.server.challenge {
@@ -193,7 +193,7 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
             stop.Conflict,
             "server.gleam: challenge の field \""
               <> challenge.field
-              <> "\" が [a-z_][a-z0-9_]* の名でない(第 68 条)",
+              <> "\" が [a-z_][a-z0-9_]* の名でない(第 70 条)",
           ),
         ]
       }
@@ -240,7 +240,7 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
                 where
                 <> " の action \""
                 <> action
-                <> "\" が英数字・_・- の 32 字までの名でない(業者の widget に載らない)",
+                <> "\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)",
               ]
             }
         },
@@ -251,7 +251,7 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
           _ -> []
         },
       ])
-      |> list.map(fn(text) { Note(stop.Conflict, text <> "(第 68 条)") })
+      |> list.map(fn(text) { Note(stop.Conflict, text <> "(第 70 条)") })
     })
   list.append(field_notes, requirement_notes)
 }
@@ -273,7 +273,7 @@ fn action_name(name: String) -> Bool {
   && list.length(graphemes) <= 32
   && list.all(graphemes, fn(c) {
     string.contains(
-      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",
       c,
     )
   })

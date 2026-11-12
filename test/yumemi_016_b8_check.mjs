@@ -1,7 +1,9 @@
 // yumemi-016-b8(0.16.0 B8)── 人の確かめ(`challenge` と要件 `Challenged`)と、P0001 の業務の失敗の status。
 // `yumemi_016_b8_test_ffi.mjs` が `node test/yumemi_016_b8_check.mjs <which>` で走らせ、1 行 1 件の ok / NG を出す。
 // siteverify は global の `fetch` を偽に替えて受ける(子の node なので他の test を汚さない)。
-// `pass`:両方の業者で、通る・通らない・action 違い・hostname 違い(reCAPTCHA は score も)。試験用の鍵の扱い。
+// `pass`:両方の業者で、通る・通らない・action 違い・hostname 違い(reCAPTCHA は score も)。
+// `testkey`:試験用の秘密は vars `YUMEMI_CHALLENGE_TEST=1` の指し先でだけ認める(無ければ 503 `key`)。通したら log の 1 行。
+// `order`:同じ `Idempotency-Key` の送り直しは siteverify を呼ばずに記録した応答。1 本目が 400 なら新しい token の 2 本目が通る。
 // `closed`:不通・timeout・status・読めない応え・鍵の誤りの code・秘密が無い・業者の名が無い/知らない名は 503 と log の 1 行。
 // `token`:token は Service の Args・`rawArgs`・`s`・log に届かない。token の無い・長すぎる要求は 400(siteverify を呼ばない)。
 // `switch`:同じ spec で env の値を替えると送り先の業者が替わる。
@@ -36,10 +38,10 @@ const guarded = record("note_create", [{ tag: "challenged", action: "note_create
 const open = record("note_edit");
 const entry = { name: "api", prefix: "/api", credential: null };
 
-const targetWith = (provider = "turnstile", secrets = { CHALLENGE_SECRET: SECRET }) => target({
+const targetWith = (provider = "turnstile", secrets = { CHALLENGE_SECRET: SECRET }, vars = {}) => target({
   after: null,
   secret: async (name) => { if (secrets === "throw") throw new Error("unreadable"); return secrets[name] ?? null; },
-  vars: (name) => ({ CHALLENGE_PROVIDER: provider, API_HOST: "api.app.test", WWW_HOST: "www.app.test:443" })[name],
+  vars: (name) => ({ CHALLENGE_PROVIDER: provider, API_HOST: "api.app.test", WWW_HOST: "www.app.test:443", ...vars })[name],
   outbox: null, limit: async () => true, signal: null, app: null, assets: null,
 }, undefined);
 
@@ -80,9 +82,9 @@ async function logged(fn) {
 }
 
 // 要求を検査 8〜10 に通す(decode → judge → execute)。応答と、Service に届いた s と log
-async function send(h, { rec = guarded, body = { title: "t", challenge: TOKEN }, provider = "turnstile", secrets, headers = {}, more = {} } = {}, seen) {
+async function send(h, { rec = guarded, body = { title: "t", challenge: TOKEN }, provider = "turnstile", secrets, vars, headers = {}, more = {} } = {}, seen) {
   const request = new Request("https://api.app.test" + rec.path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
-  const s = { request, url: new URL(request.url), target: targetWith(provider, secrets), trace: [], setCookies: [], pathArgs: {}, entry, record: rec,
+  const s = { request, url: new URL(request.url), target: targetWith(provider, secrets, vars), trace: [], setCookies: [], pathArgs: {}, entry, record: rec,
     hosts: ["api.app.test", "www.app.test:443"], at: "2026-11-12T00:00:00.000Z", ...more };
   const { value, logs } = await logged(async () => {
     for (const stage of [h.decode, h.judge]) {
@@ -92,7 +94,7 @@ async function send(h, { rec = guarded, body = { title: "t", challenge: TOKEN },
     return h.execute(s);
   });
   const text = await value.text();
-  return { s, status: value.status, body: text ? JSON.parse(text) : null, logs, invoked: seen ? seen.length : null };
+  return { s, status: value.status, headers: value.headers, text, body: text ? JSON.parse(text) : null, logs, invoked: seen ? seen.length : null };
 }
 
 async function pass() {
@@ -134,21 +136,93 @@ async function pass() {
   siteverify(passing({ score: undefined }));
   got = await send(h, { provider: "turnstile" }, seen);
   check("turnstile: no score is fine", got.status === 200, got);
-  // 試験用の鍵:hostname を見ず、action が無くても通す(action が違えば断る)
+}
+
+// 試験用の秘密:印(vars `YUMEMI_CHALLENGE_TEST=1`)のある指し先でだけ、hostname を見ず、action が無くても通す(action が違えば断る)
+async function testkey() {
+  const seen = [];
+  const h = build({}, seen);
   const turnstileTest = { CHALLENGE_SECRET: "1x0000000000000000000000000000000AA" };
   const recaptchaTest = { CHALLENGE_SECRET: "6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe" };
+  const mark = { YUMEMI_CHALLENGE_TEST: "1" };
+  for (const [provider, secrets] of [["turnstile", turnstileTest], ["recaptcha", recaptchaTest]]) {
+    for (const [name, vars] of [["no mark", {}], ["a mark other than 1", { YUMEMI_CHALLENGE_TEST: "true" }]]) {
+      siteverify(passing());
+      const got = await send(h, { provider, secrets, vars }, seen);
+      const line = JSON.stringify(got.logs);
+      check(`${provider} test secret with ${name}: 503 upstream_unavailable (key), one line, no siteverify`,
+        got.status === 503 && got.body.code === "upstream_unavailable" && got.body.connector === "challenge" && calls.length === 0
+        && got.logs.length === 1 && got.logs[0].yumemi === "challenge.unavailable" && got.logs[0].reason === "key" && got.logs[0].provider === provider
+        && !line.includes(secrets.CHALLENGE_SECRET) && !line.includes(TOKEN), got);
+    }
+  }
+  check("the Service never ran for a test secret without the mark", seen.length === 0, seen.length);
   siteverify(() => json({ success: true, hostname: "example.com" }));
-  got = await send(h, { provider: "turnstile", secrets: turnstileTest }, seen);
-  check("turnstile test key: example.com and no action pass", got.status === 200, got);
+  let got = await send(h, { provider: "turnstile", secrets: turnstileTest, vars: mark }, seen);
+  check("turnstile test secret with the mark: example.com and no action pass", got.status === 200 && seen.length === 1, got);
+  check("turnstile test secret with the mark: one challenge.test_key line", got.logs.length === 1 && got.logs[0].yumemi === "challenge.test_key" && got.logs[0].provider === "turnstile" && got.logs[0].service === "note_create"
+    && !JSON.stringify(got.logs).includes(TOKEN) && !JSON.stringify(got.logs).includes(turnstileTest.CHALLENGE_SECRET), got.logs);
   siteverify(() => json({ success: true, hostname: "testkey.google.com" }));
-  got = await send(h, { provider: "recaptcha", secrets: recaptchaTest }, seen);
-  check("recaptcha test key: testkey.google.com, no action and no score pass", got.status === 200, got);
+  got = await send(h, { provider: "recaptcha", secrets: recaptchaTest, vars: mark }, seen);
+  check("recaptcha test secret with the mark: testkey.google.com, no action and no score pass, one test_key line",
+    got.status === 200 && got.logs.length === 1 && got.logs[0].yumemi === "challenge.test_key" && got.logs[0].provider === "recaptcha", got);
   siteverify(() => json({ success: true, action: "signup", hostname: "example.com" }));
-  got = await send(h, { provider: "turnstile", secrets: turnstileTest }, seen);
-  check("test key: another action is still 400", got.status === 400 && got.logs[0]?.reason === "action", got);
+  got = await send(h, { provider: "turnstile", secrets: turnstileTest, vars: mark }, seen);
+  check("test secret with the mark: another action is still 400 (no test_key line)", got.status === 400 && got.logs.length === 1 && got.logs[0].reason === "action", got);
   siteverify(() => json({ success: false, "error-codes": ["invalid-input-response"] }));
-  got = await send(h, { provider: "turnstile", secrets: { CHALLENGE_SECRET: "2x0000000000000000000000000000000AA" } }, seen);
-  check("turnstile always-fails test key: 400", got.status === 400, got);
+  got = await send(h, { provider: "turnstile", secrets: { CHALLENGE_SECRET: "2x0000000000000000000000000000000AA" }, vars: mark }, seen);
+  check("turnstile always-fails test secret with the mark: 400", got.status === 400 && got.logs.length === 1 && got.logs[0].reason === "token", got);
+  // 印は本物の秘密の確かめを緩めない
+  siteverify(passing({ hostname: "evil.test" }));
+  got = await send(h, { provider: "turnstile", vars: mark }, seen);
+  check("a real secret with the mark still checks the hostname", got.status === 400 && got.logs.length === 1 && got.logs[0].reason === "hostname", got);
+  siteverify(passing({ score: 0.1 }));
+  got = await send(h, { provider: "recaptcha", vars: mark }, seen);
+  check("a real secret with the mark still checks the score", got.status === 400 && got.logs[0]?.reason === "score", got);
+  siteverify(passing());
+  got = await send(h, { provider: "turnstile", vars: mark }, seen);
+  check("a real secret with the mark: no test_key line", got.status === 200 && got.logs.length === 0, got);
+}
+
+// 順:冪等の記録の引き → 人の確かめ → Service。記録の DB は Map の偽(`framework/idempotency_find`・`_repair`)
+async function order() {
+  const records = new Map();
+  const seen = [];
+  const runtime = {
+    step: { Fail, Accepted },
+    run: async (_db, name, params) => {
+      if (name === "framework/idempotency_find") { const row = records.get(params[0] + "\n" + params[1]); return row ? [row] : []; }
+      if (name === "framework/idempotency_repair") { records.get(params[0] + "\n" + params[1]).result = params[2]; return []; }
+      return [];
+    },
+    // 書きと同じ transaction で記録を置く形。`recorded` を空にして、応答の字は repair で埋める
+    invoke: async (s) => {
+      seen.push(s);
+      if (s.idempotency) { records.set(s.idempotency.party + "\n" + s.idempotency.key, { request_hash: s.idempotency.hash, result: null }); s.idempotency.recorded = {}; }
+      return [{ done: true }];
+    },
+    resolveSession: async () => null,
+  };
+  const h = build({ runtime }, seen);
+  const secrets = { CHALLENGE_SECRET: SECRET, IDEMPOTENCY_HASH_KEY: "k".repeat(40) };
+  const keyed = (key, token) => ({ secrets, headers: { "idempotency-key": key }, body: { title: "t", challenge: token } });
+  siteverify(passing());
+  const first = await send(h, keyed("retry-1", TOKEN), seen);
+  check("the first keyed request passes siteverify once and runs the Service", first.status === 200 && calls.length === 1 && seen.length === 1 && records.size === 1, first);
+  siteverify(() => json({ success: false, "error-codes": ["timeout-or-duplicate"] }));
+  let got = await send(h, keyed("retry-1", TOKEN), seen);
+  check("a retry with the same Idempotency-Key replays the stored response without siteverify (spent token)",
+    got.status === 200 && got.headers.get("idempotency-replayed") === "true" && got.text === first.text && calls.length === 0 && seen.length === 1, got);
+  got = await send(h, keyed("retry-1", "another-token-0000"), seen);
+  check("a retry with the same key and another token also replays (the token is not in the hash)",
+    got.status === 200 && got.headers.get("idempotency-replayed") === "true" && calls.length === 0 && seen.length === 1, got);
+  siteverify(() => json({ success: false, "error-codes": ["invalid-input-response"] }));
+  got = await send(h, keyed("retry-2", "bad-token-0000"), seen);
+  check("a refused first request is 400 and leaves no record", got.status === 400 && got.body.field === "challenge" && calls.length === 1 && seen.length === 1 && records.size === 1, got);
+  siteverify(passing());
+  got = await send(h, keyed("retry-2", "fresh-token-0000"), seen);
+  check("after a 400 the same key with a fresh token passes and runs the Service",
+    got.status === 200 && got.headers.get("idempotency-replayed") === null && calls.length === 1 && calls[0].form.response === "fresh-token-0000" && seen.length === 2 && records.size === 2, got);
 }
 
 async function closed() {
@@ -273,6 +347,6 @@ async function p0001() {
 }
 
 const which = process.argv[2];
-const cases = { pass, closed, token, switch: swap, plain, p0001 };
+const cases = { pass, testkey, order, closed, token, switch: swap, plain, p0001 };
 await cases[which]();
 console.log(out.join("\n"));
