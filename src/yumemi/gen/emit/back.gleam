@@ -30,6 +30,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import yumemi/gen/digest
+import yumemi/gen/emit/before
 import yumemi/gen/emit/blobs
 import yumemi/gen/emit/codec
 import yumemi/gen/emit/counter
@@ -1663,6 +1664,8 @@ pub fn lambda_shell(
     })
   // `AppSystem` と B10 の入口の HTTP の口(yumemi-016-c9)。`AppSystem` は宣言に依らず、入口は宣言した app だけ
   let #(system_imports, system_body) = system.lambda_text(app, mcp.enabled(app))
+  // 入口の前段(yumemi-016-b7)。宣言しない app は空
+  let #(before_imports, before_option) = before.shell_text(app)
   js_header("entry.entries / server.gleam / framework Lambda adapter", input)
   <> "import { lambda, lambdaApp } from '"
   <> framework
@@ -1692,6 +1695,7 @@ pub fn lambda_shell(
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
   <> system_imports
+  <> before_imports
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
   <> system_body
   <> "const crons=["
@@ -1705,7 +1709,9 @@ pub fn lambda_shell(
   <> "const secrets="
   <> js_list(secrets)
   <> ";\n"
-  <> "const app=lambdaApp({dispatch,database,observe,sweep,consume,system,"
+  <> "const app=lambdaApp({dispatch,database,observe,sweep,consume,system"
+  <> before_option
+  <> ","
   <> "health:health({build,target:'lambda',prefixes:"
   <> "["
   <> string.join(
@@ -1802,6 +1808,8 @@ fn shell_text(app: App, input: String) -> String {
   // 片方の指し先だけを Lambda に切り替えても呼べる)。どれも宣言しない app の殻は変わらない
   let #(system_name, system_imports, system_body, system_option) =
     system.workers_text(app, mcp.enabled(app), leased(app))
+  // 入口の前段(yumemi-016-b7)。宣言しない app の殻は変わらない
+  let #(before_imports, before_option) = before.shell_text(app)
   js_header(
     "entry.entries / server.gleam / framework Cloudflare adapter",
     input,
@@ -1837,11 +1845,13 @@ fn shell_text(app: App, input: String) -> String {
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
   <> string.concat(object_imports)
   <> system_imports
+  <> before_imports
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
   <> system_body
   <> "const worker=handlers({dispatch,database,observe,sweep,consume"
   <> health_option
   <> system_option
+  <> before_option
   <> "});\n"
   <> "export default {\n"
   <> " fetch: worker.fetch,\n"

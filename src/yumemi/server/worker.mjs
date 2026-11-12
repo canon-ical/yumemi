@@ -21,8 +21,11 @@ export { workersTarget };
  * `system`(0.16.0、yumemi-016-c9 r2。`systems` か `Lambda` を宣言した app の生成の `shell.mjs` だけが渡す)は `system.mjs` の
  * `systemHttp` が返す口で、B10 の入口と `AppSystem` の `POST <prefix>/_yumemi/system/<名>/<口>` を health の次に答える
  * (Lambda の呼ぶ側から Workers の呼ばれる側へ届く。service binding の RPC はそのまま)。
+ * `before`(0.16.0、yumemi-016-b7。`before` を宣言した app の生成の `shell.mjs` だけが渡す)は `before.mjs` の `front` が返す口で、
+ * system の次、dispatch の前に宣言の順の ★ の前段を呼ぶ。Response で閉じればそれを返し(dispatch も sweep も無い)、
+ * Request なら dispatch にその Request を渡す。
  */
-export function handlers({ dispatch, database, observe, sweep, consume, health, system }) {
+export function handlers({ dispatch, database, observe, sweep, consume, health, system, before }) {
  let invocation=0;
  return {
   async fetch(request,env,execution) {
@@ -30,9 +33,14 @@ export function handlers({ dispatch, database, observe, sweep, consume, health, 
    if(answered) return answered;
    const called=system?await system(request,workersTarget(env,execution)):null;
    if(called) return called;
+   const target=workersTarget(env,execution);
+   if(before) {
+    const fronted=await before(request,target);
+    if(fronted.response) return fronted.response;
+    request=fronted.request;
+   }
    const db=database(env,observe);
    const writes=recording(db);
-   const target=workersTarget(env,execution);
    let response;
    try {response=await dispatch({request,env,db:writes.db,invocation:++invocation,execution,target});}
    // `t.after` の無い execution(`waitUntil` が無い)では sweep を始めずに応答を返す(0.16.0、C1 のゲート 2 の P1-1 ──
