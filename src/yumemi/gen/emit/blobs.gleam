@@ -17,7 +17,7 @@
 //// 重なる・Service の `Out` の欄に無い(`Out` が欄を持つ 1 構成子の record でない)・型が `Blob`・`List(Blob)`・
 //// `Option(Blob)` でない。置き場の名の形と Lambda の名との重なりは第 62 条(env の名)が見る。
 ////
-//// 第 86 条 媒体の変換と縁のキャッシュ(exit 4、B11c):`edge` を宣言したのに `blobs` が無い、`images` を書いたのに `media` の
+//// 第 83 条 媒体の変換と縁のキャッシュ(exit 4、B11c):`edge` を宣言したのに `blobs` が無い、`images` を書いたのに `media` の
 //// variant が無い、`images`・`cache` の `env` の名が `[A-Z][A-Z0-9_]*` でない、`cache` の `seconds` が 60〜2592000(30 日)の外。
 //// 条でない警告の行(exit 0):`targets` に `Lambda` を持つ app の `edge` は、Lambda で落とすもの(変換、関数の中の縁のキャッシュ)を
 //// 1 行で出す(決まったこと「落としてよいのは見た目と速さだけ、落としたものは health と警告の行に出す」)。
@@ -702,12 +702,12 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
   }
 }
 
-/// 第 73・78・86 条と、Lambda で落とすものの警告の行(B11c)
+/// 第 73・78・83 条と、Lambda で落とすものの警告の行(B11c)
 pub fn notes(app: App, units: List(Unit)) -> List(Note) {
   list.append(store_notes(app, units), edge_notes(app))
 }
 
-/// 第 86 条(B11c)と、`targets` に `Lambda` を持つ app の警告の行
+/// 第 83 条(B11c)と、`targets` に `Lambda` を持つ app の警告の行
 fn edge_notes(app: App) -> List(Note) {
   case app.server.edge {
     None -> []
@@ -756,7 +756,7 @@ fn edge_notes(app: App) -> List(Note) {
         |> list.map(fn(text) {
           Note(
             class: stop.Conflict,
-            text: "server.gleam: [第 86 条 媒体の変換と縁のキャッシュ] edge の " <> text,
+            text: "server.gleam: [第 83 条 媒体の変換と縁のキャッシュ] edge の " <> text,
           )
         })
       let lambda =

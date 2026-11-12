@@ -1,4 +1,4 @@
-//// gear の条文(0.16.0、第 53〜57 条、yumemi-016-g1。第 92・93 条と殻への配りは yumemi-016-g3)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の
+//// gear の条文(0.16.0、第 53〜57 条、yumemi-016-g1。第 85・86 条と殻への配りは yumemi-016-g3)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の
 //// 「新しい条文」「gear ── 印と出どころは kit に揃え…」「gear の JS の走査」。
 ////
 //// gear は `gleam.toml` の `[yumemi] gear = true` を書いた Gleam package で、app の lock(無ければ `gleam.toml` の
@@ -13,15 +13,15 @@
 //// | 第 55 条 | gear の指し先(`targets`・指し先ごとの module)が app の宣言した指し先を覆わない、`targets` を書かない gear の Workers の部品、指し先の書き方 | 4(module の file が無いのは 3) |
 //// | 第 56 条 | gear の JS(と Gleam の `@external`)の import が gear の中・`yumemi/server/target.mjs`・許しの表の外、指し先の外の部品、env の読み(Workers の部品を許す file では env を丸ごと変数に入れる形と `process.env`、契約だけの file では `<式>.env.<名>`・素の `env.<名>`・分割代入・別名・`process.env`)。gear が Gleam で import する gear でない local・git の package にも同じ走査を当てる | 4 |
 //// | 第 57 条 | `x.secret("…")`・`x.vars("…")` の引数が字の literal | 4 |
-//// | 第 92 条 | app の `"<gear>:<道>"` の道が読めない・file が無い(exit 3)、両方の殻が引く `Hook`・`Fetch`・`Pure` が app の指し先の 1 つだけの module を指す、`DurableObject` が Lambda の module を指す(`<gear>` が lock の gear でないのは第 53 条) | 4 |
-//// | 第 93 条 | 指し先ごとの module の範囲(module の file と、`.gleam` の module ならその `@external` の FFI)の file を、範囲の違う file が import する(Lambda の module → Workers の module、指し先に依らない file → 指し先ごとの module) | 4 |
+//// | 第 85 条 | app の `"<gear>:<道>"` の道が読めない・file が無い(exit 3)、両方の殻が引く `Hook`・`Fetch`・`Pure` が app の指し先の 1 つだけの module を指す、`DurableObject` が Lambda の module を指す(`<gear>` が lock の gear でないのは第 53 条) | 4 |
+//// | 第 86 条 | 指し先ごとの module の範囲(module の file と、`.gleam` の module ならその `@external` の FFI)の file を、範囲の違う file が import する(Lambda の module → Workers の module、指し先に依らない file → 指し先ごとの module) | 4 |
 ////
 //// 殻への配り(G3):app の `Hook`・`Fetch`・`Pure`・`DurableObject` の `module` に `"<gear>:<道>"` を書くと、生成物は gear の
 //// build(`'../../<gear>/<道>.mjs'`)を import する(`import_path`)。gear の指し先ごとの module は、app の宣言した指し先の殻
 //// だけが import する(`shell_modules` ── Workers の module は `shell.mjs`、Lambda の module は `shell.lambda.mjs`)。
 ////
 //// 走査(`scan`・`workers_parts`)は字を読む検査で、別名に入れて呼ぶ形(`const b = env.X; b.get()`)は抜ける。app の ★ の
-//// 警告(C4b、第 60 条)も同じ `workers_parts` を呼ぶ。
+//// 警告(C4b、条でない exit 0 の行)も同じ `workers_parts` を呼ぶ。
 ////
 //// `yumemi gear check`(G2)は `gleam run -m yumemi/gen/gear -- --gear <gear の dir>` で、gear 1 つに app に依らない条
 //// (第 54・56・57 条、第 55 条の指し先の書き方)を当てる(`gear_check`)。gear の lock の package には app の生成と同じ
@@ -132,7 +132,7 @@ pub fn scan(text: String) -> List(Finding) {
   |> list.map(fn(row) { Finding(line: row.0, kind: row.1, text: row.2) })
 }
 
-/// Workers の部品だけ(`cloudflare:*` の import を含む)を `#(行, 字)` で。app の ★ の警告(第 60 条)が呼ぶ。
+/// Workers の部品だけ(`cloudflare:*` の import を含む)を `#(行, 字)` で。app の ★ の警告(条でない exit 0 の行)が呼ぶ。
 pub fn workers_parts(text: String) -> List(#(Int, String)) {
   scan_workers(text)
 }
@@ -237,7 +237,7 @@ pub fn gear_dir(app_dir: String, name: String) -> Result(String, Nil) {
 
 /// 殻が import する gear の指し先ごとの module:`#(指し先, "<gear>/<道>")`(gear の名の順)。app の宣言した指し先の殻に
 /// だけ配る ── Workers の module は `shell.mjs`、Lambda の module は `shell.lambda.mjs`。指し先ごとの module は module の
-/// 上の段で gear の中の共有の file へ実装を渡す(app はその module を指さない ── 第 92 条)。
+/// 上の段で gear の中の共有の file へ実装を渡す(app はその module を指さない ── 第 85 条)。
 pub fn shell_modules(app: App, app_dir: String) -> List(#(String, String)) {
   let declared = app_targets(app)
   gears(app_dir)
@@ -252,7 +252,7 @@ pub fn shell_modules(app: App, app_dir: String) -> List(#(String, String)) {
   })
 }
 
-/// 第 53・92 条:app の `Hook`・`Fetch`・`Pure`・`DurableObject` の `module` に書いた `"<gear>:<道>"`。`Hook`・`Fetch`・
+/// 第 53・85 条:app の `Hook`・`Fetch`・`Pure`・`DurableObject` の `module` に書いた `"<gear>:<道>"`。`Hook`・`Fetch`・
 /// `Pure` の module は両方の殻が import する file(`http.mjs`・`runtime.mjs`・`codec.mjs`・`cron_runtime.mjs`・connector)
 /// から引くので、指し先ごとの module を指せるのは app の指し先がその 1 つのときだけ。`DurableObject` は Workers の殻だけが
 /// export するので、Lambda の module を指せない。
@@ -354,7 +354,7 @@ fn module_reference_notes(
     False, _, _, _ -> [
       conflict(
         place <> " の道が読めない",
-        92,
+        85,
         "gear の module の指し方",
         "\"<gear>:<道>\" の道は gear の src/ からの道",
         "拡張子を付けず、gear の src/ からの道で書く(例 \"" <> package.name <> ":egress\")",
@@ -368,7 +368,7 @@ fn module_reference_notes(
           <> package.name
           <> "/src/"
           <> path
-          <> ".mjs(.gleam も無い)(第 92 条 gear の module の指し方)── gear にその file を置くか、module の道を直す",
+          <> ".mjs(.gleam も無い)(第 85 条 gear の module の指し方)── gear にその file を置くか、module の道を直す",
       ),
     ]
     True, True, True, [target] if declared != [target] -> [
@@ -379,7 +379,7 @@ fn module_reference_notes(
           <> " の "
           <> label(target)
           <> " の module",
-        92,
+        85,
         "gear の module の指し方",
         "Hook・Fetch・Pure の module は両方の殻が import する file から引くので、"
           <> label(target)
@@ -397,7 +397,7 @@ fn module_reference_notes(
     True, True, False, ["lambda"] -> [
       conflict(
         place <> " は gear " <> package.name <> " の Lambda の module",
-        92,
+        85,
         "gear の module の指し方",
         "DurableObject は Workers の殻だけが export する",
         "DurableObject の module には gear の Workers の module か、指し先に依らない module を指す",
@@ -414,8 +414,8 @@ type Cover {
   Cover(declared: List(String), written: Bool)
 }
 
-/// 第 53〜57・92・93 条。`app_dir` の lock の package を読み、gear に条文を当てる。app が `"<gear>:<道>"` で指す module にも
-/// 当てる(第 53・92 条)。gear を使わない app は []。
+/// 第 53〜57・85・86 条。`app_dir` の lock の package を読み、gear に条文を当てる。app が `"<gear>:<道>"` で指す module にも
+/// 当てる(第 53・85 条)。gear を使わない app は []。
 pub fn notes(app: App, app_dir: String) -> List(Note) {
   list.append(
     check_targets(
@@ -1091,7 +1091,7 @@ fn owners(ranges: List(#(String, String)), file: String) -> List(String) {
   })
 }
 
-/// 第 93 条:指し先ごとの module の範囲の file を、範囲の違う file が import している(G1 のゲート 2 の P1-2)。Lambda の
+/// 第 86 条:指し先ごとの module の範囲の file を、範囲の違う file が import している(G1 のゲート 2 の P1-2)。Lambda の
 /// module が Workers の module を、指し先に依らない file が指し先ごとの module を import すると、その file を引く殻に
 /// ほかの指し先の部品が入る。辿りは 1 段ずつ見る(Lambda の module → 共有の file → Workers の module は、共有の file の
 /// import で止まる)。gear の中を指すのに file に解けない相対の import(`./w.mjs?v=1`・`./w.mjs#a`・`./w`・在らない file)は
@@ -1114,7 +1114,7 @@ fn graph_notes(
           <> ": import \""
           <> found.specifier
           <> "\" が gear の中の file に解けない(? や # の付いた道、拡張子の無い道、在らない file)",
-        93,
+        86,
         "指し先ごとの module の import",
         "解けない import は辿れず、指し先ごとの module の範囲を越えていないか見分けられない",
         "import は gear の中に在る file の道を拡張子まで書き、? と # を付けない(Gleam の module は <道>.mjs)",
@@ -1145,7 +1145,7 @@ fn graph_notes(
                 <> " は "
                 <> labels(to)
                 <> " の module",
-              93,
+              86,
               "指し先ごとの module の import",
               "指し先ごとの module はその指し先の殻だけが import する。指し先に依らない file から import すると、ほかの指し先の殻にも入る",
               "この import を外す。指し先ごとの違いは、指し先ごとの module の側から共有の file を import して実装を渡す形で書く",
@@ -1159,7 +1159,7 @@ fn graph_notes(
                 <> " の module の "
                 <> edge.to
                 <> " を import している",
-              93,
+              86,
               "指し先ごとの module の import",
               "指し先ごとの module はほかの指し先の module を import しない。import すると "
                 <> labels(from)

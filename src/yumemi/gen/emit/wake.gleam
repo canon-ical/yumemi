@@ -6,9 +6,9 @@
 //// Scheduler の `cron(* * * * ? *)` が 1 つずつ足り、両方の指し先で起きても C5 の鍵(`framework/cron_lease`)で 1 回だけ走る。
 //// `server.cron` に同じ式があればその行の仕事に足し、式を重ねない。`wakes` を宣言しない app の表は `server.cron` のまま。
 ////
-//// 第 80 条 行ごとの時刻の起床(exit 4):`wakes` の `service` が Service に無い、同じ `(service, query)` を 2 度並べた。
+//// 第 79 条 行ごとの時刻の起床(exit 4):`wakes` の `service` が Service に無い、同じ `(service, query)` を 2 度並べた。
 //// `server.cron` の `EachDue` が `wakes` と同じ読みなら警告(exit 0)── 毎分の起床が同じ行を拾うので、その行は要らない。
-//// 第 81 条 行ごとの時刻の起床の読み(exit 3):読みが無い ── ★ の SQL `db/queries/<service>/<query>.sql` も、Service の module の
+//// 第 80 条 行ごとの時刻の起床の読み(exit 3):読みが無い ── ★ の SQL `db/queries/<service>/<query>.sql` も、Service の module の
 //// `pub const <query>: q.Select`(生成の SQL、musearch の `store_blog_release.due`)も無い。
 
 import gleam/list
@@ -57,9 +57,9 @@ fn jobs(app: App) -> List(model.CronJob) {
   |> list.unique
 }
 
-// ── 第 80・81 条 ─────────────────────────────────────────────────────────────
+// ── 第 79・80 条 ─────────────────────────────────────────────────────────────
 
-/// 第 80・81 条。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)。`wakes` を宣言しない app は 1 行も出さない
+/// 第 79・80 条。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)。`wakes` を宣言しない app は 1 行も出さない
 pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
   let wakes = app.server.wakes
   let services = list.map(app.services, fn(service) { service.module })
@@ -76,7 +76,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
     |> list.map(fn(wake) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: [第 80 条 行ごとの時刻の起床] wakes に "
+        text: "server.gleam: [第 79 条 行ごとの時刻の起床] wakes に "
           <> label(wake)
           <> " を 2 度並べた(1 つの読みは 1 度だけ回す)",
       )
@@ -88,7 +88,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
         False -> [
           Note(
             class: stop.Conflict,
-            text: "server.gleam: [第 80 条 行ごとの時刻の起床] wakes の "
+            text: "server.gleam: [第 79 条 行ごとの時刻の起床] wakes の "
               <> label(wake)
               <> " の Service が無い: "
               <> wake.service,
@@ -105,7 +105,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
             False -> [
               Note(
                 class: stop.Missing,
-                text: "server.gleam: [第 81 条 行ごとの時刻の起床の読み] wakes の "
+                text: "server.gleam: [第 80 条 行ごとの時刻の起床の読み] wakes の "
                   <> label(wake)
                   <> " の SQL が無い: db/queries/"
                   <> wake.service
@@ -134,7 +134,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
               True ->
                 Ok(Note(
                   class: stop.Warning,
-                  text: "server.gleam: [第 80 条 行ごとの時刻の起床] cron の \""
+                  text: "server.gleam: [第 79 条 行ごとの時刻の起床] cron の \""
                     <> row.schedule
                     <> "\" の EachDue(service: \""
                     <> service

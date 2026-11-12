@@ -10,7 +10,7 @@
 //// - 第 60 条 指し先で動かない宣言(exit 4、`Lambda` を宣言した app だけ):`durable_objects` の行。Durable Object は Lambda の
 ////   殻で動かず、`durable_objects` は FW の語から外す(役員 2026-11-12、構成子は 0.17.0 で消す)。`"<gear>:<道>"`(gear の
 ////   Workers の module)を指す行は止めない(鷹野の裁定 (i)、2026-11-13 ── gear の側で DO を宣言する口は 0.17.0)。gear の
-////   Lambda の module を指す形は第 92 条が止める
+////   Lambda の module を指す形は第 85 条が止める
 //// - 第 61 条 `<prefix>/_yumemi/` の下は FW のもの(exit 4):route・alias・attached の path が、どれかの入口の
 ////   `<prefix>/_yumemi` かその下(health・live・mcp・system/… ほか FW の口)にある。0.15.0 の reader に同じ検査は無かった。
 ////   見るのは path の字の頭で、穴(`:id`)が `_yumemi` に当たる形は見ない(FW の口は route の照合より先に答える)

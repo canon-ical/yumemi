@@ -1199,7 +1199,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
             Some(service),
             Some(hook),
           )
-          // 鍵の替えは Service を呼ばない。`seal` の照合は第 88 条(`emit/seals.gleam`)
+          // 鍵の替えは Service を呼ばない。`seal` の照合は第 84 条(`emit/seals.gleam`)
           model.RekeyJob(..) -> #(None, None)
         }
         case service {

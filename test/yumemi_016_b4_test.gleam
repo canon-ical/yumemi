@@ -1,5 +1,5 @@
 //// 0.16.0 B4 ── `InObject` を exit 4 で閉じる(構成子は 0.17.0 まで残す)、第 60 条(`Lambda` を宣言した app の
-//// `durable_objects`。`"<gear>:<道>"` を指す行は止めない)、gear の中の file の解けない相対の import を第 93 条で止める
+//// `durable_objects`。`"<gear>:<道>"` を指す行は止めない)、gear の中の file の解けない相対の import を第 86 条で止める
 //// (G3 のゲート 2 の P1-2)。宣言しない fixture の生成物が基点と 1 字も変わらないことは便の results(`build/b4-golden-diff.txt`)。
 
 import glance
@@ -162,7 +162,7 @@ pub fn lambda_app_durable_object_stops_the_generation_test() {
   |> should.be_true
 }
 
-// ── 第 93 条:解けない相対の import(G3 のゲート 2 の P1-2)─────────────────────────────
+// ── 第 86 条:解けない相対の import(G3 のゲート 2 の P1-2)─────────────────────────────
 
 const base = "build/b4"
 
@@ -196,9 +196,9 @@ fn lines(notes: List(Note)) -> List(String) {
 }
 
 const unresolved_tail =
-  "が gear の中の file に解けない(? や # の付いた道、拡張子の無い道、在らない file)(第 93 条 指し先ごとの module の import、解けない import は辿れず、指し先ごとの module の範囲を越えていないか見分けられない)── import は gear の中に在る file の道を拡張子まで書き、? と # を付けない(Gleam の module は <道>.mjs)"
+  "が gear の中の file に解けない(? や # の付いた道、拡張子の無い道、在らない file)(第 86 条 指し先ごとの module の import、解けない import は辿れず、指し先ごとの module の範囲を越えていないか見分けられない)── import は gear の中に在る file の道を拡張子まで書き、? と # を付けない(Gleam の module は <道>.mjs)"
 
-/// `?`・`#` の付いた道、拡張子の無い道、在らない file は、どれも第 93 条で止まる(node は `./w.mjs?v=1` を w.mjs と読む)
+/// `?`・`#` の付いた道、拡張子の無い道、在らない file は、どれも第 86 条で止まる(node は `./w.mjs?v=1` を w.mjs と読む)
 pub fn unresolvable_relative_imports_stop_test() {
   let dir =
     lone_gear("unresolved", two_modules, [
@@ -246,7 +246,7 @@ pub fn unresolvable_imports_in_shared_files_and_externals_stop_test() {
   ])
 }
 
-/// 解ける道(gear の中の file、Gleam の module の `.mjs`、gear の build の `gleam.mjs`)と gear の外の道は第 93 条に掛けない
+/// 解ける道(gear の中の file、Gleam の module の `.mjs`、gear の build の `gleam.mjs`)と gear の外の道は第 86 条に掛けない
 /// (gear の外は第 56 条が見る)
 pub fn resolvable_imports_pass_test() {
   let dir =
@@ -276,6 +276,6 @@ pub fn one_target_module_gear_is_not_traced_test() {
     ])
   gear.gear_check(dir)
   |> lines
-  |> list.filter(fn(line) { string.contains(line, "第 93 条") })
+  |> list.filter(fn(line) { string.contains(line, "第 86 条") })
   |> should.equal([])
 }

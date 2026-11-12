@@ -1,0 +1,19 @@
+// ★ both_targets の app の Worker(yumemi-016-i1)。routes は入口の宣言(src/entry.gleam の hosts と prefix)と server.media の
+// path から手で書いた割り。Lambda の殻の振り分け(yumemi/server/target/faces.mjs)と同じ割りになることを
+// test/yumemi_016_i1_check.mjs が突き合わせる。host は test の値(PUBLIC_HOST=www.example.com、OPS_HOST=ops.example.com)。
+// prefix は `/api` と `/api/*` の 2 本で書く(`/api/*` だけだと素の `/api` が面の Worker へ行く)
+{
+  "name": "both-targets-app",
+  "main": "build/dev/javascript/both_targets/gen/shell.mjs",
+  "compatibility_date": "2026-09-01",
+  "routes": [
+    { "pattern": "www.example.com/api", "zone_name": "example.com" },
+    { "pattern": "www.example.com/api/*", "zone_name": "example.com" },
+    { "pattern": "www.example.com/media", "zone_name": "example.com" },
+    { "pattern": "www.example.com/media/*", "zone_name": "example.com" },
+    // 入口 ops は面を持たないので、host の全部が app
+    { "pattern": "ops.example.com/*", "zone_name": "example.com" }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "both-targets-media" }],
+  "triggers": { "crons": ["* * * * *"] }
+}

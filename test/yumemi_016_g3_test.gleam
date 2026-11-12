@@ -1,4 +1,4 @@
-//// 0.16.0 G3 ── gear の module を殻へ配る(`"<gear>:<道>"`、指し先ごとの module)、第 92・93 条、G2 のゲート 2 の P1-1 の裁定
+//// 0.16.0 G3 ── gear の module を殻へ配る(`"<gear>:<道>"`、指し先ごとの module)、第 85・86 条、G2 のゲート 2 の P1-1 の裁定
 //// (a) と P2-1〜4。走査と `gear check` は `build/g3/<case>/` に gear を置いて当て、殻への配りは lambda_target の写しに gear
 //// `heaven`(Workers の module と Lambda の module を並べた gear)を lock で足して生成する。宣言しない fixture の生成物が基点と
 //// 1 字も変わらないことは便の results(`build/g3-golden-diff.txt`)。
@@ -191,7 +191,7 @@ pub fn workers_module_passes_binding_reads_and_shared_file_stops_test() {
   list.length(notes) |> should.equal(1)
 }
 
-// ── gear check:第 93 条(G1 のゲート 2 の P1-2)と module の範囲(P1-7)────────────────────────
+// ── gear check:第 86 条(G1 のゲート 2 の P1-2)と module の範囲(P1-7)────────────────────────
 
 pub fn lambda_module_importing_workers_module_stops_test() {
   let dir =
@@ -208,7 +208,7 @@ pub fn lambda_module_importing_workers_module_stops_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/l.mjs:1: Lambda の module が Workers の module の w.mjs を import している",
-    "第 93 条 指し先ごとの module の import",
+    "第 86 条 指し先ごとの module の import",
     "Lambda の殻に Workers の部品が入る",
   ])
   list.length(notes) |> should.equal(1)
@@ -225,7 +225,7 @@ pub fn shared_file_importing_a_target_module_stops_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/helper.mjs:1: w.mjs を import している。w.mjs は Workers の module",
-    "第 93 条",
+    "第 86 条",
     "共有の file を import して実装を渡す",
   ])
   list.length(notes) |> should.equal(1)
@@ -266,7 +266,7 @@ pub fn target_modules_handing_implementations_to_a_shared_slot_pass_test() {
 }
 
 /// G1 のゲート 2 の P1-7 の決め:`.gleam` の module はその `@external` の FFI まで範囲に入る。Gleam の import でほかの指し先の
-/// module に届けば第 93 条
+/// module に届けば第 86 条
 pub fn gleam_module_ffi_is_inside_the_module_test() {
   let yumemi =
     "\n[yumemi.targets.workers]\nmodule = \"egress_do\"\n\n[yumemi.targets.lambda]\nmodule = \"egress_direct\"\n"
@@ -288,7 +288,7 @@ pub fn gleam_module_ffi_is_inside_the_module_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/egress_direct.gleam:1: Lambda の module が Workers の module の egress_do.gleam を import している",
-    "第 93 条",
+    "第 86 条",
   ])
   list.length(notes) |> should.equal(1)
 }
@@ -316,7 +316,7 @@ pub fn ffi_shared_with_a_plain_file_stops_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/read.mjs:1: egress_do_ffi.mjs を import している。egress_do_ffi.mjs は Workers の module",
-    "第 93 条",
+    "第 86 条",
   ])
   list.length(notes) |> should.equal(1)
 }
@@ -361,7 +361,7 @@ pub fn unwritable_tmpdir_is_an_exit_4_line_test() {
   stop.worst(notes) |> should.equal(4)
 }
 
-// ── 生成:殻への配りと第 53・92 条 ──────────────────────────────────────────────────
+// ── 生成:殻への配りと第 53・85 条 ──────────────────────────────────────────────────
 
 const fixture = "gen/fixtures/lambda_target"
 
@@ -450,11 +450,11 @@ fn text_of(files: List(#(String, String)), path: String) -> String {
   text
 }
 
-/// gear の条(第 53〜57・92・93 条)の行だけ
+/// gear の条(第 53〜57・85・86 条)の行だけ
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) {
     list.any(
-      ["第 53 条", "第 54 条", "第 55 条", "第 56 条", "第 57 条", "第 92 条", "第 93 条"],
+      ["第 53 条", "第 54 条", "第 55 条", "第 56 条", "第 57 条", "第 85 条", "第 86 条"],
       fn(number) { string.contains(line, number) },
     )
   })
@@ -533,7 +533,7 @@ pub fn hook_module_is_imported_from_the_gear_build_test() {
   |> should.be_true
 }
 
-/// 第 92 条:両方の殻が引く Hook に Workers の module、DO に Lambda の module。第 53 条:lock の gear でない
+/// 第 85 条:両方の殻が引く Hook に Workers の module、DO に Lambda の module。第 53 条:lock の gear でない
 pub fn references_to_target_modules_and_unknown_gears_stop_test() {
   let #(_, notes) =
     generated(
@@ -551,12 +551,12 @@ pub fn references_to_target_modules_and_unknown_gears_stop_test() {
   has([
     "[exit 4",
     "hooks の Hook(name: \"h_workers\") の module \"heaven:egress_do\" は gear heaven の Workers の module",
-    "第 92 条 gear の module の指し方", "Lambda の殻に Workers の部品が入る",
+    "第 85 条 gear の module の指し方", "Lambda の殻に Workers の部品が入る",
   ])
   has([
     "[exit 4",
     "durable_objects の DurableObject(class: \"MusearchHeavenEgressDo\") の module \"heaven:egress_direct\" は gear heaven の Lambda の module",
-    "第 92 条", "Workers の殻だけが export する",
+    "第 85 条", "Workers の殻だけが export する",
   ])
   has([
     "[exit 4",
@@ -566,12 +566,12 @@ pub fn references_to_target_modules_and_unknown_gears_stop_test() {
   has([
     "[exit 3",
     "Hook(name: \"h_missing\") の module \"heaven:missing\" の file が無い:heaven/src/missing.mjs",
-    "第 92 条",
+    "第 85 条",
   ])
   has([
     "[exit 4",
     "Hook(name: \"h_bad\") の module \"heaven:../x\" の道が読めない",
-    "第 92 条",
+    "第 85 条",
   ])
   list.length(lines) |> should.equal(5)
 }

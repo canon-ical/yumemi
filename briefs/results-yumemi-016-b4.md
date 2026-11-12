@@ -84,3 +84,48 @@
 - 第 93 条の解けない import の網は字の走査(`scan_js` の `import`)と `@external` に乗る。走査が拾わない import の形は従来どおり見ない
 - root の `gleam test` 全体(デリバリーの時に鷹野さん)
 - `## DDL`:無し
+
+## 取り込み(yumemi-016-b4-merge、release/0.16.0 の `f199489` を B4 に)
+
+`git fetch forgejo` の後 `git-as 真壁 merge forgejo/release/0.16.0`。上の節の「第 93 条」「第 92 条」は B4 の r1 の時の番号で、取り込みの後は第 86 条・第 85 条(P1 の「条の一覧」)。
+
+### 解いた衝突(2 つ)
+
+| file | 両方の便 | 解き方 |
+|---|---|---|
+| `src/yumemi/gen/gear.gleam`(`graph_notes`) | B4 が関数を作り直した(解けない import の `unresolved_notes` を足し、辿りの止めを `crossing` に分けた)。P1 は同じ所の整数 `93` → `86` と注記の番号替え | B4 の版を取り、P1 の番号替えを全部当てた(`第 92・93 条` → `第 85・86 条`、`第 53・92 条`・`第 53〜57・92・93 条`、整数 `92` → `85` 3 か所、`93` → `86` 3 か所 ── B4 の解けない import の 1 か所を含む)。P1 の注記の直し(`(C4b、第 60 条)`・`★ の警告(第 60 条)` → 「条でない exit 0 の行」)も当てた。B4 の版から変えた行は 17 行 = P1 の変えた 16 行 + B4 が足した整数 1 か所 |
+| `README.md`(Storage の頭の段) | B4 は段の中に「`InObject` は 0.16.0 で閉じた」を書いた。P1 は「B4 の後の形」で段を「(closed in 0.16.0, below)」とし、段の下に `InObject` と `durable_objects`(第 60 条)の 2 行を足していた | P1 の段と 2 行を取った(B4 の段を残すと同じ事が 2 度書かれる)。B4 が直した `InSchema`・`Derived`・`ReadFrom` の行(`InObject` との重ねを外した)は自動で B4 の側が入った |
+
+### 合わせた番号と文
+
+- `src/yumemi/gen/targets.gleam:13` の注記「Lambda の module を指す形は第 92 条が止める」→ 第 85 条(B4 が書いた行)
+- `test/yumemi_016_b4_test.gleam` の `第 93 条` 6 か所 → `第 86 条`(文言の字を見る test の `string.contains` を含む)
+- 第 60 条はそのまま(P1 が空けた席)
+- README の Gears の段(第 86 条の行)に、B4 の解けない相対の import の 1 文を足した(P1 の節に無かった)。`InObject` と第 60 条は P1 の README・CHANGELOG の字が B4 の振る舞いと合っていたので触っていない
+- `src`・`test` に `第 87〜99 条` は残っていない(`rg '第 ?(8[7-9]|9[0-9]) ?条'`、briefs と build を除く)
+
+### fixture
+
+`gleam run -m yumemi/gen -- gen/fixtures/both_targets gen/fixtures/both_targets`(I1 の fixture、取り込みで入った)を取り込みの生成器で生成し直した:60 file、exit 0、作業木の差分 0(`build/merge/regen-both.txt`)。直した `.gleam` は gear・targets の文言と注記だけで、ほかの fixture の生成物には効かない(B4 の golden は 39 個 0 差)。
+
+### 回した module(`node build/parent/run-module.mjs`、`gleam build` の後)
+
+| module | 結果 |
+|---|---|
+| `yumemi_016_b4_test` | 12 passed, 0 failures |
+| `yumemi_016_g3_test` | 20 passed, 0 failures |
+| `yumemi_016_d0_test` | 7 passed, 0 failures |
+| `yumemi_016_b5_test` | 6 passed, 0 failures |
+| `yumemi_016_b12b_test` | 10 passed, 0 failures |
+| `yumemi_016_b14_test` | 6 passed, 0 failures |
+| `yumemi_016_b11c_test` | 12 passed, 0 failures |
+| `yumemi_016_i1_test` | 2 passed, 0 failures |
+| `yumemi_016_g1_test` | 22 passed, 0 failures |
+| `yumemi_016_g2_test` | 31 passed, 0 failures |
+| `yumemi_0145_storage_test` | 9 passed, 0 failures |
+| `yumemi_0146_readfrom_test` | 9 passed, 0 failures |
+| `yumemi_gen_wgy_test` | 27 passed, 0 failures |
+
+計 173 passed, 0 failures(出力は `build/merge/<module>.txt`)。条の番号を字で見る test は `rg -l '第 (79|8[0-6]) 条|第 60 条' test` で拾った 7 つ(b11c・b12b・b14・b4・b5・d0・g3)を全部含む。root の `gleam test` の全体は流していない(指示どおり)。
+
+- `## DDL`:無し
