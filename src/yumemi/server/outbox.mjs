@@ -4,9 +4,12 @@
 // `consume(message, db, t)` の `t` は Target か env(0.15.0 の生成物の scheduled・cron は env を渡す。env なら Workers の
 // Target に包む)。指し先に `outbox` が無ければ sweep は行を取らずに返す(行は残り、配達の口のある sweep が送る)。
 // `recording(db)` は要求の中で outbox へ INSERT する文が commit されたかを数える(fetch の口が使う)。
+// 0.16.0(yumemi-016-c5):受けの seed は試行ごとに引かず、outbox の行の id から導く(`seed.mjs`)── Queue のやり直しでも
+// `new_<entity>()` の id が同じ(B3 のゲート 2 の P1-1)。
 import { strip } from './read_retry.mjs';
 import { envOf } from './target.mjs';
 import { targetOf } from './target/env.mjs';
+import { derivedSeed } from './seed.mjs';
 
 // outbox へ INSERT する文か(生成の outbox_parent / outbox_child も、手書きの SQL の `WITH … INSERT` も)。
 // 注釈と文字列の中の字は数えない。引用識別子(`"framework"."outbox"`)は見ない
@@ -65,6 +68,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
   const payload=row.payload;
   if(!payload||typeof payload.id!=='string') throw new Error('invalid outbox payload');
   const id=codec.parse(id_codec.id,payload.id);
+  const seed=await derivedSeed('outbox',[row.id]);
   let args;
   if(id_codec.versioned) {
    if(!Number.isInteger(payload.version)) throw new Error('invalid outbox payload');
@@ -73,7 +77,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
   if(consumer) {
    const baseRecord=byName[consumer.base];
    const resolved=consumer.party?{party:consumer.party}:null;
-   const state={record:baseRecord,args,db,env,target:t,connectors,resolved,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed:crypto.randomUUID(),eventId:row.id};
+   const state={record:baseRecord,args,db,env,target:t,connectors,resolved,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id};
    await loadRoot(state);
    const loaded=state.root;
    state.record=record;
@@ -82,7 +86,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
    const context=makeContext(state);
    return step.interpret(record.module.logic(state.actor,state.root,args),context);
   }
-  await invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed:crypto.randomUUID(),eventId:row.id});
+  await invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id});
  }
  return { sweep, consume };
 }

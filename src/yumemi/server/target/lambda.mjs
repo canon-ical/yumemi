@@ -35,6 +35,7 @@ import { recording } from '../outbox.mjs';
 import { fromEnv } from '../aws/sigv4.mjs';
 import { sendMessage } from '../aws/sqs.mjs';
 import { getSecretValue } from '../aws/secrets.mjs';
+import { scheduledAt } from '../seed.mjs';
 
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
@@ -148,7 +149,9 @@ const drained=stream=>new Promise(resolve=>{
  * 生成の `shell.lambda.mjs` が渡す部品から、契約の 3 つの入口 `{fetch, deliver, scheduled}` を組む(yumemi-016-c4b)。
  * Workers の `worker.mjs` の `handlers` と同じ順で動く:fetch は health を先に答え、202 か outbox へ書いた要求の後に sweep を
  * `t.after` に渡す。deliver は message ごとに consume し、投げた message を `retry` に返す。scheduled は生成の
- * `scheduled(cron, db, t)` が返す仕事を全部待ち、落ちた仕事があれば最初の 1 つを投げる(殻が log の 1 行にする)。
+ * `scheduled(cron, db, t, at)` が返す仕事を全部待ち、落ちた仕事があれば最初の 1 つを投げる(殻が log の 1 行にする)。
+ * `at` は Scheduler の予定の時刻を ISO の ms 付きに揃えた字(Workers の `scheduledTime` と同じ字、yumemi-016-c5)。生成の
+ * scheduled は async で、起床の鍵を取れなければ空の仕事を返す(`Lambda` を宣言した app の殻)。
  * DB は `database(x.env, observe)` で、`x.env` は Target の字だけの写し。dispatch には env の欄にも同じ写しを渡す。
  */
 export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled}) {
@@ -174,9 +177,9 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
    }
    return {retry};
   },
-  async scheduled({cron},t) {
+  async scheduled({cron,at},t) {
    const db=database(t[envOf],observe);
-   const settled=await Promise.allSettled(scheduled(cron,db,t));
+   const settled=await Promise.allSettled(await scheduled(cron,db,t,at==null?undefined:scheduledAt(at)));
    const failure=settled.find(result=>result.status==='rejected');
    if(failure) throw failure.reason;
   },

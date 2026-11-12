@@ -2,7 +2,8 @@
 import { handlers, appSystem, durableObject, workersTarget } from '../../yumemi/yumemi/server/worker.mjs';
 import { health } from '../../yumemi/yumemi/server/health.mjs';
 import { build } from './build.mjs';
-import { purgeIdempotency } from '../../yumemi/yumemi/server/cron.mjs';
+import { purgeIdempotency, takeLease, sweepLeases } from '../../yumemi/yumemi/server/cron.mjs';
+import { scheduledAt } from '../../yumemi/yumemi/server/seed.mjs';
 import { database } from '../../yumemi/yumemi/server/driver.mjs';
 import { dispatch } from './entry/http.mjs';
 import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';
@@ -16,9 +17,12 @@ export default {
  async scheduled(controller,env,execution) {
   const db=database(env,observe);
   const t=workersTarget(env,execution);
-  execution.waitUntil(purgeIdempotency({db,env,run}));
-  if(controller.cron==='0 16 * * *') execution.waitUntil(Promise.all([listArticle(db,t)]));
-  else  if(controller.cron==='*/15 * * * MON-FRI') execution.waitUntil(Promise.all([listArticle(db,t)]));
+  const at=scheduledAt(controller.scheduledTime);
+  if(!await takeLease({db,run,cron:controller.cron,at})) return;
+  execution.waitUntil(purgeIdempotency({db,env,run,at}));
+  execution.waitUntil(sweepLeases({db,run,at}));
+  if(controller.cron==='0 16 * * *') execution.waitUntil(Promise.all([listArticle(db,t,at,controller.cron)]));
+  else  if(controller.cron==='*/15 * * * MON-FRI') execution.waitUntil(Promise.all([listArticle(db,t,at,controller.cron)]));
   else execution.waitUntil(sweep(db,env));
  }
 };
