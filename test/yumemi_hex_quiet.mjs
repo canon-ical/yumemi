@@ -4,6 +4,8 @@
 // 指紋は gleam が版を解く前に書くので、Hex に届かない proxy で `gleam deps download` を 1 回回す(解けずに落ちるのが正しい、
 // 1 秒ほど)。その後の build は manifest のまま版を解かない。値は自分で算出しない(gleam の内部に依る、k3f)。
 // requirements を書き換えた写し(kit add・依存の足し)は gleam が版を解き直すので、これでは問いは消えない。
+// gleam は path 依存の gleam.toml が指紋より新しいときだけ照らすので、書かせた後の build は yumemi の依存が変わっても manifest を
+// 信じる。yumemi の gleam.toml の依存を変える便は fixture の manifest も追いつかせる(さもないと写しの build が compile で落ちる)。
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

@@ -33,7 +33,7 @@
 ## 2. 直し方と理由
 
 1. **生成器の cache の key から面の置き場の path を外した**(`gen_ffi.mjs` の `dependencyCacheDirectory`)。key は面の `gleam.toml`・`manifest.toml` と yumemi の `gleam.toml` の字だけ。同じ宣言の写し(article の写しを置き場違いで 10 個ほど)が 1 つの cache を共にし、2 つ目からは指紋がある
-   - 生成物は変わらない:cache が持つのは `build/packages`(`gleam.lock`・指紋・git の package)だけで、版は manifest が決める。相対の path 依存の行き先が置き場で違っても、その package の指紋は gleam が自分で照らし直し、違えば版を解く(今の冷えた cache と同じ振る舞い)
+   - 生成物は変わらない:cache が持つのは `build/packages`(`gleam.lock`・指紋・git の package)だけで、版は manifest が決める。〔柏木 ゲート 2 の注:元の「相対の path 依存の行き先が置き場で違っても、指紋は gleam が照らし直す」は違った。gleam 1.19.2 は path 依存の gleam.toml が指紋より新しいときだけ照らし直し、`restoreDependencyCache` の写しで指紋は写した時刻を持つので、温まった cache では照らさず manifest のまま build する。字の同じ面が置き場違いの別の中身の kit を指すと、冷えた cache なら版を解くところを解かない(P1)。計測の後の cache で yumemi 以外の指紋を持つのは y0 の (b)(絶対 path の kit)の 1 つだけ〕
    - 指紋の値を見た:直す前の、別々の置き場の cache 6 つの `yumemi.config_fingerprint` はどれも同じ値で、直した後の 5 つも同じ `3588877713323244066`。置き場に依らない
 2. **写しの build の前に指紋を書かせる共通の helper**(`test/yumemi_hex_quiet.mjs` の `primeFingerprint(face)`)。K3 の check の逃げ方(Hex に届かない proxy で `gleam deps download` を 1 回、gleam 自身に指紋を書かせる)をそのまま関数にした。指紋が既にあれば回さない。入れた所:b2a・b2b・b3・r0・block_door_shell・failure・live2_shell(各 import 1 行と build の前の 1 行)、K3(自前の 3 行を helper の呼びに置き換え、`worded-build.txt` の字の形は同じ)
    - 手で 1 回確かめた:block_door の写しで toml は絶対 path・manifest は相対 path のまま、helper の手順 → `gleam build` は exit 0、proxy への CONNECT 0(`build/f1-meter/prime-try/`)
@@ -43,7 +43,7 @@
 
 - 冷えた状態:**33 → 17**(生成器 16 → 7、写し 17 → 10)
 - 温まった状態:**22 → 15**(生成器 5 → 5、写し 17 → 10)
-- 0 には届いていない。残りの 15 はどれも、gleam が版を解き直すのが正しい場面:
+- 0 には届いていない。残りの 15 のうち写しの 10(k1b・g2・y0 の lock)は gleam が版を解き直すのが正しい場面、生成器の 5(y0・k1a)は冷えた cache に指紋が無いため(key が回ごとに変わるので、この直しでは消えない。柏木 ゲート 2 の注):
   - k1b(5)・g2(3):`kit add` / `kit update` で requirements を書き換えた face・app、`kit new` した kit(yumemi を版の範囲で要る)、home の lock(fixture の manifest の requirements と home の toml が違う)。test は「add の後に gleam build が通り lock が commit を指す」を見ているので、版を解かずには見られない
   - y0(2):`lockFace` が依存を足して `gleam deps download` で lock する(test の手順そのもの)
   - y0(4)・k1a(1)の生成器:毎回作り直す git kit の commit が面の宣言に入り、key が回ごとに変わる。測った回は先の `deps download` が死んだ proxy で落ちて manifest に kit が無いので、指紋に依らず版を解く。本物の Hex の下で何回問うかは数えていない
