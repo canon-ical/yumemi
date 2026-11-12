@@ -34,6 +34,7 @@ import yumemi/gen/emit/reads
 import yumemi/gen/emit/root
 import yumemi/gen/emit/sql
 import yumemi/gen/emit/static as static_emit
+import yumemi/gen/emit/system as system_emit
 import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types
 import yumemi/gen/emit/verb
@@ -331,6 +332,9 @@ fn generate_with_faces(
       // 0.16.0:型から写す読み(第 68 条)と、Entity でない returns の B1b の待ちの行。宣言の無い app は 1 行も出さない
       typed_read.notes(app, units, app_queries, keyed_names),
       reader.key_name_notes(app, keyed),
+      // 0.16.0:アプリの間の読みの入口(第 69 条、yumemi-016-c9)。宣言の無い app は 1 行も出さない。名から作る env・
+      // binding の名は、他の宣言が読む名(`targets.declared_env_rows`)とも突き合わせる(r3)
+      system_emit.notes(app, units, targets.declared_env_rows(app)),
       targets.notes(
         app,
         list.map(discovered.packages, fn(package) {

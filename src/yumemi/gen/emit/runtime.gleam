@@ -17,6 +17,7 @@ import gleam/string
 import yumemi/gen/emit/accepted
 import yumemi/gen/emit/manual_verb
 import yumemi/gen/emit/root
+import yumemi/gen/emit/system
 import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types.{type File}
 import yumemi/gen/emit/typing
@@ -113,6 +114,8 @@ pub fn text(
     })
     |> list.unique
     |> list.sort(string.compare)
+  // connector の `SystemCall`(B10、yumemi-016-c9)。無い app は空
+  let #(system_import, system_rows, system_names) = system.runtime_text(app)
   let imports =
     string.concat([
       "import { SQL } from './sql.mjs';\n",
@@ -124,6 +127,7 @@ pub fn text(
         False -> ""
       },
       "import { runtime } from '" <> framework <> "runtime.mjs';\n",
+      system_import,
       list.map(allow_modules, fn(path) {
         "import * as "
         <> allow_alias(path)
@@ -175,10 +179,15 @@ pub fn text(
         " " <> op.0 <> ":" <> camel("call_" <> op.0) <> ",\n"
       })
         |> string.concat,
+      system_rows,
       "};\n",
       "const connectorNames={",
       list.map(call_ops, fn(op) { op.0 <> ":" <> quoted(op.1) })
         |> string.join(","),
+      case call_ops {
+        [] -> string.drop_start(system_names, 1)
+        _ -> system_names
+      },
       "};\n",
       outbox_text(app, units, kinds),
       tables_text(app, used_hooks),

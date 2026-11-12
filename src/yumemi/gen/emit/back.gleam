@@ -38,6 +38,7 @@ import yumemi/gen/emit/mcp
 import yumemi/gen/emit/pageview
 import yumemi/gen/emit/root
 import yumemi/gen/emit/runtime
+import yumemi/gen/emit/system
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Entity, type Service}
@@ -1605,6 +1606,8 @@ pub fn lambda_shell(
       )
       <> ");\n  else"
     })
+  // `AppSystem` と B10 の入口の HTTP の口(yumemi-016-c9)。`AppSystem` は宣言に依らず、入口は宣言した app だけ
+  let #(system_imports, system_body) = system.lambda_text(app, mcp.enabled(app))
   js_header("entry.entries / server.gleam / framework Lambda adapter", input)
   <> "import { lambda, lambdaApp } from '"
   <> framework
@@ -1622,10 +1625,17 @@ pub fn lambda_shell(
   <> framework
   <> "driver.mjs';\n"
   <> "import { dispatch } from './entry/http.mjs';\n"
-  <> "import { run } from './runtime.mjs';\n"
+  <> case mcp.enabled(app) {
+    True ->
+      "import { issueSession,resolveSession,revokeParty,run,grantSubjects,issueGrant,refreshGrant,revokeGrant } from './runtime.mjs';\n"
+    False ->
+      "import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';\n"
+  }
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
+  <> system_imports
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
+  <> system_body
   <> "const crons=["
   <> string.join(
     list.map(crons, fn(cron) {
@@ -1637,7 +1647,7 @@ pub fn lambda_shell(
   <> "const secrets="
   <> js_list(secrets)
   <> ";\n"
-  <> "const app=lambdaApp({dispatch,database,observe,sweep,consume,"
+  <> "const app=lambdaApp({dispatch,database,observe,sweep,consume,system,"
   <> "health:health({build,target:'lambda',prefixes:"
   <> "["
   <> string.join(
@@ -1723,12 +1733,17 @@ fn shell_text(app: App, input: String) -> String {
       <> string.join(list.map(object.methods, quoted), ",")
       <> "]);\n"
     })
+  // B10 の入口と、入口・`AppSystem` の HTTP の口(yumemi-016-c9。`AppSystem` の HTTP は `Lambda` を宣言した app だけ ──
+  // 片方の指し先だけを Lambda に切り替えても呼べる)。どれも宣言しない app の殻は変わらない
+  let #(system_name, system_imports, system_body, system_option) =
+    system.workers_text(app, mcp.enabled(app), leased(app))
   js_header(
     "entry.entries / server.gleam / framework Cloudflare adapter",
     input,
   )
   <> "import { handlers, appSystem, durableObject"
   <> cron_target_import
+  <> system_name
   <> " } from '"
   <> framework
   <> "worker.mjs';\n"
@@ -1756,9 +1771,12 @@ fn shell_text(app: App, input: String) -> String {
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
   <> string.concat(object_imports)
+  <> system_imports
   <> "const observe=event=>console.log(JSON.stringify({component:'database',...event}));\n"
+  <> system_body
   <> "const worker=handlers({dispatch,database,observe,sweep,consume"
   <> health_option
+  <> system_option
   <> "});\n"
   <> "export default {\n"
   <> " fetch: worker.fetch,\n"
@@ -1809,6 +1827,7 @@ fn shell_text(app: App, input: String) -> String {
   <> framework
   <> "worker.mjs';\n"
   <> string.concat(objects)
+  <> system.workers_exports(app)
 }
 
 // ── attached ────────────────────────────────────────────────────────────────
@@ -1913,7 +1932,7 @@ fn connector_text(found: model.Connector) -> String {
   let calls =
     list.any(found.ports, fn(port) {
       case port {
-        model.CallPort(..) | model.SendPort(..) -> True
+        model.CallPort(..) | model.SendPort(..) | model.SystemPort(..) -> True
         _ -> False
       }
     })
@@ -2020,8 +2039,9 @@ fn port_text(port: model.ConnectorPort) -> String {
       <> string.join(list.map(names, fn(item) { item <> ": " <> item }), ", ")
       <> ") -> r"
     }
-    // 0.16.0 の B10 の口は、生成が入るまで reader が exit 1 で止める(便 D0)
-    model.SystemPort(..) -> ""
+    // 0.16.0 の B10 の口(yumemi-016-c9)。runtime の connector の表の `system:<入口>/<口>` を引く
+    model.SystemPort(name: name, system: target, method: method) ->
+      system.port_text(name, target, method)
   }
 }
 

@@ -1326,22 +1326,11 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
         _ -> False
       }
     })
-  let system_ports =
-    list.any(server.connectors, fn(connector) {
-      list.any(connector.ports, fn(port) {
-        case port {
-          model.SystemPort(..) -> True
-          _ -> False
-        }
-      })
-    })
   [
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.wakes != [], "wakes(Wake)", "B5"),
     #(server.quotas != [], "quotas(Quota)", "B6"),
     #(server.before != [], "before(Before)", "B7"),
-    #(server.systems != [], "systems(System)", "C9"),
-    #(system_ports, "connectors の SystemCall", "C9"),
     #(option.is_some(server.blobs), "blobs(Blobs)", "B11a"),
     #(server.seals != [], "seals(Seal)", "B12a"),
     #(rekey, "cron の Rekey", "B12b"),
