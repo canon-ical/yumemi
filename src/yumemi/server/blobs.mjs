@@ -11,6 +11,12 @@
 // - 掃除:付かないまま `orphan_hours` を過ぎた行を消してから、その key の媒体を置き場から消す(行が先 ── 同じ時に付いた行の
 //   媒体を消さない)。起床は冪等キーの掃除と同じ(`cron.mjs` の `purgeIdempotency` が `sweepBlobs` を呼ぶ)
 // - 認可の読み:`http.mjs` が `<入口の prefix>/_yumemi/media/<kind>/<id>/<key>` を答える(`BlobAccess` の表、読めなければ 404)
+// - 大きな上げ(B11b):★ の口の `x.blobs.upload` が key を作って記録し、multipart を始めて部分ごとの PUT の URL を返す。
+//   Lambda(S3)は UploadPart を presign した URL で本文は関数を通らない。Workers(R2 の binding は presign を持たない)は
+//   入口の `<prefix>/_yumemi/blobs/part?t=<札>`(`http.mjs`)で、札は key・upload・番号・大きさ・期限への HMAC。どちらも部分の
+//   大きさちょうどしか置けない。`x.blobs.complete`・`x.blobs.abort` は自分の付いていない行だけを終える・やめる
+// - 外れた媒体(B11b):Entity の `Blob` の欄を生成器が述語にし(`framework/blob_detach`)、付いた行のうち生きた参照の無い行の
+//   印を戻して時刻を今にする。戻した行は `orphan_hours` の後、まだ参照が無ければ掃除が消す
 import { TargetError } from './target.mjs';
 
 /** 媒体の読みの口の path(入口の prefix の後) */
@@ -18,6 +24,13 @@ export const mediaPath='/_yumemi/media/';
 /** 掃除の 1 回の行の数と、1 回の起床で回す回数の上限 */
 export const sweepBatch=100;
 export const sweepRounds=10;
+/** 部分の上げの口の path(入口の prefix の後、Workers だけ) */
+export const partPath='/_yumemi/blobs/part';
+/** 部分の大きさ(最後の外は同じ大きさ ── S3 と R2 の決まりで 5 MiB 以上)と、部分の数の上限(S3 と R2 の決まり) */
+export const partBytes=10*1024*1024;
+export const maxParts=10000;
+/** presign の 1 回の PUT の大きさの上限(S3 の PutObject の上限 5 GiB) */
+export const maxSingleBytes=5*1024*1024*1024;
 
 /**
  * 置き場の key の形(B11a r2 ── ゲート 2 の P1-4):空でない字で、`/` で割った区間に空・`.`・`..` が無い。外れれば
@@ -40,10 +53,30 @@ export function checkBody(body) {
  throw Object.assign(new Error('blob body must be a string, Uint8Array or ArrayBuffer'),{code:'invalid_body',status:null});
 }
 
+const argumentError=(message,code)=>Object.assign(new Error(message),{code,status:null});
+
+/** multipart の upload id と部分の番号の形(B11b)。外れれば `code: 'invalid_part'` */
+export function checkPart(upload,part) {
+ if(typeof upload!=='string'||upload===''||upload.length>1024) throw argumentError('multipart upload id must be a non-empty string','invalid_part');
+ if(!Number.isSafeInteger(part)||part<1||part>maxParts) throw argumentError('multipart part number must be 1..10000','invalid_part');
+}
+
+/** 終えるときの部分の並び(B11b):1 つ以上、番号は 1..10000 の昇順で重ならず、etag は空でない字(256 字まで) */
+export function checkParts(parts) {
+ if(!Array.isArray(parts)||parts.length===0||parts.length>maxParts) throw argumentError('multipart parts must be a non-empty list','invalid_part');
+ let last=0;
+ return parts.map(item=>{
+  const part=item?.part,etag=item?.etag;
+  if(!Number.isSafeInteger(part)||part<=last||part>maxParts||typeof etag!=='string'||etag===''||etag.length>256) throw argumentError('multipart parts must be ascending {part, etag}','invalid_part');
+  last=part;
+  return {part,etag};
+ });
+}
+
 // 呼び手の誤り(口の落ちでない)── `guarded` は包まずそのまま投げる。どれも status は null:★ の口の `x.blobs` の誤りは ★ の
 // 誤りなので、要求は内部の失敗の 503 `unavailable` と log の 1 行(code だけ、値は出さない)で終わる(B11a r3 ── ゲート 2 の
 // 2 回目の P2-2。`aws/apigateway.mjs` の `invalid_body` と同じ)
-const argumentCodes=new Set(['invalid_key','invalid_body','invalid_method','invalid_expires','content_type_missing']);
+const argumentCodes=new Set(['invalid_key','invalid_body','invalid_method','invalid_expires','content_type_missing','invalid_part','invalid_length','invalid_size','presign_put_key']);
 
 /** R2 の binding を契約 `BlobStore` に包む。binding が無ければ null */
 export function r2Store(binding) {
@@ -66,8 +99,28 @@ export function r2Store(binding) {
     cursor:listed?.truncated?listed.cursor??null:null,
    };
   },
-  // R2 の binding は presign を持たない(Workers の直の上げは B11b の multipart)
+  // R2 の binding は presign を持たない。大きな上げは multipart の部分を入口の口(`partPath`)で受けて置く(B11b)
   presign:null,
+  ...(typeof binding.createMultipartUpload==='function'&&typeof binding.resumeMultipartUpload==='function'?{
+   async createMultipart(key,{contentType}={}) {
+    const upload=await binding.createMultipartUpload(checkKey(key),contentType?{httpMetadata:{contentType}}:undefined);
+    return String(upload.uploadId);
+   },
+   presignPart:null,
+   async uploadPart(key,upload,part,body) {
+    checkPart(upload,part);
+    const uploaded=await binding.resumeMultipartUpload(checkKey(key),upload).uploadPart(part,checkBody(body));
+    return String(uploaded.etag);
+   },
+   async completeMultipart(key,upload,parts) {
+    checkPart(upload,1);
+    await binding.resumeMultipartUpload(checkKey(key),upload).complete(checkParts(parts).map(({part,etag})=>({partNumber:part,etag})));
+   },
+   async abortMultipart(key,upload) {
+    checkPart(upload,1);
+    await binding.resumeMultipartUpload(checkKey(key),upload).abort();
+   },
+  }:{}),
  };
 }
 
@@ -79,7 +132,8 @@ export function guarded(store) {
  };
  return {
   get:wrap(store.get),put:wrap(store.put),delete:wrap(store.delete),list:wrap(store.list),
-  presign:typeof store.presign==='function'?wrap(store.presign):null,
+  ...Object.fromEntries(['presign','createMultipart','presignPart','uploadPart','completeMultipart','abortMultipart']
+   .map(name=>[name,typeof store[name]==='function'?wrap(store[name]):null])),
  };
 }
 
@@ -106,16 +160,33 @@ export function newKey(prefix,contentType,extension) {
 
 /**
  * ★ の口に渡す `x.blobs`。`config` は生成の宣言(`{store, recordParty, orphanHours, access}`)、`s` は要求の state、`t` は Target。
- * `put(body, {contentType, prefix, extension?})` は記録してから置き、key を返す。get・delete・list・presign は置き場のまま。
+ * - `put(body, {contentType, prefix, extension?})` は記録してから置き、key を返す。get・delete・list は置き場のまま
+ * - `presign('GET', key, {expires?})` は期限付きの読みの URL(Lambda だけ)
+ * - `presign('PUT', {contentType, prefix, extension?, size, expires?})` は key を作って記録してから、その key・その型・その大きさ
+ *   ちょうどの PUT の URL を返す(`{key, url, headers}`、Lambda だけ)。key を渡す形(`presign('PUT', key)`)は断る(B11b ──
+ *   B11a のゲート 2 の P1-3。★ が渡した key に上書きさせない・記録の無い媒体を作らない)
+ * - `upload({contentType, prefix, extension?, size, expires?})` は大きな上げ(B11b)。key を作って記録し、multipart を始めて
+ *   `{key, upload, partBytes, parts: [{part, url, bytes}]}` を返す。上げる人は部分ごとに `url` へ `bytes` ちょうどの本文を PUT し、
+ *   応答の `ETag` を集めて ★ の終えの口へ送る。Lambda は S3 へ直に(関数を通らない)、Workers は入口の部分の口へ
+ * - `complete({key, upload, parts: [{part, etag}]})` と `abort({key, upload})` は、自分の(`recordParty` なら同じ party の)
+ *   付いていない `orphan_hours` の内の行だけ。外れれば 404 `not_found`
  */
 export function portBlobs(config,s,t,run) {
  const store=()=>guarded(storeOf(t,config.store));
+ const party=()=>config.recordParty?s.resolved?.party??null:null;
+ const record=key=>run(s.db,'framework/blob_record',[key,party(),s.at]);
+ async function pending(key) {
+  checkKey(key);
+  const params=[key,orphanBound(s.at,config.orphanHours)];
+  if(config.recordParty) params.push(party());
+  const rows=await run(s.db,'framework/blob_pending',params);
+  if(!rows?.length) throw Object.assign(new Error('not_found'),{status:404});
+ }
  return {
   async put(body,{contentType,prefix,extension}={}) {
    const key=newKey(prefix,contentType,extension);
    checkBody(body);
-   const party=config.recordParty?s.resolved?.party??null:null;
-   await run(s.db,'framework/blob_record',[key,party,s.at]);
+   await record(key);
    await store().put(key,body,{contentType});
    return key;
   },
@@ -125,9 +196,87 @@ export function portBlobs(config,s,t,run) {
   async presign(method,key,options) {
    const presign=store().presign;
    if(!presign) throw new TargetError('presign_unavailable');
-   return presign(method,key,options);
+   if(method!=='PUT') return presign(method,key,options);
+   if(typeof key==='string') throw argumentError('presign PUT makes its own key: presign(\'PUT\', {contentType, prefix, size})','presign_put_key');
+   const {contentType,prefix,extension,size,expires}=key??{};
+   checkSize(size,maxSingleBytes);
+   checkType(contentType);
+   const made=newKey(prefix,contentType,extension);
+   await record(made);
+   return {key:made,url:await presign('PUT',made,{expires,contentType,length:size}),headers:{'content-type':contentType}};
+  },
+  async upload({contentType,prefix,extension,size,expires=3600}={}) {
+   checkSize(size,partBytes*maxParts);
+   checkType(contentType);
+   const key=newKey(prefix,contentType,extension);
+   const target=store();
+   if(!target.createMultipart||!(target.presignPart||target.uploadPart)) throw new TargetError('multipart_unavailable');
+   if(!Number.isInteger(expires)||expires<1||expires>604800) throw argumentError('upload expires must be 1..604800 seconds','invalid_expires');
+   await record(key);
+   const upload=await target.createMultipart(key,{contentType});
+   const count=Math.max(1,Math.ceil(size/partBytes));
+   const parts=[];
+   for(let part=1;part<=count;part++) {
+    const bytes=part<count?partBytes:size-(count-1)*partBytes;
+    const url=target.presignPart
+     ?await target.presignPart(key,upload,part,{expires,length:bytes})
+     :new URL(s.entry.prefix+partPath+'?t='+await signPart(t,{key,upload,part,bytes,expires:Math.floor(Date.parse(s.at)/1000)+expires}),s.url.origin).toString();
+    parts.push({part,url,bytes});
+   }
+   return {key,upload,partBytes,parts};
+  },
+  async complete({key,upload,parts}={}) {
+   await pending(key);
+   await store().completeMultipart(key,upload,parts);
+   return {key};
+  },
+  async abort({key,upload}={}) {
+   await pending(key);
+   await store().abortMultipart(key,upload);
   },
  };
+}
+
+const orphanBound=(at,hours)=>new Date(Date.parse(at)-hours*3600*1000).toISOString();
+
+function checkType(contentType) {
+ if(typeof contentType!=='string'||!contentType.trim()) throw argumentError('the upload needs a contentType','content_type_missing');
+}
+function checkSize(size,limit) {
+ if(!Number.isSafeInteger(size)||size<1||size>limit) throw argumentError('blob size must be 1..'+limit+' bytes','invalid_size');
+}
+
+// ── 部分の上げの口の札(Workers、B11b)──────────────────────────────────────
+// 札 = base64url(JSON [key, upload, part, bytes, expires]) + '.' + base64url(HMAC-SHA256(SECRET_HMAC, label + 前半))。
+// S3 の presign の URL と同じく、持つ人だけがその部分をその大きさちょうどで期限までに置ける
+const partLabel='yumemi.blob.part:';
+const encoder=new TextEncoder();
+const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const unbase64url=text=>Uint8Array.from(atob(text.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0));
+async function partKey(t) {
+ const raw=await t.secret('SECRET_HMAC');
+ if(raw===null||raw===undefined||raw==='') throw new TargetError('blobs_unavailable');
+ return crypto.subtle.importKey('raw',encoder.encode(String(raw)),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+/** 札を作る(`claim` = `{key, upload, part, bytes, expires}`、expires は UNIX 秒) */
+export async function signPart(t,{key,upload,part,bytes,expires}) {
+ const body=base64url(encoder.encode(JSON.stringify([key,upload,part,bytes,expires])));
+ const signature=new Uint8Array(await crypto.subtle.sign('HMAC',await partKey(t),encoder.encode(partLabel+body)));
+ return body+'.'+base64url(signature);
+}
+/** 札を確かめる。形・署名・期限のどれかが外れれば null。`at` は要求の時刻(ISO) */
+export async function verifyPart(t,token,at) {
+ if(typeof token!=='string'||token.length>4096) return null;
+ const [body,signature,...rest]=token.split('.');
+ if(!body||!signature||rest.length) return null;
+ let claim,mac;
+ try { claim=JSON.parse(new TextDecoder().decode(unbase64url(body))); mac=unbase64url(signature); } catch { return null; }
+ if(!(await crypto.subtle.verify('HMAC',await partKey(t),mac,encoder.encode(partLabel+body)))) return null;
+ if(!Array.isArray(claim)||claim.length!==5) return null;
+ const [key,upload,part,bytes,expires]=claim;
+ if(!validKey(key)||typeof upload!=='string'||!Number.isSafeInteger(part)||!Number.isSafeInteger(bytes)||!Number.isSafeInteger(expires)) return null;
+ if(expires<=Math.floor(Date.parse(at)/1000)) return null;
+ return {key,upload,part,bytes};
 }
 
 /**
@@ -146,7 +295,7 @@ export function portBlobs(config,s,t,run) {
 export function claimBlobs(config,s,keys,statement) {
  const db=s.db;
  let open=true;
- const params=[[...new Set(keys)],s.at,new Date(Date.parse(s.at)-config.orphanHours*3600*1000).toISOString()];
+ const params=[[...new Set(keys)],s.at,orphanBound(s.at,config.orphanHours)];
  if(config.recordParty) params.push(s.resolved?.party??null);
  s.unclaimedDb=db;
  s.db=Object.assign(Object.create(db),{
@@ -175,7 +324,11 @@ export function declareSweep(config,run) {
 export const sweepDeclared=()=>declared!==null;
 
 /**
- * 付かないまま `orphan_hours` を過ぎた媒体を消す。行を先に消し(`framework/blob_sweep`、付いていない条件を同じ文で見る)、
+ * 外れた媒体の印を戻してから(B11b、`config.detach` ── Entity に `Blob` の欄の在る app だけ)、付かないまま `orphan_hours` を
+ * 過ぎた媒体を消す。戻しは `framework/blob_detach`(付いた行のうち、どの Entity の `Blob` の欄にも key が無い行の
+ * `attached_at` を NULL・`created_at` を今に)を満ちる限り回す ── 行から外した媒体・消した行の媒体は、戻してから
+ * `orphan_hours` の後の起床で消える(戻した後に同じ key を書けば、また付く)。消しの文も生きた参照の在る key を消さない。
+ * 行を先に消し(`framework/blob_sweep`、付いていない条件を同じ文で見る)、
  * 消せた key の媒体を置き場から消す。媒体の消しが落ちたら `{"yumemi":"blobs.sweep_failed"}` を 1 行出して残りを続け
  * (置き場に媒体が残るだけで、行は戻さない)、最後に投げる。log の行に key は出さないので、消せなかった媒体は行も log も
  * 無く二度と追えない(置き場の側の生涯の決まりで消す)。
@@ -184,8 +337,14 @@ export const sweepDeclared=()=>declared!==null;
 export async function sweepBlobs({db,t,at=new Date().toISOString()}) {
  if(!declared) return 0;
  const {config,run}=declared;
- const before=new Date(Date.parse(at)-config.orphanHours*3600*1000).toISOString();
+ const before=orphanBound(at,config.orphanHours);
  const store=guarded(storeOf(t,config.store));
+ if(config.detach) {
+  for(let round=0;round<sweepRounds;round++) {
+   const rows=await run(db,'framework/blob_detach',[at,sweepBatch]);
+   if((rows?.length??0)<sweepBatch) break;
+  }
+ }
  let removed=0,failure=null;
  for(let round=0;round<sweepRounds;round++) {
   const rows=await run(db,'framework/blob_sweep',[before,sweepBatch]);

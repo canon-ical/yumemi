@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / service declarations / framework dispatch [sha256:04b2bdb1e4f0] — 手で編集しない
+//// GENERATED from entry.entries / service declarations / framework dispatch [sha256:b83eee1d76a6] — 手で編集しない
 import { Ok, Error } from '../gleam.mjs';
 import { registry, live } from './registry.mjs';
 import { attached } from './attached.mjs';
@@ -30,6 +30,6 @@ const roles={fixture_session:['read_session']};
 const browserCookie=null;
 const pageviews={};
 const subjectFree=[];
-const blobs={store:'MEDIA',recordParty:true,orphanHours:24,access:[{kind:'article',service:'article_media',fields:['images']}]};
+const blobs={store:'MEDIA',recordParty:true,orphanHours:24,detach:true,access:[{kind:'article',service:'article_media',fields:['images']}]};
 const keyPattern='[0-9a-f]{64}';
 export const {sessionCookie,cookies,signBrowser,verifyBrowser,host,route,origin,browser,admit,resolve,subject,decode,judge,execute,apiEncode,logicFailureStatus}=http({Ok,Error,registry,live,attached,c,runtime,hosts,args,modules,phaseGates,accepted,ports,hooks,subjects,roles,browserCookie,pageviews,subjectFree,apiKeyPattern:keyPattern,blobs});

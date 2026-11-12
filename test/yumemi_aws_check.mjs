@@ -2,10 +2,11 @@
 // `yumemi_aws_test_ffi.mjs` が `node test/yumemi_aws_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。AWS には触らない(fetch は偽)。
 // 署名の値は `test/fixtures/sigv4_botocore.json`(botocore が作った、作り方は `test/fixtures/make_sigv4_botocore.py`)。
 // `sign`:12 件の入力を `sign` に渡して、botocore の 3〜4 つの header と同じか(後ろ 5 件は C3 のゲート 2 の P1-4、yumemi-016-b11a)。
-// `s3`・`presign`:S3 の署名 3 件と presign の URL 6 件が botocore と同じか(yumemi-016-b11a、6 件目は content-type を署名する PUT ── r2)。`ports`:口が組んだ要求(method・URL・header・本文)と
+// `s3`・`presign`:S3 の署名 3 件と presign の URL 9 件が botocore と同じか(yumemi-016-b11a、6 件目は content-type を署名する PUT ── r2。
+// 7〜9 件目は B11b の content-length を署名する PUT と UploadPart の部分の URL)。`ports`:口が組んだ要求(method・URL・header・本文)と
 // 署名が、botocore の serializer と署名が出した値と同じか。返りの読みと失敗の写し・`fromEnv` は偽の返りで縛る。
 import { readFileSync } from "node:fs";
-import { sign, presign, fromEnv } from "../build/dev/javascript/yumemi/yumemi/server/aws/sigv4.mjs";
+import { sign, presign, fromEnv, rfc3986 } from "../build/dev/javascript/yumemi/yumemi/server/aws/sigv4.mjs";
 import { objectUrl } from "../build/dev/javascript/yumemi/yumemi/server/aws/s3.mjs";
 import { sendMessage } from "../build/dev/javascript/yumemi/yumemi/server/aws/sqs.mjs";
 import { getSecretValue } from "../build/dev/javascript/yumemi/yumemi/server/aws/secrets.mjs";
@@ -40,9 +41,10 @@ for (const item of fixture.s3) {
   check(`s3 ${item.name}: botocore ${fixture.botocore} の S3SigV4Auth と同じ header`, same(got, item.expected), { got, expected: item.expected });
 }
 for (const item of fixture.presign) {
-  const { method, bucket, key, expires, endpoint, contentType } = item.input;
-  const url = objectUrl({ bucket, endpoint, region: item.creds.region }, key);
-  const headers = contentType ? { "content-type": contentType } : {};
+  const { method, bucket, key, expires, endpoint, contentType, contentLength, uploadId, part } = item.input;
+  // UploadPart(B11b)は query に uploadId・partNumber、PUT の大きさは content-length を署名する
+  const url = objectUrl({ bucket, endpoint, region: item.creds.region }, key) + (uploadId ? `?uploadId=${rfc3986(uploadId)}&partNumber=${part}` : "");
+  const headers = { ...(contentType ? { "content-type": contentType } : {}), ...(contentLength !== undefined ? { "content-length": String(contentLength) } : {}) };
   const got = await presign({ method, url, expires, headers }, { ...item.creds, now: new Date(item.now) });
   check(`presign ${item.name}: botocore ${fixture.botocore} の generate_presigned_url と同じ URL`, got === item.expected, { got, expected: item.expected });
 }

@@ -33,7 +33,15 @@
  * @property {(key: string) => Promise<void>} delete   無い key も成功
  * @property {(options?: {prefix?: string, cursor?: string|null, limit?: number}) => Promise<{keys: Array<{key: string, size: number, uploaded: string|null}>, cursor: string|null}>} list
  * @property {((method: 'GET'|'PUT', key: string, options?: {expires?: number}) => Promise<string>)|null} presign   期限付きの URL。
- *   Lambda(S3)だけ、Workers(R2 の binding)は null
+ *   Lambda(S3)だけ、Workers(R2 の binding)は null。PUT は `contentType` と(渡せば)`length` を署名する
+ * multipart(yumemi-016-b11b、`blobs.mjs` の `x.blobs.upload`・`complete`・`abort` が使う。`parts` は `[{part, etag}]`):
+ * @property {((key: string, options?: {contentType?: string}) => Promise<string>)|null} createMultipart   upload id を返す
+ * @property {((key: string, upload: string, part: number, options: {expires?: number, length: number}) => Promise<string>)|null} presignPart
+ *   部分の PUT の URL(大きさちょうどを署名)。Lambda(S3)だけ ── 本文は関数を通らない
+ * @property {((key: string, upload: string, part: number, body: Uint8Array) => Promise<string>)|null} uploadPart
+ *   部分を置いて etag を返す。Workers(R2 の binding)だけ ── 入口の部分の口(`/_yumemi/blobs/part`)が使う
+ * @property {((key: string, upload: string, parts: Array<{part: number, etag: string}>) => Promise<void>)|null} completeMultipart
+ * @property {((key: string, upload: string) => Promise<void>)|null} abortMultipart   無い upload も成功(S3)
  */
 // runtime の app(spec) が返す入口(どの指し先も同じ関数を呼ぶ。C2 の便で足す)
 // fetch(request: Request, t: Target) -> Promise<Response>

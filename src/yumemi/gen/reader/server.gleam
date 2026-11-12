@@ -883,6 +883,7 @@ fn blobs_of(expression: glance.Expression) -> Result(model.Blobs, String) {
       use store <- result.try(text(expression, "store"))
       use record_party <- result.try(boolean(expression, "record_party"))
       use orphan_hours <- result.try(integer(expression, "orphan_hours"))
+      use reclaim <- result.try(boolean(expression, "reclaim"))
       use access <- result.try(case g.labelled(expression, "access") {
         Some(glance.List(elements: elements, rest: None, ..)) ->
           list.try_map(elements, fn(item) {
@@ -906,6 +907,7 @@ fn blobs_of(expression: glance.Expression) -> Result(model.Blobs, String) {
         store: store,
         record_party: record_party,
         orphan_hours: orphan_hours,
+        reclaim: reclaim,
         access: access,
       ))
     }

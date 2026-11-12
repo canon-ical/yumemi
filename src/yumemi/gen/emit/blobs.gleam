@@ -2,8 +2,13 @@
 //// 生成物は 1 字も変わらない)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「B11 媒体の一生」「契約の働き 9〜11」。
 ////
 //// - `db/framework/blob.sql` ── 上げた媒体の記録の表の DDL。生成器が ▲ として吐き、app の DB に当てるのは DDL の便(鷹野専管)
-//// - SQL の既定 `framework/blob_{attach,record,sweep}` ── `sql.mjs` に足す(app に ★ があれば勝つ)。掃除の時間(`orphan_hours`)は
-////   runtime が境の時刻にして渡す
+//// - SQL の既定 `framework/blob_{attach,pending,record,sweep}` ── `sql.mjs` に足す(app に ★ があれば勝つ)。掃除の時間
+////   (`orphan_hours`)は runtime が境の時刻にして渡す
+//// - 外れた媒体(B11b):`reclaim: True` を宣言した app だけ、Entity の欄の型(`Blob`・`List`・`Option`・1 構成子の record・
+////   alias、入れ子も)から「key がどこかの行に在る」述語を組み(text の列は `=`、jsonb の列と text の列の record は型紙の
+////   `@>`、`text[]` は `ANY`)、
+////   `framework/blob_detach`(付いた行のうち参照の無い行の印を戻す)と `framework/blob_sweep` の「参照の無い」に使う。
+////   `reclaim: False`・`Blob` の欄の無い app は述語も `blob_detach` も出さない(B11a の掃除のまま ── ★ の表の参照を消さない)
 //// - `http_runtime.mjs` の `blobs`(置き場の env の名・記録・時間・認可の表)── runtime は `yumemi/server/blobs.mjs` と `http.mjs`
 //// - env の表(`targets.json`)── 置き場の名(Workers は R2 の binding、Lambda は bucket の名)・endpoint・region・鍵
 ////
@@ -11,6 +16,10 @@
 //// `service` が無い・読みの Service でない・allow が System だけ・どの入口にも口を持たない・Args が無い、`fields` が空・
 //// 重なる・Service の `Out` の欄に無い(`Out` が欄を持つ 1 構成子の record でない)・型が `Blob`・`List(Blob)`・
 //// `Option(Blob)` でない。置き場の名の形と Lambda の名との重なりは第 62 条(env の名)が見る。
+////
+//// 第 78 条 媒体の戻し(exit 4、B11b r2):`reclaim: True` で、Entity の欄の `Blob` の在る所を述語にできない ── 構成子が
+//// 2 つ以上・欄に名の無い・opaque・型引数のある型や組の中、自分を欄に持つ record の中、text の列に key の字でも JSON の
+//// object でもなく入る(alias の `List` は SQL の配列の字)、`storage` の `Split` の列の奥・`Text`、Durable Object の器の Entity。
 
 import glance
 import gleam/int
@@ -20,11 +29,14 @@ import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/entry
 import yumemi/gen/emit/types.{type File, File}
+import yumemi/gen/emit/verb
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App}
+import yumemi/gen/naming
 import yumemi/gen/reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
+import yumemi/gen/storage
 import yumemi/schema
 
 /// 宣言した app か
@@ -39,11 +51,12 @@ pub fn files(app: App) -> List(File) {
   }
 }
 
-pub fn queries(app: App) -> List(#(String, String)) {
+pub fn queries(app: App, units: List(Unit)) -> List(#(String, String)) {
   case app.server.blobs {
     None -> []
     Some(blobs) -> {
       let f = schema.framework
+      let live = live_sql(app, units)
       [
         // 付いた印(B11a r2)。書きの Service の transaction の中の 1 文:$1 の key の行を `FOR UPDATE` で引き、全部が在る・
         // まだ付いていない・境の時刻 $3 より後に上げた、のときだけ `attached_at` を立てる。1 つでも外れれば RAISE(P0001
@@ -74,6 +87,20 @@ pub fn queries(app: App) -> List(#(String, String)) {
             <> f
             <> ".require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\n",
         ),
+        // 終え・やめ(B11b の `x.blobs.complete`・`abort`)が引く「付いていない・境の時刻 $2 より後」の行(`record_party` なら
+        // 上げた party $3 と同じ)
+        #(
+          "framework/blob_pending",
+          "-- GENERATED from framework.blob_pending — 手で編集しない\n"
+            <> "SELECT key FROM "
+            <> f
+            <> ".blob WHERE key=$1 AND attached_at IS NULL AND created_at>$2::timestamptz"
+            <> case blobs.record_party {
+            True -> " AND party=$3::text"
+            False -> ""
+          }
+            <> ";\n",
+        ),
         #(
           "framework/blob_record",
           "-- GENERATED from framework.blob_record — 手で編集しない\n"
@@ -81,7 +108,8 @@ pub fn queries(app: App) -> List(#(String, String)) {
             <> f
             <> ".blob(key,party,created_at) VALUES($1,$2,$3::timestamptz);\n",
         ),
-        // 付かないまま境の時刻より前の行を、古い順に $2 行まで消して key を返す(付いていない条件を同じ文で見る)
+        // 付かないまま境の時刻より前の行を、古い順に $2 行まで消して key を返す(付いていない条件を同じ文で見る)。
+        // Entity に `Blob` の欄があれば(B11b)、どこかの行に key の在る行は消さない
         #(
           "framework/blob_sweep",
           "-- GENERATED from framework.blob_sweep — 手で編集しない\n"
@@ -89,10 +117,424 @@ pub fn queries(app: App) -> List(#(String, String)) {
             <> f
             <> ".blob WHERE key IN (SELECT key FROM "
             <> f
-            <> ".blob WHERE attached_at IS NULL AND created_at<$1::timestamptz ORDER BY created_at LIMIT $2::int) AND attached_at IS NULL RETURNING key;\n",
+            <> case live {
+            Some(referenced) ->
+              ".blob b WHERE attached_at IS NULL AND created_at<$1::timestamptz AND NOT ("
+              <> referenced
+              <> ")"
+            None ->
+              ".blob WHERE attached_at IS NULL AND created_at<$1::timestamptz"
+          }
+            <> " ORDER BY created_at LIMIT $2::int) AND attached_at IS NULL RETURNING key;\n",
         ),
       ]
+      |> list.append(case live {
+        None -> []
+        // 外れた印を戻す(B11b):付いた行のうち、どの Entity の `Blob` の欄にも key の無い行を $2 行まで、`attached_at` を
+        // NULL・`created_at` を今 $1 にする(`orphan_hours` の後の起床で、まだ参照が無ければ `blob_sweep` が消す)。並んだ書きの
+        // 付いた印(`FOR UPDATE`)とは `SKIP LOCKED` で譲り合う
+        Some(referenced) -> [
+          #(
+            "framework/blob_detach",
+            "-- GENERATED from framework.blob_detach — 手で編集しない\n"
+              <> "UPDATE "
+              <> f
+              <> ".blob SET attached_at=NULL, created_at=$1::timestamptz WHERE key IN (SELECT key FROM "
+              <> f
+              <> ".blob b WHERE attached_at IS NOT NULL AND NOT ("
+              <> referenced
+              <> ") ORDER BY attached_at LIMIT $2::int FOR UPDATE SKIP LOCKED) RETURNING key;\n",
+          ),
+        ]
+      })
+      |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
     }
+  }
+}
+
+/// Entity の `Blob` の在る所 1 つ(B11b):表(schema 付き)・列・列の中の形
+pub type BlobColumn {
+  BlobColumn(table: String, column: String, shape: ColumnShape)
+}
+
+pub type ColumnShape {
+  /// `Blob`・`Option(Blob)`・`Blob` の alias(text の列)、`storage` の `SplitColumns` で record の欄から割った列
+  Single
+  /// jsonb の列の中の型紙(`List(Blob)` は `[key]`、record は `{"<欄>": …}`)。`@>` で key を探す(B11b r2)
+  Json(Template)
+  /// text の列に入った record(driver が object を JSON の字にする ── 同じ module の record の欄は text の列)。
+  /// `::jsonb` にして型紙の `@>` で探す
+  TextJson(Template)
+  /// `List(Blob)` を `storage` で SQL の配列(`text[]`)にした列
+  SqlArray
+}
+
+/// jsonb の値の中で key の在る所(B11b r2)。`Key` は key の字、`Member` は object の欄、`Each` は配列の要素。`Option` は
+/// 値か null なので型紙に出ない
+pub type Template {
+  Key
+  Member(label: String, inner: Template)
+  Each(inner: Template)
+}
+
+/// Entity の `Blob` の在る所(宣言の順)と、述語を組めない欄(第 78 条の字)。Entity の型を source から辿る ── record
+/// (1 構成子・欄が全部名付き、別 module も)・その `List`・`Option`・入れ子・alias の中の `Blob` を拾う。表に列を持たない
+/// `Derived` の Property は見ない
+pub fn columns(
+  app: App,
+  units: List(Unit),
+) -> #(List(BlobColumn), List(String)) {
+  let found =
+    list.flat_map(app.entities, fn(entity) {
+      let path = "entity/" <> entity.module
+      let annotated = case list.find(units, fn(unit) { unit.path == path }) {
+        Error(_) -> []
+        Ok(unit) ->
+          case g.find_custom_type(unit.module, entity.type_name) {
+            Some(glance.CustomType(variants: [variant], ..)) ->
+              list.filter_map(variant.fields, fn(field) {
+                case g.variant_field_label(field) {
+                  Some(label) ->
+                    Ok(#(
+                      label,
+                      reader.shape_in(unit.module, g.variant_field_type(field)),
+                    ))
+                  None -> Error(Nil)
+                }
+              })
+            _ -> []
+          }
+      }
+      let derived = storage.derived(app, entity)
+      list.filter_map(entity.props, fn(prop) {
+        // 関係(`Has`・`Held`・`Link`・`Multi`)の列は相手の key
+        case
+          prop.kind,
+          list.contains(derived, prop.name),
+          list.key_find(annotated, prop.name)
+        {
+          model.RelProp(..), _, _ -> Error(Nil)
+          _, False, Ok(shape) -> Ok(#(entity, prop, shape))
+          _, _, _ -> Error(Nil)
+        }
+      })
+      |> list.map(fn(item) {
+        let #(entity, prop, shape) = item
+        let where = path <> " の欄 " <> prop.name
+        case templates(units, path, [], shape) {
+          Error(reason) -> #([], [where <> " の " <> reason])
+          Ok([]) -> #([], [])
+          Ok(found) -> placed(app, entity, prop, where, found)
+        }
+      })
+    })
+  #(
+    list.flat_map(found, fn(item) { item.0 }),
+    list.flat_map(found, fn(item) { item.1 }),
+  )
+}
+
+/// 型紙を列に置く:`storage` の `SplitColumns`・`Array` と、列の SQL の型(text は key の字そのもの、jsonb は型紙)を見る
+fn placed(
+  app: App,
+  entity: model.Entity,
+  prop: model.Prop,
+  where: String,
+  found: List(Template),
+) -> #(List(BlobColumn), List(String)) {
+  let table = entity.schema <> "." <> entity.table
+  let row =
+    list.find(app.server.storage, fn(row) {
+      case row {
+        model.SplitColumns(entity: module, property: property, ..)
+        | model.ArrayColumn(entity: module, property: property, ..)
+        | model.TextSum(entity: module, property: property, ..) ->
+          module == entity.module && property == prop.name
+        _ -> False
+      }
+    })
+  let field =
+    list.find(entity.fields, fn(field) {
+      field.name == entity.name <> naming.pascal(prop.name)
+    })
+  case storage.in_object(app, entity.module), row, field, prop.kind {
+    True, _, _, _ -> #([], [
+      where <> " の Blob(Durable Object の器の Entity は PostgreSQL の述語が見られない)",
+    ])
+    _, _, _, model.SumProp(..) -> #([], [
+      where <> " の Blob(構成子が 2 つ以上の型の中)",
+    ])
+    _, Ok(model.SplitColumns(columns: split, ..)), _, _ ->
+      list.map(found, fn(template) {
+        case template {
+          Member(label: label, inner: Key) ->
+            case list.key_find(split, label) {
+              Ok(column) -> #([BlobColumn(table, column, Single)], [])
+              // 割らない欄は書かれない
+              Error(_) -> #([], [])
+            }
+          Member(label: label, ..) -> #([], [
+            where
+            <> " の欄 "
+            <> label
+            <> " の Blob(storage の Split の列には JSON の字で入る)",
+          ])
+          _ -> #([], [
+            where <> " の Blob(storage の Split が 1 構成子の record の欄でない)",
+          ])
+        }
+      })
+      |> list.fold(#([], []), fn(acc, item) {
+        #(list.append(acc.0, item.0), list.append(acc.1, item.1))
+      })
+    _, Ok(model.ArrayColumn(..)), Ok(field), _ ->
+      case found, verb.sql_type_field(app, field) {
+        [Each(Key)], "text[]" -> #(
+          [BlobColumn(table, field.column, SqlArray)],
+          [],
+        )
+        _, _ -> #([], [
+          where <> " の Blob(storage の Array の列が text[] の key の並びでない)",
+        ])
+      }
+    _, Ok(_), _, _ -> #([], [where <> " の Blob(storage の Text の列)"])
+    _, Error(_), Ok(field), _ ->
+      case verb.sql_type_field(app, field), found {
+        "text", [Key] -> #([BlobColumn(table, field.column, Single)], [])
+        // 一番外が record(object)なら JSON の字。`List`(SQL の配列の字になる)・key の字と混ざる形は見られない
+        "text", _ ->
+          case
+            list.all(found, fn(template) {
+              case template {
+                Member(..) -> True
+                _ -> False
+              }
+            })
+          {
+            True -> #(
+              list.map(found, fn(template) {
+                BlobColumn(table, field.column, TextJson(template))
+              }),
+              [],
+            )
+            False -> #([], [
+              where <> " の Blob(text の列に key の字でも JSON の object でもなく入る)",
+            ])
+          }
+        "jsonb", _ -> #(
+          list.map(found, fn(template) {
+            BlobColumn(table, field.column, Json(template))
+          }),
+          [],
+        )
+        kind, _ -> #([], [
+          where <> " の Blob(" <> kind <> " の列に key の字そのものでなく入る)",
+        ])
+      }
+    _, _, Error(_), _ -> #([], [where <> " の Blob(列が無い)"])
+  }
+}
+
+/// 型の中の `Blob` の型紙(codec の `encode` と同じ JSON の形)。組めない形は Error(理由)。`home` は module を書かない型の
+/// 置き場の path、`trail` は辿っている record の `<path>.<名>`
+fn templates(
+  units: List(Unit),
+  home: String,
+  trail: List(String),
+  shape: model.TypeShape,
+) -> Result(List(Template), String) {
+  case shape {
+    model.NamedShape(module: Some("yumemi/blob"), name: "Blob", ..) -> Ok([Key])
+    model.NamedShape(
+      module: Some("gleam/option"),
+      name: "Option",
+      parameters: [inner],
+    )
+    | model.NamedShape(module: None, name: "Option", parameters: [inner]) ->
+      templates(units, home, trail, inner)
+    model.NamedShape(module: None, name: "List", parameters: [inner]) ->
+      templates(units, home, trail, inner)
+      |> result_map(list.map(_, Each))
+    model.TupleShape(_) -> blobless(units, home, shape, "組の中の Blob")
+    model.NamedShape(module: module, name: name, parameters: parameters) -> {
+      let path = option.unwrap(module, home)
+      let key = path <> "." <> name
+      let unit = list.find(units, fn(unit) { unit.path == path })
+      let alias = case unit {
+        Ok(unit) -> g.find_type_alias(unit.module, name)
+        Error(_) -> None
+      }
+      case unit, alias, reader.record_of(units, path, name) {
+        Ok(unit),
+          Some(glance.TypeAlias(parameters: [], aliased: aliased, ..)),
+          _
+        -> templates(units, path, trail, reader.shape_in(unit.module, aliased))
+        _, Some(_), _ ->
+          blobless(units, home, shape, "型引数のある alias " <> key <> " の中の Blob")
+        _, None, Some(#(unit, glance.CustomType(parameters: [], ..), variant))
+        ->
+          case list.contains(trail, key) {
+            True ->
+              blobless(
+                units,
+                home,
+                shape,
+                "自分を欄に持つ record " <> key <> " の中の Blob",
+              )
+            False -> {
+              let fields =
+                list.try_map(variant.fields, fn(field) {
+                  let label = option.unwrap(g.variant_field_label(field), "")
+                  templates(
+                    units,
+                    unit.path,
+                    [key, ..trail],
+                    reader.shape_in(unit.module, g.variant_field_type(field)),
+                  )
+                  |> result_map(fn(found) { #(label, found) })
+                })
+              case fields {
+                Error(reason) -> Error(reason)
+                // 欄が `key` か `value` の 1 つだけの record は codec が中の値に潰す
+                Ok([#("key", found)]) | Ok([#("value", found)]) -> Ok(found)
+                Ok(fields) ->
+                  Ok(
+                    list.flat_map(fields, fn(field) {
+                      list.map(field.1, Member(js_label(field.0), _))
+                    }),
+                  )
+              }
+            }
+          }
+        _, None, _ ->
+          blobless(
+            units,
+            home,
+            model.NamedShape(
+              module: Some(path),
+              name: name,
+              parameters: parameters,
+            ),
+            "record でない型 " <> key <> "(構成子が 2 つ以上・欄に名の無い・opaque・型引数)の中の Blob",
+          )
+      }
+    }
+  }
+}
+
+/// `shape` が `Blob` を持たなければ空、持てば Error(reason)
+fn blobless(
+  units: List(Unit),
+  home: String,
+  shape: model.TypeShape,
+  reason: String,
+) -> Result(List(Template), String) {
+  case mentions(units, home, [], shape) {
+    True -> Error(reason)
+    False -> Ok([])
+  }
+}
+
+/// 型のどこかに `Blob` が在るか(型引数・alias・custom type の欄を辿る)
+fn mentions(
+  units: List(Unit),
+  home: String,
+  seen: List(String),
+  shape: model.TypeShape,
+) -> Bool {
+  case shape {
+    model.NamedShape(module: Some("yumemi/blob"), name: "Blob", ..) -> True
+    model.TupleShape(items) -> list.any(items, mentions(units, home, seen, _))
+    // framework の型(`er.Key(E)`・`Sealed` ほか)の型引数は値を持たない
+    model.NamedShape(module: Some("yumemi/" <> _), ..) -> False
+    model.NamedShape(module: module, name: name, parameters: parameters) ->
+      list.any(parameters, mentions(units, home, seen, _))
+      || {
+        let path = option.unwrap(module, home)
+        let key = path <> "." <> name
+        case
+          list.contains(seen, key),
+          list.find(units, fn(unit) { unit.path == path })
+        {
+          False, Ok(unit) -> {
+            let seen = [key, ..seen]
+            let inside = fn(annotation) {
+              mentions(
+                units,
+                path,
+                seen,
+                reader.shape_in(unit.module, annotation),
+              )
+            }
+            case
+              g.find_type_alias(unit.module, name),
+              g.find_custom_type(unit.module, name)
+            {
+              Some(alias), _ -> inside(alias.aliased)
+              None, Some(custom) ->
+                list.any(custom.variants, fn(variant) {
+                  list.any(variant.fields, fn(field) {
+                    inside(g.variant_field_type(field))
+                  })
+                })
+              None, None -> False
+            }
+          }
+          _, _ -> False
+        }
+      }
+  }
+}
+
+/// Gleam の JavaScript が record の欄の名を `$` で避ける名(codec の `encode` は JavaScript の欄の名で書く)
+fn js_label(label: String) -> String {
+  case label {
+    "then" | "constructor" | "prototype" -> label <> "$"
+    _ -> label
+  }
+}
+
+fn result_map(result: Result(a, e), f: fn(a) -> b) -> Result(b, e) {
+  case result {
+    Ok(value) -> Ok(f(value))
+    Error(error) -> Error(error)
+  }
+}
+
+/// 「`b.key` がどこかの Entity の行の `Blob` の欄に在る」の SQL。`reclaim: True` を宣言し、欄が在り、第 78 条に当たらない
+/// app だけ(それ以外は None ── 戻しを出さず、掃除は付かない媒体だけ)。`b` は `framework.blob` の別名
+pub fn live_sql(app: App, units: List(Unit)) -> Option(String) {
+  case app.server.blobs, columns(app, units) {
+    Some(model.Blobs(reclaim: True, ..)), #([_, ..] as found, []) ->
+      Some(string.join(
+        list.map(found, fn(column) {
+          let name = "t.\"" <> column.column <> "\""
+          "EXISTS(SELECT 1 FROM "
+          <> column.table
+          <> " t WHERE "
+          <> case column.shape {
+            Single -> name <> "=b.key"
+            Json(template) -> name <> " @> " <> json_of(template)
+            TextJson(template) -> name <> "::jsonb @> " <> json_of(template)
+            SqlArray -> "b.key=ANY(" <> name <> ")"
+          }
+          <> ")"
+        }),
+        " OR ",
+      ))
+    _, _ -> None
+  }
+}
+
+/// 型紙の jsonb(key は `b.key`)
+fn json_of(template: Template) -> String {
+  case template {
+    Key -> "to_jsonb(b.key)"
+    Each(Key) -> "jsonb_build_array(b.key)"
+    Each(inner) -> "jsonb_build_array(" <> json_of(inner) <> ")"
+    Member(label, Key) -> "jsonb_build_object('" <> label <> "',b.key)"
+    Member(label, inner) ->
+      "jsonb_build_object('" <> label <> "'," <> json_of(inner) <> ")"
   }
 }
 
@@ -125,7 +567,7 @@ CREATE INDEX IF NOT EXISTS blob_unattached ON " <> f <> ".blob (created_at) WHER
 }
 
 /// `http_runtime.mjs` の `blobs` の定義(宣言の無い app は空の字)
-pub fn spec_js(app: App) -> String {
+pub fn spec_js(app: App, units: List(Unit)) -> String {
   case app.server.blobs {
     None -> ""
     Some(blobs) ->
@@ -138,6 +580,10 @@ pub fn spec_js(app: App) -> String {
       }
       <> ",orphanHours:"
       <> int.to_string(blobs.orphan_hours)
+      <> case live_sql(app, units) {
+        Some(_) -> ",detach:true"
+        None -> ""
+      }
       <> ",access:["
       <> string.join(
         list.map(blobs.access, fn(access) {
@@ -206,6 +652,11 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
         list.flat_map(blobs.access, fn(access) {
           access_notes(app, units, access, kinds)
         })
+      // 第 78 条(B11b r2):戻す app で、付いた印は立つのに述語が見られない `Blob` の在る欄。黙って掃除が消す形を残さない
+      let reclaim = case blobs.reclaim {
+        True -> columns(app, units).1
+        False -> []
+      }
       list.append(hours, access)
       |> list.unique
       |> list.map(fn(text) {
@@ -214,6 +665,17 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
           text: "server.gleam: [第 73 条 媒体の置き場] blobs の " <> text,
         )
       })
+      |> list.append(
+        list.map(list.unique(reclaim), fn(text) {
+          Note(
+            class: stop.Conflict,
+            text: "server.gleam: [第 78 条 媒体の戻し] blobs の reclaim: "
+              <> text
+              <> " ── 外れた媒体の述語が見られないので、付いた媒体を戻して消してしまう(型を record・List・Option・alias に"
+              <> "直すか、reclaim: False)",
+          )
+        }),
+      )
     }
   }
 }

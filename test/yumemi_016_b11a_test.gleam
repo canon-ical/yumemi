@@ -79,7 +79,7 @@ pub fn blobs_are_generated_test() {
   let http = text_of(files, "src/gen/http_runtime.mjs")
   string.contains(
     http,
-    "const blobs={store:'MEDIA',recordParty:true,orphanHours:24,access:[{kind:'article',service:'article_media',fields:['images']}]};\n",
+    "const blobs={store:'MEDIA',recordParty:true,orphanHours:24,detach:true,access:[{kind:'article',service:'article_media',fields:['images']}]};\n",
   )
   |> should.be_true
   string.contains(http, ",blobs});\n") |> should.be_true
@@ -96,9 +96,10 @@ pub fn blobs_are_generated_test() {
     "INSERT INTO framework.blob(key,party,created_at) VALUES($1,$2,$3::timestamptz);\\n",
   )
   |> should.be_true
+  // fixture の Tag は `Blob` の欄を持つ(B11b)ので、掃除は生きた参照の在る key を消さない(述語は `yumemi_016_b11b_test`)
   string.contains(
     sql,
-    "DELETE FROM framework.blob WHERE key IN (SELECT key FROM framework.blob WHERE attached_at IS NULL AND created_at<$1::timestamptz ORDER BY created_at LIMIT $2::int) AND attached_at IS NULL RETURNING key;\\n",
+    "DELETE FROM framework.blob WHERE key IN (SELECT key FROM framework.blob b WHERE attached_at IS NULL AND created_at<$1::timestamptz AND NOT (",
   )
   |> should.be_true
   let ddl = text_of(files, "db/framework/blob.sql")

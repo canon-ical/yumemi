@@ -1,4 +1,4 @@
-//// GENERATED from service.widget_list.items [sha256:1e7a06b5b259] — 手で編集しない
+//// GENERATED from service.widget_list.items [sha256:5a806b23976d] — 手で編集しない
 
 import entity/article
 import gen/root/widget_list.{type Root}

@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / server.gleam / framework Lambda adapter [sha256:04b2bdb1e4f0] — 手で編集しない
+//// GENERATED from entry.entries / server.gleam / framework Lambda adapter [sha256:b83eee1d76a6] — 手で編集しない
 import { lambda, lambdaApp } from '../../yumemi/yumemi/server/target/lambda.mjs';
 import { health } from '../../yumemi/yumemi/server/health.mjs';
 import { build } from './build.mjs';

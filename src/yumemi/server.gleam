@@ -402,12 +402,16 @@ pub type SystemMethod {
 /// 媒体の置き場と認可(B11、`pub const blobs: Blobs`)。`store` は置き場の env の名(Workers は R2 の binding、Lambda は
 /// S3 の bucket の名)、`record_party` は上げた party を記録するか(記録すれば、媒体を `Blob` の Args で行に付けられるのは
 /// 上げた party と同じ party の書きだけ)、`orphan_hours` は行に付かない媒体を消すまでの時間(過ぎた媒体は付けられない)、
-/// `access` は対象ごとの認可の読み
+/// `reclaim` は行から外れた媒体を戻して消すか(B11b r2)、`access` は対象ごとの認可の読み。
+/// `reclaim: True` は「付いた媒体は Entity の `Blob` の欄(record・`List`・`Option`・alias の中も)にだけ在る」の宣言で、
+/// どの Entity の行にも key の無い付いた媒体の印を戻し、`orphan_hours` の後に消す。★ の表だけが指す媒体も消えるので、
+/// そういう表を持つ app は `False`(付いた媒体は消さない)
 pub type Blobs {
   Blobs(
     store: String,
     record_party: Bool,
     orphan_hours: Int,
+    reclaim: Bool,
     access: List(BlobAccess),
   )
 }

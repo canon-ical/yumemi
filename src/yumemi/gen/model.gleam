@@ -553,6 +553,8 @@ pub type Blobs {
     store: String,
     record_party: Bool,
     orphan_hours: Int,
+    /// 外れた媒体を戻して消すか(B11b r2、既定の宣言は False)
+    reclaim: Bool,
     access: List(BlobAccess),
   )
 }

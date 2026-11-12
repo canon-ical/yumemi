@@ -1,4 +1,4 @@
-//// GENERATED from service.article_read [sha256:859f3f801967] — 手で編集しない
+//// GENERATED from service.article_read [sha256:793ed3a92b0a] — 手で編集しない
 
 import entity/category
 import entity/tag
