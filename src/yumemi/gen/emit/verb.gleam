@@ -2452,7 +2452,8 @@ fn sql_type(app: model.App, value: model.FieldValue) -> String {
   }
 }
 
-fn sql_type_field(app: model.App, field: model.FieldDef) -> String {
+/// 列の SQL の型(`storage` の上書きが勝つ)。媒体の述語(`emit/blobs`)も列の形を見るのに使う
+pub fn sql_type_field(app: model.App, field: model.FieldDef) -> String {
   case storage.sql_type(app, field) {
     Some(kind) -> kind
     None -> derived_type_field(app, field)

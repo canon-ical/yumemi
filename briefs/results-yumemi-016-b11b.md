@@ -151,7 +151,7 @@
 >
 > Lambda で 1 回の PUT で上げるときは `x.blobs.presign('PUT', {contentType, prefix, size})` を使います。framework が key を作って記録し、その key・型・大きさちょうどの URL を返します(key を渡す形はありません)。
 >
-> 行から外した媒体と消した行の媒体は、Entity の `Blob`・`List(Blob)`・`Option(Blob)` の欄を framework が引いて見つけ、`orphan_hours` の後の掃除で消します。Entity の外の表にも key を持つ app は、`framework/blob_detach`・`framework/blob_sweep` を ★ の SQL で上書きして、その表を述語に足してください。
+> (r2 で差し替え)`reclaim: True` を宣言した app では、行から外した媒体と消した行の媒体を、Entity の `Blob` の欄(record・`List`・`Option`・alias の中も)を framework が引いて見つけ、`orphan_hours` の後の掃除で消します。述語にできない型の欄があると生成が止まります(第 78 条)。Entity の外の表にも key を持つ app は `reclaim: False`(既定の書き方)にしてください。付いた媒体は消えません。
 >
 > 終えもやめもされない上げの部分は、置き場の側の決まりで消します。R2 は 7 日で自動で消えます。S3 は lifecycle の `AbortIncompleteMultipartUpload` を置いてください。
 
@@ -171,3 +171,95 @@
 - `storage` の `ArrayColumn`(`text[]`)の欄の述語と、`InSchema` の schema の表は、生成の字を test で見ていない(text・jsonb・Option だけ)
 - Neon の HTTP の transaction で `FOR UPDATE SKIP LOCKED` の戻しの文(PG 18 で見た)
 - root の `gleam test`
+
+---
+
+# r2(真壁 Opus、`--p0`、2026-11-13)── ゲート 2 の P0-1 と、鷹野の足し(柏木の P1-1)
+
+BRIEF:`briefs/BRIEF-yumemi-016-b11b-r2.md`。基点 `697250d`。
+
+## どこまでの充足
+
+| # | 指示 | 状態 | 証拠 |
+|---|---|---|---|
+| 1 | Entity の型を辿り、record(`List`・`Option`・入れ子)・alias の欄の `Blob` を jsonb の道の述語に入れる。`SplitColumns` も見る | 済 | `src/yumemi/gen/emit/blobs.gleam` の `columns`・`placed`・`templates`・`live_sql` |
+| 2 | 述語を組めない形は第 78 条で止める | 済 | 同 `notes`、test `unreadable_blob_places_stop_generation_test` |
+| 3 | test:record・`List(record)`・alias で、付いた媒体が戻らず消えない。外れた媒体は消える。PG で流す | 済 | 生成の test 10 件、PG 18 の `sweep_pg` 6 件(下) |
+| 4 | P1 は直さない。results に r2 の節 | 済 | この節 |
+| 足し | `server.Blobs` に戻しの宣言、既定は戻さない。宣言しない app は戻さない test を 1 本 | 済 | `reclaim: Bool`、test `without_reclaim_attached_media_are_not_detached_test` |
+
+## 戻しの宣言 `reclaim`(鷹野の裁定、柏木の P1-1)
+
+- `server.Blobs(store:, record_party:, orphan_hours:, reclaim:, access:)`。`reclaim` は必須の欄(Gleam の構成子に既定は無い)
+  - **`reclaim: False`**:述語も `framework/blob_detach` も出さない。`framework/blob_sweep` は B11a の字(付いていない行だけ)、宣言の表に `detach` が無い。付いた媒体は戻らず消えない(★ の表だけが指す媒体を守る)
+  - `reclaim: True`:「付いた媒体は Entity の `Blob` の欄にだけ在る」の宣言。r1 の戻しと掃除の述語を出す
+- 第 78 条も `reclaim: True` の app だけが見る(戻さない app は述語が要らない)
+- 前から `Blobs` を書いている所は `reclaim: False` を足した:`test/yumemi_016_d0_decl.gleam`・`yumemi_016_d0_test.gleam`(2 か所)・`yumemi_016_c9_test.gleam`。fixture `gen/fixtures/blobs` は `reclaim: True`
+
+## 述語の組み方(P0-1)
+
+- Entity の型を source から辿る(`reader.shape_in` で欄の注釈を TypeShape にし、record は `reader.record_of`、alias は `find_type_alias`)。
+  `FieldDef` は `Option`・`List` を潰して持つので使わない。関係(`Has` ほか)と `Derived` の Property は見ない
+- `Blob` の在る所を「型紙」にする:`Key`・`Member(欄, …)`・`Each(…)`。`Option` は型紙に出ない(値か null)。形は codec の `encode` に合わせた
+  - 欄が `key` か `value` の 1 つだけの record は `encode` が中の値に潰すので、型紙も潰す
+  - Gleam の JavaScript が `$` を付ける欄の名(`then`・`constructor`・`prototype`)は `then$` で書く(scratchpad で Gleam に吐かせて確かめた)
+- 列の形ごとの述語:
+  - text の列で型紙が `Key`(`Blob`・`Option(Blob)`・alias `= Blob`):`t."c"=b.key`
+  - jsonb の列(`List(…)`、`entity/*` の別 module の record):`t."c" @> <型紙の jsonb>`。`List(Blob)` は r1 と同じ字 `jsonb_build_array(b.key)`
+  - **text の列で一番外が record**(同じ module の record の欄は text の列になる ── `cover: Cover` の verb は `$5` で `::jsonb` が無い):
+    driver(pg の `prepareValue`)が object を JSON の字にして入れるので、`t."c"::jsonb @> <型紙>`
+  - `storage` の `Split`:欄が `Blob`・`Option(Blob)` の列だけ `=`、割らない欄は書かれないので見ない
+  - `storage` の `Array`(`text[]`):`b.key=ANY(…)`
+- fixture の Tag に `cover: Cover`・`covers: List(Cover)`・`banner: Option(Banner)`(`Cover(image: Blob, alt: String)`、`Banner = Blob`)を足し、生成し直した。今の述語:
+
+```
+… OR EXISTS(SELECT 1 FROM app.tag t WHERE t."cover"::jsonb @> jsonb_build_object('image',b.key))
+  OR EXISTS(SELECT 1 FROM app.tag t WHERE t."covers" @> jsonb_build_array(jsonb_build_object('image',b.key)))
+  OR EXISTS(SELECT 1 FROM app.tag t WHERE t."banner"=b.key)
+```
+
+## 使った条の番号
+
+- **第 78 条 媒体の戻し**(exit 4、`stop.Conflict`)。`reclaim: True` で、`Blob` の在る所を述語にできない欄:
+  - 構成子が 2 つ以上・欄に名の無い・opaque・型引数のある型の中、組の中、型引数のある alias の中、自分を欄に持つ record の中
+  - text の列に key の字でも JSON の object でもなく入る(alias `= List(Blob)` は driver が SQL の配列の字にする)、その他の SQL の型の列
+  - `storage` の `Split` の列の奥(列に JSON の字で入る)・`Split` が record の欄でない・`Text`・`text[]` でない `Array`
+  - Durable Object の器の Entity
+- framework の型(`yumemi/*`、`er.Key(E)` ほか)の型引数は値を持たないので見ない
+- 第 79 条は使っていない
+
+## DDL
+
+- 無し。`db/framework/blob.sql` の字は変わらない
+
+## 生成物の差
+
+- `gen/fixtures/blobs`:Tag の欄を足した分(43 file、verb・codec・draft・query ほか)と `sql.mjs` の述語、各 file の input の hash。生成器で生成し直した(手で直していない)
+- 宣言しない 36 fixture:比べていない。`blobs` の出力は `app.server.blobs` が `Some` の app だけで変わり、他の差は `blobs.queries`・`spec_js` の引数(units)と `verb.sql_type_field` の `pub` だけ
+
+## 走らせた test(`node build/parent/run-module.mjs <module>`)
+
+- `yumemi_016_b11b_test`:**10 passed, 0 failures**(`build/b11b_r2_t1.txt`)。r2 で足した・変えた:
+  - `live_references_come_from_entity_blob_fields_test`:述語に cover・covers・banner(r1 の 3 つに足した)
+  - `nested_records_build_json_templates_test`:別 module(`widget.Extra`)の record・record の中の `List(record)`・`Option(alias)`・`then$`・`Pin(key: Blob)` の潰し
+  - `without_reclaim_attached_media_are_not_detached_test`:`reclaim: False` は `blob_detach` も `b.key` の述語も無く、掃除は B11a の字、`detach` が無い
+  - `unreadable_blob_places_stop_generation_test`:alias `= List(Blob)`・構成子 2 つの型・組で exit 4 と第 78 条の字。同じ alias でも `reclaim: False` は exit 0
+- `yumemi_016_b11a_test` 14 passed・`yumemi_016_d0_test` 7 passed・`yumemi_016_c9_test` 6 passed(`build/b11b_r2_yumemi_016_*.txt`)
+- **PG 18**(`build/pg18_r2` に使い捨ての cluster、port 55418。流した後に止めて消した):
+  - `B11B_PG_PORT=55418 node test/yumemi_016_b11b_check.mjs sweep_pg` **6 ok**(`build/b11b_r2_pg.txt`)。表に `cover text`・`covers jsonb`・`banner text` を足した
+    - 戻しは外れた 6 つ(`old_g`・`old_c`・消した行の `gone_icon`・`gone_g`・`gone_cover`・`gone_c`)だけを返し、`cover.png`・`c1.png`・`c2.png`・`banner.png`・`cover_b.png` は付いたまま
+    - `orphan_hours` の後の掃除は外れた 6 つと `fresh` を消し、record・`List(record)`・alias の媒体は残る
+  - 足しの確かめ(`build/b11b_r2_pg_extra.txt`):入れ子の型紙(`then$`・`rows[].images[]`・`rows[].extra.poster`)の `@>` が当たり、無い key は外れる。B11a の字の掃除は付いた行を消さない
+
+## 気づいた事(直していない)
+
+- 自分を欄に持つ record を Entity に置くと、生成器の `emit/codec.gleam`(`annotation_of`)が `Maximum call stack size exceeded` で落ちる(前からの不具合)。第 78 条の「自分を欄に持つ record」はそこまで届かないので、test に入れていない
+- 同じ module の record の欄は text の列で、`List(record)` の verb の口の型が `covers: entity_tag.Cover`(`List` が落ちる)と生成される(fixture の `verb.gleam`)。前からの生成。r2 の述語は列の中身(text は JSON の字・jsonb)に合わせただけ
+- P1-2(Lambda の raw_body の上げ口)は触っていない
+
+## 確かめていないこと(r2)
+
+- driver(`@neondatabase/serverless`)が text の穴に渡した record の object を JSON の字にすること。pg の `prepareValue` の振る舞いとして置いた。node_modules に package が無く、中身を見ていない
+  - text の列に JSON でない字が入った行があると、`::jsonb` で戻しと掃除の文が error になる(消さない側に倒れ、掃除が止まる)
+- `storage` の `Split`・`Array`・Durable Object の器の Entity の述語と第 78 条の字は、生成で回していない(コードを読んだだけ)
+- 宣言しない 36 fixture の golden の比べ、root の `gleam test`

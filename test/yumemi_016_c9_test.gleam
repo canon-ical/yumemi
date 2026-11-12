@@ -237,7 +237,8 @@ pub fn lambda_app_without_systems_answers_app_system_test() {
   remove_app(dir)
   let files = list.map(made, fn(file) { #(file.path, file.text) })
   let lambda = text_of(files, "src/gen/shell.lambda.mjs")
-  string.contains(lambda, "methods:null,names:[]}),database,observe,run});\n") |> should.be_true
+  string.contains(lambda, "methods:null,names:[]}),database,observe,run});\n")
+  |> should.be_true
   string.contains(lambda, "systemMethods(") |> should.be_false
   let shell = text_of(files, "src/gen/shell.mjs")
   string.contains(
@@ -392,7 +393,7 @@ pub fn clause_69_declared_names_test() {
   let #(_, notes) =
     generated(
       ports([#("files", "get"), #("news", "fetch")])
-        <> "\npub const blobs: server.Blobs = server.Blobs(store: \"FILES\", record_party: False, orphan_hours: 1, access: [])\n",
+        <> "\npub const blobs: server.Blobs = server.Blobs(store: \"FILES\", record_party: False, orphan_hours: 1, reclaim: False, access: [])\n",
       [],
     )
   let lines = clause(notes)

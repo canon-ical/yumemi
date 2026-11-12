@@ -374,13 +374,15 @@ async function sweepPg() {
   const created = await psql(`CREATE DATABASE ${database};`, "postgres");
   if (created.code !== 0) { check("sweep_pg: a scratch database is made", false, created.stderr); return; }
   try {
-    // Tag の表は生成の verb の列(icon text・gallery jsonb・thumb text)
+    // Tag の表は生成の verb の列(icon text・gallery jsonb・thumb text、r2:cover text(record の JSON の字)・covers jsonb・banner text)
     const setup = await psql(`CREATE SCHEMA framework; CREATE SCHEMA app;
 CREATE FUNCTION framework.require_rows(affected bigint, code text) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN IF affected = 0 THEN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE=code; END IF; RETURN affected; END $$;
 ${ddl}
-CREATE TABLE app.tag(name text PRIMARY KEY, icon text NOT NULL, gallery jsonb NOT NULL, thumb text);
-INSERT INTO app.tag VALUES ('a','t/icon.png','["t/g1.png","t/g2.png"]','t/thumb.png'), ('b','t/icon_b.png','[]',NULL), ('gone','t/gone_icon.png','["t/gone_g.png"]',NULL);
+CREATE TABLE app.tag(name text PRIMARY KEY, icon text NOT NULL, gallery jsonb NOT NULL, thumb text, cover text NOT NULL, covers jsonb NOT NULL, banner text);
+INSERT INTO app.tag VALUES ('a','t/icon.png','["t/g1.png","t/g2.png"]','t/thumb.png','{"image":"t/cover.png","alt":"x"}','[{"image":"t/c1.png","alt":""},{"image":"t/c2.png","alt":"y"}]','t/banner.png'),
+ ('b','t/icon_b.png','[]',NULL,'{"image":"t/cover_b.png","alt":""}','[]',NULL),
+ ('gone','t/gone_icon.png','["t/gone_g.png"]',NULL,'{"image":"t/gone_cover.png","alt":""}','[{"image":"t/gone_c.png","alt":""}]',NULL);
 INSERT INTO framework.blob(key,party,created_at,attached_at) VALUES
  ('t/icon.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
  ('t/g1.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
@@ -390,25 +392,33 @@ INSERT INTO framework.blob(key,party,created_at,attached_at) VALUES
  ('t/old_g.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
  ('t/gone_icon.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
  ('t/gone_g.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/cover.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/c1.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/c2.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/banner.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/cover_b.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/old_c.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/gone_cover.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
+ ('t/gone_c.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z'),
  ('t/orphan.png','p-1','2026-11-01T00:00:00Z',NULL),
  ('t/fresh.png','p-1','2026-11-13T02:00:00Z',NULL),
  ('t/direct.png','p-1','2026-11-01T00:00:00Z',NULL);
--- 行から外した媒体(old_g は gallery から外した)・消した行の媒体(gone)・★ が Args を通さず書いた key(direct は付いていない)
+-- 行から外した媒体(old_g は gallery から、old_c は covers から外した)・消した行の媒体(gone)・★ が Args を通さず書いた key(direct は付いていない)
 UPDATE app.tag SET thumb='t/direct.png' WHERE name='b';
 DELETE FROM app.tag WHERE name='gone';`);
-    check("sweep_pg: the DDL, a Tag table with the three Blob columns and the rows are set up", setup.code === 0, setup.stderr);
+    check("sweep_pg: the DDL, a Tag table with the Blob columns (record, List(record), alias too) and the rows are set up", setup.code === 0, setup.stderr);
     const state = async () => Object.fromEntries((await psql("SELECT key, CASE WHEN attached_at IS NULL THEN 'free' ELSE 'attached' END FROM framework.blob ORDER BY key;")).stdout.split("\n").filter(Boolean).map((l) => l.split("|")));
     const detached = await psql(`PREPARE detach(timestamptz,int) AS ${statement("framework/blob_detach")};\nEXECUTE detach('2026-11-13T03:00:00Z',100);`);
     let now = await state();
-    check("sweep_pg: detach frees exactly the attached keys no Tag row refers to (taken out of a row, or of a deleted row)", detached.code === 0 && detached.stdout.split("\n").sort().join(",") === "t/gone_g.png,t/gone_icon.png,t/old_g.png" && now["t/icon.png"] === "attached" && now["t/g1.png"] === "attached" && now["t/g2.png"] === "attached" && now["t/thumb.png"] === "attached" && now["t/icon_b.png"] === "attached", { detached, now });
-    const restamped = (await psql("SELECT count(*) FROM framework.blob WHERE key IN ('t/old_g.png','t/gone_icon.png','t/gone_g.png') AND created_at='2026-11-13T03:00:00Z';")).stdout;
-    check("sweep_pg: a detached row's time is now (it waits orphan_hours before the delete)", restamped === "3", restamped);
+    check("sweep_pg: detach frees exactly the attached keys no Tag row refers to (taken out of a row, or of a deleted row), and keeps the ones in a record, a List(record) and an alias column", detached.code === 0 && detached.stdout.split("\n").sort().join(",") === "t/gone_c.png,t/gone_cover.png,t/gone_g.png,t/gone_icon.png,t/old_c.png,t/old_g.png" && ["t/icon.png", "t/g1.png", "t/g2.png", "t/thumb.png", "t/icon_b.png", "t/cover.png", "t/c1.png", "t/c2.png", "t/banner.png", "t/cover_b.png"].every((k) => now[k] === "attached"), { detached, now });
+    const restamped = (await psql("SELECT count(*) FROM framework.blob WHERE key IN ('t/old_g.png','t/gone_icon.png','t/gone_g.png','t/old_c.png','t/gone_cover.png','t/gone_c.png') AND created_at='2026-11-13T03:00:00Z';")).stdout;
+    check("sweep_pg: a detached row's time is now (it waits orphan_hours before the delete)", restamped === "6", restamped);
     const sweepNow = await psql(`PREPARE sweep(timestamptz,int) AS ${statement("framework/blob_sweep")};\nEXECUTE sweep('2026-11-12T03:00:00Z',100);`);
     now = await state();
     check("sweep_pg: the sweep at once removes only the old unattached unreferenced key (not the detached ones, not a referenced unattached key, not a fresh one)", sweepNow.code === 0 && sweepNow.stdout === "t/orphan.png" && now["t/direct.png"] === "free" && now["t/fresh.png"] === "free" && now["t/old_g.png"] === "free", { sweepNow, now });
     const sweepLater = await psql(`PREPARE sweep(timestamptz,int) AS ${statement("framework/blob_sweep")};\nEXECUTE sweep('2026-11-14T03:00:01Z',100);`);
     now = await state();
-    check("sweep_pg: orphan_hours later the detached media go, live references stay", sweepLater.code === 0 && sweepLater.stdout.split("\n").sort().join(",") === "t/fresh.png,t/gone_g.png,t/gone_icon.png,t/old_g.png" && Object.keys(now).sort().join(",") === "t/direct.png,t/g1.png,t/g2.png,t/icon.png,t/icon_b.png,t/thumb.png", { sweepLater, now });
+    check("sweep_pg: orphan_hours later the detached media go, live references stay", sweepLater.code === 0 && sweepLater.stdout.split("\n").sort().join(",") === "t/fresh.png,t/gone_c.png,t/gone_cover.png,t/gone_g.png,t/gone_icon.png,t/old_c.png,t/old_g.png" && Object.keys(now).sort().join(",") === "t/banner.png,t/c1.png,t/c2.png,t/cover.png,t/cover_b.png,t/direct.png,t/g1.png,t/g2.png,t/icon.png,t/icon_b.png,t/thumb.png", { sweepLater, now });
     // 戻した key を同じ party がまた書けば付く(付いた印の文、record_party)
     await psql("INSERT INTO framework.blob VALUES ('t/again.png','p-1','2026-11-01T00:00:00Z','2026-11-01T00:10:00Z');");
     await psql(`PREPARE detach(timestamptz,int) AS ${statement("framework/blob_detach")};\nEXECUTE detach('2026-11-13T03:00:00Z',100);`);

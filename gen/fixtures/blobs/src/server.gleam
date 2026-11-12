@@ -72,6 +72,7 @@ pub const blobs: server.Blobs = server.Blobs(
   store: "MEDIA",
   record_party: True,
   orphan_hours: 24,
+  reclaim: True,
   access: [
     server.BlobAccess(kind: "article", service: "article_media", fields: [
       "images",

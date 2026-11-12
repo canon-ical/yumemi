@@ -1,4 +1,4 @@
-//// GENERATED from service.article_media [sha256:ff91821f94e0] — 手で編集しない
+//// GENERATED from service.article_media [sha256:b853c1bec945] — 手で編集しない
 
 import entity/category
 import entity/tag

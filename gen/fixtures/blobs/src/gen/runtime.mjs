@@ -1,4 +1,4 @@
-//// GENERATED from service Logic / verb / reads / outbox contracts [sha256:baa0bfcba26c] — 手で編集しない
+//// GENERATED from service Logic / verb / reads / outbox contracts [sha256:b83eee1d76a6] — 手で編集しない
 import { SQL } from './sql.mjs';
 import * as c from './codec.mjs';
 import { runtime } from '../../yumemi/yumemi/server/runtime.mjs';
@@ -44,10 +44,13 @@ const verbs={
  update_staff_name:{key:'verb/update_staff_name',tuple:true,params:[['a',0,null],['a',1,null]]},
  update_staff_email:{key:'verb/update_staff_email',tuple:true,params:[['a',0,null],['a',1,null]]},
  delete_staff:{key:'verb/delete_staff',tuple:false,params:[['a',0,null]]},
- create_tag:{key:'verb/create_tag',tuple:false,params:[['id'],['f','icon',null],['jf','gallery'],['f','thumb',null]],created:['tag','TagCreated',['id','icon','gallery','thumb'],'tag_name']},
+ create_tag:{key:'verb/create_tag',tuple:false,params:[['id'],['f','icon',null],['jf','gallery'],['f','thumb',null],['f','cover',null],['jf','covers'],['f','banner',null]],created:['tag','TagCreated',['id','icon','gallery','thumb','cover','covers','banner'],'tag_name']},
  update_tag_icon:{key:'verb/update_tag_icon',tuple:true,params:[['a',0,'tag_name'],['a',1,null]]},
  update_tag_gallery:{key:'verb/update_tag_gallery',tuple:true,params:[['a',0,'tag_name'],['ja',1]]},
  update_tag_thumb:{key:'verb/update_tag_thumb',tuple:true,params:[['a',0,'tag_name'],['a',1,null]]},
+ update_tag_cover:{key:'verb/update_tag_cover',tuple:true,params:[['a',0,'tag_name'],['a',1,null]]},
+ update_tag_covers:{key:'verb/update_tag_covers',tuple:true,params:[['a',0,'tag_name'],['ja',1]]},
+ update_tag_banner:{key:'verb/update_tag_banner',tuple:true,params:[['a',0,'tag_name'],['a',1,null]]},
  delete_tag:{key:'verb/delete_tag',tuple:false,params:[['a',0,'tag_name']]},
 };
 const manualVerbs={names:new Set([]),stage:()=>{throw new Error('no manual verb')}};

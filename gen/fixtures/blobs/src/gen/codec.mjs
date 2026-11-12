@@ -1,5 +1,5 @@
-//// GENERATED from entity / types declarations [sha256:baa0bfcba26c] — 手で編集しない
-// 宣言から導けない decoder(hook も無い): article(tags が Multi), staff(yumemi/idp.Name の module が読めない)
+//// GENERATED from entity / types declarations [sha256:b83eee1d76a6] — 手で編集しない
+// 宣言から導けない decoder(hook も無い): article(tags が Multi), staff(yumemi/idp.Name の module が読めない), tag(型 Banner の module が分からない)
 import { Some, None } from '../../gleam_stdlib/gleam/option.mjs';
 import { toList, List } from '../gleam.mjs';
 import * as party from '../../yumemi/yumemi/party.mjs';
@@ -29,13 +29,5 @@ const {cDate,cDatetime,cTime,list}=base;
 export function decodeCategory(r) {
  return new category.Category(
   parse('category_name',String(r.name)),
- );
-}
-export function decodeTag(r) {
- return new tag.Tag(
-  parse('tag_name',String(r.name)),
-  checked(blob.parse(String(r.icon))),
-  list(r.gallery,v=>checked(blob.parse(String(v)))),
-  option(r.thumb,v=>checked(blob.parse(String(v)))),
  );
 }

@@ -460,7 +460,7 @@ pub fn text(
         [] -> ""
         rows -> "const quotas=" <> quotas_js(rows) <> ";\n"
       },
-      blobs.spec_js(app),
+      blobs.spec_js(app, units),
       "const keyPattern=",
       case list.contains(hook_names, "api_key_pattern") {
         True -> "h_apiKeyPattern"

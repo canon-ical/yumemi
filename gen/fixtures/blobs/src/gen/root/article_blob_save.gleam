@@ -1,4 +1,4 @@
-//// GENERATED from service.article_blob_save [sha256:ed89f59cd920] — 手で編集しない
+//// GENERATED from service.article_blob_save [sha256:f8f947d64b89] — 手で編集しない
 
 import gen/allow/article as allow
 import yumemi/step

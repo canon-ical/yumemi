@@ -126,9 +126,17 @@ pub fn declaration_reads_into_model_test() {
   server.blobs
   |> should.equal(
     Some(
-      model.Blobs(store: "MEDIA", record_party: True, orphan_hours: 24, access: [
-        model.BlobAccess(kind: "note", service: "note_read", fields: ["images"]),
-      ]),
+      model.Blobs(
+        store: "MEDIA",
+        record_party: True,
+        orphan_hours: 24,
+        reclaim: False,
+        access: [
+          model.BlobAccess(kind: "note", service: "note_read", fields: [
+            "images",
+          ]),
+        ],
+      ),
     ),
   )
   server.seals
@@ -261,7 +269,7 @@ pub fn each_word_alone_test() {
       [],
     ),
     #(
-      "pub const blobs: server.Blobs = server.Blobs(store: \"MEDIA\", record_party: False, orphan_hours: 1, access: [])",
+      "pub const blobs: server.Blobs = server.Blobs(store: \"MEDIA\", record_party: False, orphan_hours: 1, reclaim: False, access: [])",
       // 便 B11a で置き場と認可が入り、止まらない(宣言の止めは第 73 条、生成器の notes)
       [],
     ),

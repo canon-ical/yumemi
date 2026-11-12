@@ -93,7 +93,7 @@ pub fn emit(
             lease_queries(app),
             nonce_queries(app),
             counter_queries(app),
-            blobs.queries(app),
+            blobs.queries(app, units),
             mcp.queries(app),
           ]),
         )

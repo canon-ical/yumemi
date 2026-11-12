@@ -1,6 +1,7 @@
-//// GENERATED from entity declarations [sha256:1756f2cb812f] — 手で編集しない
+//// GENERATED from entity declarations [sha256:10eb9289bac6] — 手で編集しない
 
 import entity/category as entity_category
+import entity/tag as entity_tag
 import gen/draft/article as draft_article
 import gen/draft/category as draft_category
 import gen/draft/staff as draft_staff
@@ -132,6 +133,18 @@ pub fn update_tag_gallery(name: TagName, gallery: Blob) -> Verb(Nil) {
 
 pub fn update_tag_thumb(name: TagName, thumb: Blob) -> Verb(Nil) {
   verb.staged(fn(ctx) { stage(ctx, "update_tag_thumb", #(name, thumb)) })
+}
+
+pub fn update_tag_cover(name: TagName, cover: entity_tag.Cover) -> Verb(Nil) {
+  verb.staged(fn(ctx) { stage(ctx, "update_tag_cover", #(name, cover)) })
+}
+
+pub fn update_tag_covers(name: TagName, covers: entity_tag.Cover) -> Verb(Nil) {
+  verb.staged(fn(ctx) { stage(ctx, "update_tag_covers", #(name, covers)) })
+}
+
+pub fn update_tag_banner(name: TagName, banner: Banner) -> Verb(Nil) {
+  verb.staged(fn(ctx) { stage(ctx, "update_tag_banner", #(name, banner)) })
 }
 
 pub fn delete_tag(name: TagName) -> Verb(Nil) {
