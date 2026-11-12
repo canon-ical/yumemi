@@ -28,6 +28,7 @@ import yumemi/gen/emit/hash
 import yumemi/gen/emit/pageview
 import yumemi/gen/emit/system
 import yumemi/gen/emit/types.{type File, File}
+import yumemi/gen/emit/wake
 import yumemi/gen/gear
 import yumemi/gen/model.{type App}
 import yumemi/gen/source.{type Unit}
@@ -172,17 +173,22 @@ pub fn deploy_hash(
 
 // ── cron ─────────────────────────────────────────────────────────────────────
 
-/// (Workers の式, Scheduler の式, 出どころ)。`server.cron` の式(写せない式は第 59 条が止めるので外す)と、framework の
-/// 数える口の集計の式(器 `Store` に数える面のある app だけ、`0 1 * * *`)。
+/// (Workers の式, Scheduler の式, 出どころ)。`server.cron` の式(写せない式は第 59 条が止めるので外す)と、行ごとの時刻の
+/// 起床の毎分の式(`wakes` を宣言した app だけ、`* * * * *`、yumemi-016-b5)と、framework の数える口の集計の式(器 `Store` に
+/// 数える面のある app だけ、`0 1 * * *`)。同じ式は先の行だけを残す(`server.cron` に毎分の式があれば `wakes` の行を重ねない)。
 pub fn crons(app: App) -> List(#(String, String, String)) {
   let declared =
     app.server.cron
     |> list.map(fn(cron) { #(cron.schedule, "server.cron") })
+  let woken = case app.server.wakes {
+    [] -> []
+    _ -> [#(wake.schedule, "server.wakes")]
+  }
   let framework = case pageview.stored(app) {
     True -> [#(pageview.rollup_schedule, "framework: 数える口の集計")]
     False -> []
   }
-  list.append(declared, framework)
+  list.flatten([declared, woken, framework])
   |> list.fold([], fn(rows, row) {
     case
       list.any(rows, fn(seen: #(String, String, String)) { seen.0 == row.0 })

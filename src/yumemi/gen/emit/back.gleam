@@ -47,6 +47,7 @@ import yumemi/gen/emit/runtime
 import yumemi/gen/emit/system
 import yumemi/gen/emit/system_nonce
 import yumemi/gen/emit/types.{type File, File}
+import yumemi/gen/emit/wake
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Entity, type Service}
 import yumemi/gen/naming
@@ -1365,7 +1366,7 @@ fn first_word(service: String) -> String {
 }
 
 fn jobs(app: App) -> List(model.CronJob) {
-  app.server.cron
+  wake.cron(app)
   |> list.flat_map(fn(cron) { cron.jobs })
   |> list.unique
 }
@@ -1654,7 +1655,7 @@ pub fn lambda_shell(
       <> " } from './cron_runtime.mjs';\n"
   }
   let branches =
-    list.map(app.server.cron, fn(cron) {
+    list.map(wake.cron(app), fn(cron) {
       "  if(cron==="
       <> quoted(cron.schedule)
       <> ") work.push("
@@ -1779,7 +1780,7 @@ fn shell_text(app: App, input: String) -> String {
     False -> #("", fn(_) { "(db,t)" })
   }
   let branches =
-    list.map(app.server.cron, fn(cron) {
+    list.map(wake.cron(app), fn(cron) {
       "  if(controller.cron==="
       <> quoted(cron.schedule)
       <> ") execution.waitUntil(Promise.all(["
