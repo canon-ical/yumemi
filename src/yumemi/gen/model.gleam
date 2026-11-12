@@ -558,7 +558,7 @@ pub type Blobs {
 }
 
 pub type BlobAccess {
-  BlobAccess(prefix: String, service: String)
+  BlobAccess(kind: String, service: String, fields: List(String))
 }
 
 /// `server.seals`(B12a)

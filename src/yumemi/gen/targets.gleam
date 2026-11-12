@@ -17,6 +17,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import yumemi/gen/emit/blobs
 import yumemi/gen/emit/system
 import yumemi/gen/emit/verb
 import yumemi/gen/model.{type App}
@@ -533,10 +534,7 @@ pub fn declared_env_rows(app: App) -> List(#(String, String, String)) {
         _ -> Error(Nil)
       }
     }),
-    case server.blobs {
-      Some(blobs) -> [#("blobs の store", blobs.store, "vars")]
-      None -> []
-    },
+    blobs.env_rows(app),
   ])
 }
 

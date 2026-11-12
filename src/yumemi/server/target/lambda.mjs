@@ -37,6 +37,8 @@ import { sendMessage } from '../aws/sqs.mjs';
 import { getSecretValue } from '../aws/secrets.mjs';
 import { scheduledAt } from '../seed.mjs';
 import { minuteStart } from '../counter.mjs';
+import { s3Store } from '../aws/s3.mjs';
+import { guarded } from '../blobs.mjs';
 
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
@@ -198,7 +200,10 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
  * Lambda の Target(1 回の起動ごと)。after は `works` に溜め、殻が応答の後に待つ(落ちたときの受けは溜めるときに付ける)。
  * secret は表の名を Secrets Manager から読み実行環境の中で 5 分持つ。読みが落ちたときは、前に読めた字があればそれを返し
  * (Lambda は可用性のための待機の側)、値を含まない 1 行を log に出す。limit は Postgres の 1 文で 1 分の窓を数える(B6)。
- * signal・app・assets・blobs・cache は null。
+ * blobs は S3 の API(yumemi-016-b11a):bucket は env `<store>` の字、endpoint は `<store>_ENDPOINT`(任意 ── R2 の S3 互換の口
+ * `https://<account>.r2.cloudflarestorage.com` ほか、path-style)、署名の region は `<store>_REGION`(任意、既定は `AWS_REGION`。
+ * R2 は `auto`)、鍵は秘密 `<store>_ACCESS_KEY_ID`・`<store>_SECRET_ACCESS_KEY`(任意 ── 両方在れば R2 の API token の鍵、無ければ
+ * 実行ロールの一時の鍵)。bucket の字が無ければ null。signal・app・assets・cache は null。
  */
 function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},works) {
  const copy={};
@@ -240,6 +245,23 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},work
   signal:null,
   app:null,
   assets:null,
+  blobs(store) {
+   const bucket=copy[store];
+   if(typeof bucket!=='string'||!bucket) return null;
+   const endpoint=copy[store+'_ENDPOINT']||undefined;
+   // 鍵は要るときに読む(秘密は Secrets Manager の読みが async)。置き場の鍵が片方だけなら読めないとして断る
+   const opened=(async()=>{
+    const [keyId,secret]=await Promise.all([t.secret(store+'_ACCESS_KEY_ID'),t.secret(store+'_SECRET_ACCESS_KEY')]);
+    if(Boolean(keyId)!==Boolean(secret)) throw new TargetError('blobs_unavailable');
+    const base=creds();
+    const own=keyId?{keyId,secret,sessionToken:undefined}:{};
+    const region=copy[store+'_REGION']||base.region;
+    return s3Store({bucket,endpoint,region},{...base,...own,region});
+   })();
+   opened.catch(()=>{});
+   const lazy=name=>async(...args)=>(await opened)[name](...args);
+   return guarded({get:lazy('get'),put:lazy('put'),delete:lazy('delete'),list:lazy('list'),presign:lazy('presign')});
+  },
  },copy);
  Object.defineProperty(copy,targetFor,{value:t});
  Object.freeze(copy);

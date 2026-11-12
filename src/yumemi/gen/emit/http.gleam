@@ -24,6 +24,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import yumemi/gen/emit/blobs
 import yumemi/gen/emit/root
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Service}
@@ -459,6 +460,7 @@ pub fn text(
         [] -> ""
         rows -> "const quotas=" <> quotas_js(rows) <> ";\n"
       },
+      blobs.spec_js(app),
       "const keyPattern=",
       case list.contains(hook_names, "api_key_pattern") {
         True -> "h_apiKeyPattern"
@@ -499,6 +501,11 @@ pub fn text(
       case app.server.quotas {
         [] -> ""
         _ -> ",quotas"
+      },
+      // 媒体の置き場と認可(0.16.0 B11a)。宣言が無い app の生成物は変えない
+      case blobs.declared(app) {
+        True -> ",blobs"
+        False -> ""
       },
       "});\n",
     ])

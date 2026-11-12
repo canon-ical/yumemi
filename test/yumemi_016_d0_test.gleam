@@ -127,7 +127,7 @@ pub fn declaration_reads_into_model_test() {
   |> should.equal(
     Some(
       model.Blobs(store: "MEDIA", record_party: True, orphan_hours: 24, access: [
-        model.BlobAccess(prefix: "post/", service: "note_read"),
+        model.BlobAccess(kind: "note", service: "note_read", fields: ["images"]),
       ]),
     ),
   )
@@ -198,7 +198,6 @@ pub fn declaration_stops_every_word_test() {
     line("targets の FaceEntry", "C8"),
     line("wakes(Wake)", "B5"),
     line("before(Before)", "B7"),
-    line("blobs(Blobs)", "B11a"),
     line("seals(Seal)", "B12a"),
     line("cron の Rekey", "B12b"),
     line("cron の Windowed", "B14"),
@@ -206,8 +205,8 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が消え、14 → 7
-  list.length(notes) |> should.equal(7)
+  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が消え、14 → 6
+  list.length(notes) |> should.equal(6)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -263,7 +262,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const blobs: server.Blobs = server.Blobs(store: \"MEDIA\", record_party: False, orphan_hours: 1, access: [])",
-      [line("blobs(Blobs)", "B11a")],
+      // 便 B11a で置き場と認可が入り、止まらない(宣言の止めは第 73 条、生成器の notes)
+      [],
     ),
     #(
       "pub const seals: List(server.Seal) = [server.Seal(name: \"chat\", kek: \"K\", previous: None, dek: server.PerOwner(entity: \"note\"))]",

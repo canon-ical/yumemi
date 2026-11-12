@@ -98,8 +98,9 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
     sentCount === 2 && accepted.status === 204 && JSON.stringify(calls) === JSON.stringify([["publish", "id:note:1"], ["fetch", "id:note:2", "1999999999", "p-1"]]), calls);
   check("signal: null without the YUMEMI_LIVE binding", workersTarget({}).signal === null && workersTarget({ YUMEMI_LIVE: {} }).signal === null);
   const app = workersTarget({ APP: { fetch: async () => new Response("app") } });
-  check("app: fetch goes to the APP binding; null without it; blobs and cache are null",
-    await (await app.app.fetch(new Request("https://app.internal/x"))).text() === "app" && workersTarget({}).app === null && app.blobs === null && app.cache === null);
+  // blobs は B11a から置き場の名を受ける関数(binding が無ければ null)
+  check("app: fetch goes to the APP binding; null without it; blobs gives null without the binding and cache is null",
+    await (await app.app.fetch(new Request("https://app.internal/x"))).text() === "app" && workersTarget({}).app === null && typeof app.blobs === "function" && app.blobs("MEDIA") === null && app.cache === null);
 }
 
 // ── 5. 印と runtime の読み ─────────────────────────────────────────────────

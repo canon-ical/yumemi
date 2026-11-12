@@ -1,10 +1,12 @@
 // yumemi-aws(0.16.0 C3)── SigV4 と AWS の口 4 つ(SQS・Secrets Manager・CloudFront・API Gateway)を、依存なしの runtime で。
 // `yumemi_aws_test_ffi.mjs` が `node test/yumemi_aws_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。AWS には触らない(fetch は偽)。
 // 署名の値は `test/fixtures/sigv4_botocore.json`(botocore が作った、作り方は `test/fixtures/make_sigv4_botocore.py`)。
-// `sign`:7 件の入力を `sign` に渡して、botocore の 3〜4 つの header と同じか。`ports`:口が組んだ要求(method・URL・header・本文)と
+// `sign`:12 件の入力を `sign` に渡して、botocore の 3〜4 つの header と同じか(後ろ 5 件は C3 のゲート 2 の P1-4、yumemi-016-b11a)。
+// `s3`・`presign`:S3 の署名 3 件と presign の URL 6 件が botocore と同じか(yumemi-016-b11a、6 件目は content-type を署名する PUT ── r2)。`ports`:口が組んだ要求(method・URL・header・本文)と
 // 署名が、botocore の serializer と署名が出した値と同じか。返りの読みと失敗の写し・`fromEnv` は偽の返りで縛る。
 import { readFileSync } from "node:fs";
-import { sign, fromEnv } from "../build/dev/javascript/yumemi/yumemi/server/aws/sigv4.mjs";
+import { sign, presign, fromEnv } from "../build/dev/javascript/yumemi/yumemi/server/aws/sigv4.mjs";
+import { objectUrl } from "../build/dev/javascript/yumemi/yumemi/server/aws/s3.mjs";
 import { sendMessage } from "../build/dev/javascript/yumemi/yumemi/server/aws/sqs.mjs";
 import { getSecretValue } from "../build/dev/javascript/yumemi/yumemi/server/aws/secrets.mjs";
 import { createInvalidation } from "../build/dev/javascript/yumemi/yumemi/server/aws/cloudfront.mjs";
@@ -30,6 +32,19 @@ for (const item of fixture.sign) {
   const noToken = fixture.sign.find((x) => x.name === "get-simple");
   const plain = await sign(noToken.request, { ...noToken.creds, now: new Date(noToken.now) });
   check("sign: session token が無ければ x-amz-security-token を返さず署名にも入れない", !("x-amz-security-token" in plain) && /SignedHeaders=host;x-amz-content-sha256;x-amz-date,/.test(plain.authorization), plain);
+}
+
+// ── S3 の署名と presign(yumemi-016-b11a):botocore と同じ値 ─────────────────
+for (const item of fixture.s3) {
+  const got = await sign(item.request, { ...item.creds, now: new Date(item.now) });
+  check(`s3 ${item.name}: botocore ${fixture.botocore} の S3SigV4Auth と同じ header`, same(got, item.expected), { got, expected: item.expected });
+}
+for (const item of fixture.presign) {
+  const { method, bucket, key, expires, endpoint, contentType } = item.input;
+  const url = objectUrl({ bucket, endpoint, region: item.creds.region }, key);
+  const headers = contentType ? { "content-type": contentType } : {};
+  const got = await presign({ method, url, expires, headers }, { ...item.creds, now: new Date(item.now) });
+  check(`presign ${item.name}: botocore ${fixture.botocore} の generate_presigned_url と同じ URL`, got === item.expected, { got, expected: item.expected });
 }
 
 // ── 口 4 つ:偽の fetch ─────────────────────────────────────────────────────

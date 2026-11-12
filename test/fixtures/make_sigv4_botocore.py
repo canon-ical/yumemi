@@ -7,7 +7,10 @@ test/fixtures/sigv4_botocore.json を作り直す script(runtime の依存では
 
 署名の値は botocore(`botocore.auth.SigV4Auth`)が出す。時刻は固定し、鍵は test 用の偽の値。
 `sign`:署名の入力(method・url・header・本文)を手で並べた件。x-amz-content-sha256 は署名する header に入れて渡す。
-`ports`:SQS・Secrets Manager・CloudFront・API Gateway の口 4 つ。要求の組み立て(URL・header・本文)も
+`ports`:SQS・Secrets Manager・CloudFront・API Gateway の口 4 つ。
+`sign` の後ろ 5 件(yumemi-016-b11a、C3 のゲート 2 の P1-4):query の `+`・`*`・`%7E`、path の `//`、`user-agent`。
+`s3`:S3 の署名(`botocore.auth.S3SigV4Auth`、path を正規化せず二重に符号にしない)。`presign`:S3 の presign の URL
+(`generate_presigned_url` の get_object・put_object、AWS の virtual-hosted と R2 の S3 互換の path-style)。要求の組み立て(URL・header・本文)も
 botocore の serializer(`botocore.serialize`)が出した値で、口の test は「送った要求がこれと同じ」「署名がこれと同じ」を縛る。
 JSON の protocol の本文だけ、key の順を保ったまま空白なしに直す(口は `JSON.stringify` で書くので)。
 """
@@ -53,6 +56,71 @@ def sign(method, url, headers, body, region, service, token):
     if token:
         out["x-amz-security-token"] = request.headers["X-Amz-Security-Token"]
     return out
+
+
+def sign_s3(method, url, headers, body, region, token):
+    """S3 の署名(S3SigV4Auth)。本文の sha256 を x-amz-content-sha256 に入れて渡す(口と同じ)。"""
+    import hashlib
+
+    body_bytes = body.encode("utf-8") if isinstance(body, str) else (body or b"")
+    request_headers = dict(headers)
+    request_headers["x-amz-content-sha256"] = hashlib.sha256(body_bytes).hexdigest()
+    request = AWSRequest(method=method, url=url, headers=request_headers, data=body_bytes or None)
+    credentials = Credentials(KEY_ID, SECRET, token)
+    with mock.patch.object(botocore.auth, "get_current_datetime", lambda remove_tzinfo=True: NOW):
+        botocore.auth.S3SigV4Auth(credentials, "s3", region).add_auth(request)
+    out = {
+        "authorization": request.headers["Authorization"],
+        "x-amz-date": request.headers["X-Amz-Date"],
+        "x-amz-content-sha256": request.headers["x-amz-content-sha256"],
+    }
+    if token:
+        out["x-amz-security-token"] = request.headers["X-Amz-Security-Token"]
+    return out
+
+
+def s3_case(name, method, url, headers, body, region, token):
+    return {
+        "name": name,
+        "request": {"method": method, "url": url, "headers": headers, "body": body},
+        "creds": {"keyId": KEY_ID, "secret": SECRET, "sessionToken": token, "region": region, "service": "s3"},
+        "now": NOW.isoformat(timespec="milliseconds") + "Z",
+        "expected": sign_s3(method, url, headers, body, region, token),
+    }
+
+
+def presign_case(name, operation, bucket, key, expires, region, token, endpoint=None, style="virtual", content_type=None):
+    from botocore.config import Config
+
+    client = session.create_client(
+        "s3",
+        region_name=region,
+        endpoint_url=endpoint,
+        aws_access_key_id=KEY_ID,
+        aws_secret_access_key=SECRET,
+        aws_session_token=token,
+        config=Config(signature_version="s3v4", s3={"addressing_style": style}),
+    )
+    with mock.patch.object(botocore.auth, "get_current_datetime", lambda remove_tzinfo=True: NOW):
+        params = {"Bucket": bucket, "Key": key}
+        if content_type is not None:
+            params["ContentType"] = content_type
+        url = client.generate_presigned_url(operation, Params=params, ExpiresIn=expires)
+    return {
+        "name": name,
+        "input": {
+            "method": "GET" if operation == "get_object" else "PUT",
+            "bucket": bucket,
+            "key": key,
+            "expires": expires,
+            "endpoint": endpoint,
+            "style": style,
+            "contentType": content_type,
+        },
+        "creds": {"keyId": KEY_ID, "secret": SECRET, "sessionToken": token, "region": region, "service": "s3"},
+        "now": NOW.isoformat(timespec="milliseconds") + "Z",
+        "expected": url,
+    }
 
 
 def sign_case(name, method, url, headers, body, region, service, token):
@@ -164,6 +232,123 @@ cases = {
             "ap-northeast-1",
             "example",
             None,
+        ),
+        sign_case(
+            "query-plus",
+            "GET",
+            "https://relay-test.lambda-url.ap-northeast-1.on.aws/q?a=1+2&b=c%20d",
+            {},
+            "",
+            "ap-northeast-1",
+            "lambda",
+            None,
+        ),
+        sign_case(
+            "query-star-tilde",
+            "GET",
+            "https://relay-test.lambda-url.ap-northeast-1.on.aws/q?s=a*b&t=x%7Ey&u=~",
+            {},
+            "",
+            "ap-northeast-1",
+            "lambda",
+            None,
+        ),
+        sign_case(
+            "path-double-slash",
+            "GET",
+            "https://relay-test.lambda-url.ap-northeast-1.on.aws/a//b///c/",
+            {},
+            "",
+            "ap-northeast-1",
+            "lambda",
+            None,
+        ),
+        sign_case(
+            "user-agent-unsigned",
+            "POST",
+            "https://example.ap-northeast-1.amazonaws.com/",
+            {"content-type": "application/json", "user-agent": "yumemi/0.16", "x-amzn-trace-id": "Root=1-abc"},
+            "{}",
+            "ap-northeast-1",
+            "example",
+            TOKEN,
+        ),
+        sign_case(
+            "path-root-query-empty-value",
+            "GET",
+            "https://relay-test.lambda-url.ap-northeast-1.on.aws/?flag&b=",
+            {},
+            "",
+            "ap-northeast-1",
+            "lambda",
+            None,
+        ),
+    ],
+    "s3": [
+        s3_case(
+            "s3-get-object-double-slash",
+            "GET",
+            "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post//a%20b%2Bc.png",
+            {},
+            "",
+            "ap-northeast-1",
+            TOKEN,
+        ),
+        s3_case(
+            "s3-put-object",
+            "PUT",
+            "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post/0b0e.png",
+            {"content-type": "image/png"},
+            "PNGDATA",
+            "ap-northeast-1",
+            TOKEN,
+        ),
+        s3_case(
+            "s3-list-objects-v2",
+            "GET",
+            "https://acct.r2.cloudflarestorage.com/yumemi-media?list-type=2&prefix=post%2F&continuation-token=1%2Bx%3D%3D&max-keys=2",
+            {},
+            "",
+            "auto",
+            None,
+        ),
+    ],
+    "presign": [
+        presign_case("presign-get-virtual", "get_object", "yumemi-media", "post/0b0e 1+2.png", 900, "ap-northeast-1", TOKEN),
+        presign_case("presign-put-virtual", "put_object", "yumemi-media", "post/0b0e.png", 3600, "ap-northeast-1", TOKEN),
+        presign_case("presign-get-no-token", "get_object", "yumemi-media", "a/b~c*d.png", 60, "us-east-1", None),
+        presign_case(
+            "presign-get-r2-path",
+            "get_object",
+            "yumemi-media",
+            "post/日本.png",
+            600,
+            "auto",
+            None,
+            endpoint="https://acct.r2.cloudflarestorage.com",
+            style="path",
+        ),
+        presign_case(
+            "presign-put-r2-path",
+            "put_object",
+            "yumemi-media",
+            "post//x.png",
+            600,
+            "auto",
+            None,
+            endpoint="https://acct.r2.cloudflarestorage.com",
+            style="path",
+        ),
+        # B11a r2(ゲート 2 の P1-2):PUT は ContentType を署名する header に入れる(SignedHeaders=content-type;host)
+        presign_case(
+            "presign-put-content-type",
+            "put_object",
+            "yumemi-media",
+            "post/0b0e.png",
+            900,
+            "ap-northeast-1",
+            TOKEN,
+            content_type="image/png",
         ),
     ],
     "ports": {

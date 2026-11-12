@@ -166,6 +166,321 @@
         "x-amz-date": "20261009T030405Z",
         "x-amz-content-sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
       }
+    },
+    {
+      "name": "query-plus",
+      "request": {
+        "method": "GET",
+        "url": "https://relay-test.lambda-url.ap-northeast-1.on.aws/q?a=1+2&b=c%20d",
+        "headers": {},
+        "body": ""
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "ap-northeast-1",
+        "service": "lambda"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/ap-northeast-1/lambda/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=b6a735c7a85c283a628ebd4de6ca2dfa84131b0714fe3a5d767db1f40bc162e8",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "query-star-tilde",
+      "request": {
+        "method": "GET",
+        "url": "https://relay-test.lambda-url.ap-northeast-1.on.aws/q?s=a*b&t=x%7Ey&u=~",
+        "headers": {},
+        "body": ""
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "ap-northeast-1",
+        "service": "lambda"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/ap-northeast-1/lambda/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=e5c4e7d8cf2f5886bcdff851a723639bb402eb9b0d1782ac479b3a4a50660d2e",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "path-double-slash",
+      "request": {
+        "method": "GET",
+        "url": "https://relay-test.lambda-url.ap-northeast-1.on.aws/a//b///c/",
+        "headers": {},
+        "body": ""
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "ap-northeast-1",
+        "service": "lambda"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/ap-northeast-1/lambda/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=38acafac7a09242b8069c70c059d7711e91f806b47d1721daf06184cda72110e",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "user-agent-unsigned",
+      "request": {
+        "method": "POST",
+        "url": "https://example.ap-northeast-1.amazonaws.com/",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "yumemi/0.16",
+          "x-amzn-trace-id": "Root=1-abc"
+        },
+        "body": "{}"
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz==",
+        "region": "ap-northeast-1",
+        "service": "example"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/ap-northeast-1/example/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=6b4164819ab189d1b68cb6de6200a9115a42f1f31547db1d3041e28b7e5e1b90",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "x-amz-security-token": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz=="
+      }
+    },
+    {
+      "name": "path-root-query-empty-value",
+      "request": {
+        "method": "GET",
+        "url": "https://relay-test.lambda-url.ap-northeast-1.on.aws/?flag&b=",
+        "headers": {},
+        "body": ""
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "ap-northeast-1",
+        "service": "lambda"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/ap-northeast-1/lambda/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=86cd957b8d8b8768380378a423cbd5f159f47599c577a73ed5df34183e95a1f6",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "s3": [
+    {
+      "name": "s3-get-object-double-slash",
+      "request": {
+        "method": "GET",
+        "url": "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post//a%20b%2Bc.png",
+        "headers": {},
+        "body": ""
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz==",
+        "region": "ap-northeast-1",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/ap-northeast-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=1983a71f43884998c71596ed21feb135021f3f10f157d99bc71fef43cd255d07",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "x-amz-security-token": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz=="
+      }
+    },
+    {
+      "name": "s3-put-object",
+      "request": {
+        "method": "PUT",
+        "url": "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post/0b0e.png",
+        "headers": {
+          "content-type": "image/png"
+        },
+        "body": "PNGDATA"
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz==",
+        "region": "ap-northeast-1",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/ap-northeast-1/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=8349b3df4789e54ccab99894de0cd22992b78ec3ccfd06114fbc3b51a98f3eeb",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "2d4566582844690f8634a8b2534ea5221560038c6c0650c99140759bad603ae2",
+        "x-amz-security-token": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz=="
+      }
+    },
+    {
+      "name": "s3-list-objects-v2",
+      "request": {
+        "method": "GET",
+        "url": "https://acct.r2.cloudflarestorage.com/yumemi-media?list-type=2&prefix=post%2F&continuation-token=1%2Bx%3D%3D&max-keys=2",
+        "headers": {},
+        "body": ""
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "auto",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": {
+        "authorization": "AWS4-HMAC-SHA256 Credential=AKIATESTYUMEMIC30001/20261009/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=2b8310e2de6c7e3a87225d10f62df37910430dc6ef99b2566911ca73edd7b1c4",
+        "x-amz-date": "20261009T030405Z",
+        "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "presign": [
+    {
+      "name": "presign-get-virtual",
+      "input": {
+        "method": "GET",
+        "bucket": "yumemi-media",
+        "key": "post/0b0e 1+2.png",
+        "expires": 900,
+        "endpoint": null,
+        "style": "virtual",
+        "contentType": null
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz==",
+        "region": "ap-northeast-1",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post/0b0e%201%2B2.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fap-northeast-1%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEPr%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3%2B%2F%3D%2FZZZZ0123456789abcdefghijklmnopqrstuvwxyz%3D%3D&X-Amz-Signature=80bc8caecfef5009314b9cad696e7b91681c47ae281b556a830a1afac210b182"
+    },
+    {
+      "name": "presign-put-virtual",
+      "input": {
+        "method": "PUT",
+        "bucket": "yumemi-media",
+        "key": "post/0b0e.png",
+        "expires": 3600,
+        "endpoint": null,
+        "style": "virtual",
+        "contentType": null
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz==",
+        "region": "ap-northeast-1",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post/0b0e.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fap-northeast-1%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEPr%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3%2B%2F%3D%2FZZZZ0123456789abcdefghijklmnopqrstuvwxyz%3D%3D&X-Amz-Signature=df2b33850df91583e6b65d4a1c108b66e9b25c7eceeb15c8a4a52063ba614e74"
+    },
+    {
+      "name": "presign-get-no-token",
+      "input": {
+        "method": "GET",
+        "bucket": "yumemi-media",
+        "key": "a/b~c*d.png",
+        "expires": 60,
+        "endpoint": null,
+        "style": "virtual",
+        "contentType": null
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "us-east-1",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": "https://yumemi-media.s3.amazonaws.com/a/b~c%2Ad.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=60&X-Amz-SignedHeaders=host&X-Amz-Signature=0afb38d701bc93fe78d78f70b1f3ba70dd54558661eb2b1e486b39359aa20067"
+    },
+    {
+      "name": "presign-get-r2-path",
+      "input": {
+        "method": "GET",
+        "bucket": "yumemi-media",
+        "key": "post/日本.png",
+        "expires": 600,
+        "endpoint": "https://acct.r2.cloudflarestorage.com",
+        "style": "path",
+        "contentType": null
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "auto",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": "https://acct.r2.cloudflarestorage.com/yumemi-media/post/%E6%97%A5%E6%9C%AC.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature=a293e5267cbd4c72375e547a581c7688232a3f842756d0cd666b631401dfa0dd"
+    },
+    {
+      "name": "presign-put-r2-path",
+      "input": {
+        "method": "PUT",
+        "bucket": "yumemi-media",
+        "key": "post//x.png",
+        "expires": 600,
+        "endpoint": "https://acct.r2.cloudflarestorage.com",
+        "style": "path",
+        "contentType": null
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": null,
+        "region": "auto",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": "https://acct.r2.cloudflarestorage.com/yumemi-media/post//x.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature=5ba3fc08e85acb45028f57936424f802083fded108e19b0a1717cae38399f3a0"
+    },
+    {
+      "name": "presign-put-content-type",
+      "input": {
+        "method": "PUT",
+        "bucket": "yumemi-media",
+        "key": "post/0b0e.png",
+        "expires": 900,
+        "endpoint": null,
+        "style": "virtual",
+        "contentType": "image/png"
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz==",
+        "region": "ap-northeast-1",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post/0b0e.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fap-northeast-1%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=900&X-Amz-SignedHeaders=content-type%3Bhost&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEPr%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3%2B%2F%3D%2FZZZZ0123456789abcdefghijklmnopqrstuvwxyz%3D%3D&X-Amz-Signature=d6eabdb071d4c9d1187812e4e76975528305a4d34b80c6c5b17441e2b1da1b5f"
     }
   ],
   "ports": {
