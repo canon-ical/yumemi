@@ -1,13 +1,19 @@
-//// `yumemi kit` のコマンド(0.16.0 K1b、`_drafts/yumemi-kit/design.v0.md` の「マシンの中の kit の置き場と yumemi のコマンド」)。
+//// `yumemi kit` と `yumemi gear` のコマンド(0.16.0 K1b・G2、`_drafts/yumemi-kit/design.v0.md` の「マシンの中の kit の
+//// 置き場と yumemi のコマンド」、`_drafts/yumemi-lambda/design.v0.md` の「gear ── 印と出どころは kit に揃え…」)。
 ////
-//// 置き場は `~/.yumemi/`(`YUMEMI_HOME` で替えられる)で、yumemi に依存する Gleam package。kit は `kits/<name>/` に
-//// 1 つずつ置き、各 kit は自分の git リポ。コマンドは置き場で `gleam run -m yumemi/kit -- <面の dir> kit <動詞> …` を
-//// 呼ぶ 1 行の shell の包み(`wrapper`)から走る。面の dir は包みが `cd` の前の `$PWD` で渡す。
+//// 置き場は `~/.yumemi/`(`YUMEMI_HOME` で替えられる)で、yumemi に依存する Gleam package。kit は `kits/<name>/`、gear は
+//// `gears/<name>/` に 1 つずつ置き、各 kit・gear は自分の git リポ。コマンドは置き場で
+//// `gleam run -m yumemi/kit -- <面の dir> kit|gear <動詞> …` を呼ぶ 1 行の shell の包み(`wrapper`)から走る。面(gear なら
+//// app)の dir は包みが `cd` の前の `$PWD` で渡す。
+////
+//// kit と gear は動詞の手続きを種(`Kind`)を引数にした 1 本で持つ。違うのは印(`[yumemi] kit = true`・`gear = true`)・
+//// 置き場の dir・check の中身(kit は生成器の kit の段、gear は `yumemi/gen/gear` の gear の条文)と、文言の語(足す先は
+//// kit なら面、gear ならアプリ)と雛形(kit だけ `src/escapes/`)だけ。
 ////
 //// 最初の 1 回(`yumemi kit init` に当たる手順、`init_steps`):置き場の dir に yumemi への依存だけの `gleam.toml` を
 //// 置いて `gleam deps download`、包みを shell の rc に足す。置き場の lock の yumemi がコマンドの版を決める。
 ////
-//// exit:0 は済んだ、1 は止めた(理由と次の手を出す)、2 は使い方の誤り。`kit check` は生成器の kit の段の exit
+//// exit:0 は済んだ、1 は止めた(理由と次の手を出す)、2 は使い方の誤り。`check` は生成器の段の exit
 //// (0・3・4・5)をそのまま返す。
 
 import argv
@@ -18,9 +24,16 @@ import gleam/result
 import gleam/string
 import simplifile
 
+/// コマンドの種。
+pub type Kind {
+  Kit
+  Gear
+}
+
 pub fn main() {
   case argv.load().arguments {
-    [cwd, "kit", ..rest] -> halt(run(absolute(cwd), home(), rest))
+    [cwd, "kit", ..rest] -> halt(run(Kit, absolute(cwd), home(), rest))
+    [cwd, "gear", ..rest] -> halt(run(Gear, absolute(cwd), home(), rest))
     _ -> {
       io.println_error(usage())
       halt(2)
@@ -52,52 +65,123 @@ pub fn init_steps(minor: String) -> String {
 }
 
 pub fn usage() -> String {
-  "使い方: yumemi kit <new|publish|add|update|remove|list|check> …\n"
-  <> "  kit new <name>              置き場に kit の雛形を作る\n"
-  <> "  kit publish <name>          kit を check してから自分の git(origin)へ出す\n"
-  <> "  kit add <name|url> [--git]  今いる面の gleam.toml に kit を足す(url は置き場に取り込んでから)\n"
-  <> "  kit update <name>           今いる面の kit を置き場の kit の今の版に上げる\n"
-  <> "  kit remove <name>           今いる面の依存から kit を外す(置き場の kit は消さない)\n"
-  <> "  kit list                    置き場の kit と、yumemi の要求、最後の check\n"
-  <> "  kit check [<name>]          kit に生成器の kit の段を当てる\n"
-  <> "包み(最初の 1 回、shell の rc に):\n  "
-  <> wrapper()
+  verbs(Kit) <> verbs(Gear) <> wrapper_usage()
 }
 
-/// `args` は `kit` の後の語。`cwd` は面の dir(包みが渡した `$PWD`)の絶対 path。
-pub fn run(cwd: String, home: String, args: List(String)) -> Int {
+fn usage_of(kind: Kind) -> String {
+  verbs(kind) <> wrapper_usage()
+}
+
+fn verbs(kind: Kind) -> String {
+  let w = word(kind)
+  let h = host(kind)
+  let line = fn(left, right) {
+    "  " <> string.pad_end(w <> " " <> left, 28, " ") <> right <> "\n"
+  }
+  "使い方: yumemi "
+  <> w
+  <> " <new|publish|add|update|remove|list|check> …\n"
+  <> line("new <name>", "置き場に " <> w <> " の雛形を作る")
+  <> line("publish <name>", w <> " を check してから自分の git(origin)へ出す")
+  <> line(
+    "add <name|url> [--git]",
+    "今いる" <> h <> "の gleam.toml に " <> w <> " を足す(url は置き場に取り込んでから)",
+  )
+  <> line(
+    "update <name>",
+    "今いる" <> h <> "の " <> w <> " を置き場の " <> w <> " の今の版に上げる",
+  )
+  <> line(
+    "remove <name>",
+    "今いる" <> h <> "の依存から " <> w <> " を外す(置き場の " <> w <> " は消さない)",
+  )
+  <> line("list", "置き場の " <> w <> " と、yumemi の要求、最後の check")
+  <> line("check [<name>]", case kind {
+    Kit -> "kit に生成器の kit の段を当てる"
+    Gear -> "gear に gear の条文(アプリに依らない条)を当てる"
+  })
+}
+
+fn wrapper_usage() -> String {
+  "包み(最初の 1 回、shell の rc に):\n  " <> wrapper()
+}
+
+/// `args` は `kit`・`gear` の後の語。`cwd` は面(gear ならアプリ)の dir(包みが渡した `$PWD`)の絶対 path。
+pub fn run(kind: Kind, cwd: String, home: String, args: List(String)) -> Int {
   case args {
-    ["new", name] -> new(home, name)
-    ["publish", name] -> publish(home, name)
-    ["add", target] -> add(cwd, home, target, False)
+    ["new", name] -> new(kind, home, name)
+    ["publish", name] -> publish(kind, home, name)
+    ["add", target] -> add(kind, cwd, home, target, False)
     ["add", target, "--git"] | ["add", "--git", target] ->
-      add(cwd, home, target, True)
-    ["update", name] -> update(cwd, home, name)
-    ["remove", name] -> remove(cwd, home, name)
-    ["list"] -> list_kits(home)
-    ["check"] -> check_here_or_all(cwd, home)
-    ["check", name] -> check_named(home, name)
+      add(kind, cwd, home, target, True)
+    ["update", name] -> update(kind, cwd, home, name)
+    ["remove", name] -> remove(kind, cwd, home, name)
+    ["list"] -> list_kits(kind, home)
+    ["check"] -> check_here_or_all(kind, cwd, home)
+    ["check", name] -> check_named(kind, home, name)
     _ -> {
-      io.println_error(usage())
+      io.println_error(usage_of(kind))
       2
     }
   }
 }
 
+// ── 種で違う所 ────────────────────────────────────────────────────────────────────
+
+/// 種の語(コマンドの語・印の鍵・文言)。
+pub fn word(kind: Kind) -> String {
+  case kind {
+    Kit -> "kit"
+    Gear -> "gear"
+  }
+}
+
+/// 足す先の呼び名。
+fn host(kind: Kind) -> String {
+  case kind {
+    Kit -> "面"
+    Gear -> "アプリ"
+  }
+}
+
+/// 置き場の中の dir(`kits`・`gears`)。
+fn folder(kind: Kind) -> String {
+  word(kind) <> "s"
+}
+
+/// check の結果を残す dir。kit は k1b の `checks/` のまま、gear は名が kit と重なっても混ざらないよう別の dir。
+fn checks_dir(kind: Kind) -> String {
+  case kind {
+    Kit -> "checks"
+    Gear -> "gear-checks"
+  }
+}
+
+/// check の中身:kit は生成器の kit の段、gear は gear の条文の段。どちらも kit・gear の dir で、その lock の yumemi で走る。
+fn stage(kind: Kind) -> List(String) {
+  case kind {
+    Kit -> ["run", "-m", "yumemi/gen", "--", "--kit", "."]
+    Gear -> ["run", "-m", "yumemi/gen/gear", "--", "--gear", "."]
+  }
+}
+
 // ── 動詞 ─────────────────────────────────────────────────────────────────────────
 
-fn new(home: String, name: String) -> Int {
-  let dir = kit_dir(home, name)
+fn new(kind: Kind, home: String, name: String) -> Int {
+  let dir = kit_dir(kind, home, name)
   case valid_name(name), simplifile.is_directory(dir), home_requirement(home) {
-    False, _, _ -> stop(bad_name(name))
+    False, _, _ -> stop(bad_name(kind, name))
     _, Ok(True), _ -> stop(dir <> " は既にある")
     _, _, Error(text) -> stop(text)
     True, _, Ok(requirement) -> {
       let files = [
-        #("gleam.toml", kit_toml(name, requirement)),
+        #("gleam.toml", package_toml(kind, name, requirement)),
         #(".gitignore", "build/\n"),
         #("src/" <> name <> "/.gitkeep", ""),
-        #("src/escapes/.gitkeep", ""),
+        ..case kind {
+          Kit -> [#("src/escapes/.gitkeep", "")]
+          Gear -> []
+        }
       ]
       let written =
         list.try_each(files, fn(file) {
@@ -111,12 +195,18 @@ fn new(home: String, name: String) -> Int {
         _, Error(text) -> stop(dir <> " で git init が通らない: " <> text)
         Ok(_), Ok(_) -> {
           io.println("作った: " <> dir <> "(yumemi " <> requirement <> ")")
-          io.println(
-            "次: src/"
-            <> name
-            <> "/ に Gleam、src/escapes/ に逃げ道を書き、yumemi kit check "
-            <> name,
-          )
+          io.println(case kind {
+            Kit ->
+              "次: src/"
+              <> name
+              <> "/ に Gleam、src/escapes/ に逃げ道を書き、yumemi kit check "
+              <> name
+            Gear ->
+              "次: src/"
+              <> name
+              <> "/ に Gleam(JS は指し先の契約の口だけ)を書き、yumemi gear check "
+              <> name
+          })
           0
         }
       }
@@ -124,8 +214,8 @@ fn new(home: String, name: String) -> Int {
   }
 }
 
-fn publish(home: String, name: String) -> Int {
-  use dir <- with_kit(home, name)
+fn publish(kind: Kind, home: String, name: String) -> Int {
+  use dir <- with_kit(kind, home, name)
   case git(dir, ["remote", "get-url", "origin"]) {
     Error(_) ->
       stop(
@@ -144,7 +234,7 @@ fn publish(home: String, name: String) -> Int {
         _, Error(_) ->
           stop(name <> " の HEAD が branch に無い(detached)。branch に戻してから出す")
         Ok(_), Ok(branch) ->
-          case check_kit(home, name, dir) {
+          case check_kit(kind, home, name, dir) {
             0 ->
               case
                 git(dir, ["status", "--porcelain", "--untracked-files=all"])
@@ -185,55 +275,86 @@ fn publish(home: String, name: String) -> Int {
   }
 }
 
-fn add(cwd: String, home: String, target: String, by_git: Bool) -> Int {
-  use face <- with_face(cwd, home)
+fn add(
+  kind: Kind,
+  cwd: String,
+  home: String,
+  target: String,
+  by_git: Bool,
+) -> Int {
+  use face <- with_face(kind, cwd, home)
   case is_url(target) {
-    True -> add_url(face, home, target, by_git)
+    True -> add_url(kind, face, home, target, by_git)
     False -> {
-      use dir <- with_kit(home, target)
+      use dir <- with_kit(kind, home, target)
       case dependency_line(face.1, target) {
-        Ok(_) ->
-          stop(
-            target <> " は面の gleam.toml に既にある。上げるなら yumemi kit update " <> target,
-          )
+        Ok(_) -> stop(already(kind, target))
         Error(_) -> {
-          use line <- with_line(home, target, dir, by_git)
-          write_face(face, dependency_add(face.1, target, line), target, line)
+          use line <- with_line(kind, home, target, dir, by_git)
+          write_face(
+            kind,
+            face,
+            dependency_add(face.1, target, line),
+            target,
+            line,
+          )
         }
       }
     }
   }
 }
 
-/// 他人が出した kit を置き場に clone して自分の kit にし(`[yumemi] from` に元の URL と commit)、check を通してから面に書く。
+fn already(kind: Kind, name: String) -> String {
+  name
+  <> " は"
+  <> host(kind)
+  <> "の gleam.toml に既にある。上げるなら yumemi "
+  <> word(kind)
+  <> " update "
+  <> name
+}
+
+/// 他人が出した kit・gear を置き場に clone して自分の物にし(`[yumemi] from` に元の URL と commit)、check を通してから面に書く。
 fn add_url(
+  kind: Kind,
   face: #(String, String),
   home: String,
   url: String,
   by_git: Bool,
 ) -> Int {
-  let incoming = home <> "/kits/.incoming"
+  let w = word(kind)
+  let place = home <> "/" <> folder(kind)
+  let incoming = place <> "/.incoming"
   let _ = simplifile.delete(incoming)
-  let _ = simplifile.create_directory_all(home <> "/kits")
+  let _ = simplifile.create_directory_all(place)
   // 面で打った相対 path(`../kit_x`)は面の dir から解く。記録する URL から認証情報を落とす。
   let url = case local_path(url) {
     True -> resolve(face.0, url)
     False -> url
   }
   let shown = strip_credentials(url)
-  case git(home <> "/kits", ["clone", "-q", "--", url, incoming]) {
+  case git(place, ["clone", "-q", "--", url, incoming]) {
     Error(text) -> stop(shown <> " を clone できない: " <> text)
     Ok(_) -> {
       let toml = simplifile.read(incoming <> "/gleam.toml") |> result.unwrap("")
       let name = package_name(toml)
-      let dir = kit_dir(home, name)
-      case is_kit(toml), valid_name(name), simplifile.is_directory(dir) {
+      let dir = kit_dir(kind, home, name)
+      case
+        is_marked(kind, toml),
+        valid_name(name),
+        simplifile.is_directory(dir)
+      {
         False, _, _ ->
           drop_incoming(
             incoming,
-            shown <> " は kit でない(gleam.toml に [yumemi] kit = true が無い)",
+            shown
+              <> " は "
+              <> w
+              <> " でない(gleam.toml に [yumemi] "
+              <> w
+              <> " = true が無い)",
           )
-        _, False, _ -> drop_incoming(incoming, bad_name(name))
+        _, False, _ -> drop_incoming(incoming, bad_name(kind, name))
         _, _, Ok(True) ->
           drop_incoming(
             incoming,
@@ -258,7 +379,7 @@ fn add_url(
               "commit",
               "-q",
               "-am",
-              "yumemi kit add: from " <> shown <> "@" <> commit,
+              "yumemi " <> w <> " add: from " <> shown <> "@" <> commit,
             ])
             |> result.is_ok
           case taken, committed {
@@ -274,20 +395,16 @@ fn add_url(
                 <> commit
                 <> ")",
               )
-              case check_kit(home, name, dir) {
+              case check_kit(kind, home, name, dir) {
                 0 -> {
                   // check の間に面の gleam.toml が直されても消さないよう、書く前に読み直す。
-                  use face <- with_face(face.0, home)
+                  use face <- with_face(kind, face.0, home)
                   case dependency_line(face.1, name) {
-                    Ok(_) ->
-                      stop(
-                        name
-                        <> " は面の gleam.toml に既にある。上げるなら yumemi kit update "
-                        <> name,
-                      )
+                    Ok(_) -> stop(already(kind, name))
                     Error(_) -> {
-                      use line <- with_line(home, name, dir, by_git)
+                      use line <- with_line(kind, home, name, dir, by_git)
                       write_face(
+                        kind,
                         face,
                         dependency_add(face.1, name, line),
                         name,
@@ -302,7 +419,13 @@ fn add_url(
                     <> name
                     <> " は check を通らない(exit "
                     <> int.to_string(code)
-                    <> ")。面には書かない。置き場の kit を直して yumemi kit add "
+                    <> ")。"
+                    <> host(kind)
+                    <> "には書かない。置き場の "
+                    <> w
+                    <> " を直して yumemi "
+                    <> w
+                    <> " add "
                     <> name,
                   )
                   code
@@ -316,17 +439,21 @@ fn add_url(
   }
 }
 
-fn update(cwd: String, home: String, name: String) -> Int {
-  use face <- with_face(cwd, home)
+fn update(kind: Kind, cwd: String, home: String, name: String) -> Int {
+  use face <- with_face(kind, cwd, home)
   case dependency_line(face.1, name) {
     Error(_) ->
       stop(
         name
-        <> " は面の gleam.toml の [dependencies] に無い。足すなら yumemi kit add "
+        <> " は"
+        <> host(kind)
+        <> "の gleam.toml の [dependencies] に無い。足すなら yumemi "
+        <> word(kind)
+        <> " add "
         <> name,
       )
     Ok(old) -> {
-      use dir <- with_kit(home, name)
+      use dir <- with_kit(kind, home, name)
       case dependency_source(old) {
         Path ->
           case inline_string(old, "path") == Ok(dir) {
@@ -334,21 +461,22 @@ fn update(cwd: String, home: String, name: String) -> Int {
               io.println(name <> " は path 依存で、置き場の作業木をそのまま見る。書き換えは無い")
               0
             }
-            False -> stop(not_home_kit(name, old))
+            False -> stop(not_home_kit(kind, name, old))
           }
         Git -> {
-          use line <- with_line(home, name, dir, True)
+          use line <- with_line(kind, home, name, dir, True)
           case
             line == string.trim(old),
             inline_string(old, "git") == inline_string(line, "git")
           {
             True, _ -> {
-              io.println(name <> " は既に置き場の kit の今の commit")
+              io.println(name <> " は既に置き場の " <> word(kind) <> " の今の commit")
               0
             }
-            False, False -> stop(not_home_kit(name, old))
+            False, False -> stop(not_home_kit(kind, name, old))
             False, True ->
               write_face(
+                kind,
                 face,
                 dependency_replace(face.1, name, line),
                 name,
@@ -361,41 +489,40 @@ fn update(cwd: String, home: String, name: String) -> Int {
             name
             <> " の行は path でも git でもない("
             <> string.trim(old)
-            <> ")。kit は Hex から取らない",
+            <> ")。"
+            <> word(kind)
+            <> " は Hex から取らない",
           )
       }
     }
   }
 }
 
-fn remove(cwd: String, home: String, name: String) -> Int {
-  use face <- with_face(cwd, home)
-  let kit_line = case dependency_line(face.1, name) {
+fn remove(kind: Kind, cwd: String, home: String, name: String) -> Int {
+  use face <- with_face(kind, cwd, home)
+  case dependency_line(face.1, name) {
+    Error(_) ->
+      stop(name <> " は" <> host(kind) <> "の gleam.toml の [dependencies] に無い")
     Ok(line) ->
       case dependency_source(line) {
-        Path -> inline_string(line, "path") == Ok(kit_dir(home, name))
-        Git -> True
-        Other -> False
+        Path ->
+          case inline_string(line, "path") == Ok(kit_dir(kind, home, name)) {
+            True -> remove_line(kind, face, name)
+            False -> stop(not_home_kit(kind, name, line))
+          }
+        Git -> remove_line(kind, face, name)
+        Other -> stop(not_home_kit(kind, name, line))
       }
-    Error(_) -> True
-  }
-  case kit_line {
-    False ->
-      stop(not_home_kit(
-        name,
-        dependency_line(face.1, name) |> result.unwrap(""),
-      ))
-    True -> remove_line(face, name)
   }
 }
 
-fn remove_line(face: #(String, String), name: String) -> Int {
+fn remove_line(kind: Kind, face: #(String, String), name: String) -> Int {
   case dependency_remove(face.1, name) {
     Error(text) -> stop(text)
     Ok(toml) ->
       case simplifile.write(face.0 <> "/gleam.toml", toml) {
         Ok(_) -> {
-          io.println("外した: " <> name <> "(置き場の kit は残す)")
+          io.println("外した: " <> name <> "(置き場の " <> word(kind) <> " は残す)")
           0
         }
         Error(error) ->
@@ -406,15 +533,24 @@ fn remove_line(face: #(String, String), name: String) -> Int {
   }
 }
 
-fn list_kits(home: String) -> Int {
-  case child_dirs(home <> "/kits") {
+fn list_kits(kind: Kind, home: String) -> Int {
+  let place = home <> "/" <> folder(kind)
+  case child_dirs(place) {
     [] -> {
-      io.println("置き場に kit が無い(" <> home <> "/kits)。作るなら yumemi kit new <name>")
+      io.println(
+        "置き場に "
+        <> word(kind)
+        <> " が無い("
+        <> place
+        <> ")。作るなら yumemi "
+        <> word(kind)
+        <> " new <name>",
+      )
       0
     }
     names -> {
       list.each(names, fn(name) {
-        let dir = kit_dir(home, name)
+        let dir = kit_dir(kind, home, name)
         let toml = simplifile.read(dir <> "/gleam.toml") |> result.unwrap("")
         let requirement = case dependency_line(toml, "yumemi") {
           Ok(line) -> dependency_value(line) |> unquote
@@ -425,7 +561,7 @@ fn list_kits(home: String) -> Int {
           <> "  yumemi "
           <> requirement
           <> "  check: "
-          <> last_check(home, name, dir),
+          <> last_check(kind, home, name, dir),
         )
       })
       0
@@ -433,38 +569,43 @@ fn list_kits(home: String) -> Int {
   }
 }
 
-fn check_here_or_all(cwd: String, home: String) -> Int {
+fn check_here_or_all(kind: Kind, cwd: String, home: String) -> Int {
   let toml = simplifile.read(cwd <> "/gleam.toml") |> result.unwrap("")
-  case is_kit(toml) {
-    True -> check_kit(home, package_name(toml), cwd)
+  case is_marked(kind, toml) {
+    True -> check_kit(kind, home, package_name(toml), cwd)
     False ->
-      case child_dirs(home <> "/kits") {
-        [] -> stop("置き場に kit が無く、今いる dir も kit でない")
+      case child_dirs(home <> "/" <> folder(kind)) {
+        [] ->
+          stop(
+            "置き場に " <> word(kind) <> " が無く、今いる dir も " <> word(kind) <> " でない",
+          )
         names ->
           list.fold(names, 0, fn(worst, name) {
-            int.max(worst, check_kit(home, name, kit_dir(home, name)))
+            int.max(
+              worst,
+              check_kit(kind, home, name, kit_dir(kind, home, name)),
+            )
           })
       }
   }
 }
 
-fn check_named(home: String, name: String) -> Int {
-  use dir <- with_kit(home, name)
-  check_kit(home, name, dir)
+fn check_named(kind: Kind, home: String, name: String) -> Int {
+  use dir <- with_kit(kind, home, name)
+  check_kit(kind, home, name, dir)
 }
 
-/// kit の dir で生成器の kit の段を走らせ、出力をそのまま流して exit を返す。置き場の kit なら結果を `checks/<name>` に残す。
-fn check_kit(home: String, name: String, dir: String) -> Int {
+/// kit・gear の dir で check の段を走らせ、出力をそのまま流して exit を返す。置き場の物なら結果を残す。
+fn check_kit(kind: Kind, home: String, name: String, dir: String) -> Int {
   io.println("check: " <> name <> "(" <> dir <> ")")
-  let code =
-    run_shown("gleam", ["run", "-m", "yumemi/gen", "--", "--kit", "."], dir)
-  case dir == kit_dir(home, name) {
+  let code = run_shown("gleam", stage(kind), dir)
+  case dir == kit_dir(kind, home, name) {
     True -> {
       let commit = git(dir, ["rev-parse", "HEAD"]) |> result.unwrap("")
-      let _ = simplifile.create_directory_all(home <> "/checks")
+      let _ = simplifile.create_directory_all(home <> "/" <> checks_dir(kind))
       let _ =
         simplifile.write(
-          home <> "/checks/" <> name,
+          home <> "/" <> checks_dir(kind) <> "/" <> name,
           "exit " <> int.to_string(code) <> "\ncommit " <> commit <> "\n",
         )
       Nil
@@ -474,8 +615,8 @@ fn check_kit(home: String, name: String, dir: String) -> Int {
   code
 }
 
-fn last_check(home: String, name: String, dir: String) -> String {
-  case simplifile.read(home <> "/checks/" <> name) {
+fn last_check(kind: Kind, home: String, name: String, dir: String) -> String {
+  case simplifile.read(home <> "/" <> checks_dir(kind) <> "/" <> name) {
     Error(_) -> "未"
     Ok(text) -> {
       let fields =
@@ -504,8 +645,9 @@ fn last_check(home: String, name: String, dir: String) -> String {
 
 // ── 面に書く行 ──────────────────────────────────────────────────────────────────────
 
-/// 置き場の kit を面に書く行。path は置き場の kit の絶対 path、git は kit の origin と今の commit の sha(branch の名は書かない)。
+/// 置き場の kit・gear を面に書く行。path は置き場の絶対 path、git は origin と今の commit の sha(branch の名は書かない)。
 fn with_line(
+  kind: Kind,
   home: String,
   name: String,
   dir: String,
@@ -513,7 +655,8 @@ fn with_line(
   next: fn(String) -> Int,
 ) -> Int {
   case by_git {
-    False -> next(name <> " = { path = " <> quote(kit_dir(home, name)) <> " }")
+    False ->
+      next(name <> " = { path = " <> quote(kit_dir(kind, home, name)) <> " }")
     True ->
       case
         git(dir, ["remote", "get-url", "origin"]),
@@ -522,7 +665,9 @@ fn with_line(
         Error(_), _ ->
           stop(
             name
-            <> " に origin が無い。--git で書くには origin を足して yumemi kit publish "
+            <> " に origin が無い。--git で書くには origin を足して yumemi "
+            <> word(kind)
+            <> " publish "
             <> name,
           )
         _, Error(_) -> stop(name <> " に commit が無い")
@@ -541,14 +686,18 @@ fn with_line(
             False, _ ->
               stop(
                 name
-                <> " の origin の URL に認証情報がある。面の gleam.toml には書かない(認証は git の credential に置く)",
+                <> " の origin の URL に認証情報がある。"
+                <> host(kind)
+                <> "の gleam.toml には書かない(認証は git の credential に置く)",
               )
             _, Ok("") | _, Error(_) ->
               stop(
                 name
                 <> " の今の commit "
                 <> short(commit)
-                <> " が origin に無い。先に yumemi kit publish "
+                <> " が origin に無い。先に yumemi "
+                <> word(kind)
+                <> " publish "
                 <> name,
               )
             True, Ok(_) ->
@@ -566,6 +715,7 @@ fn with_line(
 }
 
 fn write_face(
+  kind: Kind,
   face: #(String, String),
   edited: Result(String, String),
   name: String,
@@ -577,11 +727,16 @@ fn write_face(
       case simplifile.write(face.0 <> "/gleam.toml", toml) {
         Ok(_) -> {
           io.println("書いた: " <> line)
-          io.println(
-            "次: 面で gleam build(生成は今までどおり面の lock の生成器)。"
-            <> name
-            <> " を import して使う",
-          )
+          io.println(case kind {
+            Kit ->
+              "次: 面で gleam build(生成は今までどおり面の lock の生成器)。"
+              <> name
+              <> " を import して使う"
+            Gear ->
+              "次: アプリで gleam build と生成(gear の第 53〜57 条はアプリの生成が当てる)。"
+              <> name
+              <> " を import して使う"
+          })
           0
         }
         Error(error) ->
@@ -792,11 +947,22 @@ fn dependency_value(line: String) -> String {
 
 /// kit の雛形の gleam.toml。yumemi の要求は置き場の lock の minor 1 つ(design.v0 の「版」)。
 pub fn kit_toml(name: String, requirement: String) -> String {
+  package_toml(Kit, name, requirement)
+}
+
+/// gear の雛形の gleam.toml。`targets` は書かない(「宣言した全指し先」と読む。Workers の部品を使えば gear check が止める)。
+pub fn gear_toml(name: String, requirement: String) -> String {
+  package_toml(Gear, name, requirement)
+}
+
+fn package_toml(kind: Kind, name: String, requirement: String) -> String {
   "name = "
   <> quote(name)
   <> "\nversion = \"0.1.0\"\ntarget = \"javascript\"\n\n[dependencies]\ngleam_stdlib = \">= 0.44.0 and < 2.0.0\"\nyumemi = "
   <> quote(requirement)
-  <> "\n\n[yumemi]\nkit = true\n"
+  <> "\n\n[yumemi]\n"
+  <> word(kind)
+  <> " = true\n"
 }
 
 /// lock の版(`0.16.2`)から、その minor 1 つの要求(`>= 0.16.0 and < 0.17.0`)。
@@ -830,10 +996,15 @@ fn home_requirement(home: String) -> Result(String, String) {
 }
 
 pub fn is_kit(toml: String) -> Bool {
+  is_marked(Kit, toml)
+}
+
+/// gleam.toml の `[yumemi]` に種の印(`kit = true`・`gear = true`)があるか。
+pub fn is_marked(kind: Kind, toml: String) -> Bool {
   let lines = string.split(toml, "\n")
   {
     use #(start, end) <- result.try(find_table(lines, "yumemi"))
-    use index <- result.try(find_key(lines, start, end, "kit"))
+    use index <- result.try(find_key(lines, start, end, word(kind)))
     use line <- result.try(list.drop(lines, index) |> list.first)
     Ok(dependency_value(line) == "true")
   }
@@ -863,40 +1034,62 @@ fn find_first_table(lines: List(String)) -> Result(Int, Nil) {
 // ── 小物 ──────────────────────────────────────────────────────────────────────────
 
 fn with_face(
+  kind: Kind,
   cwd: String,
   home: String,
   next: fn(#(String, String)) -> Int,
 ) -> Int {
+  let h = host(kind)
   case real(cwd) == real(home), simplifile.read(cwd <> "/gleam.toml") {
-    True, _ -> stop(cwd <> " は置き場で、面でない。面の dir で打つ")
-    _, Error(_) -> stop(cwd <> " に gleam.toml が無い。面(Gleam の package)の dir で打つ")
+    True, _ -> stop(cwd <> " は置き場で、" <> h <> "でない。" <> h <> "の dir で打つ")
+    _, Error(_) ->
+      stop(cwd <> " に gleam.toml が無い。" <> h <> "(Gleam の package)の dir で打つ")
     _, Ok(toml) ->
-      case is_kit(toml) {
-        True -> stop(cwd <> " は kit で、面でない。面の dir で打つ")
+      case is_marked(kind, toml) {
+        True ->
+          stop(
+            cwd
+            <> " は "
+            <> word(kind)
+            <> " で、"
+            <> h
+            <> "でない。"
+            <> h
+            <> "の dir で打つ",
+          )
         False -> next(#(cwd, toml))
       }
   }
 }
 
-/// 置き場の kit の dir。置き場に無い名は止めて、置き場の kit を並べる。
-fn with_kit(home: String, name: String, next: fn(String) -> Int) -> Int {
-  let dir = kit_dir(home, name)
+/// 置き場の kit・gear の dir。置き場に無い名は止めて、置き場の物を並べる。
+fn with_kit(
+  kind: Kind,
+  home: String,
+  name: String,
+  next: fn(String) -> Int,
+) -> Int {
+  let w = word(kind)
+  let dir = kit_dir(kind, home, name)
+  let place = home <> "/" <> folder(kind)
   case valid_name(name), simplifile.read(dir <> "/gleam.toml") {
-    False, _ -> stop(bad_name(name))
+    False, _ -> stop(bad_name(kind, name))
     _, Error(_) ->
       stop(
         name
         <> " は置き場("
-        <> home
-        <> "/kits)に無い。置き場の kit: "
-        <> case child_dirs(home <> "/kits") {
+        <> place
+        <> ")に無い。置き場の "
+        <> w
+        <> ": "
+        <> case child_dirs(place) {
           [] -> "(無し)"
           names -> string.join(names, ", ")
         },
       )
     True, Ok(toml) ->
-      case is_kit(toml), git(dir, ["rev-parse", "--show-toplevel"]) {
-        False, _ -> stop(dir <> "/gleam.toml に [yumemi] kit = true が無い")
+      case is_marked(kind, toml), git(dir, ["rev-parse", "--show-toplevel"]) {
+        False, _ -> stop(dir <> "/gleam.toml に [yumemi] " <> w <> " = true が無い")
         True, Ok(top) if top == dir -> next(dir)
         True, _ ->
           stop(
@@ -909,8 +1102,15 @@ fn with_kit(home: String, name: String, next: fn(String) -> Int) -> Int {
   }
 }
 
-fn not_home_kit(name: String, line: String) -> String {
-  name <> " の行は置き場の kit を指していない(" <> string.trim(line) <> ")。面の共有や他の依存には触らない"
+fn not_home_kit(kind: Kind, name: String, line: String) -> String {
+  name
+  <> " の行は置き場の "
+  <> word(kind)
+  <> " を指していない("
+  <> string.trim(line)
+  <> ")。"
+  <> host(kind)
+  <> "の共有や他の依存には触らない"
 }
 
 /// 行の中の `key = "…"` の字(`{ path = "/k" }` の `/k`)。
@@ -973,8 +1173,8 @@ fn stop(text: String) -> Int {
   1
 }
 
-fn kit_dir(home: String, name: String) -> String {
-  home <> "/kits/" <> name
+fn kit_dir(kind: Kind, home: String, name: String) -> String {
+  home <> "/" <> folder(kind) <> "/" <> name
 }
 
 /// Gleam の package の名(英小文字で始まり、英小文字・数字・`_`)。
@@ -989,8 +1189,8 @@ pub fn valid_name(name: String) -> Bool {
   }
 }
 
-fn bad_name(name: String) -> String {
-  "「" <> name <> "」は kit の名にならない(英小文字で始め、英小文字・数字・_)"
+fn bad_name(kind: Kind, name: String) -> String {
+  "「" <> name <> "」は " <> word(kind) <> " の名にならない(英小文字で始め、英小文字・数字・_)"
 }
 
 /// 名でなく取り込み元の URL か(`://`、`git@…:`、`.git` の終わり、path)。
