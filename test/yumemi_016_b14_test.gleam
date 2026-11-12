@@ -1,5 +1,5 @@
 //// yumemi-016-b14(0.16.0 の便 B14)── cron の Args の窓 `Windowed`。窓は runtime が起床の予定の時刻 `at` から暦で計算する。
-//// 生成の形と第 82・83 条をここで、窓の値(境の日付)・両方の殻で同じ・遅れた起床でも予定の時刻の窓になることは
+//// 生成の形と第 81・82 条をここで、窓の値(境の日付)・両方の殻で同じ・遅れた起床でも予定の時刻の窓になることは
 //// `yumemi_016_b14_check.mjs`(子の node)で見る。宣言しない fixture の生成物が基点と 1 字も変わらないことは便の results
 //// (`build/b14-golden-diff.txt`)。
 
@@ -74,11 +74,11 @@ fn text_of(files: List(#(String, String)), path: String) -> String {
   text
 }
 
-/// 第 82・83 条と B14 の待ちの行だけ
+/// 第 81・82 条と B14 の待ちの行だけ
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) {
-    string.contains(line, "第 82 条")
-    || string.contains(line, "第 83 条")
+    string.contains(line, "第 81 条")
+    || string.contains(line, "第 82 条")
     || string.contains(line, "B14")
   })
 }
@@ -120,10 +120,10 @@ pub fn windowed_emits_the_job_test() {
   |> should.be_true
 }
 
-/// 第 82 条(exit 4):Args の欄と窓が 1 対 1 でない・型が合わない・`months`/`hours` が 1 より小さい・同じ Service を Hooked と重ねた。
+/// 第 81 条(exit 4):Args の欄と窓が 1 対 1 でない・型が合わない・`months`/`hours` が 1 より小さい・同じ Service を Hooked と重ねた。
 pub fn windowed_fields_clause_test() {
   let head =
-    "[exit 4 宣言の矛盾] server.gleam: [第 82 条 cron の Args の窓] Windowed(service: \"article_title\") "
+    "[exit 4 宣言の矛盾] server.gleam: [第 81 条 cron の Args の窓] Windowed(service: \"article_title\") "
   // 欄の無い窓・同じ欄に 2 つ・窓の無い欄
   let #(_, notes) =
     generated(
@@ -170,7 +170,7 @@ pub fn windowed_fields_clause_test() {
   ])
 }
 
-/// 第 83 条(exit 4):`zone` が IANA の時刻帯の名でない。時差の字・略号・在らない名は名指し、大小の違う字は正の名を示す。
+/// 第 82 条(exit 4):`zone` が IANA の時刻帯の名でない。時差の字・略号・在らない名は名指し、大小の違う字は正の名を示す。
 pub fn windowed_zone_clause_test() {
   let #(_, notes) =
     generated(
@@ -180,7 +180,7 @@ pub fn windowed_zone_clause_test() {
       ),
     )
   let head =
-    "[exit 4 宣言の矛盾] server.gleam: [第 83 条 窓の時刻帯] Windowed(service: \"article_title\") の欄 "
+    "[exit 4 宣言の矛盾] server.gleam: [第 82 条 窓の時刻帯] Windowed(service: \"article_title\") の欄 "
   let not_iana = "は IANA の時刻帯の名でない(\"Asia/Tokyo\" のように書く。時差の字・略号は使えない)"
   clause(notes)
   |> should.equal([

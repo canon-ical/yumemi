@@ -5,10 +5,10 @@
 //// 起床の予定の時刻 `at` から暦で計算する(`yumemi/server/window.mjs`)── 起きた時刻から組まないので、遅れた起床・やり直し・
 //// 2 つ目の指し先でも同じ窓になる。`Windowed` を宣言しない app には 1 行も出さない。
 ////
-//// 第 82 条 cron の Args の窓(exit 4):Args の欄と窓が 1 対 1 でない(窓の無い欄・Args に無い欄の窓・同じ欄に 2 つ)、欄の型が窓と
+//// 第 81 条 cron の Args の窓(exit 4):Args の欄と窓が 1 対 1 でない(窓の無い欄・Args に無い欄の窓・同じ欄に 2 つ)、欄の型が窓と
 //// 合わない(`PreviousDay` は `Date`、`PreviousMonth` は `Option(Date)`、ほかは `Datetime`)、`months`・`hours` が 1 より小さい、
 //// 同じ Service を 2 通りの `Windowed` か `Hooked` と重ねた(仕事の JS の名が重なる)。
-//// 第 83 条 窓の時刻帯(exit 4):`zone` が IANA の時刻帯の名でない(時差の字 `+09:00`・略号 `JST`・大小の違う字を含む)。
+//// 第 82 条 窓の時刻帯(exit 4):`zone` が IANA の時刻帯の名でない(時差の字 `+09:00`・略号 `JST`・大小の違う字を含む)。
 
 import gleam/int
 import gleam/list
@@ -20,7 +20,7 @@ import yumemi/gen/stop.{type Note, Note}
 @external(javascript, "./window_ffi.mjs", "zone_read")
 fn zone_read(name: String) -> String
 
-/// 窓を Service の Args の欄の順に。欄に窓が無ければ落とす(第 82 条が止める)
+/// 窓を Service の Args の欄の順に。欄に窓が無ければ落とす(第 81 条が止める)
 pub fn ordered(app: App, service: String, windows: List(model.Window)) {
   case list.find(app.services, fn(item) { item.module == service }) {
     Ok(found) ->
@@ -84,9 +84,9 @@ fn quoted(text: String) -> String {
   "'" <> text <> "'"
 }
 
-// ── 第 82・83 条 ─────────────────────────────────────────────────────────────
+// ── 第 81・82 条 ─────────────────────────────────────────────────────────────
 
-/// 第 82・83 条。`Windowed` を宣言しない app は 1 行も出さない。Service が無い `Windowed` は reader の照合
+/// 第 81・82 条。`Windowed` を宣言しない app は 1 行も出さない。Service が無い `Windowed` は reader の照合
 /// (「cron の Service が無い」)が言うので、ここは在る Service だけを見る
 pub fn notes(app: App) -> List(Note) {
   let jobs =
@@ -115,7 +115,7 @@ pub fn notes(app: App) -> List(Note) {
 fn conflict(service: String, text: String) -> Note {
   Note(
     class: stop.Conflict,
-    text: "server.gleam: [第 82 条 cron の Args の窓] Windowed(service: \""
+    text: "server.gleam: [第 81 条 cron の Args の窓] Windowed(service: \""
       <> service
       <> "\") "
       <> text,
@@ -227,7 +227,7 @@ fn shape_fits(window: model.Window, shape: model.TypeShape) -> Bool {
   }
 }
 
-/// `months`・`hours` の下限(第 82 条)と時刻帯の名(第 83 条)
+/// `months`・`hours` の下限(第 81 条)と時刻帯の名(第 82 条)
 fn window_notes(service: String, window: model.Window) -> List(Note) {
   let count = case window {
     model.MonthsBefore(arg: field, months: months, ..) if months < 1 -> [
@@ -262,7 +262,7 @@ fn window_notes(service: String, window: model.Window) -> List(Note) {
 
 fn zone_notes(service: String, field: String, zone: String) -> List(Note) {
   let head =
-    "server.gleam: [第 83 条 窓の時刻帯] Windowed(service: \""
+    "server.gleam: [第 82 条 窓の時刻帯] Windowed(service: \""
     <> service
     <> "\") の欄 "
     <> field

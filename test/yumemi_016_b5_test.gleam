@@ -1,5 +1,5 @@
 //// yumemi-016-b5(0.16.0 の便 B5)── 行ごとの時刻の起床(`wakes`)を FW の決め打ちの毎分の式 `* * * * *` の `EachDue` に写す。
-//// 生成の形(殻の分岐・仕事・targets.json の式、同じ式を重ねない)と第 80・81 条をここで、両方の殻で同じ・同じ予定の時刻の 2 回目の
+//// 生成の形(殻の分岐・仕事・targets.json の式、同じ式を重ねない)と第 79・80 条をここで、両方の殻で同じ・同じ予定の時刻の 2 回目の
 //// 起床が走らないことは `yumemi_016_b5_check.mjs`(子の node)で見る。宣言しない fixture の生成物が基点と 1 字も変わらないことは
 //// 便の results(`build/b5-golden-diff.txt`)。
 
@@ -75,10 +75,10 @@ fn wakes(rows: List(#(String, String))) -> String {
   <> "]\n"
 }
 
-/// 第 80・81 条の行だけ
+/// 第 79・80 条の行だけ
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) {
-    string.contains(line, "第 80 条") || string.contains(line, "第 81 条")
+    string.contains(line, "第 79 条") || string.contains(line, "第 80 条")
   })
 }
 
@@ -212,8 +212,8 @@ pub fn wake_without_lambda_test() {
   string.contains(shell, "takeLease") |> should.be_false
 }
 
-/// 第 80 条:Service が無い・同じ Wake を 2 度(exit 4)、`server.cron` の同じ読みの EachDue は警告(exit 0)。
-/// 第 81 条:読みが無い(exit 3)── ★ の SQL か Service の module の読みのどちらかが在れば止めない。
+/// 第 79 条:Service が無い・同じ Wake を 2 度(exit 4)、`server.cron` の同じ読みの EachDue は警告(exit 0)。
+/// 第 80 条:読みが無い(exit 3)── ★ の SQL か Service の module の読みのどちらかが在れば止めない。
 pub fn wake_clauses_test() {
   let #(_, notes) =
     generated(
@@ -227,13 +227,13 @@ pub fn wake_clauses_test() {
     )
   clause(notes)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 80 条 行ごとの時刻の起床] wakes に Wake(service: \"article_publish\", query: \"due\") を 2 度並べた(1 つの読みは 1 度だけ回す)",
-    "[exit 4 宣言の矛盾] server.gleam: [第 80 条 行ごとの時刻の起床] wakes の Wake(service: \"article_gone\", query: \"due\") の Service が無い: article_gone",
+    "[exit 4 宣言の矛盾] server.gleam: [第 79 条 行ごとの時刻の起床] wakes に Wake(service: \"article_publish\", query: \"due\") を 2 度並べた(1 つの読みは 1 度だけ回す)",
+    "[exit 4 宣言の矛盾] server.gleam: [第 79 条 行ごとの時刻の起床] wakes の Wake(service: \"article_gone\", query: \"due\") の Service が無い: article_gone",
   ])
   let #(_, notes) = generated([], [], wakes([#("article_publish", "due")]))
   clause(notes)
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 81 条 行ごとの時刻の起床の読み] wakes の Wake(service: \"article_publish\", query: \"due\") の SQL が無い: db/queries/article_publish/due.sql(か Service の module の pub const due: q.Select)── 穴 $1 は起床の予定の時刻、行ごとに id の列を返す",
+    "[exit 3 宣言の不足] server.gleam: [第 80 条 行ごとの時刻の起床の読み] wakes の Wake(service: \"article_publish\", query: \"due\") の SQL が無い: db/queries/article_publish/due.sql(か Service の module の pub const due: q.Select)── 穴 $1 は起床の予定の時刻、行ごとに id の列を返す",
   ])
   // Service の module が宣言した読み(生成の SQL、`article_list.items`)は ★ の SQL が無くても止めない
   let #(_, notes) = generated([], [], wakes([#("article_list", "items")]))
@@ -246,7 +246,7 @@ pub fn wake_clauses_test() {
     generated([due_sql], [daily], wakes([#("article_publish", "due")]))
   clause(notes)
   |> should.equal([
-    "[exit 0 警告] server.gleam: [第 80 条 行ごとの時刻の起床] cron の \"0 16 * * *\" の EachDue(service: \"article_publish\", query: \"due\") は wakes と同じ読み ── 毎分の起床が同じ行を拾うので、その行は要らない",
+    "[exit 0 警告] server.gleam: [第 79 条 行ごとの時刻の起床] cron の \"0 16 * * *\" の EachDue(service: \"article_publish\", query: \"due\") は wakes と同じ読み ── 毎分の起床が同じ行を拾うので、その行は要らない",
   ])
 }
 
