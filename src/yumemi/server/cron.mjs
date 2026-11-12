@@ -13,6 +13,7 @@ import { Accepted, Done, Fail } from '../step.mjs';
 import { derivedSeed, scheduledAt } from './seed.mjs';
 import { missingRoot } from './outbox.mjs';
 import { sweepBlobs, sweepDeclared } from './blobs.mjs';
+import { windowText, windowValue } from './window.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 
@@ -67,6 +68,21 @@ export async function hooked({record,args,db,env,at,invoke,schedule=null,job=rec
  const outcome=await invoke({record,args,db,env:t[envOf],target:t,resolved:null,clauses:system,at,seed:await seedOf(schedule,at,job)});
  if(!(outcome instanceof Done)) throw new Error(record.name.replaceAll('_',' ')+' did not complete');
  return outcome;
+}
+
+/**
+ * 窓の Args で Service を 1 回呼ぶ(0.16.0、yumemi-016-b14 ── `server.Windowed`)。`windows` は Args の欄の順の
+ * `[arg, kind, zone, n]`。窓は予定の時刻 `at` から引く(`window.mjs`)。返りは欄の名ごとの窓の字(hook の `report` と同じ置き場)
+ */
+export async function windowed({record,windows,db,env,at,invoke,schedule=null,job=record.name}) {
+ const report={};
+ const values=windows.map(([arg,kind,zone,n])=>{
+  const text=windowText(at,[kind,zone,n]);
+  report[arg]=text;
+  return windowValue(kind,text);
+ });
+ await hooked({record,args:new record.module.Args(...values),db,env,at,invoke,schedule,job});
+ return report;
 }
 
 /** 数える口の器の集計(0.12)。前の日と当日(UTC)の日と、その月を畳み直す(`framework.pageview_rollup`)。 */

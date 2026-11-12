@@ -1326,13 +1326,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
       }
     })
   let jobs = list.flat_map(server.cron, fn(cron) { cron.jobs })
-  let windowed =
-    list.any(jobs, fn(job) {
-      case job {
-        model.WindowedJob(..) -> True
-        _ -> False
-      }
-    })
   let rekey =
     list.any(jobs, fn(job) {
       case job {
@@ -1343,7 +1336,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
   [
     #(face_entries, "targets の FaceEntry", "C8"),
     #(rekey, "cron の Rekey", "B12b"),
-    #(windowed, "cron の Windowed", "B14"),
   ]
   |> list.filter_map(fn(row) {
     let #(declared, word, flight) = row

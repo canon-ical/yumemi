@@ -41,6 +41,7 @@ import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types
 import yumemi/gen/emit/verb
 import yumemi/gen/emit/wake as wake_emit
+import yumemi/gen/emit/window as window_emit
 import yumemi/gen/face
 import yumemi/gen/gear
 import yumemi/gen/kit
@@ -353,6 +354,8 @@ fn generate_with_faces(
       seals.notes(app),
       // 0.16.0:行ごとの時刻の起床(第 80・81 条、yumemi-016-b5)。`wakes` を宣言しない app は 1 行も出さない
       wake_emit.notes(app, app_queries),
+      // 0.16.0:cron の Args の窓(第 82・83 条、yumemi-016-b14)。`Windowed` を宣言しない app は 1 行も出さない
+      window_emit.notes(app),
       cms.notes(app, units),
       collision_notes,
       root.notes(app),

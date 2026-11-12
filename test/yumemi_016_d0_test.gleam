@@ -197,13 +197,12 @@ pub fn declaration_stops_every_word_test() {
   |> should.equal([
     line("targets の FaceEntry", "C8"),
     line("cron の Rekey", "B12b"),
-    line("cron の Windowed", "B14"),
   ])
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が、便 B7 で before の行が、便 B12a で seals の行が、便 B5 で wakes の行が消え、14 → 3
-  list.length(notes) |> should.equal(3)
+  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が、便 C9 で systems・SystemCall の 2 行が、便 B6 で quotas の行が、便 B11a で blobs の行が、便 B7 で before の行が、便 B12a で seals の行が、便 B5 で wakes の行が、便 B14 で Windowed の行が消え、14 → 2
+  list.length(notes) |> should.equal(2)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -279,7 +278,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const cron: List(server.Cron) = [server.Cron(schedule: \"0 16 * * *\", jobs: [server.Windowed(service: \"note_edit\", windows: [server.ScheduledAt(arg: \"now\")])])]",
-      [line("cron の Windowed", "B14")],
+      // 便 B14 で窓の生成が入り、止まらない
+      [],
     ),
     #(
       "pub const intake: List(server.Intake) = [server.EmptyIsNone(service: \"note_create\")]",
