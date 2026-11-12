@@ -17,12 +17,11 @@ import yumemi/gen/emit/http as http_emit
 import yumemi/gen/glance_util as g
 import yumemi/gen/model
 import yumemi/gen/reader/gate
-import yumemi/gen/reader/server as server_reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
 
 /// Service の `pub const requires` の 1 項(`Declared` / `Consented` / `ConsentedFor`、0.16.0 の `Challenged`)。
-/// `Challenged` は `kind` を持たない(`action` は読まず、生成が入る便 B8 まで構成子の名だけで止める)。
+/// `Challenged` は `kind` を持たず、`action` を `kind` に入れる(0.16.0 B8)。
 pub type Requirement {
   Requirement(service: String, constructor: String, kind: String)
 }
@@ -40,9 +39,9 @@ pub fn requirements(units: List(Unit)) -> List(Requirement) {
         |> list.map(fn(item) {
           let constructor = option.unwrap(g.ctor_name(item), "")
           let kind =
-            case g.labelled(item, "kind") {
-              Some(value) -> Some(value)
-              None -> list.first(g.args(item)) |> option.from_result
+            case g.labelled(item, "kind"), g.labelled(item, "action") {
+              Some(value), _ | None, Some(value) -> Some(value)
+              None, None -> list.first(g.args(item)) |> option.from_result
             }
             |> option.then(g.string_value)
             |> option.unwrap("")
@@ -142,6 +141,7 @@ pub fn gate_notes(
 pub fn notes(app: model.App, units: List(Unit)) -> List(Note) {
   list.flatten([
     requirement_notes(app, units),
+    challenge_notes(app, units),
     role_notes(app),
     declaration_notes(app),
     consent_declaration_notes(app),
@@ -166,9 +166,7 @@ fn requirement_notes(app: model.App, units: List(Unit)) -> List(Note) {
       ]
       "Declared", kind -> declaration_note(app, kind, where)
       "Consented", kind | "ConsentedFor", kind -> consent_note(app, kind, where)
-      "Challenged", _ -> [
-        server_reader.pending_note(where <> " の Challenged", "B8"),
-      ]
+      "Challenged", _ -> []
       constructor, _ -> [
         Note(
           stop.Conflict,
@@ -179,6 +177,105 @@ fn requirement_notes(app: model.App, units: List(Unit)) -> List(Note) {
         ),
       ]
     }
+  })
+}
+
+/// 人の確かめ(0.16.0 B8、第 70 条)。要件 `Challenged(action)` は業者の宣言 `challenge` を要し、`action` は業者が
+/// widget に載せられる字(英数字・`_` の 32 字まで ── Turnstile は `-` も通すが reCAPTCHA は通さない)の literal。token は本文で運ぶので、読みの Service(GET で本文を
+/// 持たない)には置けず、`challenge.field` は Service の Args の欄と重ならない。`field` は英小文字・数字・`_` の名。
+fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
+  let field_notes = case app.server.challenge {
+    Some(challenge) ->
+      case snake_name(challenge.field) {
+        True -> []
+        False -> [
+          Note(
+            stop.Conflict,
+            "server.gleam: challenge の field \""
+              <> challenge.field
+              <> "\" が [a-z_][a-z0-9_]* の名でない(第 70 条)",
+          ),
+        ]
+      }
+    None -> []
+  }
+  let requirement_notes =
+    requirements(units)
+    |> list.filter(fn(requirement) { requirement.constructor == "Challenged" })
+    |> list.flat_map(fn(requirement) {
+      let where = "service." <> requirement.service <> " requires の Challenged"
+      let service =
+        list.find(app.services, fn(service) {
+          service.module == requirement.service
+        })
+      list.flatten([
+        case app.server.challenge {
+          None -> [
+            where
+            <> " に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く",
+          ]
+          Some(challenge) ->
+            case service {
+              Ok(service) ->
+                case
+                  list.any(service.args, fn(arg) { arg.name == challenge.field })
+                {
+                  True -> [
+                    where
+                    <> " の Service の Args に challenge の field \""
+                    <> challenge.field
+                    <> "\" と同じ名の欄がある(token は本文のその欄から外す)",
+                  ]
+                  False -> []
+                }
+              Error(_) -> []
+            }
+        },
+        case requirement.kind {
+          "" -> [where <> " の action は文字列の literal で書く"]
+          action ->
+            case action_name(action) {
+              True -> []
+              False -> [
+                where
+                <> " の action \""
+                <> action
+                <> "\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)",
+              ]
+            }
+        },
+        case service {
+          Ok(model.Service(effect: model.ReadEffect, ..)) -> [
+            where <> " が読みの Service にある ── token は本文で運ぶので、書きの Service だけに置く",
+          ]
+          _ -> []
+        },
+      ])
+      |> list.map(fn(text) { Note(stop.Conflict, text <> "(第 70 条)") })
+    })
+  list.append(field_notes, requirement_notes)
+}
+
+fn snake_name(name: String) -> Bool {
+  case string.to_graphemes(name) {
+    [] -> False
+    [first, ..rest] ->
+      string.contains("abcdefghijklmnopqrstuvwxyz_", first)
+      && list.all(rest, fn(c) {
+        string.contains("abcdefghijklmnopqrstuvwxyz0123456789_", c)
+      })
+  }
+}
+
+fn action_name(name: String) -> Bool {
+  let graphemes = string.to_graphemes(name)
+  graphemes != []
+  && list.length(graphemes) <= 32
+  && list.all(graphemes, fn(c) {
+    string.contains(
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",
+      c,
+    )
   })
 }
 

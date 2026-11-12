@@ -199,7 +199,6 @@ pub fn declaration_stops_every_word_test() {
     line("wakes(Wake)", "B5"),
     line("quotas(Quota)", "B6"),
     line("before(Before)", "B7"),
-    line("challenge(Challenge)", "B8"),
     line("systems(System)", "C9"),
     line("connectors の SystemCall", "C9"),
     line("blobs(Blobs)", "B11a"),
@@ -210,8 +209,8 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が消え、14 → 11
-  list.length(notes) |> should.equal(11)
+  // 便 B2b で verbs の lock・checks の行が、便 B9 で ConsentDeclaration の行が、便 B1a で reads の Read の行が、便 B8 で challenge の行が消え、14 → 10
+  list.length(notes) |> should.equal(10)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -247,7 +246,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const challenge: server.Challenge = server.Challenge(field: \"t\", secret: \"S\", provider: \"P\")",
-      [line("challenge(Challenge)", "B8")],
+      // 便 B8 で人の確かめが入り、止まらない
+      [],
     ),
     #(
       "pub const browser: server.BrowserCookie = server.BrowserCookie(cookie: \"b\", key_binding: \"K\", max_age_days: 30, declarations: [server.ConsentDeclaration(kind: \"adult\", claim: \"a\", max_age_days: 30, consent: \"adult\")])",
@@ -363,8 +363,8 @@ pub fn unreadable_new_word_is_named_test() {
 
 // ── 要件の Challenged(B8)───────────────────────────────────────────────────
 
-/// Service の `requires` の `Challenged(action)` は、門の検査(exit 4)でなく exit 1 の B8 で止まる。
-pub fn challenged_requirement_is_pending_test() {
+/// Service の `requires` の `Challenged(action)` は、便 B8 で生成が入った。業者の宣言 `challenge` が無ければ exit 4(第 70 条)。
+pub fn challenged_requirement_needs_a_challenge_test() {
   let assert Ok(units) = source.load(fixture)
   let units =
     list.map(units, fn(item) {
@@ -384,6 +384,6 @@ pub fn challenged_requirement_is_pending_test() {
   |> list.map(stop.line)
   |> list.filter(fn(text) { string.contains(text, "Challenged") })
   |> should.equal([
-    "[exit 1 生成器の不足] service.note_create requires の Challenged を宣言した ── 生成器の不足:0.16.0 の便 B8 で入る",
+    "[exit 4 宣言の矛盾] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(第 70 条)",
   ])
 }

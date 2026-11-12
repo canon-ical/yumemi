@@ -1340,7 +1340,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
     #(server.wakes != [], "wakes(Wake)", "B5"),
     #(server.quotas != [], "quotas(Quota)", "B6"),
     #(server.before != [], "before(Before)", "B7"),
-    #(option.is_some(server.challenge), "challenge(Challenge)", "B8"),
     #(server.systems != [], "systems(System)", "C9"),
     #(system_ports, "connectors の SystemCall", "C9"),
     #(option.is_some(server.blobs), "blobs(Blobs)", "B11a"),
