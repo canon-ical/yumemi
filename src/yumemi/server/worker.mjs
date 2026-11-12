@@ -3,7 +3,7 @@
 // cron の式ごとの分岐(scheduled)は `src/server.gleam` の `cron` から生成物に書く。
 // 合図の器 `YumemiLive`(0.14)も生成の `shell.mjs` が export する(binding `YUMEMI_LIVE` を足した app だけが使う)。
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { recording } from './outbox.mjs';
+import { recording, conflictRepeated } from './outbox.mjs';
 import { expHeader, partyHeader } from './live.mjs';
 import { workersTarget } from './target/workers.mjs';
 import { appMethods, rpcResult } from './system.mjs';
@@ -45,7 +45,7 @@ export function handlers({ dispatch, database, observe, sweep, consume, health, 
    const target=workersTarget(env,execution);
    for(const message of batch.messages) {
     try {await consume(message.body,db,target);message.ack();}
-    catch {message.retry();}
+    catch(error) {conflictRepeated(error,message.attempts);message.retry();}
    }
   },
  };

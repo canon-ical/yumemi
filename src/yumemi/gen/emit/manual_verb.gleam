@@ -17,7 +17,8 @@
 //// 同じ `name` が 2 つ、`args` の型の字が写しの表に無い、名が Gleam の名でない・口の中の名と重なる。B2b で
 //// 足したもの:1 つの Service に `lock: True` が 2 つ、`checks` の名が符号にならない・SQL が無い(exit 3)・口の穴より
 //// 多い `$n`、`query`・`checks` が生成の SQL(`-- GENERATED`)や root の 1 文(`root.sql`)を指す、生成の口の module で
-//// unqualified な型の名・module の名が重なる。宣言の無い app は 1 行も出さず、生成物も変えない。
+//// unqualified な型の名・module の名が重なる。C10 で足したもの:`checks` の名が `conflict`(verb の CAS の負けの符号と同じ字で、
+//// 確かめの落ちが consumer で業務の失敗に数えられず retry され続ける)。宣言の無い app は 1 行も出さず、生成物も変えない。
 
 import gleam/int
 import gleam/list
@@ -44,6 +45,9 @@ pub type Slot {
 }
 
 /// 写しの表に載る yumemi の型(型の字, Gleam の型, module)
+/// verb の CAS の負けの符号(`framework.require_rows(…,'conflict')` の P0001)。`checks` の名に使えない(yumemi-016-c10)
+const conflict_code = "conflict"
+
 const framework_types = [
   #("yumemi.Datetime", "Datetime", "yumemi/time"),
   #("yumemi.Date", "Date", "yumemi/time"),
@@ -674,7 +678,13 @@ pub fn notes(
         },
         list.flat_map(verb.checks, fn(name) {
           let place = "db/queries/" <> verb.service <> "/" <> name <> ".sql"
-          case gleam_name(name), known {
+          case gleam_name(name) && name != conflict_code, known {
+            False, _ if name == conflict_code -> [
+              conflict(
+                label
+                <> " の checks の名 \"conflict\" は使えない ── verb の CAS の負けの符号と同じ字で、確かめが落ちても業務の失敗に数えられず retry され続ける。別の名にする",
+              ),
+            ]
             False, _ -> [
               conflict(
                 label

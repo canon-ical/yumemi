@@ -161,7 +161,7 @@ pub fn declared_app_writes_both_mouths_test() {
   |> should.be_true
   // Workers の殻も B10 と `AppSystem` の HTTP の口を答える(r2、ゲート 2 の P1-6)。`systems` は `handlers` より前に組む
   let http =
-    "const system=systemHttp({prefixes:['/api','/api/admin'],systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:systems,names:['crm_read']})});\n"
+    "const system=systemHttp({prefixes:['/api','/api/admin'],systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:systems,names:['crm_read']}),database,observe,run});\n"
   string.contains(
     shell,
     "const systems=systemMethods({table:systemTable,registry:systemRegistry,invoke:systemInvoke,step:systemStep,c:systemCodec,decode:systemDecode,apiEncode:systemEncode,failureStatus:systemFailureStatus,database,observe});\n"
@@ -237,12 +237,12 @@ pub fn lambda_app_without_systems_answers_app_system_test() {
   remove_app(dir)
   let files = list.map(made, fn(file) { #(file.path, file.text) })
   let lambda = text_of(files, "src/gen/shell.lambda.mjs")
-  string.contains(lambda, "methods:null,names:[]})});\n") |> should.be_true
+  string.contains(lambda, "methods:null,names:[]}),database,observe,run});\n") |> should.be_true
   string.contains(lambda, "systemMethods(") |> should.be_false
   let shell = text_of(files, "src/gen/shell.mjs")
   string.contains(
     shell,
-    "systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:null,names:[]})});\n",
+    "systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:null,names:[]}),database,observe,run});\n",
   )
   |> should.be_true
   string.contains(shell, "systemEntrypoint") |> should.be_false

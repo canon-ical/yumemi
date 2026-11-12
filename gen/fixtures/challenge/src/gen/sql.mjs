@@ -8,6 +8,7 @@ export const SQL = {
   "framework/idempotency_repair": "-- GENERATED from framework.idempotency_repair — 手で編集しない\nUPDATE framework.idempotency SET result=$3::jsonb WHERE party=$1 AND key=$2;\n",
   "framework/idempotency_sweep": "-- GENERATED from framework.idempotency_sweep — 手で編集しない\nDELETE FROM framework.idempotency WHERE created_at<$1::timestamptz;\n",
   "framework/outbox_claim": "-- GENERATED from framework.outbox_claim — 手で編集しない\nUPDATE framework.outbox SET sent_at=now() WHERE id=$1 AND done_at IS NULL\nAND (sent_at IS NULL OR sent_at<now()-interval '1 hour') RETURNING id;\n",
+  "framework/system_nonce_take": "-- GENERATED from framework.system_nonce_take — 手で編集しない\nWITH swept AS (DELETE FROM framework.system_nonce WHERE at<$3::timestamptz)\nINSERT INTO framework.system_nonce(nonce,at) VALUES($1,$2::timestamptz) ON CONFLICT DO NOTHING RETURNING 1;\n",
   "note_delete/root": "-- ★ root の 1 文。主体も相も無いので、id で 1 行読むだけ。\n-- root: arg:id\nSELECT n.* FROM app.note n WHERE n.id=$1::uuid;\n",
   "note_edit/root": "-- ★ root の 1 文。主体も相も無いので、id で 1 行読むだけ。\n-- root: arg:id\nSELECT n.* FROM app.note n WHERE n.id=$1::uuid;\n",
   "note_list/items": "-- GENERATED from service.note_list.items [sha256:b5ae9fbf02b1] — 手で編集しない\nSELECT n.*\nFROM app.note n\nWHERE ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2,$3::uuid))\nORDER BY n.created_at DESC,n.id DESC\nLIMIT $1 + 1;\n",

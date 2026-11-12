@@ -15,6 +15,7 @@
 //// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
 //// | `src/gen/shell.lambda.mjs` | `server.targets` に `Lambda`(`lambda_shell` の字を `emit/lambda` が書く。`targets.json` も同じ) |
 //// | `db/framework/cron_lease.sql` | `server.targets` に `Lambda`(起床の鍵の表、`emit/cron_lease`。SQL の既定 `framework/cron_lease_*` も同じ) |
+//// | `db/framework/system_nonce.sql` | `server.systems` か `server.targets` に `Lambda`(署名付きの HTTP の nonce の表、`emit/system_nonce`。SQL の既定 `framework/system_nonce_take` も同じ) |
 //// | `src/gen/attached.mjs` | `server.attached`(入口の検査が registry と並べて引く) |
 //// | `src/gen/codec.mjs` | Entity と値型(`emit/codec`) |
 //// | `src/gen/names.mjs` | 型の名の表に足す module の一覧 `modules`(registry が `named(...modules)` で足す)。Entity・Service・collection・`entry` から import で届く app の module と、この回に書く `src/gen/**/*.gleam` |
@@ -39,6 +40,7 @@ import yumemi/gen/emit/pageview
 import yumemi/gen/emit/root
 import yumemi/gen/emit/runtime
 import yumemi/gen/emit/system
+import yumemi/gen/emit/system_nonce
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Entity, type Service}
@@ -86,6 +88,7 @@ pub fn emit(
             pageview.queries(app),
             idempotency.queries(),
             lease_queries(app),
+            nonce_queries(app),
             mcp.queries(app),
           ]),
         )
@@ -144,6 +147,7 @@ pub fn emit(
           pageview.files(app),
           idempotency.files(),
           lease_files(app),
+          nonce_files(app),
           mcp.files(app, units),
           build_files(app, input),
         ])
@@ -1494,6 +1498,26 @@ fn lease_queries(app: App) -> List(#(String, String)) {
 fn lease_files(app: App) -> List(File) {
   case leased(app) {
     True -> cron_lease.files()
+    False -> []
+  }
+}
+
+/// 署名付きの HTTP の口(`systemHttp`)を出すか ── B10 の入口を宣言した app と、`AppSystem` の HTTP を出す `Lambda` を宣言した
+/// app。出す app にだけ nonce の表の DDL と SQL の既定を足す(yumemi-016-c10)
+fn signed(app: App) -> Bool {
+  system.declared(app) || leased(app)
+}
+
+fn nonce_queries(app: App) -> List(#(String, String)) {
+  case signed(app) {
+    True -> system_nonce.queries()
+    False -> []
+  }
+}
+
+fn nonce_files(app: App) -> List(File) {
+  case signed(app) {
+    True -> system_nonce.files()
     False -> []
   }
 }

@@ -63,7 +63,7 @@ const PATH = "/api/_yumemi/system/crm_read/digest";
   const signed = await system.sign(KEY, PATH, body, now);
   const headers = (h) => new Headers(h);
   const v = (opts) => system.verify({ keys: [KEY, null], path: PATH, headers: headers(signed), bytes, now, ...opts });
-  check("署名:形は x-yumemi-system-time(秒)と x-yumemi-system-signature: v1=<64 字の hex>", /^[0-9]+$/.test(signed["x-yumemi-system-time"]) && /^v1=[0-9a-f]{64}$/.test(signed["x-yumemi-system-signature"]), signed);
+  check("署名:形は x-yumemi-system-time(秒)と x-yumemi-system-nonce(32 字の hex)と x-yumemi-system-signature: v2=<64 字の hex>(C10 で v2)", /^[0-9]+$/.test(signed["x-yumemi-system-time"]) && /^[0-9a-f]{32}$/.test(signed["x-yumemi-system-nonce"]) && /^v2=[0-9a-f]{64}$/.test(signed["x-yumemi-system-signature"]), signed);
   check("署名:合う要求は通る", (await v({})).ok === true);
   check("署名:鍵が違えば mismatch", (await v({ keys: [OLD, null] })).reason === "mismatch");
   check("署名:時刻が 300 秒前までは通り、301 秒前は stale", (await v({ now: now + 300_000 })).ok === true && (await v({ now: now + 301_000 })).reason === "stale");
@@ -163,7 +163,9 @@ export const logicFailureStatus=(name,code)=>code==='gone'?410:422;
 `);
 fs.writeFileSync(path.join(gendir, "runtime.mjs"), `import * as step from '../../yumemi/yumemi/step.mjs';
 export { step };
-export async function run(db,name,params){globalThis.c9.run.push([name,params]);return [];}
+export async function run(db,name,params){globalThis.c9.run.push([name,params]);
+ if(name==='framework/system_nonce_take'){const seen=globalThis.c9nonces??=new Set();if(seen.has(params[0]))return [];seen.add(params[0]);return [{'?column?':1}];}
+ return [];}
 export async function invoke(state){const c=globalThis.c9;c.invoked.push(state);
  const slug=state.args.slug;
  if(slug==='boom') throw Object.assign(new Error('db is down'),{code:'08006'});
@@ -260,7 +262,7 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   check("Lambda:断った要求は Service を呼ばない", globalThis.c9.invoked.length === 0, globalThis.c9.invoked.length);
   const refused = lines("system.refused");
   check("Lambda:断りは 1 件ごとに log の 1 行(reason は unsigned・stale・mismatch)", refused.map((l) => l.reason).join() === "unsigned,stale,mismatch,mismatch,mismatch" && refused.every((l) => Object.keys(l).join() === "yumemi,system,method,reason" && l.system === "crm_read" && l.method === "digest"), refused);
-  check("Lambda:断りの log に鍵・署名・本文の字が載らない", !logs.some((line) => line.includes(KEY) || line.includes("v1=") || line.includes("evil")));
+  check("Lambda:断りの log に鍵・署名・本文の字が載らない", !logs.some((line) => line.includes(KEY) || line.includes("v2=") || line.includes("evil")));
   fresh(); logs.length = 0;
   const session = await post("/api/_yumemi/system/app/session", ["p-1", "2026-12-01T00:00:00.000Z", 2], { key: APP_KEY });
   check("Lambda:AppSystem の口(POST /api/_yumemi/system/app/session)は issueSession を呼び、返りを 200 の JSON で返す", session.statusCode === 200 && session.body === JSON.stringify({ id: "s-1", party: "p-1" }) && JSON.stringify(globalThis.c9.app[0]) === JSON.stringify(["session", "p-1", "2026-12-01T00:00:00.000Z", 2]), session);
@@ -329,7 +331,7 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   const ctx = (t, env = { DATABASE_URL: "postgres://fake" }) => rt.makeContext({ record: { name: "caller" }, db: {}, root: null, at: "2026-11-12T00:00:00.000Z", seed: "s", env, target: t });
   fresh(); logs.length = 0;
   const value = await ctx(lambdaTarget()).call("system:crm_read/digest", { slug: "a" });
-  check("呼ぶ側(Lambda):ctx.call が CRM_READ_URL の /_yumemi/system/crm_read/digest へ CRM_READ_SYSTEM_KEY の署名付きで POST し(redirect は manual ── workerd が受ける字、r3 の P2-1)、宣言の欄を受ける", JSON.stringify(value) === JSON.stringify({ title: "T-a" }) && sent[0]?.url === "https://api.example.com/api/_yumemi/system/crm_read/digest" && /^v1=/.test(sent[0]?.headers?.["x-yumemi-system-signature"] ?? "") && sent[0]?.redirect === "manual", { value, sent });
+  check("呼ぶ側(Lambda):ctx.call が CRM_READ_URL の /_yumemi/system/crm_read/digest へ CRM_READ_SYSTEM_KEY の署名付きで POST し(redirect は manual ── workerd が受ける字、r3 の P2-1)、宣言の欄を受ける", JSON.stringify(value) === JSON.stringify({ title: "T-a" }) && sent[0]?.url === "https://api.example.com/api/_yumemi/system/crm_read/digest" && /^v2=/.test(sent[0]?.headers?.["x-yumemi-system-signature"] ?? "") && sent[0]?.redirect === "manual", { value, sent });
   check("呼ぶ側(Lambda):業務の失敗は {error, status} の値(Workers の RPC と同じ形)", JSON.stringify(await ctx(lambdaTarget()).call("system:crm_read/digest", { slug: "gone" })) === JSON.stringify({ error: "gone", status: 410 }));
   const refused = await ctx(lambdaTarget(OLD)).call("system:crm_read/digest", { slug: "a" }).then(() => null, (e) => e);
   check("呼ぶ側(Lambda):鍵が合わず 401 なら投げ、runtime が 503 upstream_unavailable(connector の名 crm)に写す", refused?.status === 503 && refused?.message === "upstream_unavailable" && refused?.connector === "crm", refused && { status: refused.status, message: refused.message, connector: refused.connector });
@@ -339,9 +341,9 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   vars.CRM_READ_URL = "https://api.example.com/api";
   const short = await ctx(lambdaTarget("short")).call("system:crm_read/digest", { slug: "a" }).then(() => null, (e) => e);
   check("呼ぶ側(Lambda):鍵が 32 字より短ければ送らずに 503", short?.status === 503 && sent.length === 3, sent.length);
-  // Workers:x.env の service binding(偽の binding は生成の CrmRead そのもの)
+  // Workers:x.env の service binding(偽の binding は生成の CrmRead に、service binding の Fetcher が持つ fetch を足したもの ── C10)
   sent.length = 0;
-  const binding = new shell.CrmRead({ waitUntil() {} }, { DATABASE_URL: "postgres://fake" });
+  const binding = Object.assign(new shell.CrmRead({ waitUntil() {} }, { DATABASE_URL: "postgres://fake" }), { fetch() { throw new Error("fetch is not used"); } });
   const workersTarget = target({ after: null, async secret() { return null; }, vars: () => undefined, outbox: null, async limit() { return true; }, signal: null, app: null, assets: null }, { CRM_READ: binding });
   const viaBinding = await rt.makeContext({ record: { name: "caller" }, db: {}, root: null, at: "2026-11-12T00:00:00.000Z", seed: "s", env: { CRM_READ: binding }, target: workersTarget }).call("system:crm_read/digest", { slug: "w" });
   check("呼ぶ側(Workers):x.env の binding CRM_READ の RPC を呼び、HTTP は使わない", JSON.stringify(viaBinding) === JSON.stringify({ title: "T-w" }) && sent.length === 0, viaBinding);

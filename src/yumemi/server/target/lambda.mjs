@@ -31,7 +31,7 @@
 //
 // `cloudflare:workers`・`target/workers.mjs`・`worker.mjs` は import しない(Lambda の束に Workers の実装を入れない)。
 import { target, targetFor, envOf, TargetError } from '../target.mjs';
-import { recording } from '../outbox.mjs';
+import { recording, conflictRepeated } from '../outbox.mjs';
 import { fromEnv } from '../aws/sigv4.mjs';
 import { sendMessage } from '../aws/sqs.mjs';
 import { getSecretValue } from '../aws/secrets.mjs';
@@ -148,7 +148,8 @@ const drained=stream=>new Promise(resolve=>{
 /**
  * 生成の `shell.lambda.mjs` が渡す部品から、契約の 3 つの入口 `{fetch, deliver, scheduled}` を組む(yumemi-016-c4b)。
  * Workers の `worker.mjs` の `handlers` と同じ順で動く:fetch は health を先に答え、202 か outbox へ書いた要求の後に sweep を
- * `t.after` に渡す。deliver は message ごとに consume し、投げた message を `retry` に返す。scheduled は生成の
+ * `t.after` に渡す。deliver は message ごとに consume し、投げた message を `retry` に返す(CAS の負けの `conflict` が続く
+ * message は `outbox.mjs` の `conflictRepeated` が SQS の `ApproximateReceiveCount` で 1 行出す、yumemi-016-c10)。scheduled は生成の
  * `scheduled(cron, db, t, at)` が返す仕事を全部待ち、落ちた仕事があれば最初の 1 つを投げる(殻が log の 1 行にする)。
  * `at` は Scheduler の予定の時刻を分に切り捨てて ISO の ms 付きに揃えた字(Workers の `scheduledTime` と同じ字、yumemi-016-c5 r2)。生成の
  * scheduled は async で、起床の鍵を取れなければ空の仕事を返す(`Lambda` を宣言した app の殻)。
@@ -177,7 +178,7 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
    const retry=[];
    for(const message of messages) {
     try {await consume(message.body,db,t);}
-    catch {retry.push(message.id);}
+    catch(error) {conflictRepeated(error,message.attempts);retry.push(message.id);}
    }
    return {retry};
   },
@@ -288,7 +289,9 @@ async function deliver(app,records,t) {
  for(const record of records) {
   let body;
   try {body=JSON.parse(record.body);} catch {body=null;}
-  if(body&&typeof body==='object'&&typeof body.id==='string') messages.push({id:record.messageId,body});
+  // 配達の回数(`ApproximateReceiveCount`、1 から)。`conflict` が続く受けの 1 行に使う(yumemi-016-c10)
+  const attempts=Number(record.attributes?.ApproximateReceiveCount);
+  if(body&&typeof body==='object'&&typeof body.id==='string') messages.push({id:record.messageId,body,...(Number.isInteger(attempts)?{attempts}:{})});
   else failed.push(record.messageId);
  }
  const {retry=[]}=messages.length?(await app.deliver(messages,t))??{}:{};
