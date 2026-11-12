@@ -32,7 +32,6 @@ import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/before
 import yumemi/gen/emit/blobs
-import yumemi/gen/emit/seals
 import yumemi/gen/emit/codec
 import yumemi/gen/emit/counter
 import yumemi/gen/emit/cron_lease
@@ -44,10 +43,12 @@ import yumemi/gen/emit/mcp
 import yumemi/gen/emit/pageview
 import yumemi/gen/emit/root
 import yumemi/gen/emit/runtime
+import yumemi/gen/emit/seals
 import yumemi/gen/emit/system
 import yumemi/gen/emit/system_nonce
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/emit/wake
+import yumemi/gen/emit/window
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Entity, type Service}
 import yumemi/gen/naming
@@ -1446,8 +1447,22 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> wake_arg(job_name(job))
               <> "});\n"
               <> " return report;\n}\n"
-            // 0.16.0 の B14・B12b の仕事は、生成が入るまで reader が exit 1 で止める(便 D0)
-            model.WindowedJob(..) | model.RekeyJob(..) -> ""
+            // 窓は予定の時刻 `at` から framework が引く(yumemi-016-b14)。窓は Args の欄の順
+            model.WindowedJob(service: service, windows: windows) ->
+              "export async function "
+              <> job_name(job)
+              <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke"
+              <> wake_param
+              <> ") {\n"
+              <> " return cron.windowed({record:byName."
+              <> service
+              <> ",windows:"
+              <> window.literal(window.ordered(app, service, windows))
+              <> ",db,env,at,invoke:invokeImpl"
+              <> wake_arg(job_name(job))
+              <> "});\n}\n"
+            // 0.16.0 の B12b の仕事は、生成が入るまで reader が exit 1 で止める(便 D0)
+            model.RekeyJob(..) -> ""
           }
         })
       #(
@@ -1479,6 +1494,16 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
 /// app の殻は 0.15.0 のまま(`at` は仕事ごとの `new Date()`、seed は試行ごと)。
 fn woken(app: App) -> Bool {
   option.is_some(app.server.targets)
+}
+
+/// `Windowed` の仕事があるか(yumemi-016-b14)。宣言しない app(`woken` でない)の殻も、窓の仕事にだけは予定の時刻を渡す。
+fn windowed(app: App) -> Bool {
+  list.any(jobs(app), fn(job) {
+    case job {
+      model.WindowedJob(..) -> True
+      _ -> False
+    }
+  })
 }
 
 /// 宣言した app の殻が仕事を呼ぶ引数。式は仕事の最後の引数なので、間の `invokeImpl`(`eachDue` の仕事は `sweepImpl` も)は
@@ -1777,7 +1802,13 @@ fn shell_text(app: App, input: String) -> String {
   let woke = woken(app)
   let #(at_arg, job_args) = case woke {
     True -> #(",at", woke_call(_, "controller.cron"))
-    False -> #("", fn(_) { "(db,t)" })
+    // 窓の仕事は宣言しない app でも起床の予定の時刻から窓を引く(yumemi-016-b14)
+    False -> #("", fn(job) {
+      case job {
+        model.WindowedJob(..) -> "(db,t,scheduledAt(controller.scheduledTime))"
+        _ -> "(db,t)"
+      }
+    })
   }
   let branches =
     list.map(wake.cron(app), fn(cron) {
@@ -1829,7 +1860,7 @@ fn shell_text(app: App, input: String) -> String {
   <> " } from '"
   <> framework
   <> "cron.mjs';\n"
-  <> case woke {
+  <> case woke || windowed(app) {
     True -> "import { scheduledAt } from '" <> framework <> "seed.mjs';\n"
     False -> ""
   }
