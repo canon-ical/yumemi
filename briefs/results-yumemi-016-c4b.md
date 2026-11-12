@@ -233,7 +233,7 @@
 
 ## README に足す文の案
 
-> **Lambda target** — declaring `Lambda` in `targets` makes the generator also write `src/gen/shell.lambda.mjs` (export `handler`, one function for the Function URL, SQS and EventBridge Scheduler) and `src/gen/targets.json` (the table a deploy script reads: the handler, env names with `vars`/`secret`, each cron expression paired with its Scheduler `cron(…)`, the SQS mapping, and the CloudFront path split with the viewer-request Function that overwrites `x-forwarded-host` from `Host` on every request — never pass the viewer's `x-forwarded-host` through, or a viewer can claim any `<NAME>_HOST`). A cron expression must translate to Scheduler (clause 59): five fields, not both day-of-month and day-of-week set, weekdays as 1–7 or SUN–SAT. The `input` in `build.mjs`, `targets.json` and `/_yumemi/health` hashes the declarations, the hand-written Gleam/JS/SQL and the generated back, so a standby that still runs an older Service or hook shows a different `input`. On Lambda a failure inside SQS delivery returns every message of the batch for redelivery, and a failed Scheduler run is logged as one line and retried by the next wake-up and the cron sweep.
+> **Lambda target** — declaring `Lambda` in `targets` makes the generator also write `src/gen/shell.lambda.mjs` (export `handler`, one function for the Function URL, SQS and EventBridge Scheduler) and `src/gen/targets.json` (the table a deploy script reads: the handler, env names with `vars`/`secret`, each cron expression paired with its Scheduler `cron(…)`, the SQS mapping, and the CloudFront path split with the viewer-request Function that overwrites `x-forwarded-host` from `Host` on every request — never pass the viewer's `x-forwarded-host` through, or a viewer can claim any `<NAME>_HOST`). A cron expression must translate to Scheduler (clause 59): five fields, not both day-of-month and day-of-week set, and weekdays by name only (`SUN`–`SAT`, ranges such as `MON-FRI`, lists such as `TUE,THU`, and `FRI#2`); weekday numbers (`0`–`7`) and a lone `L` are refused because the two targets may read them differently. The `input` in `build.mjs`, `targets.json` and `/_yumemi/health` hashes the yumemi release, `manifest.toml`, the declarations, every hand-written file under `src/` (any extension) and SQL, and the generated back, so a standby that still runs an older Service or hook shows a different `input`. On Lambda a failure inside SQS delivery returns every message of the batch for redelivery, and a failed Scheduler run is logged as one line and retried by the next wake-up and the cron sweep.
 
 ## DDL
 
@@ -260,3 +260,155 @@
 - `shell.lambda.mjs` は AppSystem(service binding の RPC)と Durable Object を export しない(Lambda に無い)。`durable_objects` を宣言した app を止めるのは第 60 条で、この便では入れていない
 - Lambda の殻の import の木に `cloudflare:workers` が入らないこと:新しく import した `outbox.mjs` は C4a の check が木を見ていて通る。ただ、生成の `runtime.mjs`・`entry/http.mjs` の木は shell の check で偽に差したので見ていない(★ が触れる所は警告が拾う)
 - 生成の Gleam(`gleam format` に掛かる)は hash を取る時点の字で、format の後の字ではない。同じ入力なら同じ hash になることは test で見た
+
+## r2(ゲート 2 の P1 4 件の裁定と P2 5 件、2026-11-12)
+
+基点 `83a0c02`(BRIEF r2)。commit は r2 の 1 本。
+
+| # | どこまで | 状態 | 証拠 |
+|---|---|---|---|
+| 1 | P1-1 曜日は名だけ | 済 | `targets.weekday_check`。数 `0`〜`7`・欄の `L`・`/` を止め、`SUN`〜`SAT`(`*`・`名-名`・`,`・`<名>#<n>`)だけ。test の `2,4` → `TUE,THU`、`6#2` → `FRI#2`。止める例に `7`・`2,4`・`MON-5`・`6#2`・`L` を足した。README の案も名だけに直した |
+| 2 | P1-2 framework が読む env を表に | 済 | `lambda.framework_env`。各行に `by`(`framework` / `app`)、`DATABASE_URL` に `note`。全文は下 |
+| 3 | P1-3 版の印の入れ漏れ | 済 | `deploy_hash` の頭に `yumemi <release>`、★ に `manifest.toml` と `src/` の下の生成の印の無い file を拡張子によらず全部。test は `src/labels.json` を 1 字替える・`manifest.toml` の版を替えると input が変わる |
+| 4 | P1-4 本文の上限は殻で切らない | 済 | `responseLimitBytes`・413・途中で閉じる道と `:42` の注を外した。drain の待ちは残す |
+| 5 | P2-1 drain の待ちで止まる | 済 | `pour` が read の後と `drained` の後で `closed(stream)`(`destroyed`・`writableEnded`)を見て reader を cancel して返る。`drained` は既に閉じていれば即座に返る |
+| 6 | P2-2 TargetError は 503 | 済 | Function URL の catch で `error instanceof TargetError ? error.status : 500` |
+| 7 | P2-3 log の name と reason | 済 | `name` は字のときだけ。`reason` は殻の印(module の Symbol)を持つ投げにだけ `'unknown_cron'` |
+| 8 | P2-4 path の並びと timezone | 済 | live → media → 長い prefix の順。`cloudfront.notes` の先頭に「上から先に当たる」。`crons[].timezone: "UTC"` |
+| 9 | P2-5 警告の頭の名 | 済 | `lambda_emit.app_label`(`path.resolve` の後に basename)。`gen.gleam` は `dir_name` の本体だけ替えた |
+| 10 | 回した check と test | 済 | 下 |
+
+### `targets.json` の env の表(fixture `lambda_target` の全文)
+
+```json
+[
+  {
+    "name": "PUBLIC_HOST",
+    "kind": "vars",
+    "by": "app",
+    "source": "入口 public の host(入口の名の大文字 + _HOST)"
+  },
+  {
+    "name": "ADMIN_HOST",
+    "kind": "vars",
+    "by": "app",
+    "source": "入口 admin の host(入口の名の大文字 + _HOST)"
+  },
+  {
+    "name": "DATABASE_URL",
+    "kind": "vars",
+    "by": "framework",
+    "source": "Postgres の接続の字(driver.mjs が env から直に読む。無ければ全部の要求が落ちる)",
+    "note": "接続の字に password を含む。Lambda の env に素で載る(Secrets Manager へ移すのは後の便)"
+  },
+  {
+    "name": "DATABASE_READ_TIMEOUT_MS",
+    "kind": "vars",
+    "by": "framework",
+    "source": "読みの timeout の ms(任意、無ければ driver の既定)"
+  },
+  {
+    "name": "DLEAM_SQL_ENDPOINT",
+    "kind": "vars",
+    "by": "framework",
+    "source": "SQL の HTTP の送り先(任意、無ければ接続の字の host)"
+  },
+  {
+    "name": "SECRET_HMAC",
+    "kind": "secret",
+    "by": "framework",
+    "source": "API key・claim・grant の token の digest の HMAC の鍵"
+  },
+  {
+    "name": "COOKIE_DOMAIN",
+    "kind": "vars",
+    "by": "framework",
+    "source": "session と browser の cookie の Domain"
+  },
+  {
+    "name": "IDEMPOTENCY_HASH_KEY",
+    "kind": "secret",
+    "by": "framework",
+    "source": "冪等キーの request_hash の鍵(32 字以上、鍵付きの書きに要る)"
+  },
+  {
+    "name": "IDEMPOTENCY_HASH_KEY_PREVIOUS",
+    "kind": "secret",
+    "by": "framework",
+    "source": "冪等キーの前の鍵(任意、差し替えの間だけ)"
+  },
+  {
+    "name": "IDEMPOTENCY_RETENTION_HOURS",
+    "kind": "vars",
+    "by": "framework",
+    "source": "冪等キーを持つ時間(任意、正の数、既定 24)"
+  },
+  {
+    "name": "YUMEMI_LIVE_KEY",
+    "kind": "secret",
+    "by": "framework",
+    "source": "live の札の HMAC の鍵(32 字以上)"
+  },
+  {
+    "name": "YUMEMI_LIVE_KEY_PREVIOUS",
+    "kind": "secret",
+    "by": "framework",
+    "source": "live の札の前の鍵(任意、差し替えの間だけ)"
+  },
+  {
+    "name": "MCP_AUTHORIZATION_SERVER",
+    "kind": "vars",
+    "by": "framework",
+    "source": "MCP の口の metadata が名指す認可サーバーの URL(任意、IdP が無ければ空)"
+  },
+  {
+    "name": "ISOLATE_MARKER",
+    "kind": "vars",
+    "by": "framework",
+    "source": "test の印(任意、1 のときだけ効く。本番には置かない)"
+  },
+  {
+    "name": "YUMEMI_OUTBOX_QUEUE_URL",
+    "kind": "vars",
+    "by": "framework",
+    "source": "outbox を送る SQS の queue の URL(無ければ outbox は送らず、cron の sweep の側に残る)"
+  },
+  {
+    "name": "YUMEMI_ORIGIN_SECRET",
+    "kind": "secret",
+    "by": "framework",
+    "source": "CloudFront が origin へ付ける x-yumemi-origin-secret の値"
+  }
+]
+```
+
+- `kind`:`vars` は Lambda の env に字で置く、`secret` は Secrets Manager。`secret` の名は殻の `secrets` の並びにも入る(`SECRET_HMAC`・`IDEMPOTENCY_HASH_KEY`・`IDEMPOTENCY_HASH_KEY_PREVIOUS`・`YUMEMI_LIVE_KEY`・`YUMEMI_LIVE_KEY_PREVIOUS`・`YUMEMI_ORIGIN_SECRET`)。Secrets Manager に無い名は null で、`SECRET_HMAC` が無ければ HMAC を使う要求は落ちる(閉じる向き)
+- `DATABASE_URL` は `kind: vars`(`driver.mjs` が env から直に読むので、置き場は Lambda の env)とし、`note` を付けた。BRIEF の「env に置く」を、置き場が `vars` と同じ Lambda の env なので 3 つ目の kind にはしなかった
+- grep で見つけて足した名(BRIEF に挙がっていない):`IDEMPOTENCY_HASH_KEY`・`IDEMPOTENCY_HASH_KEY_PREVIOUS`(`http.mjs` が `t.secret`)、`YUMEMI_LIVE_KEY`・`YUMEMI_LIVE_KEY_PREVIOUS`(`live.mjs` が `t.secret`)、`MCP_AUTHORIZATION_SERVER`(`mcp.mjs` の名を `http.mjs` が `t.vars`)
+- 載せないもの:Workers だけの binding(`YUMEMI_LIVE`・`OUTBOX`・`RATELIMITS`・`API_RATE_LIMIT`・`MEDIA`・`APP`・`ASSETS`)と、Lambda が定義する `AWS_REGION` ほか
+- framework の行は app の宣言に依らず全部載せる(live・MCP・鍵付きの書きを使わない app にも出る)。任意の名は `source` に「任意」と書いた
+
+### 版の印(`deploy_hash`)の並び(r2)
+
+1. `yumemi <release>`(1 行)
+2. `★`:`src/**/*.gleam`(reader の unit)、`src/` の下の生成の印 `//// GENERATED` で始まらない file(拡張子によらない。`.gleam` は 1 に入るので外す。`node_modules`・`build` も外す。JS は字、ほかは `sha256:<hex>`)、`manifest.toml`(字)、`db/queries/**/*.sql`。この回に生成器が書く道(印の無い `targets.json` ほか)は ★ から外し、生成物の側で数える
+3. `gen`:`src/` の下の生成物(`build.mjs`・`targets.json` を除く)
+
+fixture に `manifest.toml` と `src/labels.json` を足した。input は `df93e440ec2e` → `d8236c0e4535`。
+
+### 走らせて確かめたもの
+
+- `node test/yumemi_016_c4b_lambda_check.mjs`:ok 20・NG 0
+- 同じ check を r1 の殻(`63190d1` の `lambda.mjs`)に当てた:ok 14・NG 6(`build/c4b-r2-lambda-before.txt`)。NG は「21 MiB の content-length」「25 MiB の長さの分からない本文」「drain の待ちの間の destroy(HANG(2s))」「同 error(HANG(2s))」「TargetError が 500」「name に object・reason に仕事の字」
+- `node test/yumemi_016_c4b_shell_check.mjs`:ok 15・NG 0(`build/r2-shell-check.txt`)
+- `node test/yumemi_016_c4a_check.mjs`:ok 51・NG 0(`build/r2-c4a-check.txt`)
+- gleam の `yumemi_016_c4b_test`:11 passed・0 failures(`build/r2-c4b-test.txt`)、`yumemi_016_c2_test`:11 passed・0 failures(`build/r2-c2-test.txt`)。module の `*_test` を子の node で順に呼ぶ形(r1 と同じ。`gleam test -- --module` は全部を回し始めたので止めた)
+- fixture の生成物は `gleam run -m yumemi/gen -- gen/fixtures/lambda_target <scratch>` で生成し直し、fixture に在る file だけを写した(変わったのは `targets.json`・`build.mjs`・`shell.lambda.mjs`)。`regenerated_fixture_matches_test` が通る
+
+### 確かめていないこと(r2)
+
+- `.json` の test が r1 の生成器で落ちること(r1 の FFI は JS だけを読むので落ちるはずだが、走らせていない)
+- root の `gleam test`(BRIEF のとおり回していない)。宣言しない 29 fixture は `lambda_emit.emit` の宣言しない道を触っていないので差は無いと見るが、golden の diff は取り直していない
+- 実機(P1-5、C8 の前の PoC):Lambda の側の応答の上限を越えたときの振る舞い、Scheduler の `ScheduleExpressionTimezone` に `UTC` を渡す形
+- `IDEMPOTENCY_HASH_KEY` ほかを `secrets` に入れたので、Lambda では Secrets Manager に無い名を 5 分ごとに 1 回 `GetSecretValue` で引く(null を 5 分持つ)。費用と遅れは見ていない
+

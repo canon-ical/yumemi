@@ -8,12 +8,14 @@
 // ほかに、`write` が false を返したら `drain` まで書き足さない(backpressure)のを数える。
 import path from "node:path";
 import { EventEmitter } from "node:events";
+import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const built = path.join(root, "build/dev/javascript/yumemi/yumemi/server");
 const shellFile = process.env.C4B_LAMBDA_MJS || path.join(built, "target/lambda.mjs");
 const { lambda } = await import(pathToFileURL(shellFile).href);
+const { TargetError } = await import(pathToFileURL(path.join(path.dirname(shellFile), "../target.mjs")).href);
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${typeof detail === "string" ? detail : JSON.stringify(detail)}`}`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -185,19 +187,56 @@ const SECRETISH = "値を含む message 0123";
   check("streaming:write が false を返したら drain を待ってから次を書く(1 MiB を 64 KiB ずつ、水位 128 KiB)", r.http?.status === 200 && r.http.body.length === 16 * 64 * 1024 && r.overrun === 0, { status: r.http?.status, length: r.http?.body.length, overrun: r.overrun });
 }
 
-// ── 6:応答の本文の上限 ─────────────────────────────────────────────────────────
+// ── 6:応答の本文の上限は殻で切らない(ゲート 2 の P1-4、Lambda の側に任せる)──────────────────────
 {
-  const big = shell({ fetch: () => new Response("x".repeat(2048), { headers: { "content-type": "text/plain", "content-length": "2048" } }) }, { options: { responseLimitBytes: 1024 } });
-  const r = await big.handler(httpEvent());
-  check("上限:content-length が上限を越える応答は書き始めずに 413(yumemi の失敗の形)", r.http?.status === 413 && JSON.parse(r.http.body.toString()).code === "response_too_large" && big.logs.length === 1, { status: r.http?.status, body: r.http?.body.toString(), logs: big.logs });
-  const chunk = new Uint8Array(400).fill(98);
-  const body = new ReadableStream({ start(c) { for (let i = 0; i < 5; i++) c.enqueue(chunk); c.close(); } });
-  const run = shell({ fetch: () => new Response(body, { headers: { "content-type": "text/plain" } }) }, { options: { responseLimitBytes: 1024 } });
+  const size = 21 * 1024 * 1024;
+  const declared = shell({ fetch: () => new Response("x".repeat(size), { headers: { "content-type": "text/plain", "content-length": String(size) } }) });
+  const r = await declared.handler(httpEvent());
+  check("上限:content-length が 21 MiB の本文を殻で 413 にせず、全部届ける", r.http?.status === 200 && r.http.body.length === size && declared.logs.length === 0, { status: r.http?.status, length: r.http?.body.length, logs: declared.logs });
+  const chunk = new Uint8Array(64 * 1024).fill(98);
+  const body = new ReadableStream({ start(c) { for (let i = 0; i < 400; i++) c.enqueue(chunk); c.close(); } });
+  const run = shell({ fetch: () => new Response(body, { headers: { "content-type": "text/plain" } }) });
   const r2 = await run.handler(httpEvent());
-  check("上限:長さの分からない本文は上限の手前で書くのを止めて閉じ、1 行の log(status は書いた後なので替えられない)", r2.http?.body.length <= 1024 && run.logs.length === 1 && JSON.parse(run.logs[0]).yumemi === "lambda.response_too_large", { length: r2.http?.body.length, logs: run.logs });
-  const ok = shell({ fetch: () => new Response("y".repeat(1024), { headers: { "content-type": "text/plain" } }) }, { options: { responseLimitBytes: 1024 } });
-  const r3 = await ok.handler(httpEvent());
-  check("上限:ちょうど上限の本文は全部届く", r3.http?.status === 200 && r3.http.body.length === 1024 && ok.logs.length === 0, { length: r3.http?.body.length, logs: ok.logs });
+  check("上限:長さの分からない本文(25 MiB)を途中で止めて閉じず、全部届ける", r2.http?.status === 200 && r2.http.body.length === 400 * 64 * 1024 && run.logs.length === 0, { length: r2.http?.body.length, logs: run.logs });
+}
+
+// ── 6b:drain の待ちの間に stream が閉じるか落ちたら返る(ゲート 2 の P2-1、柏木の再現)──────────────
+for (const mode of ["destroy", "error"]) {
+  let stream;
+  const aws = {
+    HttpResponseStream: { from(s) { return s; } },
+    streamifyResponse(fn) {
+      return async (event) => {
+        stream = new Writable({ highWaterMark: 16, write(_chunk, _enc, cb) { setTimeout(cb, 5); } });
+        stream.on("error", () => {}); // runtime の側の受け
+        let n = 0;
+        const write = stream.write.bind(stream);
+        stream.write = (c) => { n++; const r = write(c); if (n === 3) setTimeout(() => (mode === "error" ? stream.destroy(new Error("x")) : stream.destroy()), 1); return r; };
+        await fn(event, stream, {});
+        return "returned";
+      };
+    },
+  };
+  const after = [];
+  const chunk = new Uint8Array(64).fill(97);
+  const handler = lambda(app({ fetch: (_r, t) => { t.after(sleep(1).then(() => after.push("after"))); return new Response(new ReadableStream({ start(c) { for (let i = 0; i < 50; i++) c.enqueue(chunk); c.close(); } }), { headers: { "content-type": "text/plain" } }); } }), { env: baseEnv, awslambda: aws, log: () => {} });
+  const r = await Promise.race([handler(httpEvent()), sleep(2000).then(() => "HANG(2s)")]);
+  check(`streaming:drain を待つ間に stream が ${mode} されたら、本文の残りを捨てて返り after も待つ`, r === "returned" && JSON.stringify(after) === JSON.stringify(["after"]), { result: r, after });
+}
+
+// ── 6c:Function URL の道で TargetError が投げられたら、その status(503)を返す(ゲート 2 の P2-2)──────────
+{
+  const { handler, logs } = shell({ fetch: () => { throw new TargetError("secret_unreadable"); } });
+  const r = await handler(httpEvent());
+  check("Function URL(streamify):TargetError は error.status(503)、log の code は secret_unreadable", r.http?.status === 503 && logs.length === 1 && JSON.parse(logs[0]).code === "secret_unreadable", { status: r.http?.status, logs });
+}
+
+// ── 6d:失敗の log の name は字のときだけ、reason は殻が付ける unknown_cron だけ(ゲート 2 の P2-3)──────────
+{
+  const { handler, logs } = shell({ scheduled: async () => { throw Object.assign(new Error("x"), { name: { value: SECRETISH }, reason: SECRETISH }); } });
+  await handler({ yumemi: "cron", cron: "0 16 * * *", at: "2026-11-12T16:00:00Z" });
+  const line = logs[0] ? JSON.parse(logs[0]) : null;
+  check("log:仕事が投げたものの name(字でない)と reason は載せない", logs.length === 1 && line?.name === null && !("reason" in line) && !logs[0].includes(SECRETISH), logs);
 }
 
 // ── 7:crons の表に無い式の Scheduler の event ──────────────────────────────────────

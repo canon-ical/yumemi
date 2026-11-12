@@ -5,7 +5,7 @@
 //// - 第 58 条 指し先の宣言(exit 4):`targets` が空、同じ指し先が 2 つ、`FaceEntry` の面が入口に無い。
 ////   `FaceEntry` の module の file が無いのは exit 3
 //// - 第 59 条 cron の式は全指し先へ写せる(exit 4、`Lambda` を宣言した app だけ):`server.cron` の Workers の 5 欄の式が
-////   5 欄でない、日と曜日の両方が `*` でない、Scheduler に無い綴り。文言に写した先の式(`scheduler`)を添える(yumemi-016-c4b)
+////   5 欄でない、日と曜日の両方が `*` でない、Scheduler に無い綴りと曜日の数・`L`(曜日は SUN〜SAT の名だけ)。文言に写した先の式(`scheduler`)を添える(yumemi-016-c4b)
 //// - 第 61 条 `<prefix>/_yumemi/` の下は FW のもの(exit 4):route・alias・attached の path が、どれかの入口の
 ////   `<prefix>/_yumemi` かその下(health・live・mcp・system/… ほか FW の口)にある。0.15.0 の reader に同じ検査は無かった。
 ////   見るのは path の字の頭で、穴(`:id`)が `_yumemi` に当たる形は見ない(FW の口は route の照合より先に答える)
@@ -168,7 +168,7 @@ pub type Refusal {
   NotFive(fields: Int)
   /// 日と曜日の両方が `*` でない。日だけ・曜日だけに写した 2 つの式を添える
   BothDays(day_only: String, weekday_only: String)
-  /// Scheduler に無い綴り。欄の名と、その欄の 1 つの要素
+  /// 指し先の間で同じ意味に写せない綴り(Scheduler に無いもの、曜日の数と L)。欄の名と、その欄の 1 つの要素
   Spelling(field: String, element: String, hint: String)
 }
 
@@ -184,8 +184,9 @@ pub fn has_lambda(targets: List(model.Target)) -> Bool {
 
 /// Workers の 5 欄の cron の式(分 時 日 月 曜日、UTC)を EventBridge Scheduler の `cron(分 時 日 月 曜日 年)` に写す。
 /// 日と曜日のどちらかを `?` にし(両方 `*` なら曜日を `?`)、年の欄 `*` を足す。各欄の要素は両方が同じ意味に読む綴りだけを
-/// 通す:`*`・数・`a-b`・`/n`・`,`、月と曜日は英字の名(JAN〜DEC・SUN〜SAT)、日は `L` と `<n>W`、曜日は `L` と `<d>#<n>`
-/// (`#` は曜日の欄に 1 つだけ)。曜日の数は 1〜7(1 = 日曜)で、`0` は通さない(Scheduler に無い)。曜日の `/` も Scheduler に無い。
+/// 通す:`*`・数・`a-b`・`/n`・`,`、月は英字の名(JAN〜DEC)も、日は `L` と `<n>W`。曜日は SUN〜SAT の名だけ(`*`・範囲・`,`・
+/// `<名>#<n>`、`#` は欄に 1 つだけ)で、数(`0`〜`7`)と欄の `L` と `/` は通さない ── 数と `L` は指し先で読みがずれると
+/// 別の日に走り、外から気づけない(ゲート 2 の P1-1)。
 pub fn scheduler(expression: String) -> Result(String, Refusal) {
   let fields =
     expression
@@ -319,25 +320,31 @@ fn day_check(field: String) -> Result(Nil, Refusal) {
   })
 }
 
-/// 曜日の欄:数 1〜7(1 = 日曜)か SUN〜SAT。`/` は Scheduler に無い。`L` と `<d>#<n>`(n は 1〜5、欄に 1 つだけ)を足す。
+/// 曜日の欄:SUN〜SAT の名だけ。`*`・`名-名`・`,` と `<名>#<n>`(n は 1〜5、欄に 1 つだけ)。数・`L`・`/` は通さない。
 fn weekday_check(field: String) -> Result(Nil, Refusal) {
-  let hint = "1〜7(1 = 日曜)か SUN〜SAT・L・<d>#<n>。/ は使えない"
+  let hint = "SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない)"
   let elements = string.split(field, ",")
   let hashes =
     list.count(elements, fn(element) { string.contains(element, "#") })
+  let name = fn(value) { list.contains(weekdays, string.uppercase(value)) }
   list.try_each(elements, fn(element) {
-    let ok = case element, string.split(element, "#") {
-      "L", _ -> True
-      _, [day, nth] ->
+    let ok = case
+      element,
+      string.split(element, "#"),
+      string.split(element, "-")
+    {
+      "*", _, _ -> True
+      _, [day, nth], _ ->
         hashes == 1
         && list.length(elements) == 1
-        && value_ok(day, 1, 7, weekdays)
+        && name(day)
         && case int.parse(nth) {
           Ok(n) -> n >= 1 && n <= 5
           Error(_) -> False
         }
-      _, [_] -> element_ok(element, 1, 7, weekdays, True)
-      _, _ -> False
+      _, [_], [one] -> name(one)
+      _, [_], [from, to] -> name(from) && name(to)
+      _, _, _ -> False
     }
     case ok {
       True -> Ok(Nil)
@@ -367,7 +374,7 @@ pub fn refusal_text(expression: String, refusal: Refusal) -> String {
       <> field
       <> "の欄の "
       <> element
-      <> " は Scheduler に無い綴り ── "
+      <> " は指し先の間で同じ意味に写せない綴り ── "
       <> field
       <> "の欄は "
       <> hint

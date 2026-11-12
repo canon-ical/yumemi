@@ -10,7 +10,7 @@ import { listArticle } from './cron_runtime.mjs';
 import { sweep,consume } from './queue_runtime.mjs';
 const observe=event=>console.log(JSON.stringify({component:'database',...event}));
 const crons=[{workers:'0 16 * * *',scheduler:'cron(0 16 * * ? *)'},{workers:'*/15 * * * MON-FRI',scheduler:'cron(*/15 * ? * MON-FRI *)'}];
-const secrets=['YUMEMI_ORIGIN_SECRET'];
+const secrets=['SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET'];
 const app=lambdaApp({dispatch,database,observe,sweep,consume,health:health({build,target:'lambda',prefixes:['/api','/api/admin']}),
  scheduled(cron,db,t) {
   const work=[purgeIdempotency({db,env:t,run})];

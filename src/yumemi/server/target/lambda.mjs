@@ -15,10 +15,10 @@
 // log の 1 行にして正常に返す(確かさは次の起床と cron の sweep が持つ)。Function URL は 500 を返す。素の handler(test の node)
 // は今のまま投げる。
 // 本文の無い応答:`HttpResponseStream.from` の後に 1 byte も書かずに閉じると status と header が捨てられて 200 の空になるので、
-// 本文が無くても空の chunk を 1 つ書く。本文は `write` が詰まったら `drain` を待つ。応答の本文の上限は `responseLimitBytes`
-// (既定 20 MiB、Lambda の response streaming の上限)で、`content-length` が越えるなら書き始めずに 413、長さの分からない本文は
-// 上限の手前で止めて閉じる(status は書いた後なので替えられない)。要求の本文の上限(event の JSON で 6 MB)は Function URL が
-// 殻より先に 413 で断る(PoC P5)ので、殻は見ない。
+// 本文が無くても空の chunk を 1 つ書く。本文は `write` が詰まったら `drain` を待ち、stream が途中で閉じるか落ちたら本文の残りを
+// 捨てて返る。応答の本文の上限は殻では切らず Lambda の側に任せる(途中で切って閉じると、client からは正しく閉じた 200 と見分け
+// られない ── ゲート 2 の P1-4)。要求の本文の上限(event の JSON で 6 MB)は Function URL が殻より先に 413 で断る(PoC P5)
+// ので、殻は見ない。
 //
 // after:`awslambda.streamifyResponse` の在る所(Lambda の Node)では、本文を書き終えて stream を閉じた後に、溜めた仕事を
 // `Promise.allSettled` で handler の中で待つ。無い所(test の node)は応答を返す前に待つ。Node.js 24 からは handler が返った後の
@@ -39,8 +39,6 @@ import { getSecretValue } from '../aws/secrets.mjs';
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
 export const originSecretHeader='x-yumemi-origin-secret';
-// 応答の本文の上限(byte)。Lambda の response streaming の応答の上限(AWS の文書の値、PoC では見ていない)
-export const responseLimitBytes=20*1024*1024;
 // x.env にも vars にも見せない env(実行ロールの一時の鍵)
 const hidden=new Set(['AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN']);
 const encoder=new TextEncoder();
@@ -53,7 +51,6 @@ const encoder=new TextEncoder();
  * - `build`:版の印(生成の `build.mjs`)。失敗の log の行に `input` を載せる
  * - `crons`:Scheduler の予定の表(生成の `targets.json` の `crons`、`{workers, scheduler}`)。在れば、表に無い式の event は
  *   `scheduled` を呼ばずに log の 1 行にする(古い版の予定の残り)
- * - `responseLimitBytes`:応答の本文の上限(既定 `responseLimitBytes`)
  * - `env`(既定 `process.env`)・`fetch`・`now`(ms を返す関数)・`log`(1 行を受ける関数、既定 `console.error`)・
  *   `awslambda`(既定 `globalThis.awslambda`):test が差す口
  * `awslambda` が在れば `awslambda.streamifyResponse(async (event, responseStream, context) => ..)` を返し、無ければ
@@ -72,10 +69,9 @@ export function lambda(app,options={}) {
  const creds=()=>({...fromEnv(env),...(options.fetch?{fetch:options.fetch}:{}),now:()=>new Date(now())});
  const shared={env,now,log,secrets,queueUrl,held,known,creds};
  const crons=Array.isArray(options.crons)?new Set(options.crons.map(cron=>cron.workers)):null;
- const limit=options.responseLimitBytes??responseLimitBytes;
- // 失敗の 1 行。値(message・本文・秘密)は載せず、入口・名・code・版の印だけ
+ // 失敗の 1 行。値(message・本文・秘密)は載せず、入口・名(字のときだけ)・code・殻が付ける reason・版の印だけ
  const failed=(entry,error,extra={})=>{
-  try { log(JSON.stringify({yumemi:'lambda.failed',entry,...extra,name:error?.name??null,code:typeof error?.code==='string'?error.code:null,input:options.build?.input??null})); } catch {}
+  try { log(JSON.stringify({yumemi:'lambda.failed',entry,...extra,name:typeof error?.name==='string'?error.name:null,code:typeof error?.code==='string'?error.code:null,input:options.build?.input??null})); } catch {}
  };
  const awslambda=options.awslambda===undefined?globalThis.awslambda:options.awslambda;
  if(awslambda&&typeof awslambda.streamifyResponse==='function') {
@@ -86,19 +82,13 @@ export function lambda(app,options={}) {
     if(isHttp(event)) {
      let out;
      try {out=await respond(app,event,t);}
-     catch(error) {failed('http',error);out=new Response(null,{status:500});}
-     const declared=Number(out.headers.get('content-length'));
-     if(Number.isFinite(declared)&&declared>limit) {
-      try { log(JSON.stringify({yumemi:'lambda.response_too_large',bytes:declared,limit,input:options.build?.input??null})); } catch {}
-      out.body?.cancel().catch(()=>{});
-      out=new Response(JSON.stringify({code:'response_too_large'}),{status:413,headers:{'content-type':'application/json'}});
-     }
+     catch(error) {failed('http',error);out=new Response(null,{status:error instanceof TargetError?error.status:500});}
      const meta={statusCode:out.status,headers:headerObject(out.headers),cookies:out.headers.getSetCookie()};
      const stream=awslambda.HttpResponseStream.from(responseStream,meta);
      // 1 byte も書かずに閉じると status と header が捨てられる(PoC P4)。本文があっても害は無い
      stream.write(new Uint8Array(0));
-     if(out.body) await pour(out.body,stream,limit,options.build,log);
-     stream.end();
+     if(out.body) await pour(out.body,stream);
+     if(!closed(stream)) stream.end();
     } else {
      let result;
      try {result=await other(app,event,t,crons);}
@@ -107,7 +97,7 @@ export function lambda(app,options={}) {
        failed('sqs',error,{records:event.Records.length});
        result={batchItemFailures:event.Records.map(record=>({itemIdentifier:record.messageId}))};
       } else {
-       failed(isCron(event)?'cron':'unknown',error,isCron(event)||error?.reason!==undefined?{reason:error?.reason??null}:{});
+       failed(isCron(event)?'cron':'unknown',error,error?.[unknownCron]===true?{reason:'unknown_cron'}:{});
        result=undefined;
       }
      }
@@ -126,28 +116,28 @@ export function lambda(app,options={}) {
  };
 }
 
-// 本文を stream へ。`write` が false なら `drain`(か close・error)まで次を書かない。上限を越える chunk の手前で止め、
-// 本文の残りを捨てて 1 行の log
-async function pour(body,stream,limit,build,log) {
- let sent=0;
+// 本文を stream へ。`write` が false なら `drain`(か close・error)まで次を書かない。stream が途中で閉じるか落ちたら(client が
+// 切った・runtime が閉じた)、本文の残りを捨てて返る(閉じた stream の `drain` は来ないので、待つと timeout まで残る)
+async function pour(body,stream) {
  const reader=body.getReader();
  try {
   for(;;) {
    const {done,value}=await reader.read();
    if(done) return;
+   if(closed(stream)) {reader.cancel().catch(()=>{});return;}
    const chunk=typeof value==='string'?encoder.encode(value):value;
-   if(sent+chunk.byteLength>limit) {
-    try { log(JSON.stringify({yumemi:'lambda.response_too_large',bytes:null,sent,limit,input:build?.input??null})); } catch {}
-    reader.cancel().catch(()=>{});
-    return;
+   if(stream.write(chunk)===false&&typeof stream.once==='function') {
+    await drained(stream);
+    if(closed(stream)) {reader.cancel().catch(()=>{});return;}
    }
-   sent+=chunk.byteLength;
-   if(stream.write(chunk)===false&&typeof stream.once==='function') await drained(stream);
   }
  } finally {reader.releaseLock?.();}
 }
 
+const closed=stream=>stream.destroyed===true||stream.writableEnded===true;
+
 const drained=stream=>new Promise(resolve=>{
+ if(closed(stream)) {resolve();return;}
  const done=()=>{stream.off?.('drain',done);stream.off?.('close',done);stream.off?.('error',done);resolve();};
  stream.once('drain',done);
  stream.once('close',done);
@@ -269,12 +259,15 @@ const isHttp=event=>event?.version==='2.0'&&typeof event.requestContext?.http?.m
 const isSqs=event=>Array.isArray(event?.Records)&&event.Records.length>0&&event.Records.every(record=>record?.eventSource==='aws:sqs');
 const isCron=event=>event?.yumemi==='cron'&&typeof event.cron==='string'&&typeof event.at==='string';
 
+// 表に無い式の投げの印。失敗の log の `reason` はこの印のときだけ載せる(仕事が投げたものの `.reason` は載せない)
+const unknownCron=Symbol('yumemi.unknown_cron');
+
 // SQS と Scheduler。返りは handler の返り(SQS は `{batchItemFailures}`、Scheduler は undefined)。`crons` が在れば、表に無い式の
 // Scheduler の event は投げる(streamify の殻は log の 1 行にする)
 async function other(app,event,t,crons) {
  if(isSqs(event)) return deliver(app,event.Records,t);
  if(isCron(event)) {
-  if(crons&&!crons.has(event.cron)) throw Object.assign(new Error('yumemi lambda: a cron expression not in the crons table'),{reason:'unknown_cron'});
+  if(crons&&!crons.has(event.cron)) throw Object.assign(new Error('yumemi lambda: a cron expression not in the crons table'),{[unknownCron]:true});
   await app.scheduled({cron:event.cron,at:event.at},t);
   return undefined;
  }

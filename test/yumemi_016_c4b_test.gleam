@@ -1,7 +1,7 @@
 //// yumemi-016-c4b(0.16.0 の便 C4b)── `Lambda` を宣言した app に生成器が書く Lambda の殻 `shell.lambda.mjs` と deploy の表
 //// `targets.json`、cron の式の写しと第 59 条、版の印の `input`(生成物と ★ の中身まで含めた hash)、★ の警告。fixture は
 //// `gen/fixtures/lambda_target`(article の back に指し先 [Workers, Lambda] と cron の式 2 つ)。Lambda の殻の runtime の直し
-//// (投げ・本文の無い応答・drain・応答の上限)は `yumemi_016_c4b_lambda_check.mjs`、生成の殻に偽の event を流すのは
+//// (投げ・本文の無い応答・drain・drain の待ちの間の閉じ・本文を殻で切らない)は `yumemi_016_c4b_lambda_check.mjs`、生成の殻に偽の event を流すのは
 //// `yumemi_016_c4b_shell_check.mjs`。
 
 import gleam/list
@@ -94,9 +94,10 @@ fn all_ok(out: String, count: Int) -> Nil {
 // ── 2:Lambda の殻の runtime(偽の awslambda は実機の 2 つの振る舞いを真似る)────────────────────
 
 /// SQS の投げ → 全件 batchItemFailures、Scheduler・知らない event の投げ → log の 1 行、本文の無い 403・302・204・304、
-/// app.fetch の投げ → 500、drain、応答の上限、crons の表、log の版の印の計 17 件が全部 ok。
+/// app.fetch の投げ → 500(TargetError は 503)、drain、drain の待ちの間の destroy・error、応答の本文を殻で切らない、
+/// log の name と reason、crons の表、log の版の印の計 20 件が全部 ok。
 pub fn lambda_shell_runtime_test() {
-  all_ok(lambda_check(), 17)
+  all_ok(lambda_check(), 20)
 }
 
 /// 生成の shell.lambda.mjs を import し、export が handler の 1 本、偽の Function URL・health・SQS・Scheduler・知らない event
@@ -125,7 +126,11 @@ pub fn lambda_target_writes_the_shell_and_the_table_test() {
     "const crons=[{workers:'0 16 * * *',scheduler:'cron(0 16 * * ? *)'},{workers:'*/15 * * * MON-FRI',scheduler:'cron(*/15 * ? * MON-FRI *)'}];\n",
   )
   |> should.be_true
-  string.contains(shell, "const secrets=['YUMEMI_ORIGIN_SECRET'];\n")
+  // framework が t.secret で読む鍵も Secrets Manager から(ゲート 2 の P1-2)
+  string.contains(
+    shell,
+    "const secrets=['SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET'];\n",
+  )
   |> should.be_true
   string.contains(
     shell,
@@ -152,24 +157,65 @@ pub fn targets_json_carries_the_tables_test() {
   // 3:cron の式の組
   string.contains(
     json,
-    "\"workers\": \"0 16 * * *\",\n      \"scheduler\": \"cron(0 16 * * ? *)\",\n      \"source\": \"server.cron\",\n      \"input\": {\n        \"yumemi\": \"cron\",\n        \"cron\": \"0 16 * * *\",\n        \"at\": \"<aws.scheduler.scheduled-time>\"\n      }",
+    "\"workers\": \"0 16 * * *\",\n      \"scheduler\": \"cron(0 16 * * ? *)\",\n      \"timezone\": \"UTC\",\n      \"source\": \"server.cron\",\n      \"input\": {\n        \"yumemi\": \"cron\",\n        \"cron\": \"0 16 * * *\",\n        \"at\": \"<aws.scheduler.scheduled-time>\"\n      }",
   )
   |> should.be_true
   string.contains(json, "\"scheduler\": \"cron(*/15 * ? * MON-FRI *)\"")
   |> should.be_true
-  // 6:env の表(app の宣言の名と framework の 2 つ)
-  string.contains(json, "\"name\": \"PUBLIC_HOST\",\n      \"kind\": \"vars\"")
-  |> should.be_true
+  // 6:env の表(app の宣言の名と、framework が決め打ちで読む名。各行に by)
   string.contains(
     json,
-    "\"name\": \"YUMEMI_OUTBOX_QUEUE_URL\",\n      \"kind\": \"vars\"",
+    "\"name\": \"PUBLIC_HOST\",\n      \"kind\": \"vars\",\n      \"by\": \"app\"",
   )
   |> should.be_true
+  [
+    #("DATABASE_URL", "vars"),
+    #("DATABASE_READ_TIMEOUT_MS", "vars"),
+    #("DLEAM_SQL_ENDPOINT", "vars"),
+    #("SECRET_HMAC", "secret"),
+    #("COOKIE_DOMAIN", "vars"),
+    #("IDEMPOTENCY_HASH_KEY", "secret"),
+    #("IDEMPOTENCY_HASH_KEY_PREVIOUS", "secret"),
+    #("IDEMPOTENCY_RETENTION_HOURS", "vars"),
+    #("YUMEMI_LIVE_KEY", "secret"),
+    #("YUMEMI_LIVE_KEY_PREVIOUS", "secret"),
+    #("MCP_AUTHORIZATION_SERVER", "vars"),
+    #("ISOLATE_MARKER", "vars"),
+    #("YUMEMI_OUTBOX_QUEUE_URL", "vars"),
+    #("YUMEMI_ORIGIN_SECRET", "secret"),
+  ]
+  |> list.each(fn(row) {
+    #(
+      row.0,
+      string.contains(
+        json,
+        "\"name\": \""
+          <> row.0
+          <> "\",\n      \"kind\": \""
+          <> row.1
+          <> "\",\n      \"by\": \"framework\"",
+      ),
+    )
+    |> should.equal(#(row.0, True))
+  })
   string.contains(
     json,
-    "\"name\": \"YUMEMI_ORIGIN_SECRET\",\n      \"kind\": \"secret\"",
+    "\"note\": \"接続の字に password を含む。Lambda の env に素で載る(Secrets Manager へ移すのは後の便)\"",
   )
   |> should.be_true
+  // P2-4:CloudFront の path は狭い順(live → media → 長い prefix)
+  let patterns =
+    string.split(json, "\"pattern\": \"")
+    |> list.drop(1)
+    |> list.map(fn(part) {
+      let assert [pattern, ..] = string.split(part, "\"")
+      pattern
+    })
+  patterns
+  |> should.equal([
+    "/api/admin/_yumemi/live", "/api/_yumemi/live", "/media/*", "/api/admin/*",
+    "/api/*",
+  ])
   // 5:viewer-request の Function の JS の字と、表の注
   string.contains(
     json,
@@ -189,7 +235,7 @@ pub fn targets_json_carries_the_tables_test() {
   |> should.be_true
 }
 
-/// 4:★ を 1 字替えると input が変わる(★ の JS・Service の Gleam・★ の SQL)。生成物の頭の印は ★ の JS と SQL では変わらない。
+/// 4:★ を 1 字替えると input が変わる(★ の JS・Service の Gleam・★ の SQL・★ の .json・manifest.toml)。生成物の頭の印は ★ の JS と SQL では変わらない。
 pub fn input_follows_the_stars_test() {
   let #(_, base) = generated(fixture, [])
   let input = build_input(base)
@@ -216,6 +262,14 @@ pub fn input_follows_the_stars_test() {
       #("src/service/article_list.gleam", "新しい順に返す", "新しい順で返す"),
     ])
   { build_input(gleam) != input } |> should.be_true
+  // ゲート 2 の P1-3:★ の .json(script でない file)と manifest.toml(依存の版)も input に入る
+  let #(_, json) = generated(fixture, [#("src/labels.json", "下書き", "下書キ")])
+  { build_input(json) != input } |> should.be_true
+  json_input(json) |> should.equal(build_input(json))
+  header_hash(text_of(json, "src/gen/registry.mjs")) |> should.equal(header)
+  let #(_, manifest) =
+    generated(fixture, [#("manifest.toml", "0.65.0", "0.65.1")])
+  { build_input(manifest) != input } |> should.be_true
   // 同じ入力なら同じ hash
   let #(_, again) = generated(fixture, [])
   build_input(again) |> should.equal(input)
@@ -258,16 +312,20 @@ pub fn regenerated_fixture_matches_test() {
 
 // ── 3:cron の式の写しと第 59 条 ────────────────────────────────────────────────
 
+const weekday_hint =
+  "SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない)"
+
+/// 曜日は名だけ(ゲート 2 の P1-1):数(0〜7)・欄の L・/ は止める。
 pub fn scheduler_expressions_test() {
   [
     #("0 16 * * *", "cron(0 16 * * ? *)"),
     #("*/5 * * * *", "cron(*/5 * * * ? *)"),
     #("0 9 * * MON-FRI", "cron(0 9 ? * MON-FRI *)"),
-    #("0 9 * * 2,4", "cron(0 9 ? * 2,4 *)"),
+    #("0 9 * * TUE,THU", "cron(0 9 ? * TUE,THU *)"),
     #("30 0 1,15 * *", "cron(30 0 1,15 * ? *)"),
     #("0 0 L * *", "cron(0 0 L * ? *)"),
     #("0 0 15W * *", "cron(0 0 15W * ? *)"),
-    #("0 12 * JAN-MAR 6#2", "cron(0 12 ? JAN-MAR 6#2 *)"),
+    #("0 12 * JAN-MAR FRI#2", "cron(0 12 ? JAN-MAR FRI#2 *)"),
     #("0-30/10 1-3 * * *", "cron(0-30/10 1-3 * * ? *)"),
   ]
   |> list.each(fn(row) {
@@ -285,19 +343,31 @@ pub fn scheduler_expressions_test() {
     ),
     #(
       "0 0 * * 0",
-      targets.Spelling(
-        field: "曜日",
-        element: "0",
-        hint: "1〜7(1 = 日曜)か SUN〜SAT・L・<d>#<n>。/ は使えない",
-      ),
+      targets.Spelling(field: "曜日", element: "0", hint: weekday_hint),
     ),
     #(
       "0 0 * * */2",
-      targets.Spelling(
-        field: "曜日",
-        element: "*/2",
-        hint: "1〜7(1 = 日曜)か SUN〜SAT・L・<d>#<n>。/ は使えない",
-      ),
+      targets.Spelling(field: "曜日", element: "*/2", hint: weekday_hint),
+    ),
+    #(
+      "0 0 * * 7",
+      targets.Spelling(field: "曜日", element: "7", hint: weekday_hint),
+    ),
+    #(
+      "0 9 * * 2,4",
+      targets.Spelling(field: "曜日", element: "2", hint: weekday_hint),
+    ),
+    #(
+      "0 9 * * MON-5",
+      targets.Spelling(field: "曜日", element: "MON-5", hint: weekday_hint),
+    ),
+    #(
+      "0 12 * * 6#2",
+      targets.Spelling(field: "曜日", element: "6#2", hint: weekday_hint),
+    ),
+    #(
+      "0 0 * * L",
+      targets.Spelling(field: "曜日", element: "L", hint: weekday_hint),
     ),
     #("60 0 * * *", targets.Spelling(field: "分", element: "60", hint: "0〜59")),
     #(
@@ -330,7 +400,7 @@ pub fn clause_59_through_the_generator_test() {
   let #(spelled, _) = generated(fixture, [with_cron("0 0 * * 0")])
   lines_with(spelled, "[第 59 条")
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 59 条 cron の式] server.cron の式 \"0 0 * * 0\" の曜日の欄の 0 は Scheduler に無い綴り ── 曜日の欄は 1〜7(1 = 日曜)か SUN〜SAT・L・<d>#<n>。/ は使えない で書く。写した先の式: 無し",
+    "[exit 4 宣言の矛盾] server.gleam: [第 59 条 cron の式] server.cron の式 \"0 0 * * 0\" の曜日の欄の 0 は指し先の間で同じ意味に写せない綴り ── 曜日の欄は SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない) で書く。写した先の式: 無し",
   ])
   let #(short, _) = generated(fixture, [with_cron("0 0 * *")])
   lines_with(short, "[第 59 条")
@@ -352,12 +422,15 @@ pub fn clause_59_through_the_generator_test() {
 
 // ── 8:★ の警告 ───────────────────────────────────────────────────────────────
 
+/// ★ の JS(`src/` の下の .mjs・.js・.cjs)だけを走査し、名指しは `src/` からの道。
 pub fn star_warning_counts_the_places_test() {
   lambda_emit.star_notes(
     [
-      #("a.mjs", "export const x = 1;\n"),
+      #("src/a.mjs", "export const x = 1;\n"),
+      #("src/labels.json", "env.MEDIA.get("),
+      #("manifest.toml", "env.MEDIA.get("),
       #(
-        "media_runtime.mjs",
+        "src/media_runtime.mjs",
         "export async function f(env) {\n  return env.MEDIA.get('k');\n}\n",
       ),
     ],
@@ -367,6 +440,15 @@ pub fn star_warning_counts_the_places_test() {
   |> should.equal([
     "[exit 0 警告] api: ★ が Workers の部品に触れている ── env.MEDIA.get(media_runtime.mjs:2)。Lambda では動かない",
   ])
-  lambda_emit.star_notes([#("a.mjs", "export const x = 1;\n")], "api")
+  lambda_emit.star_notes([#("src/a.mjs", "export const x = 1;\n")], "api")
   |> should.equal([])
+}
+
+/// ゲート 2 の P2-5:警告の頭の名は、道を解いてから最後の名(`.` は今の dir の名)。
+pub fn star_warning_label_resolves_the_path_test() {
+  lambda_emit.app_label("gen/fixtures/lambda_target/.")
+  |> should.equal("lambda_target")
+  lambda_emit.app_label("gen/fixtures/lambda_target/src/..")
+  |> should.equal("lambda_target")
+  { lambda_emit.app_label(".") != "app" } |> should.be_true
 }

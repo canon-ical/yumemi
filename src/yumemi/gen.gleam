@@ -388,16 +388,9 @@ fn lambda_stars(app: model.App, app_dir: String) -> List(#(String, String)) {
   }
 }
 
-/// 警告の頭に出す app の名(app の dir の最後の名)
+/// 警告の頭に出す app の名(app の dir を解いてから最後の名 ── `.` も `api` になる)
 fn dir_name(dir: String) -> String {
-  case
-    string.split(dir, "/")
-    |> list.filter(fn(part) { part != "" && part != "." })
-    |> list.last
-  {
-    Ok(name) -> name
-    Error(_) -> "app"
-  }
+  lambda_emit.app_label(dir)
 }
 
 fn read_note(error: reader.Error) -> Note {
