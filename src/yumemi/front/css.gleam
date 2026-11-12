@@ -220,8 +220,9 @@ pub type Style {
   Spaces(white_space: WhiteSpace)
   /// 字の傾き(`font-style`、0.13.1)。
   Slant(slant: FontSlant)
-  /// 箱を描かない(`display: none`、0.16.0)。`State(Succeeded, [Hide])` のように状態の中で使う ── 生成のクラスの
-  /// `display`(`Flow` の `flex`・`grid`)より規則の強さが高いので、同じ class の `Flow` に勝つ。
+  /// 箱を描かない(`display: none`、0.16.0)。`State(Succeeded, [Hide])` のように状態の中で使う ── 状態の選択子の分
+  /// だけ規則の強さが上がり、同じ class の `Flow`(生成のクラスの `flex`・`grid`)に勝つ。裸の `Hide` は `Flow` と
+  /// 同じ規則に入るので、勝ち負けは書いた順で決まる。
   Hide
   State(state: Interaction, styles: List(Style))
   Responsive(at: Breakpoint, styles: List(Style))

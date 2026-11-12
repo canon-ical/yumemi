@@ -12,11 +12,11 @@ import yumemi/front/css
 import yumemi/front/el
 import yumemi/front/html
 import yumemi/front/sketch_css
+import yumemi/gen/emit/front as front_emit
+import yumemi/gen/emit/hash
 import yumemi/gen/face
 import yumemi/gen/reader
 import yumemi/gen/reader/front
-import yumemi/gen/emit/front as front_emit
-import yumemi/gen/emit/hash
 import yumemi/gen/source
 import yumemi/gen/stop
 
@@ -170,7 +170,9 @@ pub fn sent_ok_names_the_service_css_test() {
     })
   string.contains(
     text,
-    "." <> name <> ":is(:state(ok):state(sent-article_publish) *) {\n      display: none;",
+    "."
+      <> name
+      <> ":is(:state(ok):state(sent-article_publish) *) {\n      display: none;",
   )
   |> should.be_true
   string.contains(
@@ -213,10 +215,29 @@ pub fn sent_ok_in_responsive_and_bad_name_test() {
   string.contains(bad, "display: none") |> should.be_false
 }
 
+/// `Responsive` の中でも、Service の名でない字は規則を 1 つも出さない(`component_state_in_media` の柵)。
+pub fn sent_ok_bad_name_in_responsive_no_rule_test() {
+  let #(bad, _) =
+    sketch_css.collect(fn() {
+      sketch_css.class_name(
+        css.class([
+          css.Responsive(css.SP, [
+            css.State(css.SentOk("x) *, body :is(y"), [css.Hide]),
+          ]),
+        ]),
+      )
+    })
+  string.contains(bad, "body") |> should.be_false
+  string.contains(bad, "display: none") |> should.be_false
+  string.contains(bad, "sent-") |> should.be_false
+}
+
 /// 生成の live module は `succeeded` を `css.SentOk("<service>")` で出す(commit した fixture の生成物)。
 pub fn live_module_carries_succeeded_test() {
   let assert Ok(text) =
-    simplifile.read("gen/fixtures/article/public/src/gen/live/article_publish.gleam")
+    simplifile.read(
+      "gen/fixtures/article/public/src/gen/live/article_publish.gleam",
+    )
   string.contains(
     text,
     "pub const succeeded: css.Interaction = css.SentOk(\"article_publish\")\n",
@@ -279,7 +300,8 @@ fn with(notes: List(stop.Note), text: String) -> List(stop.Note) {
   list.filter(notes, fn(note) { string.contains(note.text, text) })
 }
 
-const two_sends = "import gen/live/article_publish as publish
+const two_sends =
+  "import gen/live/article_publish as publish
 import gen/live/article_create as create
 import gen/route
 import gen/service
@@ -314,20 +336,16 @@ pub fn sent_ok_through_live_module_does_not_stop_test() {
   with(notes, "第 3 条") |> should.equal([])
 }
 
-/// 止まる形:★ が `css.SentOk("…")` を直に書く(const の中でも、unqualified の別名でも)。
-pub fn sent_ok_written_by_hand_stops_test() {
+/// ★ の probe の第 3 条の停止(1 件で、`css.SentOk` を名指し、probe の path が付く)を見る。
+fn star_stops_once(imports_css: String, body: String) -> Nil {
   let notes =
     notes_with([
       unit(
         "components/probe_fold",
-        string.replace(
-          two_sends,
-          "import yumemi/front/css\n",
-          "import yumemi/front/css.{SentOk as Ok2}\n",
-        )
-          <> "const folded = css.class([css.State(css.SentOk(\"article_publish\"), [css.Hide])])\n"
+        string.replace(two_sends, "import yumemi/front/css\n", imports_css)
+          <> body
           <> "pub fn view(p: publish.Args, c: create.Args) -> el.Element {\n"
-          <> "  html.div_([], [html.p(folded, [], [el.text(\"x\")]), html.p(css.class([css.State(Ok2(\"article_create\"), [css.Hide])]), [], []), publish.send(css.class([]), [el.text(\"a\")]), create.send(css.class([]), [el.text(\"b\")])])\n}\n",
+          <> "  html.div_([], [html.p(folded, [], [el.text(\"x\")]), publish.send(css.class([]), [el.text(\"a\")]), create.send(css.class([]), [el.text(\"b\")])])\n}\n",
       ),
     ])
   let found = with(notes, "第 3 条")
@@ -335,6 +353,33 @@ pub fn sent_ok_written_by_hand_stops_test() {
   with(found, "css.SentOk") |> list.length |> should.equal(1)
   with(found, "probe_fold") |> list.length |> should.equal(1)
   stop.worst(found) |> should.equal(4)
+}
+
+/// 止まる形:★ が `css.SentOk("…")` を直に書く(const の中)。
+pub fn sent_ok_written_by_hand_stops_test() {
+  star_stops_once(
+    "import yumemi/front/css\n",
+    "const folded = css.class([css.State(css.SentOk(\"article_publish\"), [css.Hide])])\n",
+  )
+}
+
+/// 止まる形:unqualified の別名(`{SentOk as Ok2}`)で書く。別名は元の名へ戻して照らす。
+pub fn sent_ok_aliased_stops_test() {
+  star_stops_once(
+    "import yumemi/front/css.{SentOk as Ok2}\n",
+    "const folded = css.class([css.State(Ok2(\"article_create\"), [css.Hide])])\n",
+  )
+}
+
+/// 止まる形:record update(`css.SentOk(..i, service: "…")`)で生成の `succeeded` の名を書き替える。
+pub fn sent_ok_record_update_stops_test() {
+  star_stops_once(
+    "import yumemi/front/css\n",
+    "fn rename(i: css.Interaction) -> css.Interaction {\n"
+      <> "  case i { css.SentOk(..) -> css.SentOk(..i, service: \"article_create\")  _ -> i }\n}\n"
+      <> "const folded = css.class([css.State(publish.succeeded, [css.Hide])])\n"
+      <> "pub fn other() -> css.Class { css.class([css.State(rename(publish.succeeded), [css.Hide])]) }\n",
+  )
 }
 
 /// kit の module が `css.SentOk("…")` を書いても第 3 条で止まる。
@@ -352,4 +397,23 @@ pub fn sent_ok_in_kit_stops_test() {
   found |> list.length |> should.equal(1)
   with(found, "css.SentOk") |> list.length |> should.equal(1)
   stop.worst(found) |> should.equal(4)
+}
+
+/// kit の module が record update で `SentOk` を作っても第 3 条で止まる(qualified と unqualified)。
+pub fn sent_ok_record_update_in_kit_stops_test() {
+  [
+    "import yumemi/front/css\n"
+      <> "pub fn rename(i: css.Interaction) -> css.Interaction {\n"
+      <> "  case i { css.SentOk(..) -> css.SentOk(..i, service: \"article_create\")  _ -> i }\n}\n",
+    "import yumemi/front/css.{type Interaction, SentOk}\n"
+      <> "pub fn rename(i: Interaction) -> Interaction {\n"
+      <> "  case i { SentOk(..) -> SentOk(..i, service: \"article_create\")  _ -> i }\n}\n",
+  ]
+  |> list.each(fn(text) {
+    let found =
+      with(front.kit_unit_notes("kit_k3", unit("fold", text)), "第 3 条")
+    found |> list.length |> should.equal(1)
+    with(found, "css.SentOk") |> list.length |> should.equal(1)
+    stop.worst(found) |> should.equal(4)
+  })
 }

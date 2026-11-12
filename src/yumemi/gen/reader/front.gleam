@@ -4545,14 +4545,20 @@ fn call_sites(module: glance.Module) -> List(CallSite) {
 }
 
 /// 呼び出しでない参照(`list.map(xs, el.element)` のような関数の値)も第 3 条に掛ける。
+/// record update(`css.SentOk(..i, service: "x")`)の構成子は glance が字で持つので、ここで別に引く。
 fn references(module: glance.Module) -> List(#(String, String)) {
   unit_expressions(module)
   |> list.flat_map(all_expressions)
   |> list.filter_map(fn(expression) {
-    case resolve_callee(expression, module.imports) {
-      Some(found) -> Ok(found)
-      None -> Error(Nil)
+    case expression {
+      glance.RecordUpdate(module: Some(alias), constructor: constructor, ..) ->
+        imported_module(module.imports, alias)
+        |> option.map(fn(path) { #(path, constructor) })
+      glance.RecordUpdate(module: None, constructor: constructor, ..) ->
+        unqualified_value(module.imports, constructor)
+      _ -> resolve_callee(expression, module.imports)
     }
+    |> option.to_result(Nil)
   })
 }
 

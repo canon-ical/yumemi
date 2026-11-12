@@ -157,3 +157,24 @@ scratchpad の runner(module の `*_test` を全部、または名指した 1 �
 - 第 19 条で `publish.succeeded` を `calls` の外(Block や別の Component)から使えないことは test を書いていない(既存の第 19 条の import の検査に乗る、と読んだだけ)
 - 読みの Service(`widget_list`・`article_title`)の live module にも `succeeded` が出る。runtime は読みの成功でも `ok` と `sent-<read>` を立てる(`interactive.mjs` の `yumemiDone`)ので効くはずだが、読みでは browser で見ていない
 - 生成の `css.SentOk(...)` の字の検査(生成器が書く service の名が `[a-z0-9_]+` に収まること)は、live module の名が snake であることに頼っている。名の検査自体は sketch_css の柵(外れた字は規則 0)で見た
+
+## r3(ゲート 2 の P2 の 4 件)
+
+| # | 所見 | 直し | test |
+|---|---|---|---|
+| P2-1 | record update で第 3 条をすり抜ける | `references`(`src/yumemi/gen/reader/front.gleam`)で `glance.RecordUpdate` も解く。`module: Some(alias)` は `imported_module`、`None` は `unqualified_value`。`references` を使う他の所(逃げ道の数え・第 31・43・49 条)にも構成子の参照が 1 つ増えるだけで、どの表にも無い名なので判定は変わらない | ★:`sent_ok_record_update_stops_test`(`css.SentOk(..i, service: "article_create")` を関数の中で書く)。kit:`sent_ok_record_update_in_kit_stops_test`(qualified と unqualified `SentOk(..i, …)` の 2 本を別々の unit で)。どれも第 3 条 1 件・`css.SentOk`・重さ 4 |
+| P2-2 | 別名の test が別名を見ていない | 直書きと別名を別の unit・別の test に分けた(共通の `star_stops_once`) | `sent_ok_written_by_hand_stops_test`(直書きだけ)、`sent_ok_aliased_stops_test`(`{SentOk as Ok2}` だけ)。それぞれ第 3 条 1 件 |
+| P2-3 | `Responsive` の中で柵を外れる名の test が無い | test だけ足した | `sent_ok_bad_name_in_responsive_no_rule_test`(`Responsive(SP, [State(SentOk("x) *, body :is(y"), [Hide])])` の CSS に `body`・`display: none`・`sent-` が無い) |
+| P2-4 | `Hide` の注が強すぎる | `css.gleam` の注を「`State` の中で使うと状態の選択子の分だけ強く、`Flow` に勝つ。裸の `Hide` は `Flow` と同じ規則に入るので書いた順で決まる」に直した | ── |
+
+- 直しが効いていることの確かめ:`references` の直しだけを HEAD に戻して build し、k3 を回すと `sent_ok_record_update_in_kit_stops_test`・`sent_ok_record_update_stops_test` の 2 件が `0 should equal 1` で落ちる(`build/r3-without-fix.txt`、`19 passed, 2 failures`)。直しを戻すと通る
+- `test/yumemi_016_k3_test.gleam` は HEAD の時点で `gleam format --check` が通っていなかったので、`gleam format` を掛けた(字の差は整形だけ)。`src` の 2 file は check が通る
+
+### 部分走り(5)
+
+scratchpad の runner(module の `*_test` を全部呼ぶ。gleeunit の全走りではない)で `yumemi_016_k3_test`・`yumemi_012_y3_test` ── **`61 passed, 0 failures`**(`build/r3-sub-3.txt`、整形の後)。全体の `gleam test` は回していない(鷹野さんが publish の前に回す)。Hex の rate limit には当たらなかった
+
+### 確かめていないこと(r3)
+
+- 全体の `gleam test`(指示どおり回していない)
+- 生成の印を偽った file(P1-1)・`Hide` の端の強さ(P1-2)は直していない(P1 は直さない指示)
