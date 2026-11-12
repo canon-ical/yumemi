@@ -1419,7 +1419,7 @@ const reserved = [
   "macro", "opaque", "panic", "pub", "test", "todo", "type", "use",
 ]
 
-/// 第 68 条と B1c の待ちの行。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)、`keyed` は生成の key の在る
+/// 第 68 条の行。`app_queries` は app の `db/queries/**`(道は `.sql` 無し)、`keyed` は生成の key の在る
 /// Entity の型名(第 63 条と同じ判定)
 pub fn notes(
   app: App,
@@ -1784,8 +1784,10 @@ fn positions(
   }
 }
 
-/// PostgreSQL が列に付ける名(近似):名の在る列はその名、名の無い式は関数の名・`case`・`array`・型の付いた字の型の名、
-/// ほかは `?column?`。`::型` の式・括弧で始まる式(副問い合わせ)は名が字から決まらないので見ない(Error)
+/// PostgreSQL が列に付ける名(近似):名の在る列はその名、名の無い式は関数の名(後ろは `FILTER (…)`・`OVER …`・
+/// `WITHIN GROUP (…)` だけ)・`CASE … END` の `case`・`ARRAY` の `array`・型の付いた字の型の名、字・数と演算の式は
+/// `?column?`。名が字から決まらない式は見ない(Error)── `::型` の式・括弧で始まる式(副問い合わせ)・`CAST`・関数の後ろの
+/// 演算・語の後ろの括弧(`EXISTS (…)`)・`COLLATE`・`AT TIME ZONE`・`x[1]`・語の後ろの字。見落としは runtime の `width` が拾う
 fn row_name(column: Column) -> Result(String, Nil) {
   case column {
     Named(name) -> Ok(name)
@@ -1794,25 +1796,78 @@ fn row_name(column: Column) -> Result(String, Nil) {
       case top_split(text, "::"), top_tokens(text) {
         Ok(_), _ -> Error(Nil)
         _, [first, "''"] if first != "''" -> Ok(string.lowercase(first))
-        _, [first, ..] -> {
+        _, [first, ..rest] -> {
           let lower = string.lowercase(first)
+          let words = list.map(rest, string.lowercase)
           case string.split_once(lower, "(") {
-            Ok(#("", _)) -> Error(Nil)
+            Ok(#("", _)) | Ok(#("cast", _)) -> Error(Nil)
             Ok(#(head, _)) ->
-              case reference(head) {
+              case
+                reference(head)
+                && {
+                  string.ends_with(lower, ")") || string.ends_with(lower, "]")
+                }
+                && call_tail(words)
+              {
                 True -> Ok(last_part(head, []))
                 False -> Error(Nil)
               }
             Error(_) ->
-              case lower {
-                "case" -> Ok("case")
-                "array" <> _ -> Ok("array")
-                _ -> Ok("?column?")
+              case lower, words {
+                "case", _ ->
+                  case list.last(words) {
+                    Ok("end") -> Ok("case")
+                    _ -> Error(Nil)
+                  }
+                "array", ["(" <> _] | "array", ["[" <> _] -> Ok("array")
+                "array[" <> _, [] -> Ok("array")
+                _, [] ->
+                  case string.first(lower) {
+                    Ok(char) ->
+                      case string.contains("0123456789'.-+$~!@", char) {
+                        True -> Ok("?column?")
+                        False -> Error(Nil)
+                      }
+                    Error(_) -> Error(Nil)
+                  }
+                _, ["(" <> _, ..] -> Error(Nil)
+                _, _ ->
+                  case
+                    list.contains(words, "collate")
+                    || list.contains(words, "at")
+                    || typed_literal([lower, ..words])
+                  {
+                    True -> Error(Nil)
+                    False -> Ok("?column?")
+                  }
               }
           }
         }
         _, [] -> Error(Nil)
       }
+  }
+}
+
+/// 関数の呼びの後ろに続いてよい塊(`FILTER (…)`・`OVER w`・`OVER (…)`・`WITHIN GROUP (…)`)。ほか(演算・`IS`・
+/// `COLLATE`・`AT TIME ZONE` ほか)が続けば、列の名は関数の名でない
+fn call_tail(words: List(String)) -> Bool {
+  case words {
+    [] -> True
+    ["filter", "(" <> _, ..rest] | ["over", "(" <> _, ..rest] -> call_tail(rest)
+    ["within", "group", "(" <> _, ..rest] -> call_tail(rest)
+    ["over", name, ..rest] ->
+      identifier(name) && !operator(name) && call_tail(rest)
+    _ -> False
+  }
+}
+
+/// 語の後ろに字が続く(`interval '1' day`・`timestamp with time zone '…'`・`LIKE '…'`)── 型の付いた字は名が型から決まり、
+/// 演算の語と字からは見分けない
+fn typed_literal(words: List(String)) -> Bool {
+  case words {
+    [word, "''", ..rest] -> identifier(word) || typed_literal(["''", ..rest])
+    [_, ..rest] -> typed_literal(rest)
+    [] -> False
   }
 }
 

@@ -277,6 +277,51 @@ pub fn duplicate_column_names_test() {
   ])
 }
 
+/// 名が字から決まらない式(関数の後ろの演算・`CAST`・`EXISTS (…)`・`AT TIME ZONE`・`COLLATE`・`x[1]`)は重なりを見ない
+/// ── PostgreSQL は `?column?`・`exists`・`int4`・`timezone`・`x` ほかの名を付け、重ならない(見落としは runtime の `width`
+/// が拾う)。関数の後ろが `FILTER (…)` だけなら関数の名、演算の式は `?column?` のまま(柏木 ゲート 2)
+pub fn unknown_names_are_not_compared_test() {
+  let notes =
+    generate("unknown", [
+      reads([
+        row("arith", "List(#(Int, Int))", ""),
+        row("exists", "List(#(Bool, Int))", ""),
+        row("casts", "List(#(Int, String))", ""),
+        row("zone", "List(#(String, Int))", ""),
+        row("collate", "List(#(String, Int))", ""),
+        row("subscript", "List(#(String, Int))", ""),
+        row("filtered", "List(#(Int, Int))", ""),
+        row("operators", "List(#(Int, Int))", ""),
+      ]),
+      sql("arith", "SELECT count(*) - 1, count(x) FROM t;\n"),
+      sql("exists", "SELECT EXISTS (SELECT 1), 1;\n"),
+      sql("casts", "SELECT CAST(1 AS int), CAST(2 AS text);\n"),
+      sql("zone", "SELECT t.created_at AT TIME ZONE 'UTC', 1 FROM t;\n"),
+      sql("collate", "SELECT t.name COLLATE \"C\", 1 FROM t;\n"),
+      sql("subscript", "SELECT t.tags[1], 1 FROM t;\n"),
+      sql(
+        "filtered",
+        "SELECT count(*) FILTER (WHERE a), count(*) FILTER (WHERE b) FROM t;\n",
+      ),
+      sql("operators", "SELECT a + b, c - d FROM t;\n"),
+    ])
+  let twice = fn(query, names, returns) {
+    c68
+    <> label(query)
+    <> " の db/queries/note_pairs/"
+    <> query
+    <> ".sql の SELECT の列の名 "
+    <> names
+    <> " が重なる ── 行は列の名で引くので同じ名の列は 1 つに潰れる。`AS <別の名>` を付けるか、"
+    <> back(query, returns, "")
+  }
+  clause(notes, "68")
+  |> should.equal([
+    twice("filtered", "count", "List(#(Int, Int))"),
+    twice("operators", "?column?", "List(#(Int, Int))"),
+  ])
+}
+
 // ── B1b のゲート 2 の P1-2 ─────────────────────────────────────────────────────
 
 const digest_module =
