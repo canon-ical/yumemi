@@ -62,17 +62,21 @@ function repositoryRoot(faceDir, toml) {
   return dependency ? path.resolve(faceDir, dependency[1]) : null;
 }
 
-/** `gleam.toml` の `[dependencies]`・`[dev-dependencies]` の path 依存(名と `base` 基準の絶対 path)。`[dependencies.<名>]` の表も読む。 */
-function pathDependenciesInToml(toml, base) {
+/**
+ * `gleam.toml` の `[dependencies]`(`withDev` なら `[dev-dependencies]` も)の path 依存(名と `base` 基準の絶対 path)。
+ * `[dependencies.<名>]` の表も読む。
+ */
+function pathDependenciesInToml(toml, base, withDev) {
   const found = [];
   let inDependencies = false;
   let table = null;
   for (const line of toml.split(/\r?\n/)) {
     const header = line.match(/^\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$/);
     if (header) {
-      const section = header[1].match(/^(?:dev[-_])?dependencies(?:\.\s*"?([^"]+?)"?)?$/);
-      inDependencies = section !== null && section[1] === undefined;
-      table = section?.[1] ?? null;
+      const section = header[1].match(/^(dev[-_])?dependencies(?:\.\s*"?([^"]+?)"?)?$/);
+      const read = section !== null && (withDev || section[1] === undefined);
+      inDependencies = read && section[2] === undefined;
+      table = read ? section[2] ?? null : null;
       continue;
     }
     const inline = inDependencies
@@ -87,10 +91,11 @@ function pathDependenciesInToml(toml, base) {
 
 /**
  * 面が指す yumemi 以外の path 依存の `gleam.toml` の字(名の順)。面の `gleam.toml` と lock の local の package から始め、
- * path 依存の `gleam.toml` の path 依存も辿る。読めない `gleam.toml` があれば null(cache を使わない)。
+ * path 依存の `gleam.toml` の path 依存も辿る。読めない `gleam.toml` があれば null(cache を使わない)。gleam は面の dev 依存は解くが
+ * 依存先の dev 依存は解かないので、辿った先の `gleam.toml` は `[dependencies]` だけを見る(F4)。
  */
 function localDependencyTomls(sourceFace, toml, manifest) {
-  const queue = pathDependenciesInToml(toml, sourceFace);
+  const queue = pathDependenciesInToml(toml, sourceFace, true);
   for (const line of manifest.split(/\r?\n/)) {
     if (!/^\s*(packages\s*=\s*\[\s*)?\{/.test(line) || !/source\s*=\s*"local"/.test(line)) continue;
     const name = line.match(/\bname\s*=\s*"([^"]+)"/)?.[1];
@@ -112,7 +117,7 @@ function localDependencyTomls(sourceFace, toml, manifest) {
       return null;
     }
     tomls.push(name + "\n" + dependencyToml);
-    queue.push(...pathDependenciesInToml(dependencyToml, dir));
+    queue.push(...pathDependenciesInToml(dependencyToml, dir, false));
   }
   return tomls.sort();
 }
@@ -147,19 +152,31 @@ export function dependencyCacheDirectory(sourceFace, face) {
   return path.join(process.cwd(), "build/yumemi-gen-front-cache", safeFace, key);
 }
 
-function restoreDependencyCache(tempFace, cacheDir) {
-  if (cacheDir === null) return;
+/** 作業用の写しの `manifest.toml` の字。無ければ null。 */
+function temporaryManifest(tempFace) {
+  const manifest = path.join(tempFace, "manifest.toml");
+  return fs.existsSync(manifest) ? fs.readFileSync(manifest, "utf8") : null;
+}
+
+/** cache を戻し、build の前の作業用の写しの `manifest.toml` の字を返す(`persistDependencyCache` に渡す)。 */
+export function restoreDependencyCache(tempFace, cacheDir) {
+  const manifest = temporaryManifest(tempFace);
+  if (cacheDir === null) return manifest;
   const cachedPackages = path.join(cacheDir, "packages");
-  if (!fs.existsSync(cachedPackages)) return;
+  if (!fs.existsSync(cachedPackages)) return manifest;
   fs.cpSync(
     cachedPackages,
     path.join(tempFace, "build/packages"),
     { recursive: true, force: true },
   );
+  return manifest;
 }
 
-function persistDependencyCache(tempFace, cacheDir) {
+export function persistDependencyCache(tempFace, cacheDir, manifestBefore) {
   if (cacheDir === null) return;
+  // build の間に gleam が版を解き直して作業用の写しの manifest.toml を書き換えたら(面の lock が kit に追いついていない)、預けない。
+  // 解き直した manifest は写しにしか残らず、預けた packages を次に戻すと gleam は古い lock のまま build して落ちる(F4)
+  if (temporaryManifest(tempFace) !== manifestBefore) return;
   const builtPackages = path.join(tempFace, "build/packages");
   if (!fs.existsSync(builtPackages)) return;
   const cachedPackages = path.join(cacheDir, "packages");
@@ -397,12 +414,12 @@ function compileCurrentOutDecoders(sourceFace, outputFace, tempRoot, face) {
   fs.writeFileSync(path.join(tempFace, "src/client_probe.gleam"), probe);
   const dependencyCache = dependencyCacheDirectory(sourceFace, face);
   const toml = prepareTemporaryPackage(sourceFace, tempFace);
-  restoreDependencyCache(tempFace, dependencyCache);
+  const manifestBefore = restoreDependencyCache(tempFace, dependencyCache);
   const build = spawnSync("gleam", ["build", "--target", "javascript"], {
     cwd: tempFace,
     encoding: "utf8",
   });
-  persistDependencyCache(tempFace, dependencyCache);
+  persistDependencyCache(tempFace, dependencyCache, manifestBefore);
   if (build.status !== 0) {
     retainPackageContext(outputFace, face, "out-decoder", tempFace);
     const detail = diagnosticDetail(build, tempRoot, outputFace, face, "out-decoder");
@@ -493,14 +510,14 @@ function bundleOne(outDir, appDir, face, output = face, accepted = null) {
     copyDirectoryContents(outputFace, tempFace);
     const rewritten = prepareTemporaryPackage(sourceFace, tempFace);
     const dependencyCache = dependencyCacheDirectory(sourceFace, face);
-    restoreDependencyCache(tempFace, dependencyCache);
+    const manifestBefore = restoreDependencyCache(tempFace, dependencyCache);
     const name = packageName(rewritten);
     const source = fs.readFileSync(sourcePath, "utf8");
     const runtimeBuild = spawnSync("gleam", ["build", "--target", "javascript"], {
       cwd: tempFace,
       encoding: "utf8",
     });
-    persistDependencyCache(tempFace, dependencyCache);
+    persistDependencyCache(tempFace, dependencyCache, manifestBefore);
     if (runtimeBuild.status !== 0) {
       fs.rmSync(sourcePath, { force: true });
       const detail = diagnosticDetail(
