@@ -142,7 +142,7 @@ const lockedCommit = (face, name) => read(path.join(face, "manifest.toml")).matc
   fs.writeFileSync(path.join(home, "manifest.toml"), manifest);
   const download = gleamRetry(["deps", "download"], home, "home-deps");
   check("init: the home package downloads its dependencies", download.status === 0, download.text.slice(-400));
-  check("init: the home lock holds yumemi", /name = "yumemi", version = "0\.15\.0"[^\n]*source = "local"/.test(read(path.join(home, "manifest.toml"))));
+  check("init: the home lock holds yumemi", /name = "yumemi", version = "0\.16\.0"[^\n]*source = "local"/.test(read(path.join(home, "manifest.toml"))));
   const empty = kit(work, ["list"]);
   check("list: an empty home says there is no kit", empty.status === 0 && empty.text.includes("置き場に kit が無い"), empty.text);
 }
@@ -153,7 +153,7 @@ const kitA = path.join(home, "kits/kit_a");
   const made = kit(work, ["new", "kit_a"]);
   const toml = read(path.join(kitA, "gleam.toml"));
   check("new: exit 0", made.status === 0, made.text);
-  check("new: gleam.toml has the kit mark and the home lock's minor", toml.includes('yumemi = ">= 0.15.0 and < 0.16.0"') && toml.includes("[yumemi]\nkit = true\n") && toml.startsWith('name = "kit_a"\n'), toml);
+  check("new: gleam.toml has the kit mark and the home lock's minor", toml.includes('yumemi = ">= 0.16.0 and < 0.17.0"') && toml.includes("[yumemi]\nkit = true\n") && toml.startsWith('name = "kit_a"\n'), toml);
   check("new: src/<name>/, src/escapes/ and a git repo", fs.existsSync(path.join(kitA, "src/kit_a")) && fs.existsSync(path.join(kitA, "src/escapes")) && fs.existsSync(path.join(kitA, ".git")));
   const built = gleamRetry(["build"], kitA, "kit_a-build");
   check("new: the scaffold builds as a Gleam package", built.status === 0, built.text.slice(-400));
@@ -175,7 +175,7 @@ const kitA = path.join(home, "kits/kit_a");
   const passed = kit(work, ["check", "kit_a"]);
   check("check: exit 0 and the kit stage runs in the kit's dir", passed.status === 0 && passed.text.includes(`stub kit gen: ${kitA}`), passed.text);
   const listed = kit(work, ["list"]);
-  check("list: shows the kit, its yumemi requirement and the last check", listed.status === 0 && /kit_a {2}yumemi >= 0\.15\.0 and < 0\.16\.0 {2}check: 通った\(exit 0, [0-9a-f]{7}\)\n/.test(listed.text), listed.text);
+  check("list: shows the kit, its yumemi requirement and the last check", listed.status === 0 && /kit_a {2}yumemi >= 0\.16\.0 and < 0\.17\.0 {2}check: 通った\(exit 0, [0-9a-f]{7}\)\n/.test(listed.text), listed.text);
   const failed = kit(work, ["check", "kit_a"], { fail: "kit_a" });
   check("check: passes the kit stage's exit and output through", failed.status === 4 && failed.text.includes("stub: K1 で止める"), failed.text);
   const relisted = kit(work, ["list"]);

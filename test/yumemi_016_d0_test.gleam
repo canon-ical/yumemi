@@ -231,7 +231,7 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const wakes: List(server.Wake) = [server.Wake(service: \"note_edit\", query: \"due\")]",
-      // 便 B5 で毎分の式の EachDue が入り、止まらない(Service・SQL の照合は第 80・81 条、生成器の notes)
+      // 便 B5 で毎分の式の EachDue が入り、止まらない(Service・SQL の照合は第 79・80 条、生成器の notes)
       [],
     ),
     #(
@@ -275,7 +275,7 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const cron: List(server.Cron) = [server.Cron(schedule: \"* * * * *\", jobs: [server.Rekey(seal: \"chat\")])]",
-      // 便 B12b で鍵の替えが入り、止まらない(seals との照合は第 88 条、生成器の notes)
+      // 便 B12b で鍵の替えが入り、止まらない(seals との照合は第 84 条、生成器の notes)
       [],
     ),
     #(

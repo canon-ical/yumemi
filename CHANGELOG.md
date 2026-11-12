@@ -2,6 +2,65 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.16.0 (unreleased)
+
+The same generated app runs on Cloudflare Workers, on AWS Lambda, or on both at once. Faces can use kits and apps can use gears — your own Gleam packages, checked like your own code — and `src/server.gleam` gains declarations for work that used to be ★ hooks. See "Targets", "Kits", "Gears" and "`yumemi/server` ── the 0.16.0 declarations" in the README.
+
+### Upgrading from 0.15.0
+
+These change an app that upgrades without declaring anything new. The first ones stop the generator or change answers; each has the step to take.
+
+- **`InObject` stops the generator (exit 4).** An Entity's record of truth is Postgres. *Upgrade:* move the Entity's rows to a table and remove the `InObject` line before upgrading. The constructor is removed in 0.17.0.
+- **The browser key must be at least 32 characters.** With a shorter (or missing) `key_binding`, a request that signs a browser mark or a declaration answers 503 and logs `browser.key_missing` (`absent` / `short`), and existing cookies are not read. *Upgrade:* put a key of 32 characters or more in place before deploying. Changing the key invalidates every existing browser cookie (marks and declarations), so plan the change. The key may now also be a plain secret.
+- **Every package in a face's lock is checked (articles 46–52).** A package in a face's `manifest.toml` that is not yumemi's side, a kit or one of `gleam_stdlib`, `gleam_json`, `gleam_time`, or whose source cannot be read, stops the generator with exit 4. *Upgrade:* drop other packages from the face, or move what the face needs into a kit.
+- **A `RAISE` business failure reads the status table.** A PostgreSQL `P0001` that reaches the entry (not taken by `db_error`) was always 422; it now goes through `failures`, then the ★ `failure_status` hook, then 422. *Upgrade:* if the app has a `failure_status` hook, check the codes your SQL raises — their status can change (a `not_found` raised in SQL can become 404).
+- **Queue and cron business failures are not retried.** An outbox delivery that ends in the Logic's `Fail`, `step.reject` or a `P0001` is marked done and logged as `outbox.failed`, instead of going back to the queue and the hourly sweep; a cron `EachDue` row that fails that way is logged as `cron.failed` and the other rows still run. Database and connector failures are retried as before. *Upgrade:* if you relied on redelivery for a business failure, create the row again instead.
+- **The pageview `ToService` Service has no route.** The receiver is its only caller: a direct call is 404 and it is not an MCP tool. Naming it in `routes` or `aliases` stops the generator (article 66), and so does a face that reads or calls it (article 67). *Upgrade:* remove those lines, and the `route_skip` hook that took the route out.
+- **A `SECRET_HMAC` shorter than 32 characters** still works, but each isolate logs one warning line with the name and the length (never the value). Rotate to a longer key when you can re-issue the API keys, grants and claim codes it signs.
+- **The pageview receiver drops** an event whose `path` contains `?` or `#`, and a `referrer_path` with them. The generated sender always sends a pathname; only a hand-written sender is affected.
+- **Ids do not move on a queue retry.** An outbox delivery derives its seed from the outbox row's id instead of drawing one per attempt, so a redelivered message gets the same `new_<entity>()` ids.
+- **Generated output.** Every app with `src/server.gleam` gets `src/gen/names.mjs`, imported by `src/gen/registry.mjs` (the runtime no longer relies on class names, so any bundler setting works). An app with `server.cron` gets three changed lines in `src/gen/shell.mjs` even without `targets` (the cron jobs get the Workers `Target`, so `x.after` is awaited on the cron path). Everything else an app without new declarations generates is unchanged.
+
+### Targets
+
+- **`pub const targets: List(server.Target)`** (`Workers`, `Lambda(faces:)`). Without it the app is `[Workers]`. A declared app gets `src/gen/build.mjs` (`{yumemi, input, targets}`) and `GET <prefix>/_yumemi/health` on each entry; articles 58, 59, 61 and 62 check the declaration, the cron expressions, the `_yumemi/` paths and the env names.
+- **The target contract.** Each request carries a `Target` (`after`, `secret`, `vars`, `outbox`, `limit`, `signal`, `app`, `assets`); hooks and connectors get `x.after`, `x.secret` and `x.vars`. `x.env` and `x.state.execution.waitUntil` stay for 0.16.0.
+- **Lambda.** With `Lambda` the generator writes `src/gen/shell.lambda.mjs` (one handler for the Function URL, SQS, EventBridge Scheduler and the live WebSocket) and `src/gen/targets.json` for your deploy script. The handler sits behind CloudFront (`YUMEMI_ORIGIN_SECRET`, `x-forwarded-host`), reads secrets from Secrets Manager, delivers the outbox through SQS, counts API key rate limits in Postgres (`framework.counter`), signals live readers through API Gateway (`framework.live_socket`, `YUMEMI_LIVE_ENDPOINT`) and serves the faces from the same function. `yumemi/server/aws/` signs the AWS calls with SigV4 on WebCrypto, without an SDK.
+- **cron once on both targets.** With `Lambda` both targets wake and `framework.cron_lease` lets one of them run each scheduled time (at most once). `at` is the scheduled time, and cron jobs derive their ids from the expression and the time.
+- **New DDL, generated, not applied:** `db/framework/cron_lease.sql` and `live_socket.sql` (with `Lambda`), `system_nonce.sql` (with `systems` or `Lambda`), `counter.sql` (with `quotas` or `Lambda`), `blob.sql` (with `blobs`), `seal_<name>.sql` (with `seals`). Apply them before deploying.
+
+### Kits and gears
+
+- **Kits.** A Gleam package with `[yumemi] kit = true`, added to a face by path or your own git, never Hex, checked like ★ (articles 46–52). `gleam run -m yumemi/gen -- --kit <dir>` checks a kit and writes its escapes module.
+- **Gears.** A Gleam package with `[yumemi] gear = true` for the back: functions and types only, the target contract only, no app names, and one module per target when it needs Workers parts (articles 53–57, 85, 86).
+- **The `yumemi` command** (`yumemi/kit`): `new`, `check`, `publish`, `add`, `update`, `remove` and `list` for kits and gears in your own place (`~/.yumemi`). `add <url>` builds the package with its own locked yumemi to check it, so its code runs before you read it.
+- **Dependencies by git or path.** The generator no longer stops with `EACCES` on a face with a git dependency, builds a face with a relative or absolute path dependency from its temporary copy, and rebuilds when a path dependency's `gleam.toml` changes.
+
+### Declarations
+
+- **`Read`** in `server.reads`: the generator maps rows to an Entity, an app record, a value type or a tuple from the `returns` type (article 68). NULL in a non-`Option` field is 503 with `read.columns`, never a silent default.
+- **`verbs`** (`ManualVerb`): typed mouths for hand-written SQL statements in the Service's transaction, with `lock`, `checks`, `Key(<Entity>)` and `List(…)` arguments (articles 63, 64).
+- **`key.new_<entity>()`**: more than one new id in a request, from the request's series.
+- **`wakes`** (`Wake`): call a Service once per due row, every minute (articles 79, 80).
+- **`Windowed`** in `server.cron`: period bounds for a job's Args from the scheduled time (articles 81, 82).
+- **`quotas`** (`Quota`): calls per person per calendar day, 429 `quota_exceeded` (article 71).
+- **`before`** (`Before`): ★ steps before dispatch on both shells (articles 74, 75).
+- **`challenge`** and the requirement **`Challenged(action)`**: a human check with Turnstile or reCAPTCHA v3, picked per target (article 70).
+- **`systems`** (`System`) and the connector port **`SystemCall`**: reads offered to and called from other apps, as a Workers entrypoint or a signed HTTP door with its own key per door, a nonce and `framework.system_nonce` (article 69). `AppSystem` also answers the signed HTTP door with `YUMEMI_APP_SYSTEM_KEY`.
+- **`ConsentDeclaration`** in `browser.declarations`: a signed-in browser's declaration follows the account's consent, is written onto the browser cookie, and reaches the browser through the face gate's `Set-Cookie`.
+- **`blobs`** (`Blobs`, `BlobAccess`): the media store (R2 or S3), authorization by row, recorded uploads, orphan and reclaim sweeps, multipart uploads and presigned URLs (articles 73, 78).
+- **`edge`** (`Edge`, `EdgeCache`): image variants and the edge cache with purge (article 83).
+- **`seals`** (`Seal`, `PerOwner`), cron **`Rekey`** and **`secret.lookup`**: a DEK per owner row, KEK rotation and lookup values (articles 76, 77, 84).
+- **`failures`** (`Status`, `ServiceStatus`, `Constraint`): business failure statuses and constraint codes (article 65).
+- **`intake`** (`EmptyIsNone`, `Idempotent`, `Origins`): `''` as `None`, no idempotency record for a Service, and the origins an entry accepts.
+- **Record Args** are read from a JSON object (and from one query key on `GET`).
+- **Faces:** `attr.sandbox`, `css.Hide` (with a live module's `succeeded`), and `yumemi.upload(file)` for escapes.
+
+### Removed in 0.17.0
+
+- The `InObject` constructor of `server.Storage` (0.16.0 stops the generator when it is used).
+- `durable_objects` and the `DurableObject` constructor as an app declaration. In 0.16.0 an app that declares `Lambda` and `durable_objects` stops with exit 4 (article 60), except a `DurableObject(module: "<gear>:<path>")` that points at a gear's Workers module; a Workers-only app keeps its Durable Objects. Use Durable Objects from a gear's Workers module.
+
 ## 0.15.0 (unreleased)
 
 An HTTP entry can also be an MCP endpoint. **Apply `db/framework/audit_entry.sql` before deploying**: every app's writes now write the audit rows with three more columns.

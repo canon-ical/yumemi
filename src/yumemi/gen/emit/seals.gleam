@@ -16,7 +16,7 @@
 ////
 //// 鍵の替え(yumemi-016-b12b):cron の `Rekey(seal:)` を宣言した封じにだけ SQL の既定 `framework/seal_<name>_rekey_{page,swap,count}`
 //// を足し、`cron_runtime.mjs` の仕事 `rekey<Name>` が framework の `cron.rekey`(`server/seal.mjs` の `rekeySeal`)を呼ぶ。
-//// 第 88 条 鍵の替えの宣言(exit 4):`Rekey` の `seal` が `seals` の `name` に無い、その封じが `previous` を持たない(包み直す前の鍵が無い)
+//// 第 84 条 鍵の替えの宣言(exit 4):`Rekey` の `seal` が `seals` の `name` に無い、その封じが `previous` を持たない(包み直す前の鍵が無い)
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -226,7 +226,7 @@ fn rekey_queries(
   ]
 }
 
-/// `cron_runtime.mjs` の仕事が framework に渡す封じの字(`{name,kek,previous}`)。`seals` に無い名は None(第 88 条が止める)
+/// `cron_runtime.mjs` の仕事が framework に渡す封じの字(`{name,kek,previous}`)。`seals` に無い名は None(第 84 条が止める)
 pub fn seal_js(app: App, name: String) -> Option(String) {
   list.find(app.server.seals, fn(seal) { seal.name == name })
   |> option.from_result
@@ -342,12 +342,12 @@ fn snake_name(name: String) -> Bool {
   }
 }
 
-/// 第 76 条・第 77 条・第 88 条
+/// 第 76 条・第 77 条・第 84 条
 pub fn notes(app: App) -> List(Note) {
   list.append(seal_notes(app), rekey_notes(app))
 }
 
-/// 第 88 条 鍵の替えの宣言
+/// 第 84 条 鍵の替えの宣言
 fn rekey_notes(app: App) -> List(Note) {
   list.filter_map(rekeyed(app), fn(name) {
     let found = case list.find(app.server.seals, fn(seal) { seal.name == name }) {
@@ -359,7 +359,7 @@ fn rekey_notes(app: App) -> List(Note) {
     result.map(found, fn(text) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: [第 88 条 鍵の替えの宣言] Rekey(seal: \""
+        text: "server.gleam: [第 84 条 鍵の替えの宣言] Rekey(seal: \""
           <> name
           <> "\") の "
           <> text,

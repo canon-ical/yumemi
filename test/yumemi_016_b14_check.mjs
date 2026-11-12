@@ -189,7 +189,7 @@ fs.mkdirSync(work, { recursive: true });
 fs.symlinkSync(path.join(root, "build/dev/javascript/yumemi"), path.join(work, "yumemi"));
 const leased = generate("leased", true);
 const plain = generate("plain", false);
-check("生成:Windowed を足した写しが第 82・83 条と exit の行を出さず、仕事 titleArticle が cron.windowed を Args の欄の順の窓で呼ぶ",
+check("生成:Windowed を足した写しが第 81・82 条と exit の行を出さず、仕事 titleArticle が cron.windowed を Args の欄の順の窓で呼ぶ",
   leased.notes.length === 0 && plain.notes.length === 0 && leased.read("src/gen/cron_runtime.mjs").includes("return cron.windowed({record:byName.article_title,windows:[['day','previous_day','Asia/Tokyo',null],['month','previous_month','Asia/Tokyo',null],['purge_before','months_before','Asia/Tokyo',13],['swept_before','hours_before',null,24],['now','scheduled_at',null,null]],db,env,at,invoke:invokeImpl,schedule,job:'titleArticle'});"),
   { leased: leased.notes, plain: plain.notes });
 

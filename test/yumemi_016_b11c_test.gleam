@@ -175,17 +175,17 @@ pub const edge: server.Edge = server.Edge(images: Some(\"IMAGES\"), cache: None)
   |> should.be_true
 }
 
-/// 第 86 条:`blobs` の無い `edge`、`media` の無い `images`、env の名の形、`seconds` の範囲。
+/// 第 83 条:`blobs` の無い `edge`、`media` の無い `images`、env の名の形、`seconds` の範囲。
 pub fn clause_86_test() {
   let note = fn(declaration, extra) {
     let #(code, lines, _) =
       generated(fixture, list.append(with_edge(declaration), extra))
-    #(code, lines_with(lines, "第 86 条"))
+    #(code, lines_with(lines, "第 83 条"))
   }
   let decl = fn(images, cache) { "import gleam/option.{None, Some}
 
 pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> cache <> ")" }
-  let prefix = "server.gleam: [第 86 条 媒体の変換と縁のキャッシュ] edge の "
+  let prefix = "server.gleam: [第 83 条 媒体の変換と縁のキャッシュ] edge の "
   note(
     decl(
       "Some(\"images\")",

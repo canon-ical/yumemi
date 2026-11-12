@@ -9,7 +9,7 @@
 //   `process.env` の読み(G2、G1 のゲート 2 の P1-4)・素の `env.<名>` と env を丸ごと変数に入れる形(分割代入・別名、G3、
 //   G2 のゲート 2 の P1-1 の裁定 (a))・`x.secret("…")` / `x.vars("…")` の字の literal を拾う。**字を読む検査で、迂回を止める
 //   ものではない** ── 別名に入れて呼ぶ形(`const b = env.X; b.get()`)・`x["secret"]("A")`・`f(x.env)` は抜ける
-// - `scan_js`・`workers_parts` は app の ★ の警告(C4b、第 60 条)も呼ぶ
+// - `scan_js`・`workers_parts` は app の ★ の警告(C4b、条でない exit 0 の行)も呼ぶ
 
 import fs from "node:fs";
 import os from "node:os";

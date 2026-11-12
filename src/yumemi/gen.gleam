@@ -354,9 +354,9 @@ fn generate_with_faces(
       before_emit.notes(app, app_dir),
       // 0.16.0 B12a:持ち主ごとの鍵(第 76・77 条)。`seals` も `OwnerKey` の欄も無い app は 1 行も出さない
       seals.notes(app),
-      // 0.16.0:行ごとの時刻の起床(第 80・81 条、yumemi-016-b5)。`wakes` を宣言しない app は 1 行も出さない
+      // 0.16.0:行ごとの時刻の起床(第 79・80 条、yumemi-016-b5)。`wakes` を宣言しない app は 1 行も出さない
       wake_emit.notes(app, app_queries),
-      // 0.16.0:cron の Args の窓(第 82・83 条、yumemi-016-b14)。`Windowed` を宣言しない app は 1 行も出さない
+      // 0.16.0:cron の Args の窓(第 81・82 条、yumemi-016-b14)。`Windowed` を宣言しない app は 1 行も出さない
       window_emit.notes(app),
       cms.notes(app, units),
       collision_notes,

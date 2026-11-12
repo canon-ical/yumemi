@@ -173,7 +173,7 @@ const gearA = path.join(home, "gears/gear_a");
   check("new: exit 0", made.status === 0 && made.text.includes("yumemi gear check gear_a"), made.text);
   check(
     "new: gleam.toml has the gear mark, the home lock's minor, and no targets",
-    toml === 'name = "gear_a"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\ngleam_stdlib = ">= 0.44.0 and < 2.0.0"\nyumemi = ">= 0.15.0 and < 0.16.0"\n\n[yumemi]\ngear = true\n',
+    toml === 'name = "gear_a"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\ngleam_stdlib = ">= 0.44.0 and < 2.0.0"\nyumemi = ">= 0.16.0 and < 0.17.0"\n\n[yumemi]\ngear = true\n',
     toml,
   );
   check(
@@ -204,7 +204,7 @@ const gearA = path.join(home, "gears/gear_a");
   check("check: exit 0 and the real gear stage runs in the gear's dir", passed.status === 0 && passed.text.includes(`real gear stage: ${gearA}`) && passed.text.includes(`gear の条文を当てた: ${gearA}`), passed.text);
   check("check: the result goes to gear-checks/, not the kit's checks/", read(path.join(home, "gear-checks/gear_a")).startsWith("exit 0\ncommit ") && !fs.existsSync(path.join(home, "checks/gear_a")));
   const listed = gear(work, ["list"]);
-  check("list: shows the gear, its yumemi requirement and the last check", listed.status === 0 && /gear_a {2}yumemi >= 0\.15\.0 and < 0\.16\.0 {2}check: 通った\(exit 0, [0-9a-f]{7}\)\n/.test(listed.text), listed.text);
+  check("list: shows the gear, its yumemi requirement and the last check", listed.status === 0 && /gear_a {2}yumemi >= 0\.16\.0 and < 0\.17\.0 {2}check: 通った\(exit 0, [0-9a-f]{7}\)\n/.test(listed.text), listed.text);
 
   // 止まる形:targets を書かない gear の Workers の部品(第 55 条)と env の読み(第 56 条)。止めの文言と exit 4 をそのまま返す
   write(path.join(gearA, "src/gear_a/media.mjs"), "export const get = (x, key) => x.env.MEDIA.get(key);\nexport const host = (x) => x.env.HOST;\n");

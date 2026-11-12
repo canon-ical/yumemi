@@ -76,7 +76,7 @@ export function windowText(at,[kind,zone,n]) {
  }
 }
 
-/** 窓の字を Args の欄の値に(`previous_day` は `Date`、`previous_month` は `Option(Date)`、ほかは `Datetime`)。型は生成器が第 82 条で見た */
+/** 窓の字を Args の欄の値に(`previous_day` は `Date`、`previous_month` は `Option(Date)`、ほかは `Datetime`)。型は生成器が第 81 条で見た */
 export function windowValue(kind,text) {
  const checked=result=>{
   if(!result.isOk()) throw new Error(`yumemi: cron window: not a ${kind} value: ${text}`);
