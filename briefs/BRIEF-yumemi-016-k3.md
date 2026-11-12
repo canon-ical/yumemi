@@ -55,3 +55,15 @@ musearch に触ること(kit 便 2 と追随便が持つ)。kit image・ui・tou
 6. r1 の失敗例を足す:fixture に置いた symlink は、test を回す前に消す
 
 results は `briefs/results-yumemi-016-k3.md` に `## r2` の節を足す。
+
+## r3(鷹野、2026-11-12、ゲート 2 = `briefs/gate2-yumemi-016-k3.md` を受けて)
+
+**真壁さんへ(Opus、新しい session)。**ゲート 2 の所見を先に読む。止め線は経過 40 分。P0 は無し。P2 の 4 件だけを直す。P1 は直さない。**柏木は起こさない(ゲートは便に 1 回で済んだ)。**
+
+1. **P2-1:**第 3 条の `references`(`src/yumemi/gen/reader/front.gleam:4548` 付近)で `glance.RecordUpdate` も解く。`module: Some(alias)` なら `imported_module`、`None` なら `unqualified_value` で引く。止まる形の test に `css.SentOk(..i, service: "…")` の形を 1 本足す(★ と kit の両方)
+2. **P2-2:**`sent_ok_written_by_hand_stops_test` の直書きと別名を、別々の unit に分け、それぞれに 1 件止まる期待を書く
+3. **P2-3:**`Responsive` の中で柵を外れる名が規則 0 になる test を 1 本足す
+4. **P2-4:**`css.gleam` の `Hide` の注を直す。勝つのは `State` の中で使ったとき。裸の `Hide` は `Flow` と書いた順で決まる
+5. 部分走りで `yumemi_016_k3_test` と、第 3 条を見る `yumemi_012_y3_test` を 1 回。全体は回さない
+
+results は `## r3` の節を足す。
