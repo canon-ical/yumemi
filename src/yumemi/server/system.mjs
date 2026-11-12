@@ -265,8 +265,10 @@ export function httpSystems({app,methods,names}) {
  * 呼ぶ側の connector の口(`SystemCall`)。返る関数は runtime の `ctx.call` が `(input, x)` で呼ぶ。input は codec の encode で
  * JSON に落とし、`x.env` に service binding `<SYSTEM>`(object)があればその RPC、無ければ `x.vars('<SYSTEM>_URL')`(呼ぶ先の
  * 入口の prefix までの `https:` の URL)の `/_yumemi/system/<名>/<口>` へ、`x.secret('<SYSTEM>_SYSTEM_KEY')` で署名した POST
- * (redirect は追わない)。返りは 200 の本文、yumemi の `{code}` の付いた 4xx は `{error, status}`、401・`{code}` の無い 4xx・
- * 5xx・届かないは投げ(runtime が 503 `upstream_unavailable` に写す)。`fetchImpl`・`now` は test が差す口。
+ * (redirect は追わない ── `redirect:'manual'` で 3xx をそのまま受けて投げる。workerd は `'error'` を受けない、r3)。返りは
+ * 200 の本文、yumemi の `{code}` の付いた 4xx は `{error, status}`(業務の 401 も ── 署名の断りの 401 は本文が無いので
+ * `{code}` の有無で分かれる、r3。Workers の RPC と揃う)、`{code}` の無い 4xx・3xx・5xx・届かないは投げ(runtime が 503
+ * `upstream_unavailable` に写す)。`fetchImpl`・`now` は test が差す口。
  */
 export function systemCall(system,method,{fetchImpl,now=Date.now,timeoutMs=10000}={}) {
  if(system===appSystemName) throw new Error('SystemCall cannot call AppSystem');
@@ -287,12 +289,12 @@ export function systemCall(system,method,{fetchImpl,now=Date.now,timeoutMs=10000
   const body=JSON.stringify([value]);
   const headers={'content-type':'application/json; charset=utf-8',...await sign(key,url.pathname,body,now())};
   const signal=typeof AbortSignal?.timeout==='function'?AbortSignal.timeout(timeoutMs):undefined;
-  const response=await (fetchImpl??globalThis.fetch)(url.href,{method:'POST',headers,body,signal,redirect:'error'});
+  const response=await (fetchImpl??globalThis.fetch)(url.href,{method:'POST',headers,body,signal,redirect:'manual'});
   let parsed=null;
   try { parsed=await response.json(); } catch {}
   if(response.status===200) return parsed;
   const code=typeof parsed?.code==='string'&&name.test(parsed.code)?parsed.code:null;
-  if(code&&response.status>=400&&response.status<500&&response.status!==401) return {error:code,status:response.status};
+  if(code&&response.status>=400&&response.status<500) return {error:code,status:response.status};
   throw Object.assign(new Error('system call failed: '+response.status),{status:response.status});
  };
 }

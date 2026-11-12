@@ -307,8 +307,9 @@ fn generate_with_faces(
       // 0.16.0:手書きの verb の口(第 63 条)と生成の key.gleam の名(第 64 条)。宣言の無い app は 1 行も出さない
       manual_verb.notes(app, app_queries, keyed_names),
       reader.key_name_notes(app, keyed),
-      // 0.16.0:アプリの間の読みの入口(第 69 条、yumemi-016-c9)。宣言の無い app は 1 行も出さない
-      system_emit.notes(app, units),
+      // 0.16.0:アプリの間の読みの入口(第 69 条、yumemi-016-c9)。宣言の無い app は 1 行も出さない。名から作る env・
+      // binding の名は、他の宣言が読む名(`targets.declared_env_rows`)とも突き合わせる(r3)
+      system_emit.notes(app, units, targets.declared_env_rows(app)),
       targets.notes(
         app,
         list.map(discovered.packages, fn(package) {

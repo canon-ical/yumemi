@@ -122,13 +122,13 @@ fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) { string.contains(line, "第 69 条") })
 }
 
-/// 署名・両方の殻・呼ぶ側・Queue・sweep・cron の道の計 75 件が全部 ok(r2 で 18 件足した)。
+/// 署名・両方の殻・呼ぶ側・Queue・sweep・cron の道の計 79 件が全部 ok(r2 で 18 件、r3 で 4 件足した)。
 pub fn system_and_consumer_paths_test() {
   let out = c9_check()
   string.split(out, "\n")
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
-  string.split(out, "\n") |> list.length |> should.equal(75)
+  string.split(out, "\n") |> list.length |> should.equal(79)
 }
 
 /// 宣言した app:Workers の殻は入口ごとの `WorkerEntrypoint` と HTTP の口、Lambda の殻は B10 と `AppSystem` の HTTP の口、
@@ -222,6 +222,9 @@ pub fn declared_app_writes_both_mouths_test() {
   )
   |> should.be_true
   string.contains(json, "\"note\": \"入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える\"")
+  |> should.be_true
+  // r3(P2-4):AppSystem の鍵は app ごとに別の値
+  string.contains(json, "\"note\": \"app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)\"")
   |> should.be_true
   string.contains(json, "\"YUMEMI_SYSTEM_KEY") |> should.be_false
 }
@@ -381,4 +384,26 @@ pub fn clause_69_keys_and_names_test() {
   )
   // yumemi_app は YUMEMI_APP・YUMEMI_APP_URL・YUMEMI_APP_SYSTEM_KEY の 3 行。計 12
   list.length(lines) |> should.equal(12)
+}
+
+/// 第 69 条(r3):`SystemCall` の口の名も `WorkerEntrypoint` の予約の名で止め、名から作る env・binding の名を app の他の宣言が
+/// 読む名(blobs の store の R2 の binding ほか)とも突き合わせる。
+pub fn clause_69_declared_names_test() {
+  let #(_, notes) =
+    generated(
+      ports([#("files", "get"), #("news", "fetch")])
+        <> "\npub const blobs: server.Blobs = server.Blobs(store: \"FILES\", record_party: False, orphan_hours: 1, access: [])\n",
+      [],
+    )
+  let lines = clause(notes)
+  let has = fn(text) {
+    list.any(lines, fn(line) { line == c69 <> text }) |> should.be_true
+  }
+  has(
+    "SystemCall の files の名から作る FILES が blobs の store の env・binding の名と重なる ── どちらかの名を書き直す",
+  )
+  has(
+    "connectors の crm の SystemCall(news, fetch) の method fetch は WorkerEntrypoint の予約の名(呼ばれる側が宣言できない)── 別の名に書き直す",
+  )
+  list.length(lines) |> should.equal(2)
 }

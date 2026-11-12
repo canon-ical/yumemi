@@ -262,14 +262,14 @@ fn framework_env() -> List(EnvRow) {
       "secret",
       "framework",
       "AppSystem の HTTP(<prefix>/_yumemi/system/app/…、IdP が呼ぶ)の署名の HMAC の鍵(32 字以上)",
-      system.key_note,
+      system.app_key_note,
     ),
     EnvRow(
       system.app_key <> "_PREVIOUS",
       "secret",
       "framework",
       "上の署名の前の鍵(任意、差し替えの間だけ受ける)",
-      system.key_note,
+      system.app_key_note,
     ),
   ]
 }

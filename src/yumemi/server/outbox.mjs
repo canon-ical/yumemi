@@ -97,13 +97,15 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
   // 回り続け、決まった seed の下では断りの行の主キーがぶつかって 503 → DLQ を毎時くり返した)。`reject` は断りの verb と
   // 同じ transaction で done を入れる(`runtime.mjs`)ので、ここの done は 0 行の UPDATE。root の行が消えている受け(`loadRoot` の
   // `not_found`)も業務の失敗に数える(r2、鷹野の裁定 ── 前は 404 が retry → DLQ → 毎時の sweep を繰り返した)。DB・connector の
-  // 失敗は今までどおり投げて再試行に回す
+  // 失敗は今までどおり投げて再試行に回す。verb の CAS の負け(`framework.require_rows(…,'conflict')` の P0001 の `conflict`)は
+  // 業務の失敗に数えず投げる(r3、鷹野の裁定 ── 同時の書きで負けた受けを捨てない。retry で新しい root から読み直す。cron の
+  // `eachDue` が `conflict` を次の起床に残すのと揃える)
   async function settled(row,work) {
    let outcome;
    try { outcome=await work(); }
    catch(error) {
     if(missingRoot(error)) { await failed(row,'not_found',null); return undefined; }
-    if(error?.code!=='P0001') throw error;
+    if(error?.code!=='P0001'||error.message==='conflict') throw error;
     await failed(row,'P0001',typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)?error.message:null);
     return undefined;
    }

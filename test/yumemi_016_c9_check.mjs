@@ -76,7 +76,7 @@ const PATH = "/api/_yumemi/system/crm_read/digest";
   check("署名:前の鍵が短くても、今の鍵で通る(短い前の鍵は使わない)", (await v({ keys: [KEY, "short"] })).ok === true);
   check("鍵の名:AppSystem は YUMEMI_APP_SYSTEM_KEY、入口 crm_read は CRM_READ_SYSTEM_KEY(と _PREVIOUS)", JSON.stringify(system.keyNames("app")) === JSON.stringify({ key: "YUMEMI_APP_SYSTEM_KEY", previous: "YUMEMI_APP_SYSTEM_KEY_PREVIOUS" }) && JSON.stringify(system.keyNames("crm_read")) === JSON.stringify({ key: "CRM_READ_SYSTEM_KEY", previous: "CRM_READ_SYSTEM_KEY_PREVIOUS" }) && system.keyName === undefined);
   const old = await system.sign(OLD, PATH, body, now);
-  check("署名:前の鍵(YUMEMI_SYSTEM_KEY_PREVIOUS)で署名した要求も、差し替えの間は通る", (await system.verify({ keys: [KEY, OLD], path: PATH, headers: headers(old), bytes, now })).ok === true && (await system.verify({ keys: [KEY, null], path: PATH, headers: headers(old), bytes, now })).reason === "mismatch");
+  check("署名:前の鍵(<NAME>_SYSTEM_KEY_PREVIOUS)で署名した要求も、差し替えの間は通る", (await system.verify({ keys: [KEY, OLD], path: PATH, headers: headers(old), bytes, now })).ok === true && (await system.verify({ keys: [KEY, null], path: PATH, headers: headers(old), bytes, now })).reason === "mismatch");
 }
 
 // ── 生成と木 ───────────────────────────────────────────────────────────────────
@@ -139,7 +139,9 @@ check("generate:runtime の connector の表に systemCall('news_read','digest')
 const envRows = made.isOk() ? JSON.parse(text("src/gen/targets.json")).env : [];
 const envRow = (name, kind, by) => envRows.some((r) => r.name === name && r.kind === kind && r.by === by);
 const keyNote = "入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える";
-check("generate:targets.json の env に NEWS_READ_URL(vars、app)、鍵は入口ごと(CRM_READ_SYSTEM_KEY と _PREVIOUS・NEWS_READ_SYSTEM_KEY は app、YUMEMI_APP_SYSTEM_KEY は framework)で注が付き、YUMEMI_SYSTEM_KEY は無い", envRow("NEWS_READ_URL", "vars", "app") && envRow("CRM_READ_SYSTEM_KEY", "secret", "app") && envRow("CRM_READ_SYSTEM_KEY_PREVIOUS", "secret", "app") && envRow("NEWS_READ_SYSTEM_KEY", "secret", "app") && envRow("YUMEMI_APP_SYSTEM_KEY", "secret", "framework") && envRows.filter((r) => r.name.endsWith("SYSTEM_KEY") || r.name.endsWith("SYSTEM_KEY_PREVIOUS")).every((r) => r.note === keyNote) && !envRows.some((r) => r.name.startsWith("YUMEMI_SYSTEM_KEY")), envRows.map((r) => r.name));
+// r3(P2-4):AppSystem の鍵は全部の app で同じ名だが、値は app ごとに別
+const appKeyNote = "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)";
+check("generate:targets.json の env に NEWS_READ_URL(vars、app)、鍵は入口ごと(CRM_READ_SYSTEM_KEY と _PREVIOUS・NEWS_READ_SYSTEM_KEY は app、YUMEMI_APP_SYSTEM_KEY は framework)で注が付き(YUMEMI_APP_ の 2 行は app ごとの注、r3)、YUMEMI_SYSTEM_KEY は無い", envRow("NEWS_READ_URL", "vars", "app") && envRow("CRM_READ_SYSTEM_KEY", "secret", "app") && envRow("CRM_READ_SYSTEM_KEY_PREVIOUS", "secret", "app") && envRow("NEWS_READ_SYSTEM_KEY", "secret", "app") && envRow("YUMEMI_APP_SYSTEM_KEY", "secret", "framework") && envRows.filter((r) => r.name.endsWith("SYSTEM_KEY") || r.name.endsWith("SYSTEM_KEY_PREVIOUS")).every((r) => r.note === (r.name.startsWith("YUMEMI_APP_") ? appKeyNote : keyNote)) && envRows.filter((r) => r.name.startsWith("YUMEMI_APP_SYSTEM_KEY")).length === 2 && !envRows.some((r) => r.name.startsWith("YUMEMI_SYSTEM_KEY")), envRows.map((r) => r.name));
 
 const appdir = path.join(work, "app");
 const gendir = path.join(appdir, "gen");
@@ -327,7 +329,7 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   const ctx = (t, env = { DATABASE_URL: "postgres://fake" }) => rt.makeContext({ record: { name: "caller" }, db: {}, root: null, at: "2026-11-12T00:00:00.000Z", seed: "s", env, target: t });
   fresh(); logs.length = 0;
   const value = await ctx(lambdaTarget()).call("system:crm_read/digest", { slug: "a" });
-  check("呼ぶ側(Lambda):ctx.call が CRM_READ_URL の /_yumemi/system/crm_read/digest へ CRM_READ_SYSTEM_KEY の署名付きで POST し(redirect は error)、宣言の欄を受ける", JSON.stringify(value) === JSON.stringify({ title: "T-a" }) && sent[0]?.url === "https://api.example.com/api/_yumemi/system/crm_read/digest" && /^v1=/.test(sent[0]?.headers?.["x-yumemi-system-signature"] ?? "") && sent[0]?.redirect === "error", { value, sent });
+  check("呼ぶ側(Lambda):ctx.call が CRM_READ_URL の /_yumemi/system/crm_read/digest へ CRM_READ_SYSTEM_KEY の署名付きで POST し(redirect は manual ── workerd が受ける字、r3 の P2-1)、宣言の欄を受ける", JSON.stringify(value) === JSON.stringify({ title: "T-a" }) && sent[0]?.url === "https://api.example.com/api/_yumemi/system/crm_read/digest" && /^v1=/.test(sent[0]?.headers?.["x-yumemi-system-signature"] ?? "") && sent[0]?.redirect === "manual", { value, sent });
   check("呼ぶ側(Lambda):業務の失敗は {error, status} の値(Workers の RPC と同じ形)", JSON.stringify(await ctx(lambdaTarget()).call("system:crm_read/digest", { slug: "gone" })) === JSON.stringify({ error: "gone", status: 410 }));
   const refused = await ctx(lambdaTarget(OLD)).call("system:crm_read/digest", { slug: "a" }).then(() => null, (e) => e);
   check("呼ぶ側(Lambda):鍵が合わず 401 なら投げ、runtime が 503 upstream_unavailable(connector の名 crm)に写す", refused?.status === 503 && refused?.message === "upstream_unavailable" && refused?.connector === "crm", refused && { status: refused.status, message: refused.message, connector: refused.connector });
@@ -359,6 +361,14 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   const tooLarge = await callVia(answer(413, ""));
   const coded = await callVia(answer(422, JSON.stringify({ code: "closed" }), "application/json"));
   check("呼ぶ側(P1-3):{code} の無い 403(WAF)・429・413 は投げて 503 upstream_unavailable、{code} の付いた 4xx は {error, status} の値", [waf, tooMany, tooLarge].every((r) => r.status === 503 && r.message === "upstream_unavailable") && JSON.stringify(coded.value) === JSON.stringify({ error: "closed", status: 422 }), { waf, tooMany, tooLarge, coded });
+  // r3(P2-1):redirect は追わず(manual)、3xx は {code} が付いていても投げ
+  const moved = await callVia(async () => new Response(null, { status: 302, headers: { location: "https://evil.example.com/" } }));
+  const movedCoded = await callVia(answer(307, JSON.stringify({ code: "closed" }), "application/json"));
+  check("呼ぶ側(P2-1 r3):3xx(302・{code} の付いた 307)は追わずに投げて 503 upstream_unavailable", [moved, movedCoded].every((r) => r.status === 503 && r.message === "upstream_unavailable"), { moved, movedCoded });
+  // r3(P2-2):401 も {code} の有無だけで分ける。業務の 401(yumemi の {code})は値、署名の断りの 401(本文が無い)は投げ
+  const coded401 = await callVia(answer(401, JSON.stringify({ code: "unauthorized" }), "application/json"));
+  const bare401 = await callVia(answer(401, ""));
+  check("呼ぶ側(P2-2 r3):{code} の付いた 401 は {error, status: 401} の値(Workers の RPC と同じ)、本文の無い 401 は 503", JSON.stringify(coded401.value) === JSON.stringify({ error: "unauthorized", status: 401 }) && bare401.status === 503 && bare401.message === "upstream_unavailable", { coded401, bare401 });
   // r2:知らない口は Lambda の HTTP(本文の無い 404)と Workers の RPC(binding に口が無い)の両方で投げ(P1-3)
   const unknownHttp = await callVia(toHandler, "nothing");
   const unknownRpc = await callVia(null, "nothing", { CRM_READ: binding });
@@ -407,6 +417,8 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
         if (op.key === "flag_note/create") { if (notes.has(op.params[0])) throw Object.assign(new Error("duplicate key value violates unique constraint \"note_pkey\""), { code: "23505" }); notes.add(op.params[0]); }
         if (op.key === "framework/outbox_done") done.push(op.params[0]);
         if (op.key === "flag/raise") throw Object.assign(new Error("closed"), { code: "P0001" });
+        // verb の CAS の負け(framework.require_rows(count(*),'conflict'))── r3 の P0-1
+        if (op.key === "flag/conflict") throw Object.assign(new Error("conflict"), { code: "P0001" });
         if (op.key === "flag/down") throw Object.assign(new Error("db is down"), { code: "08006" });
       }
       this.notes = notes;
@@ -425,6 +437,9 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
       // 断りの verb 自身の checks が RAISE(P0001)── r2 の P1-5
       case "reject_raise": return step.reject(verb.staged((ctx) => { ctx.pending.push({ key: "flag/raise", sql: "", params: [] }); return Promise.resolve(null); }), "refused");
       case "fail": return step.fail("not_allowed");
+      // CAS の負け(本体の verb・断りの verb)── r3 の P0-1
+      case "conflict": return step.apply(verb.staged((ctx) => { ctx.pending.push({ key: "flag/conflict", sql: "", params: [] }); return Promise.resolve(null); }), () => step.done(null));
+      case "reject_conflict": return step.reject(verb.staged((ctx) => { ctx.pending.push({ key: "flag/conflict", sql: "", params: [] }); return Promise.resolve(null); }), "refused");
       case "raise": return step.apply(verb.staged((ctx) => { ctx.pending.push({ key: "flag/raise", sql: "", params: [] }); return Promise.resolve(null); }), () => step.done(null));
       case "down": return step.apply(verb.staged((ctx) => { ctx.pending.push({ key: "flag/down", sql: "", params: [] }); return Promise.resolve(null); }), () => step.done(null));
       default: return step.done(null);
@@ -484,6 +499,19 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   const settledR2 = await queue(["gone", "reject_raise"]);
   const r2Lines = failed();
   check("Queue(P1-5):root の行が消えた受け(not_found)と断りの verb の P0001 は ack して done、1 行ずつ(reason not_found・P0001)", JSON.stringify(settledR2) === JSON.stringify({ gone: "ack", reject_raise: "ack" }) && doneOf("gone") && doneOf("reject_raise") && r2Lines.find((l) => l.id === "row-gone")?.reason === "not_found" && r2Lines.find((l) => l.id === "row-reject_raise")?.reason === "P0001" && r2Lines.find((l) => l.id === "row-reject_raise")?.code === "closed", { settledR2, r2Lines });
+
+  // r3(P0-1):verb の CAS の負け(P0001 の conflict)は業務の失敗に数えず retry。行は done にせず、outbox.failed も出さない
+  row("conflict");
+  row("reject_conflict");
+  logs.length = 0;
+  const settledR3 = await queue(["conflict", "reject_conflict"]);
+  check("Queue(P0-1 r3):CAS の負け(P0001 の conflict)は本体の verb でも断りの verb でも retry、行は done にならず outbox.failed も出ない", JSON.stringify(settledR3) === JSON.stringify({ conflict: "retry", reject_conflict: "retry" }) && !doneOf("conflict") && !doneOf("reject_conflict") && failed().length === 0, { settledR3, failed: failed() });
+  const lc = lambdaApp({ dispatch: null, database: () => db, observe: null, sweep, consume, health: null, scheduled: null });
+  const lct = target({ after() {}, async secret() { return null; }, vars: () => undefined, outbox: null, async limit() { return true; }, signal: null, app: null, assets: null }, {});
+  const deliveredR3 = await lc.deliver(["conflict", "reject_conflict"].map((id) => ({ id: `m-${id}`, body: { id: `row-${id}` } })), lct);
+  check("SQS(P0-1 r3):CAS の負けは retry に入り、行は done にならない", JSON.stringify(deliveredR3.retry) === JSON.stringify(["m-conflict", "m-reject_conflict"]) && !doneOf("conflict") && !doneOf("reject_conflict"), deliveredR3);
+  db.rows.delete("row-conflict");
+  db.rows.delete("row-reject_conflict");
 
   // Lambda の殻の deliver(SQS):業務の失敗は retry に入れない
   for (const id of ["fail", "raise", "down"]) db.rows.get(`row-${id}`).done = false;

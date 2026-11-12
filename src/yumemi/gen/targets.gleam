@@ -469,6 +469,16 @@ pub fn env_names(app: App) -> List(#(String, String)) {
 /// `env_names` に読み方を添えた (出どころ, 名, "vars" か "secret")。runtime が `x.vars` で読む名は字、`x.secret` で読む名は
 /// 秘密(Lambda の殻は秘密を Secrets Manager から読む)。`targets.json` の env の表が使う(yumemi-016-c4b)。
 pub fn env_rows(app: App) -> List(#(String, String, String)) {
+  list.append(
+    declared_env_rows(app),
+    // 入口ごとの鍵と、呼ぶ先の入口の prefix までの URL と鍵(B10、yumemi-016-c9。r2 で鍵を入口ごとに分けた)
+    system.env_rows(app),
+  )
+}
+
+/// `env_rows` のうち B10(`systems`・`SystemCall`)の外の宣言が読む名。第 69 条が名から作る env・binding の名との重なりを
+/// 見る(yumemi-016-c9 r3)
+pub fn declared_env_rows(app: App) -> List(#(String, String, String)) {
   let server = app.server
   list.flatten([
     list.map(app.entries, fn(entry) {
@@ -516,8 +526,6 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
       Some(blobs) -> [#("blobs の store", blobs.store, "vars")]
       None -> []
     },
-    // 入口ごとの鍵と、呼ぶ先の入口の prefix までの URL と鍵(B10、yumemi-016-c9。r2 で鍵を入口ごとに分けた)
-    system.env_rows(app),
   ])
 }
 

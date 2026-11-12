@@ -115,14 +115,14 @@
       "kind": "secret",
       "by": "framework",
       "source": "AppSystem の HTTP(<prefix>/_yumemi/system/app/…、IdP が呼ぶ)の署名の HMAC の鍵(32 字以上)",
-      "note": "入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える"
+      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
     },
     {
       "name": "YUMEMI_APP_SYSTEM_KEY_PREVIOUS",
       "kind": "secret",
       "by": "framework",
       "source": "上の署名の前の鍵(任意、差し替えの間だけ受ける)",
-      "note": "入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える"
+      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
     }
   ],
   "crons": [

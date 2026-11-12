@@ -344,3 +344,63 @@ briefs/results-yumemi-016-c9.md:166:  - 第 69 条の 16 行
 - `reject` の P0001 を 503 に包まないようにしたので、HTTP の要求でも断りの verb の P0001 は業務の失敗の符号(422 か failures の写し)で答える。HTTP の側の test(`http.mjs` の道)は回していない
 - design の正典(tech の `_drafts/yumemi-lambda/design.v0.md` の「契約の働き 7」)の鍵の名は、まだ `YUMEMI_SYSTEM_KEY` の 1 つのまま。正典は tech にあるので、この便では触っていない
 - check の root の行が消えた受け(`flag_gone`)は、consumer でない受け(`invoke` の中の `loadRoot`)で見た。`consumers` の受けの道(`settled` の中に入れた `loadRoot`)は check に無い
+
+# r3(2 回目のゲートの P0-1・P2-1・P1-3・P2-2〜5、真壁 Opus `--p0`)
+
+## 結論
+
+- P0-1:consumer の `settled`(`outbox.mjs`)で、P0001 のうち message が `conflict` のもの(verb の CAS の負け)は done にせず投げる。Workers は `message.retry()`、Lambda の SQS は `retry` に入る。断りの verb の P0001(`runtime.mjs` の `reject`)も同じ `settled` を通るので、`conflict` は投げ、他の P0001 は done(`runtime.mjs` は注だけ直した)。cron の `eachDue` が `conflict` を次の起床に残す形と揃った
+- P2-1:呼ぶ側の fetch を `redirect:'manual'` に。3xx は 200 でも 4xx でもないので今の判定のまま投げ(`{code}` が付いていても投げ)
+- P2-2:`response.status!==401` を外した。`{code}` の付いた 401 は `{error, status:401}` の値、本文の無い 401(署名の断り)は投げ
+- P1-3:第 69 条の名の重なりを、app の他の宣言が読む名とも突き合わせる。`targets.env_rows` を `declared_env_rows`(B10 の外の宣言の行)と `system.env_rows` に分け、`gen.gleam` が `system_emit.notes(app, units, targets.declared_env_rows(app))` で渡す(`targets` が `system` を import するので引数で受ける。`targets.notes` は `targets` を宣言しない app で空を返すので、そちらへは移していない)
+- P2-3:`SystemCall` の method が `WorkerEntrypoint` の予約の名なら第 69 条で止める
+- P2-4:`YUMEMI_APP_SYSTEM_KEY` と `_PREVIOUS` の行の注を `app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)` に(`system.app_key_note`)。fixture `lambda_target` の `targets.json` の 2 行も直した
+- P2-5:check の文言を `<NAME>_SYSTEM_KEY_PREVIOUS` に
+
+## 何を変えたか
+
+| file | 変えたこと |
+|---|---|
+| `src/yumemi/server/outbox.mjs` | `settled` で `error.message==='conflict'` の P0001 を投げる |
+| `src/yumemi/server/runtime.mjs` | `reject` の注(`conflict` は Queue の受けで retry に回る) |
+| `src/yumemi/server/system.mjs` | `redirect:'manual'`・`!==401` を外す・doc |
+| `src/yumemi/gen/targets.gleam` | `declared_env_rows` を切り出し、`env_rows` は `declared_env_rows` + `system.env_rows` |
+| `src/yumemi/gen.gleam` | 第 69 条に `targets.declared_env_rows(app)` を渡す |
+| `src/yumemi/gen/emit/system.gleam` | `notes` に `declared` を足し、重なりの止めの文言。`SystemCall` の予約の method の止め。`app_key_note` |
+| `src/yumemi/gen/emit/lambda.gleam` | `YUMEMI_APP_SYSTEM_KEY`・`_PREVIOUS` の行の注を `app_key_note` に |
+| `gen/fixtures/lambda_target/src/gen/targets.json` | 上の 2 行の注 |
+| `test/yumemi_016_c9_check.mjs` | 4 件足した(下)・P2-5・redirect の字・鍵の注の check |
+| `test/yumemi_016_c9_test.gleam` | 件数 79・`app_key_note` の行・`clause_69_declared_names_test` |
+
+第 69 条の新しい文言:
+
+- `SystemCall の files の名から作る FILES が blobs の store の env・binding の名と重なる ── どちらかの名を書き直す`
+- `connectors の crm の SystemCall(news, fetch) の method fetch は WorkerEntrypoint の予約の名(呼ばれる側が宣言できない)── 別の名に書き直す`
+
+## 走らせたもの
+
+- `gleam build --target javascript`(`build/gleam_build.txt`):error 0
+- `node test/yumemi_016_c9_check.mjs`(`build/c9r3-check.txt`):`ok` 79 行、`NG` 0 行。r3 で足したのは次の 4 件
+  - `Queue(P0-1 r3):CAS の負け(P0001 の conflict)は本体の verb でも断りの verb でも retry、行は done にならず outbox.failed も出ない`
+  - `SQS(P0-1 r3):CAS の負けは retry に入り、行は done にならない`
+  - `呼ぶ側(P2-1 r3):3xx(302・{code} の付いた 307)は追わずに投げて 503 upstream_unavailable`
+  - `呼ぶ側(P2-2 r3):{code} の付いた 401 は {error, status: 401} の値(Workers の RPC と同じ)、本文の無い 401 は 503`
+- 歯:build を作り直す前(build の写しが r2 の `outbox.mjs` のまま)に回した check で、上の P0-1 の 2 件が NG(`{"conflict":"ack","reject_conflict":"ack"}` と `outbox.failed` の `code:"conflict"` 2 行、SQS は `{"retry":[]}`)。作り直した後は ok
+- 柏木の再現(`…/90eb2d2c-…/scratchpad/conflict.mjs` を作業木に向けて):`thrown: conflict | row done: false | log:`(r2 は done と `outbox.failed` の 1 行)
+- gleam の module(`build/c9r3-mod-each.txt`。build の module の `*_test` を node で順に回した)
+  - `yumemi_016_c9_test`:6 passed・0 failures
+  - `yumemi_016_d0_test`:7 passed・0 failures
+  - `yumemi_016_c4b_test`:11 passed・0 failures
+  - 追加で `yumemi_016_c5_test`(fixture `lambda_target` を使う):5 passed・0 failures(`build/c9r3-mod-c5.txt`)
+- `node test/yumemi_016_c4b_shell_check.mjs`(`build/c9r3-c4b-shell.txt`):`ok` 15 行、`NG` 0 行
+- fixture `lambda_target` の写しを生成して、commit した `src/gen/targets.json` と一致することを見た
+- root の `gleam test` は BRIEF のとおり回していない
+
+## 確かめていないこと(r3)
+
+- workerd の上で `redirect:'manual'` を走らせていない(check は node の fetch)。柏木の確かめでは workerd は `follow` と `manual` を受ける
+- DO の namespace の binding の名は wrangler の側で app が決めるので、framework は知らない。第 69 条で突き合わせているのは `targets.declared_env_rows` に載る名(`<ENTRY>_HOST`・browser の key_binding・KEK・seals・challenge・intake の Origins・blobs の store)と、前からある framework の決め打ちの名(`YUMEMI_LIVE` は `YUMEMI_` の頭で止まる)だけ
+- HTTP の要求で断りの verb の CAS の負けが出たときの答え(`http.mjs` で `conflict` は 409 の符号に入っている)は、test で回していない
+- 版付きの kind で logic が `args.version` を CAS に渡す作りだと、`conflict` は retry しても通らず DLQ まで回る(柏木の「案の弱い所」のまま)
+- fixture の写しの生成で、`targets.json` 以外の tracked な gleam の file(`src/gen/types/*.gleam` ほか 19 本)が commit したものと字で違った。1 本(`types/slug.gleam`)を見ると import の並びだけの差(commit した側は gleam format 済み)で、r3 の変更とは関係しない。残りの 18 本の中身は見ていない
+- P1-1(nonce)・P1-2(IdP の側の鍵の持ち方)は BRIEF のとおり触っていない

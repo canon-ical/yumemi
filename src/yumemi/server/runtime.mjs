@@ -588,7 +588,8 @@ export function runtime(spec) {
    // 断りの verb だけの transaction。冪等の記録(`state.idempotency` は同じもの)は断りの応答でここに入る。
    // Queue の受け(`state.eventId`)は outbox の行の done も同じ transaction に入れる(0.16.0、yumemi-016-c9 ── 断りで終わった
    // 受けを sweep が送り直さない)。断りの verb 自身の checks の RAISE(P0001)は 503 に包まずそのまま投げる(r2 ── 業務の失敗。
-   // Queue の受けは done にし、HTTP は P0001 の写しで答える)
+   // Queue の受けは done にし、HTTP は P0001 の写しで答える)。ただし CAS の負けの `conflict` は、Queue の受けでは done にせず
+   // retry に回る(r3 ── 分けるのは `outbox.mjs` の `settled`)
    const isolated=makeContext({...state,eventId:state.eventId??null,seed:await seededId(state.seed,'reject')});
    try {await stageRejected(isolated);await isolated.finish(outcome);}
    catch(cause) {

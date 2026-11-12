@@ -20,8 +20,10 @@
 //// `YumemiLive`・`durable_objects` の class・ほかの入口の class と重なる、口の名が `WorkerEntrypoint` の予約の名、口の無い入口、
 //// 口の Service が無い・読みの Service でない・allow が `System` の句だけでない、返す欄が無い・重なる・Service の `Out` の欄に
 //// 無い(`Out` が欄を持つ 1 構成子の record でない)。`SystemCall` の `system`・`method` が `[a-z][a-z0-9_]*` でない・`system` が
-//// `app`。入口と `SystemCall` の名から作る env と binding の名(`<NAME>`・`<NAME>_URL`・`<NAME>_SYSTEM_KEY`・その `_PREVIOUS`)が
-//// framework の名(`YUMEMI_`・`AWS_`・`LAMBDA_` の頭、`DATABASE_URL`・`OUTBOX` ほか)と重なる・入口と `SystemCall` の間で重なる。
+//// `app`・`method` が `WorkerEntrypoint` の予約の名(r3)。入口と `SystemCall` の名から作る env と binding の名(`<NAME>`・
+//// `<NAME>_URL`・`<NAME>_SYSTEM_KEY`・その `_PREVIOUS`)が framework の名(`YUMEMI_`・`AWS_`・`LAMBDA_` の頭、`DATABASE_URL`・
+//// `OUTBOX` ほか)と重なる・入口と `SystemCall` の間で重なる・app の他の宣言が読む env・binding の名(blobs の store、KEK・seals、
+//// `<ENTRY>_HOST` ほか、`targets.declared_env_rows`)と重なる(r3)。
 
 import glance
 import gleam/list
@@ -43,6 +45,10 @@ pub const app_key = "YUMEMI_APP_SYSTEM_KEY"
 
 /// 鍵の行の注(`targets.json` の env の表)
 pub const key_note = "入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える"
+
+/// `AppSystem` の鍵の行の注(r3 ── 名は全部の app で同じ `YUMEMI_APP_SYSTEM_KEY` だが、値は揃えない。揃えると、その値を
+/// 確かめに持つ app のどれでも他の app の `app/session` を発行できる)
+pub const app_key_note = "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
 
 /// 入口の鍵の名(`server/system.mjs` の `keyNames`)
 pub fn key_name(system: String) -> String {
@@ -348,8 +354,13 @@ fn framework_name(env: String) -> Bool {
   || list.any(reserved_heads, fn(head) { string.starts_with(env, head) })
 }
 
-/// 第 69 条。宣言の無い app は 1 行も出さない
-pub fn notes(app: App, units: List(Unit)) -> List(Note) {
+/// 第 69 条。宣言の無い app は 1 行も出さない。`declared` は app の他の宣言が読む env・binding の (出どころ, 名, 読み方)
+/// (`targets.declared_env_rows`。`targets` がこの module を import するので引数で受ける)
+pub fn notes(
+  app: App,
+  units: List(Unit),
+  declared: List(#(String, String, String)),
+) -> List(Note) {
   let systems = app.server.systems
   let reserved =
     list.append(
@@ -439,7 +450,7 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
         <> ", "
         <> call.1
         <> ")"
-      list.append(
+      list.flatten([
         case lower_name(call.0) && lower_name(call.1) {
           True -> []
           False -> [where <> " の system・method が [a-z][a-z0-9_]* でない"]
@@ -451,7 +462,17 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
           ]
           False -> []
         },
-      )
+        // 呼ばれる側はこの名の口を宣言できない(r3)
+        case list.contains(reserved_methods, call.1) {
+          True -> [
+            where
+            <> " の method "
+            <> call.1
+            <> " は WorkerEntrypoint の予約の名(呼ばれる側が宣言できない)── 別の名に書き直す",
+          ]
+          False -> []
+        },
+      ])
     }),
     list.filter_map(owners, fn(owner) {
       case framework_name(owner.0) {
@@ -464,6 +485,24 @@ pub fn notes(app: App, units: List(Unit)) -> List(Note) {
           )
         False -> Error(Nil)
       }
+    })
+      |> list.unique,
+    // app の他の宣言が読む名との重なり(r3 ── 例:R2 の binding `FILES` と `SystemCall(files, …)` は binding の RPC に取られる)
+    list.flat_map(owners, fn(owner) {
+      list.filter_map(declared, fn(row) {
+        case row.1 == owner.0 {
+          True ->
+            Ok(
+              owner.1
+              <> " の名から作る "
+              <> owner.0
+              <> " が "
+              <> row.0
+              <> " の env・binding の名と重なる ── どちらかの名を書き直す",
+            )
+          False -> Error(Nil)
+        }
+      })
     })
       |> list.unique,
     list.map(owners, fn(owner) { owner.0 })
