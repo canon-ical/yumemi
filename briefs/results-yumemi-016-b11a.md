@@ -117,3 +117,87 @@ musearch の `GET /api/media/:kind/:id/:key`(`post_blob_hooks.mjs` の `attached
 - 媒体の読みの口は Attached の役(`NeedsDeclared` の成人の申告ほか)を掛けない。musearch の `post_media_read` の成人の申告は、追随便で口を移すときに要る(宣言の足しが要る ── 列 D の型)
 - Range(206)・variant(`?v=`)・縁のキャッシュは持たない(B11c)。本文は 1 回で読む(20 MiB の上限の内)
 - Lambda の `x.env` の写しを `targetOf` に渡す道(`cron.mjs` の `purgeIdempotency` に Lambda の殻が `env:t` を渡す)で `blobs` が引けることは、子の node の `targets` では Target を直に使って見た。生成の殻を通した起床で掃除が走ることは、殻を node で起こす test を書いていない(`purgeIdempotency` を直に呼んで見た)
+
+---
+
+# r2 ── 媒体の読みを Service の門に通す(P0-1)、付いた印を書きの transaction の中で確かめる(P1-1)、媒体の応答を閉じる(P1-2)ほか
+
+便: yumemi-016-b11a r2(BRIEF `briefs/BRIEF-yumemi-016-b11a-r2.md`、基点 `21b6681`)
+実装: 真壁[IM](Claude Opus、claude-makabe `--p0`)、2026-11-13
+
+## 1〜7 の充足
+
+| # | 項 | 状態 | 証拠 |
+|---|---|---|---|
+| 1 | P0-1 媒体の読みを検査 7・8・9・天井に通す | 済 | `http.mjs` の検査 2(媒体の口)・8(decode)・9(judge)・`mediaRead`。check `gates` 7 件・`read` 24 件 |
+| 2 | P1-1 の 1・2 付いた印を書きの transaction の中で確かめる | 済 | `blobs.mjs` の `claimBlobs`・`emit/blobs.gleam` の `framework/blob_attach`。check `record` 12 件、PG 18 で `claim_pg` 10 件 |
+| 3 | P1-2 媒体の応答を閉じる・presign の PUT は content-type を署名 | 済 | `mediaRead` の header、`sigv4.mjs` の `presign` の `headers`・`s3.mjs` の `presign`。botocore の値 1 件足し(`presign-put-content-type`) |
+| 4 | P1-4 空・`.`・`..` の区間の key を両方の口で断る | 済 | `blobs.mjs` の `checkKey`(`r2Store`・`s3Store` の get・put・delete・presign)。check `s3`・`r2` |
+| 5 | P1-5 第 73 条で `fields` の型を見る | 済 | `emit/blobs.gleam` の `blob_field`。gleam `clause_73_test`・`clause_73_field_types_test` |
+| 6 | P2 4 つ | 済 | 下の「P2」 |
+| 7 | check の全 case・aws の check・gleam の 2 module | 済 | 下の「確かめたこと」 |
+
+## P0-1 媒体の読み
+
+- 検査 2:`<prefix>/_yumemi/media/<kind>/<id>/<key>` の `kind` から `BlobAccess` を引き、**その入口の `routesFor`(直に呼べる Service の候補)から** `service` の record を引いて `s.record` に置く。`s.pathArgs` は Args の 1 つ目の欄に `<id>`。record が無い・読みでない・Args が無い・★ の `route_skip` が外す・key の形が外れる(P1-4)は 404
+- 検査 7(入口 `entry`・`entries`・入口の主体の集合)・8(decode。媒体の口は path の id だけを Args にし、query は読まない ── `?id=` で行を替えさせない。読めない id は r1 と同じ 404)・9(judge:`consentDeclared`・★ の `judge`・allow・`phaseGates`・`needs_declared`・`unmetRequirement`)が直に呼ぶときと同じに当たる。`mediaRead` は `challenged` と `quota` を通してから `invoke(s)`(Service の 5xx は `quotaReturned` が数えを戻す)
+- **振る舞いの差(r1 から)**:allow が閲覧者に通らない媒体は 404 → **403 `forbidden`**(直に呼ぶときと同じ。閲覧者の状態で決まり、行の在る無しは漏らさない ── ゲート 2 の判断と同じ筋)。API key の入口にだけ口の在る Service を session の入口の媒体の口から読む道は、r1 では 200 で配っていた(`routesFor` を通らず credential を見ていなかった)のを 404 にした。Service の業務の失敗・欄に無い・置き場に無いは r1 のまま全部同じ 404
+- 確かめ:check `gates` は柏木の probe の 3 件(`Declared("adult")`・`phaseGates`・`entry: "admin"`)と ★ の `judge`・allow の 5 通りで、媒体の口と直の呼び出しが同じ status と同じ本文(`{"code":"declaration_missing","declaration":"adult"}` ほか)、どれも Service を走らせない。天井(`quotas` に `note_media`)は party の超えが 429 `exhausted`、匿名が 429 `unidentified`
+- **直す前の形で 200 になること**:build の写しの `http.mjs`・`blobs.mjs`・`cron.mjs`・`aws/*.mjs` を r1(`6527524`)の字に戻して同じ check を回した → `gates` は 7 件 NG(3 件の probe と ★ の judge は `{"viaMedia":[200,"ONE"],…}`、天井は 2 本とも 200、allow は 404)。`read` の「API key の入口にだけ在る Service」も r1 は `{"status":200,"text":"ONE"}`
+
+## P1-1 付いた印(書きの transaction の中)
+
+- 書きの前の autocommit の 1 文(`attachBlobs`)はやめた。`claimBlobs(config, s, keys, statement)` が `s.db` を包み、**Service が次に送る transaction の lock の文の後に `framework/blob_attach` の 1 文を足す**。commit した後は足さない(enqueue の後の transaction に入らない)。40001 のやり直しと ★ の `db_error` の走らせ直しは同じ包みを通るので、落ちた transaction の後も足す。足した文の返りは取り除いて runtime に返す(runtime は返りを文の順で読む ── 作った行の order)。Service が返ったら包みを閉じる
+- 文(`record_party`):`WITH held AS (SELECT key FROM framework.blob WHERE key=ANY($1) AND attached_at IS NULL AND created_at>$3 AND party=$4 FOR UPDATE), attached AS (UPDATE … SET attached_at=$2 WHERE key IN (SELECT key FROM held) RETURNING key) SELECT framework.require_rows(CASE WHEN count(*)=cardinality($1) THEN 1 ELSE 0 END,'blob_not_found') FROM attached`。$3 は `at − orphan_hours`(掃除の境と同じ式)。`record_party: False` は `party` の条件だけ無い
+- 外れれば RAISE(P0001 `blob_not_found`)で書きごと取り消し、入口は業務の失敗 `blob_not_found`(status は B13 の表 → 既定 422)
+- runtime.mjs(r1 で触っていない file)は触らずに、`db` の包みで transaction に入れた。musearch の `claimPostBlobsStatements` と同じく 1 つの transaction の中で確かめと書きが揃う
+- 確かめ(PG 18.6、scratchpad の使い捨ての cluster、`node test/yumemi_016_b11a_check.mjs claim_pg`):本人の未付着・期限内の 2 key は書きと一緒に付く/他人の key・付いた key・期限の過ぎた key・行の無い key・良い key と悪い key の混ざりは `ERROR: blob_not_found` で書きも取り消し(良い key も付かない)/書きが一意の制約で落ちると印も立たない/別の party の書きは付けられない/並んだ 2 本は 2 本目が 1 本目の lock を待ち(≥ 0.9 秒)、1 本目の commit の後に断られる。**10 件全部 ok**(`build/b11a-r2-check-claim_pg.txt`)。`record_party: False` の形(party の条件を除いた文)も同じ PG で PREPARE・EXECUTE して付くことを見た
+- 気づいた点(直していない):
+  - **付いた key をもう一度送る書きは断られる**(「まだ付いていない」の条件)。編集の画面が既存の画像の key を `Blob` の Args でもう一度送る Service は `blob_not_found` になる。BRIEF の条件どおりにしたが、編集の Service は既存の key を `Blob` 以外の型で受けるか、新しい key だけを `Blob` にする必要がある(追随便で musearch の編集の Service を見るとき要る)
+  - Service が `reject` の verb で業務の失敗を書く transaction にも同じ 1 文が入る(`makeContext` が同じ `state.db` を使う)。悪い key なら業務の失敗が `blob_not_found` に替わり、良い key なら付く(行から参照されない媒体が残る ── 残し過ぎの側)
+  - `framework/blob_attach` を ★ の SQL で上書きした app は、穴が 3 つから 4 つ(`$3` が境の時刻、`$4` が party)に変わる。今 ★ で上書きしている app は無い(B11a で足した既定)
+  - `framework.require_rows` に依る(生成の verb の CAS・B2b の checks と同じ関数。`blob.sql` には足していない ── 下の DDL)
+
+## P1-2 媒体の応答と presign の PUT
+
+- 媒体の応答(200・304・HEAD)に `content-security-policy: default-src 'none'; sandbox`・`x-content-type-options: nosniff`(r1 から)・`vary: Cookie`(P2)
+- presign:`sigv4.presign` が `headers` を受けて host と一緒に署名する(`X-Amz-SignedHeaders=content-type%3Bhost`)。`s3Store.presign('PUT', key, {expires, contentType})` は `contentType` を必ず受け(無ければ `content_type_missing`)、`content-type` を署名する。GET は今までどおり host だけ
+- botocore 1.44.0 で `generate_presigned_url('put_object', Params={…, 'ContentType': 'image/png'})` の値を 1 件足した(`presign-put-content-type`)。作り直した `sigv4_botocore.json` の `botocore`・`sign`・`s3`・`ports` は 1 字も変わらず、`presign` の前の 5 件も URL が同じ(足したのは `input.contentType: null` の欄)。`yumemi_aws_check.mjs` は **66 件全部 ok**(65 → 66)
+
+## P1-4・P1-5
+
+- `checkKey`(`blobs.mjs`):空でない字で、`/` で割った区間に空・`.`・`..` が無い。外れれば `code: 'invalid_key'`(`guarded` は 503 に包まない ── 呼び手の誤り)。`r2Store` と `s3Store` の get・put・delete、`s3Store.presign` で見る。媒体の読みの口は検査 2 で同じ形を見て 404。check:7 つの形 × 3 つの口で全部 `invalid_key`、置き場に 1 回も届かない(S3 は fetch 0 回、R2 は binding 0 回)
+- 第 73 条:`fields` の欄の型が `Blob`・`List(Blob)`・`Option(Blob)`(`blob.Blob`・`option.Option(Blob)` の書き方も)でなければ「access の "a" の欄 slug の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)」。`List(List(Blob))`・`Option(String)` も止める
+
+## P2
+
+- `s3.mjs` の `put`(と `r2Store.put`・★ の `x.blobs.put`)は本文が字・`Uint8Array`・`ArrayBuffer` でなければ `invalid_body`(`Blob`・stream・数・null)。`ArrayBuffer` は bytes のまま置く。R2 の binding も同じに断るのは、Workers だけで通る ★ を作らないため(BRIEF は s3 だけを書いていたが、両方の口を揃えた)。`x.blobs.put` は記録の行より先に本文を見る
+- 媒体の応答に `vary: Cookie`
+- 掃除で媒体を消せなかったときは `{"yumemi":"blobs.sweep_failed","code":…}` の 1 行で key を含まない(r1 のまま)。**行は先に消えているので、消せなかった媒体は行も log も無く二度と追えない**(置き場の側の生涯の決まりで消す)── `sweepBlobs` の注記に足した
+- `purgeIdempotency` は宣言の無い app で `targetOf(env)` を組まない(`sweepDeclared()`)
+
+## DDL
+
+- **無し(表・索引は r1 のまま)**。`db/framework/blob.sql` の字は変わらない(regenerated の test で比べた)
+- 変えたのは SQL の既定 `framework/blob_attach` の文だけ(上の P1-1)。この文は `framework.require_rows(bigint, text)` を呼ぶ ── 生成の verb の CAS と B2b の checks が既に依る関数で、app の ▲ の schema が持つ(fixture `notes`・`quota`・`challenge` の `db/schema.sql` と同じ)。`blobs` を宣言する app の DB に無ければ、付いた印の文が落ちて書きが 503 になる
+- staging / production には当てていない
+
+## 確かめたこと
+
+- `node test/yumemi_016_b11a_check.mjs <case>`:`s3` 17・`r2` 9・`targets` 17・`read` 24・`gates` 7・`record` 12・`sweep` 5 件、全部 ok・NG 0(`build/b11a-r2-check-<case>.txt`)。`claim_pg` 10 件 ok(PG 18.6、gleam の test からは呼ばない ── `B11A_PG_HOST`・`B11A_PG_PORT`・`B11A_PG_USER` を渡して手で回す)
+- `node test/yumemi_aws_check.mjs`:66 件 ok・NG 0(`build/b11a-r2-aws-check.txt`)
+- gleam module(子の node で `*_test` を順に呼ぶ):`yumemi_016_b11a_test`・`yumemi_aws_test` → **14 passed, 0 failures**(`build/b11a-r2-modules.txt`)。r1 で触った `yumemi_target_test`・`yumemi_016_d0_test`・`yumemi_016_c4a_test` も **9 passed, 0 failures**(`build/b11a-r2-mod-others.txt`)
+- golden:今の生成器で全 fixture(37 個)を生成し、基点 `a30c70d` の生成器の出力(r1 の scratchpad の `base.json`)と比べた → **宣言しない fixture の 1051 件は 1 字も違わない**。`gen/fixtures/blobs` は生成し直して `sql.mjs`(付いた印の文)・`build.mjs`・`targets.json`(input の hash)の 3 file だけが変わった
+- `gleam build`:警告は既存の `secret.gleam` の 1 件だけ
+
+## 確かめていないこと
+
+- root の `gleam test` は回していない(BRIEF のとおり)
+- AWS・R2 の実機。content-type を署名した presign の PUT を R2 の S3 互換の口が受けるか(botocore と同じ URL であることまで)
+- Neon の HTTP の transaction での付いた印の文(PG 18 の BEGIN … COMMIT で見た。Neon の `sql.transaction` も 1 つの transaction で順に流す前提)
+- P1-1 の 3(行から外した媒体・消した行の媒体を掃除で拾う)と P1-3(presign の PUT の key と記録)は B11b(BRIEF の「しないこと」)
+- 媒体の口に `Challenged` の要件を持つ読みの Service を指したとき、`<img>` は token を運べないので 400 になる(直の GET と同じ)。そういう Service を `BlobAccess` に書けないようにはしていない
+
+## 変更の file
+
+`src/yumemi/server/http.mjs`・`blobs.mjs`・`cron.mjs`・`aws/s3.mjs`・`aws/sigv4.mjs`・`src/yumemi/server.gleam`(注記)・`src/yumemi/gen/emit/blobs.gleam`・`gen/fixtures/blobs/src/gen/{sql,build}.mjs`・`targets.json`・`test/yumemi_016_b11a_check.mjs`・`yumemi_016_b11a_test.gleam`・`yumemi_aws_check.mjs`・`yumemi_aws_test.gleam`・`test/fixtures/make_sigv4_botocore.py`・`sigv4_botocore.json`。どれも r1 で触った file

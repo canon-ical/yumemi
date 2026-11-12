@@ -84,9 +84,10 @@ pub fn blobs_are_generated_test() {
   |> should.be_true
   string.contains(http, ",blobs});\n") |> should.be_true
   let sql = text_of(files, "src/gen/sql.mjs")
+  // 付いた印は書きの transaction の中の 1 文(B11a r2):FOR UPDATE で引き、全部の key が満たさなければ blob_not_found
   string.contains(
     sql,
-    "UPDATE framework.blob SET attached_at=$2::timestamptz WHERE key=ANY($1::text[]) AND attached_at IS NULL AND party=$3::text;\\n",
+    "WITH held AS (SELECT key FROM framework.blob WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz AND party=$4::text FOR UPDATE), attached AS (UPDATE framework.blob SET attached_at=$2::timestamptz WHERE key IN (SELECT key FROM held) RETURNING key)\\nSELECT framework.require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\\n",
   )
   |> should.be_true
   string.contains(
@@ -116,7 +117,7 @@ pub fn blobs_are_generated_test() {
   |> should.equal([])
 }
 
-/// `record_party: False` の app は付いた印の 1 文に party の条件を持たない。
+/// `record_party: False` の app は付いた印の 1 文に party の条件を持たない(在る・付いていない・時間の内は見る)。
 pub fn without_record_party_attach_has_no_party_test() {
   let #(code, _, files) =
     generated(fixture, [
@@ -124,9 +125,12 @@ pub fn without_record_party_attach_has_no_party_test() {
     ])
   code |> should.equal(0)
   let sql = text_of(files, "src/gen/sql.mjs")
-  string.contains(sql, "WHERE key=ANY($1::text[]) AND attached_at IS NULL;\\n")
+  string.contains(
+    sql,
+    "WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz FOR UPDATE)",
+  )
   |> should.be_true
-  string.contains(sql, "party=$3") |> should.be_false
+  string.contains(sql, "AND party=$4::text") |> should.be_false
   string.contains(
     text_of(files, "src/gen/http_runtime.mjs"),
     "const blobs={store:'MEDIA',recordParty:false,",
@@ -210,6 +214,7 @@ pub fn clause_73_test() {
   )
   |> should.equal([
     "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の Service article_blob_save が読みの Service でない",
+    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 saved の型が Blob・List(Blob)・Option(Blob) でない(Service article_blob_save の Out)",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\", \"photos\", \"images\"]),",
@@ -224,6 +229,13 @@ pub fn clause_73_test() {
   |> should.equal([
     "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の fields が空",
   ])
+  // 欄の型(B11a r2 ── ゲート 2 の P1-5):字の欄は key の照らしにならない
+  with_access(
+    "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\", \"slug\"]),",
+  )
+  |> should.equal([
+    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 slug の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
+  ])
   let #(code, lines, _) =
     generated(fixture, [
       #("src/server.gleam", "orphan_hours: 24", "orphan_hours: 0"),
@@ -232,6 +244,33 @@ pub fn clause_73_test() {
   |> should.equal(
     #(4, [
       "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の orphan_hours が 1 未満(付かない媒体を消すまでの時間は 1 時間以上)",
+    ]),
+  )
+}
+
+/// 欄の型は `Blob`・`List(Blob)`・`Option(Blob)` が通り(module を書いた形も)、`List(List(Blob))`・`Option(String)` は止まる。
+pub fn clause_73_field_types_test() {
+  let out = "  Out(slug: Slug, images: List(Blob))"
+  let wide =
+    "  Out(slug: Slug, images: List(Blob), cover: option.Option(Blob), hero: blob.Blob, nested: List(List(Blob)), caption: Option(String))"
+  let imports = "import yumemi/blob.{type Blob}"
+  let wider =
+    "import yumemi/blob.{type Blob}\nimport yumemi/blob\nimport gleam/option.{type Option}"
+  let #(code, lines, _) =
+    generated(fixture, [
+      #("src/service/article_media.gleam", out, wide),
+      #("src/service/article_media.gleam", imports, wider),
+      #(
+        "src/server.gleam",
+        access,
+        "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\", \"cover\", \"hero\", \"nested\", \"caption\"]),",
+      ),
+    ])
+  #(code, clause_73(lines))
+  |> should.equal(
+    #(4, [
+      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 nested の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
+      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 caption の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
     ]),
   )
 }
@@ -252,6 +291,11 @@ pub fn both_targets_test() {
 
 pub fn authorized_read_test() {
   all_ok("read")
+}
+
+/// 媒体の口は Service を直に呼ぶときと同じ門(申告・相・入口・★ の judge・allow・天井)を通る(B11a r2 ── ゲート 2 の P0-1)
+pub fn media_read_gates_test() {
+  all_ok("gates")
 }
 
 pub fn record_and_attach_test() {

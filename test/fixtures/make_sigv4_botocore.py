@@ -89,7 +89,7 @@ def s3_case(name, method, url, headers, body, region, token):
     }
 
 
-def presign_case(name, operation, bucket, key, expires, region, token, endpoint=None, style="virtual"):
+def presign_case(name, operation, bucket, key, expires, region, token, endpoint=None, style="virtual", content_type=None):
     from botocore.config import Config
 
     client = session.create_client(
@@ -102,7 +102,10 @@ def presign_case(name, operation, bucket, key, expires, region, token, endpoint=
         config=Config(signature_version="s3v4", s3={"addressing_style": style}),
     )
     with mock.patch.object(botocore.auth, "get_current_datetime", lambda remove_tzinfo=True: NOW):
-        url = client.generate_presigned_url(operation, Params={"Bucket": bucket, "Key": key}, ExpiresIn=expires)
+        params = {"Bucket": bucket, "Key": key}
+        if content_type is not None:
+            params["ContentType"] = content_type
+        url = client.generate_presigned_url(operation, Params=params, ExpiresIn=expires)
     return {
         "name": name,
         "input": {
@@ -112,6 +115,7 @@ def presign_case(name, operation, bucket, key, expires, region, token, endpoint=
             "expires": expires,
             "endpoint": endpoint,
             "style": style,
+            "contentType": content_type,
         },
         "creds": {"keyId": KEY_ID, "secret": SECRET, "sessionToken": token, "region": region, "service": "s3"},
         "now": NOW.isoformat(timespec="milliseconds") + "Z",
@@ -334,6 +338,17 @@ cases = {
             None,
             endpoint="https://acct.r2.cloudflarestorage.com",
             style="path",
+        ),
+        # B11a r2(ゲート 2 の P1-2):PUT は ContentType を署名する header に入れる(SignedHeaders=content-type;host)
+        presign_case(
+            "presign-put-content-type",
+            "put_object",
+            "yumemi-media",
+            "post/0b0e.png",
+            900,
+            "ap-northeast-1",
+            TOKEN,
+            content_type="image/png",
         ),
     ],
     "ports": {

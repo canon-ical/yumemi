@@ -12,7 +12,7 @@ import { targetOf } from './target/env.mjs';
 import { Accepted, Done, Fail } from '../step.mjs';
 import { derivedSeed, scheduledAt } from './seed.mjs';
 import { missingRoot } from './outbox.mjs';
-import { sweepBlobs } from './blobs.mjs';
+import { sweepBlobs, sweepDeclared } from './blobs.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 
@@ -87,7 +87,7 @@ export async function purgeIdempotency({db,env,run,at=new Date().toISOString()})
  const hours=Number(raw)>0?Number(raw):defaultIdempotencyHours;
  const before=new Date(Date.parse(at)-hours*3600*1000).toISOString();
  await run(db,'framework/idempotency_sweep',[before]);
- if(env!=null) await sweepBlobs({db,t:targetOf(env),at});
+ if(env!=null&&sweepDeclared()) await sweepBlobs({db,t:targetOf(env),at});
 }
 
 /**

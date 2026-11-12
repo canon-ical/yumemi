@@ -400,7 +400,8 @@ pub type SystemMethod {
 }
 
 /// 媒体の置き場と認可(B11、`pub const blobs: Blobs`)。`store` は置き場の env の名(Workers は R2 の binding、Lambda は
-/// S3 の bucket の名)、`record_party` は上げた party を記録するか、`orphan_hours` は行に付かない媒体を消すまでの時間、
+/// S3 の bucket の名)、`record_party` は上げた party を記録するか(記録すれば、媒体を `Blob` の Args で行に付けられるのは
+/// 上げた party と同じ party の書きだけ)、`orphan_hours` は行に付かない媒体を消すまでの時間(過ぎた媒体は付けられない)、
 /// `access` は対象ごとの認可の読み
 pub type Blobs {
   Blobs(
@@ -414,7 +415,8 @@ pub type Blobs {
 /// 対象の種類 1 つの媒体の読み(B11a、D0 のゲート 2 の P1-1 の裁定)。`kind` は媒体の読みの URL
 /// `<入口の prefix>/_yumemi/media/<kind>/<id>/<key>` の種類の字、`service` は `:id` の行を閲覧者として読む読みの Service
 /// (Args の 1 つ目が id)、`fields` は key を持つ行の欄(Service の `Out` の欄の名、`Blob` か `List(Blob)` か `Option(Blob)`)。
-/// 行が読めて、欄のどれかに要求の key が在るときだけ配る。読めなければ 404(存在を漏らさない)
+/// 行が読めて、欄のどれかに要求の key が在るときだけ配る。読めなければ 404(存在を漏らさない)。`service` は媒体の読みの入口に
+/// 口の在る Service で、その門(入口・相・`requires` の申告と同意・allow)は直に呼ぶときと同じに当たる(403 は 403 のまま)
 pub type BlobAccess {
   BlobAccess(kind: String, service: String, fields: List(String))
 }

@@ -6,6 +6,7 @@
 // creds = `{keyId, secret, sessionToken?, region, fetch?, now?}`(`call.mjs` と同じ)。失敗は `Error` に `code`(S3 の誤りの
 // `<Code>`、無ければ `http_<status>`)・`status` を付けて投げる。鍵・token・署名は message に入れない(S3 の誤りの message も足さない)。
 import { sign, presign, rfc3986 } from "./sigv4.mjs";
+import { checkKey, checkBody } from "../blobs.mjs";
 
 const fail = (message, code, status, cause) => Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code, status });
 
@@ -56,7 +57,7 @@ export function s3Store(options, creds) {
   }
   return {
     async get(key) {
-      const response = await send("GET", objectUrl(options, key));
+      const response = await send("GET", objectUrl(options, checkKey(key)));
       if (response.status === 404) {
         try {
           await response.arrayBuffer();
@@ -74,11 +75,11 @@ export function s3Store(options, creds) {
     },
     async put(key, body, { contentType } = {}) {
       const headers = contentType ? { "content-type": contentType } : {};
-      const response = await send("PUT", objectUrl(options, key), { headers, body: typeof body === "string" ? body : new Uint8Array(body) });
+      const response = await send("PUT", objectUrl(options, checkKey(key)), { headers, body: checkBody(body) });
       if (response.status < 200 || response.status >= 300) return refused("put", response);
     },
     async delete(key) {
-      const response = await send("DELETE", objectUrl(options, key));
+      const response = await send("DELETE", objectUrl(options, checkKey(key)));
       // 無い object の DELETE も 204(S3 の決まり)。R2 の S3 互換の口も同じ
       if (response.status !== 204 && response.status !== 200 && response.status !== 404) return refused("delete", response);
     },
@@ -98,9 +99,12 @@ export function s3Store(options, creds) {
       }));
       return { keys, cursor: tag(xml, "IsTruncated") === "true" ? tag(xml, "NextContinuationToken") : null };
     },
-    async presign(method, key, { expires = 900 } = {}) {
+    // PUT は `contentType` を署名する header に入れる(上げる人は同じ `content-type` で送る ── 別の型を置けない、B11a r2)
+    async presign(method, key, { expires = 900, contentType } = {}) {
       if (method !== "GET" && method !== "PUT") throw fail("s3 presign method must be GET or PUT", "invalid_method", null);
-      return presign({ method, url: objectUrl(options, key), expires }, { keyId: creds.keyId, secret: creds.secret, sessionToken: creds.sessionToken, region, now: creds.now ? creds.now() : new Date() });
+      if (method === "PUT" && (typeof contentType !== "string" || !contentType.trim())) throw fail("s3 presign PUT needs a contentType", "content_type_missing", null);
+      const headers = method === "PUT" ? { "content-type": contentType } : {};
+      return presign({ method, url: objectUrl(options, checkKey(key)), expires, headers }, { keyId: creds.keyId, secret: creds.secret, sessionToken: creds.sessionToken, region, now: creds.now ? creds.now() : new Date() });
     },
   };
 }

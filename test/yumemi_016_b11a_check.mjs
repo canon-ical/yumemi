@@ -108,6 +108,27 @@ async function exercise(label, store) {
   check(`${label}: delete removes the key (and a missing key is not an error)`, after.keys.map((k) => k.key).join(",") === "chat/c.png,post/a b+c.png", after);
 }
 
+// key の区間に空・`.`・`..` があれば・本文が字・Uint8Array・ArrayBuffer でなければ、置き場に届く前に断る(B11a r2 ── ゲート 2 の
+// P1-4・P2)。`reached` は置き場に届いた回数を返す
+async function refusals(label, store, reached) {
+  const before = reached();
+  const codes = [];
+  for (const key of ["post/../secret.png", "post/./a.png", "post//a.png", "/post/a.png", "post/a.png/", "", ".."]) {
+    for (const call of [() => store.get(key), () => store.put(key, "X", { contentType: "image/png" }), () => store.delete(key)]) {
+      try { await call(); codes.push("passed"); } catch (error) { codes.push(error.code); }
+    }
+  }
+  check(`${label}: keys with an empty, . or .. segment are refused (invalid_key) on get, put and delete`, codes.every((code) => code === "invalid_key") && reached() === before, codes);
+  const bodies = [];
+  for (const body of [new Blob(["abc"]), new ReadableStream(), { length: 3 }, 12, null]) {
+    try { await store.put("post/body.png", body, { contentType: "image/png" }); bodies.push("passed"); } catch (error) { bodies.push(error.code); }
+  }
+  check(`${label}: a body that is not a string, Uint8Array or ArrayBuffer is refused (invalid_body), not stored as 0 bytes`, bodies.every((code) => code === "invalid_body") && reached() === before, bodies);
+  await store.put("post/buffer.png", encoder.encode("BUF").buffer, { contentType: "image/png" });
+  const got = await store.get("post/buffer.png");
+  check(`${label}: an ArrayBuffer body is stored as its bytes`, got && decoder.decode(got.body) === "BUF", got && decoder.decode(got.body));
+}
+
 async function s3() {
   const fake = fakeS3("yumemi-media");
   await exercise("s3 path-style (R2 S3 endpoint)", s3Store({ bucket: "yumemi-media", endpoint: "https://acct.r2.cloudflarestorage.com", region: "auto" }, { ...creds, fetch: fake.fetch }));
@@ -125,6 +146,16 @@ async function s3() {
   let refused = null;
   try { await store.presign("POST", "x/y.png"); } catch (error) { refused = error.code; }
   check("s3: presign takes GET and PUT only", refused === "invalid_method", refused);
+  let untyped = null;
+  try { await store.presign("PUT", "x/y.png"); } catch (error) { untyped = error.code; }
+  check("s3: presign PUT without a contentType is refused (content_type_missing)", untyped === "content_type_missing", untyped);
+  const typed = await store.presign("PUT", "x/y.png", { expires: 300, contentType: "image/png" });
+  check("s3: presign PUT signs content-type with host (the uploader must send the same type)", typed.includes("&X-Amz-SignedHeaders=content-type%3Bhost&") && /X-Amz-Signature=[0-9a-f]{64}$/.test(typed), typed);
+  let dotted = null;
+  try { await store.presign("GET", "post/../secret.png"); } catch (error) { dotted = error.code; }
+  check("s3: presign refuses a key with a .. segment (the URL would fold it into another object)", dotted === "invalid_key", dotted);
+  const counted = fakeS3("yumemi-media");
+  await refusals("s3", s3Store({ bucket: "yumemi-media", region: "ap-northeast-1" }, { ...creds, fetch: counted.fetch }), () => counted.calls.length);
   const failing = s3Store({ bucket: "b", region: "ap-northeast-1" }, { ...creds, fetch: async () => new Response("<Error><Code>AccessDenied</Code><Message>tok/b11a+=</Message></Error>", { status: 403 }) });
   let error = null;
   try { await failing.get("k"); } catch (e) { error = e; }
@@ -137,6 +168,10 @@ async function r2() {
   await exercise("r2 binding", store);
   check("r2: the binding store has no presign", store.presign === null);
   check("r2: a missing or wrong-shaped binding is no store", r2Store(undefined) === null && r2Store({ get() {} }) === null);
+  const counted = fakeR2();
+  let reached = 0;
+  const spy = { ...counted, get: (...a) => { reached++; return counted.get(...a); }, put: (...a) => { reached++; return counted.put(...a); }, delete: (...a) => { reached++; return counted.delete(...a); } };
+  await refusals("r2", r2Store(spy), () => reached);
 }
 
 async function targets() {
@@ -148,6 +183,9 @@ async function targets() {
   let error = null;
   try { await broken.get("k"); } catch (e) { error = e; }
   check("workers target: a failing binding throws TargetError blobs_unavailable (503)", error instanceof TargetError && error.code === "blobs_unavailable" && error.status === 503, error && { name: error.name, code: error.code });
+  let invalid = null;
+  try { await workers.blobs("MEDIA").get("post/../x.png"); } catch (e) { invalid = e; }
+  check("workers target: a refused key is the caller's error invalid_key, not wrapped as blobs_unavailable", invalid?.code === "invalid_key" && !(invalid instanceof TargetError), invalid && { code: invalid.code });
 
   // Lambda:偽の S3 を `fetch` に差し、app の fetch の中で Target の blobs を使う
   const fake = fakeS3("yumemi-media");
@@ -157,7 +195,7 @@ async function targets() {
     async fetch(_request, t) {
       const store = t.blobs("MEDIA");
       await exercise("lambda target", store);
-      seen = { presign: await store.presign("PUT", "post/up.png", { expires: 600 }), none: t.blobs("NOPE") };
+      seen = { presign: await store.presign("PUT", "post/up.png", { expires: 600, contentType: "image/png" }), none: t.blobs("NOPE") };
       return new Response("ok");
     },
   };
@@ -167,7 +205,7 @@ async function targets() {
   check("lambda target: the app ran", result.statusCode === 200 && seen !== null, result);
   const put = fake.calls.find((c) => c.init.method === "PUT");
   check("lambda target: MEDIA_ENDPOINT points the S3 API at R2 (path-style), signed with the store's own keys and region auto, no role token", put.url.startsWith("https://acct.r2.cloudflarestorage.com/yumemi-media/") && /Credential=R2KEY\/20261113\/auto\/s3\//.test(put.init.headers.authorization) && !("x-amz-security-token" in put.init.headers), { url: put.url, headers: put.init.headers });
-  check("lambda target: presign PUT is the R2 path-style URL", seen.presign.startsWith("https://acct.r2.cloudflarestorage.com/yumemi-media/post/up.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=R2KEY%2F20261113%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261113T030405Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature="), seen.presign);
+  check("lambda target: presign PUT is the R2 path-style URL that signs content-type", seen.presign.startsWith("https://acct.r2.cloudflarestorage.com/yumemi-media/post/up.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=R2KEY%2F20261113%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261113T030405Z&X-Amz-Expires=600&X-Amz-SignedHeaders=content-type%3Bhost&X-Amz-Signature="), seen.presign);
   check("lambda target: no bucket env for the store is null", seen.none === null);
 
   const aws = fakeS3("yumemi-media");
@@ -205,45 +243,71 @@ const c = {
 };
 const anyone = [{ who: { tag: "anyone" }, at: { tag: "any_phase" }, owner: { tag: "no_owner" } }];
 const partyOnly = [{ who: { tag: "party" }, at: { tag: "any_phase" }, owner: { tag: "no_owner" } }];
-const record = (name, method, effect, allow = anyone, args = [["id", ["text"]]]) => ({
-  name, method, path: "/api/" + name, args, module: { Args, effect: { tag: effect }, service: { allow }, requires: [] },
+const record = (name, method, effect, allow = anyone, args = [["id", ["text"]]], extra = {}, requires = []) => ({
+  name, method, path: "/api/" + name, args, module: { Args, effect: { tag: effect }, service: { allow }, requires }, ...extra,
 });
 const media = record("note_media", "GET", "read");
 const privateMedia = record("note_private", "GET", "read", partyOnly);
+// Service の門(B11a r2 ── ゲート 2 の P0-1 の probe の 3 件と、API key の入口の Service・★ の judge)
+const adult = record("note_adult", "GET", "read", anyone, undefined, {}, [{ tag: "declared", kind: "adult" }]);
+const gated = record("note_gated", "GET", "read");
+const admin = record("note_admin", "GET", "read", anyone, undefined, { entry: "admin" });
+const keyed = record("note_keyed", "GET", "read", anyone, undefined, { credential: "api_key" });
+const hooked = record("note_hooked", "GET", "read");
 const writer = record("note_write", "POST", "write", anyone, [["title", ["text"]], ["cover", ["blob"]], ["more", ["list", ["blob"]]], ["opt", ["option", ["blob"]]]]);
 const reader = record("note_search", "GET", "read", anyone, [["cover", ["option", ["blob"]]]]);
 const port = { name: "upload", method: "POST", path: "/api/uploads", who: "party" };
 const entry = { name: "api", prefix: "/api", credential: null };
-const config = { store: "MEDIA", recordParty: true, orphanHours: 24, access: [{ kind: "note", service: "note_media", fields: ["images", "cover"] }, { kind: "secret", service: "note_private", fields: ["images"] }, { kind: "bad", service: "note_write", fields: ["images"] }] };
+const access = (kind, service) => ({ kind, service, fields: ["images", "cover"] });
+const config = { store: "MEDIA", recordParty: true, orphanHours: 24, access: [access("note", "note_media"), { kind: "secret", service: "note_private", fields: ["images"] }, { kind: "bad", service: "note_write", fields: ["images"] },
+  access("adult", "note_adult"), access("gated", "note_gated"), access("admin", "note_admin"), access("keyed", "note_keyed"), access("hooked", "note_hooked")] };
 
 // 行の表(Service の返り)。id → 返り。"fail" は業務の失敗、"boom" は内部の失敗、"p0001" は RAISE
 const rows = {
   n1: { images: ["post/1.png", "post/2.png"], cover: "post/c.png" },
   n2: { images: ["post/9.png"], cover: null },
 };
-function build({ blobs = config, binding = fakeR2() } = {}) {
+const blobNotFound = () => Object.assign(new Error("blob_not_found"), { code: "P0001" });
+// `spec` は http(spec) に重ねる欄(phaseGates・quotas・hooks)。`refuse` は書きの transaction を落とす誤り(DB の RAISE の写し)
+function build({ blobs = config, binding = fakeR2(), spec = {}, refuse = null } = {}) {
   const events = [];
-  const run = async (db, name, params) => { events.push({ name, params }); return name === "framework/blob_sweep" ? [] : []; };
+  const run = async (db, name, params) => { events.push({ name, params }); return name === "framework/counter_take" ? [{ n: 2 }] : []; };
+  const db = {
+    marker: "db",
+    async transaction(operations) {
+      events.push({ name: "transaction", keys: operations.map((o) => o.key), operations });
+      if (refuse) throw refuse;
+      return operations.map((o) => [{ of: o.key }]);
+    },
+  };
   const runtime = {
     step: { Fail, Accepted, Done },
     run,
+    statement: (key, params) => ({ key, sql: "SQL:" + key, params }),
     invoke: async (s) => {
-      events.push({ name: "invoke", service: s.record.name, args: s.args?.fields, clauses: s.clauses });
+      events.push({ name: "invoke", service: s.record.name, args: s.args?.fields, clauses: s.clauses, wrapped: s.db !== db });
       const id = s.args?.fields?.[0];
       if (id === "fail") return new Fail({ tag: "not_found" });
       if (id === "boom") throw new Error("db down");
       if (id === "p0001") throw Object.assign(new Error("gone"), { code: "P0001" });
-      if (s.record.name === "note_write" || s.record.name === "note_search") return new Done({ ok: true });
+      if (s.record.name === "note_write") {
+        // 書きの Service の写し:lock の文・書きの文の transaction を 1 つ(title `twice` は commit の後にもう 1 つ ── enqueue の写し)
+        const result = await s.db.transaction([{ key: "verb/lock", sql: "L", params: [], lock: true }, { key: "verb/note", sql: "W", params: [] }]);
+        events.push({ name: "service_result", result });
+        if (id === "twice") await s.db.transaction([{ key: "framework/outbox_child", sql: "O", params: [] }]);
+        return new Done({ ok: true });
+      }
+      if (s.record.name === "note_search") return new Done({ ok: true });
       return new Done(rows[id] ?? { images: [] });
     },
     resolveSession: async () => null,
   };
   const ports = { upload: async (s, x) => x.response(s, { key: await x.blobs.put(encoder.encode("BYTES"), { contentType: "image/png", prefix: "post" }) }) };
   const h = http({
-    c, registry: [media, privateMedia, writer, reader], attached: [port], Ok, Error: Er, hosts: { api: "API_HOST" }, runtime, roles: {}, ports,
-    accepted: {}, args: {}, modules: {}, phaseGates: {}, ...(blobs ? { blobs } : {}),
+    c, registry: [media, privateMedia, adult, gated, admin, keyed, hooked, writer, reader], attached: [port], Ok, Error: Er, hosts: { api: "API_HOST" }, runtime, roles: {}, ports,
+    accepted: {}, args: {}, modules: {}, phaseGates: { note_gated: ["active"] }, ...(blobs ? { blobs } : {}), ...spec,
   });
-  return { h, events, binding };
+  return { h, events, binding, db };
 }
 const targetOf = (binding) => target({
   after: null, secret: async () => null, vars: (name) => ({ API_HOST: "api.app.test" })[name], outbox: null, limit: async () => true,
@@ -253,8 +317,8 @@ const targetOf = (binding) => target({
 async function send(app, { method = "GET", path, party = null, headers = {}, body, rec = null }) {
   const request = new Request("https://api.app.test" + path, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const s = { request, url: new URL(request.url), target: targetOf(app.binding), trace: [], setCookies: [], pathArgs: {}, entry, entries: [entry],
-    hosts: ["api.app.test"], at: "2026-11-13T03:00:00.000Z", db: { marker: "db" }, resolved: party ? { party } : null, browser: null };
-  const stages = rec ? [app.h.decode, app.h.judge] : [app.h.route, app.h.decode, app.h.judge];
+    hosts: ["api.app.test"], at: "2026-11-13T03:00:00.000Z", db: app.db, resolved: party ? { party } : null, browser: null };
+  const stages = rec ? [app.h.subject, app.h.decode, app.h.judge] : [app.h.route, app.h.subject, app.h.decode, app.h.judge];
   if (rec) s.record = rec;
   for (const stage of stages) {
     const passed = await stage(s);
@@ -270,11 +334,14 @@ async function read() {
   await app.binding.put("post/c.png", encoder.encode("COVER"), { httpMetadata: { contentType: "image/jpeg" } });
   await app.binding.put("post/9.png", encoder.encode("NINE"), { httpMetadata: { contentType: "image/png" } });
   const ok = await send(app, { path: "/api" + mediaPath + "note/n1/post/1.png" });
-  check("read: a key in the row's field is served from the store", ok.status === 200 && ok.text === "ONE" && ok.headers.get("content-type") === "image/png" && ok.headers.get("cache-control") === "private, max-age=60" && ok.headers.get("x-content-type-options") === "nosniff", { status: ok.status, text: ok.text });
+  check("read: a key in the row's field is served from the store", ok.status === 200 && ok.text === "ONE" && ok.headers.get("content-type") === "image/png" && ok.headers.get("cache-control") === "private, max-age=60", { status: ok.status, text: ok.text });
+  check("read: the media answer is closed (CSP sandbox, nosniff, vary Cookie)", ok.headers.get("content-security-policy") === "default-src 'none'; sandbox" && ok.headers.get("x-content-type-options") === "nosniff" && ok.headers.get("vary") === "Cookie", Object.fromEntries(ok.headers));
   const invoked = app.events.find((e) => e.name === "invoke");
   check("read: the read Service ran with the URL id as the first Args field and the viewer's clauses", invoked?.service === "note_media" && invoked.args[0] === "n1" && invoked.clauses.length === 1, invoked);
   const cover = await send(app, { path: "/api" + mediaPath + "note/n1/post%2Fc.png" });
   check("read: a single-key field also holds, and an encoded / in the key is the same key", cover.status === 200 && cover.text === "COVER" && cover.headers.get("content-type") === "image/jpeg", cover);
+  const query = await send(app, { path: "/api" + mediaPath + "note/n1/post/1.png?id=n2" });
+  check("read: the query does not reach the Args (the path id wins, n1 is read)", query.status === 200 && query.text === "ONE" && app.events.filter((e) => e.name === "invoke").at(-1).args[0] === "n1", query);
   const hidden = [
     ["another row's key (exists in the store)", "note/n2/post/1.png"],
     ["a key not in any row", "note/n1/post/3.png"],
@@ -282,9 +349,11 @@ async function read() {
     ["an unknown kind", "other/n1/post/1.png"],
     ["a business failure of the Service", "note/fail/post/1.png"],
     ["a RAISE (P0001) of the Service", "note/p0001/post/1.png"],
-    ["allow that does not pass the anonymous viewer", "secret/n1/post/1.png"],
     ["a write Service named as the reader", "bad/n1/post/1.png"],
+    ["a Service whose route is only on the API key entries", "keyed/n1/post/1.png"],
     ["a broken percent escape", "note/n1/post/%E0.png"],
+    ["a key with a .. segment", "note/n1/post/%2E%2E/1.png"],
+    ["a key with an empty segment", "note/n1/post//1.png"],
     ["no key", "note/n1"],
   ];
   const bodies = new Set();
@@ -300,7 +369,7 @@ async function read() {
   const logged = [];
   console.error = (line) => logged.push(line);
   const boom = await send(app, { path: "/api" + mediaPath + "note/boom/post/1.png" }).finally(() => { console.error = quiet; });
-  check("read: an internal failure of the Service is 503 with the unavailable line, not 404", boom.status === 503 && logged.length === 1 && logged[0].includes('"service":"_yumemi_media"'), { boom, logged });
+  check("read: an internal failure of the Service is 503 with the unavailable line, not 404", boom.status === 503 && logged.length === 1 && logged[0].includes('"service":"note_media"'), { boom, logged });
   const head = await send(app, { method: "HEAD", path: "/api" + mediaPath + "note/n1/post/1.png" });
   check("read: HEAD answers the headers without a body", head.status === 200 && head.text === "" && head.headers.get("content-length") === "3", { status: head.status, text: head.text });
   const etag = ok.headers.get("etag");
@@ -312,6 +381,30 @@ async function read() {
   const plain = build({ blobs: null });
   const none = await send(plain, { path: "/api" + mediaPath + "note/n1/post/1.png" });
   check("read: without blobs the media path is not a route (404 from routing, no Service ran)", none.status === 404 && !plain.events.some((e) => e.name === "invoke"), none);
+}
+
+// 媒体の口は Service を直に呼ぶときと同じ門を通る(B11a r2 ── ゲート 2 の P0-1)。直す前の形はどれも 200 で本文を出していた
+async function gates() {
+  const app = build({ spec: { hooks: { judge: (s, x) => { if (s.record.name === "note_hooked") x.fail("forbidden", 403); } } } });
+  await app.binding.put("post/1.png", encoder.encode("ONE"), { httpMetadata: { contentType: "image/png" } });
+  const cases = [
+    ["Declared(\"adult\") without the declaration", "adult", "note_adult", '{"code":"declaration_missing","declaration":"adult"}'],
+    ["a phase gate the viewer is not in", "gated", "note_gated", '{"code":"forbidden"}'],
+    ["a Service of another entry (entry: admin)", "admin", "note_admin", '{"code":"forbidden"}'],
+    ["the ★ judge hook", "hooked", "note_hooked", '{"code":"forbidden"}'],
+    ["allow that does not pass the anonymous viewer", "secret", "note_private", '{"code":"forbidden"}'],
+  ];
+  for (const [label, kind, service, body] of cases) {
+    const viaMedia = await send(app, { path: "/api" + mediaPath + kind + "/n1/post/1.png" });
+    const direct = await send(app, { path: "/api/" + service + "?id=n1" });
+    check(`gates: ${label} is the same 403 as the direct call`, viaMedia.status === 403 && direct.status === 403 && viaMedia.text === body && direct.text === body, { viaMedia: [viaMedia.status, viaMedia.text], direct: [direct.status, direct.text] });
+  }
+  check("gates: no refused Service ran", !app.events.some((e) => e.name === "invoke" && e.service !== "note_media"), app.events.filter((e) => e.name === "invoke"));
+  const counted = build({ spec: { quotas: [{ name: "media", services: ["note_media"], party: 1, browser: 0, zone: "UTC" }] } });
+  await counted.binding.put("post/1.png", encoder.encode("ONE"), { httpMetadata: { contentType: "image/png" } });
+  const over = await send(counted, { path: "/api" + mediaPath + "note/n1/post/1.png", party: "p-1" });
+  const anonymous = await send(counted, { path: "/api" + mediaPath + "note/n1/post/1.png" });
+  check("gates: the Service's quota counts the media read (party over the ceiling, anonymous unidentified)", over.status === 429 && JSON.parse(over.text).reason === "exhausted" && anonymous.status === 429 && JSON.parse(anonymous.text).reason === "unidentified" && counted.events.some((e) => e.name === "framework/counter_take" && e.params[0] === "quota:media") && !counted.events.some((e) => e.name === "invoke"), { over: over.text, anonymous: anonymous.text });
 }
 
 async function recordAndAttach() {
@@ -328,21 +421,32 @@ async function recordAndAttach() {
   const refused = await send(failing, { method: "POST", path: "/api/uploads", rec: port, party: "p-1", body: {} });
   check("record: a store failure on put is 503 (the row stays for the sweep)", refused.status === 503 && failing.events.some((e) => e.name === "framework/blob_record"), refused);
 
+  // 付いた印は書きの Service の transaction の中の 1 文(B11a r2 ── ゲート 2 の P1-1)
   const write = build();
-  await send(write, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "t", cover: "post/a.png", more: ["post/b.png", "post/a.png"], opt: "post/o.png" } });
-  const at = write.events.findIndex((e) => e.name === "framework/blob_attach");
-  const ran = write.events.findIndex((e) => e.name === "invoke");
-  const attach = write.events[at];
-  check("record: a write Service's Blob args are attached before the Service runs, once each, with the writer's party", at >= 0 && at < ran && JSON.stringify(attach.params) === JSON.stringify([["post/a.png", "post/b.png", "post/o.png"], "2026-11-13T03:00:00.000Z", "p-1"]), write.events);
+  const wrote = await send(write, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "t", cover: "post/a.png", more: ["post/b.png", "post/a.png"], opt: "post/o.png" } });
+  const tx = write.events.filter((e) => e.name === "transaction");
+  const claim = tx[0]?.operations.find((o) => o.key === "framework/blob_attach");
+  check("record: no autocommit statement before the Service (the claim rides the write's transaction)", wrote.status === 200 && !write.events.some((e) => e.name === "framework/blob_attach") && tx.length === 1, write.events.map((e) => e.name));
+  check("record: the claim is one statement after the lock, before the write, with the keys once each, at, the orphan bound and the writer's party", JSON.stringify(tx[0]?.keys) === JSON.stringify(["verb/lock", "framework/blob_attach", "verb/note"]) && claim.sql === "SQL:framework/blob_attach" && JSON.stringify(claim.params) === JSON.stringify([["post/a.png", "post/b.png", "post/o.png"], "2026-11-13T03:00:00.000Z", "2026-11-12T03:00:00.000Z", "p-1"]), tx[0]);
+  const result = write.events.find((e) => e.name === "service_result")?.result;
+  check("record: the runtime reads the results of its own statements only (the claim's result is taken out)", JSON.stringify(result) === JSON.stringify([[{ of: "verb/lock" }], [{ of: "verb/note" }]]), result);
+  const twice = build();
+  await send(twice, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "twice", cover: "post/a.png", more: [] } });
+  const later = twice.events.filter((e) => e.name === "transaction");
+  check("record: a later transaction of the same request (after the commit) has no claim", later.length === 2 && later[0].keys.includes("framework/blob_attach") && !later[1].keys.includes("framework/blob_attach"), later.map((e) => e.keys));
+  const refusedClaim = build({ refuse: blobNotFound() });
+  const notFound = await send(refusedClaim, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "t", cover: "post/other.png", more: [] } });
+  check("record: a refused claim (RAISE blob_not_found) fails the request as the business failure 422 blob_not_found", notFound.status === 422 && notFound.text === '{"code":"blob_not_found"}', notFound);
   const open = build({ blobs: { ...config, recordParty: false } });
   await send(open, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "t", cover: "post/a.png", more: [] } });
-  check("record: recordParty false attaches without the party parameter", JSON.stringify(open.events.find((e) => e.name === "framework/blob_attach")?.params) === JSON.stringify([["post/a.png"], "2026-11-13T03:00:00.000Z"]), open.events);
+  const openClaim = open.events.find((e) => e.name === "transaction")?.operations.find((o) => o.key === "framework/blob_attach");
+  check("record: recordParty false claims without the party parameter", JSON.stringify(openClaim?.params) === JSON.stringify([["post/a.png"], "2026-11-13T03:00:00.000Z", "2026-11-12T03:00:00.000Z"]), openClaim);
   const search = build();
   await send(search, { path: "/api/note_search?cover=post%2Fa.png", rec: reader });
-  check("record: a read Service's Blob args are not attached", !search.events.some((e) => e.name === "framework/blob_attach") && search.events.some((e) => e.name === "invoke"), search.events);
+  check("record: a read Service's Blob args are not claimed (the db is not wrapped)", search.events.some((e) => e.name === "invoke" && e.wrapped === false) && !search.events.some((e) => e.name === "transaction"), search.events);
   const plain = build({ blobs: null });
   await send(plain, { method: "POST", path: "/api/note_write", rec: writer, party: "p-1", body: { title: "t", cover: "post/a.png", more: [] } });
-  check("record: without blobs nothing is attached", !plain.events.some((e) => e.name.startsWith("framework/blob")), plain.events);
+  check("record: without blobs nothing is claimed", !plain.events.some((e) => e.name.startsWith("framework/blob")) && plain.events.find((e) => e.name === "transaction")?.keys.join(",") === "verb/lock,verb/note", plain.events);
 }
 
 async function sweep() {
@@ -377,8 +481,83 @@ async function sweep() {
   check("sweep: a store delete failure logs one line without the key and throws after the round", thrown?.code === "blobs_unavailable" && lines.length === 1 && lines[0] === '{"yumemi":"blobs.sweep_failed","code":"blobs_unavailable"}', { thrown: thrown?.code, lines });
 }
 
+// 付いた印の 1 文(生成の `framework/blob_attach`、record_party)を本物の PostgreSQL で流す(B11a r2 ── ゲート 2 の P1-1)。
+// gleam の test は回さない(PG が要る)。`B11A_PG_HOST`(socket の dir か host)・`B11A_PG_PORT`・`B11A_PG_USER` の PG に
+// 使い捨ての database を作って消す。書きの transaction の写しは `BEGIN; EXECUTE claim(…); <書き>; COMMIT`(Neon の HTTP の
+// transaction と同じく、どこかの文が落ちれば全部取り消し)
+async function claimPg() {
+  const { spawn } = await import("node:child_process");
+  const { readFileSync } = await import("node:fs");
+  const { SQL } = await import("../gen/fixtures/blobs/src/gen/sql.mjs");
+  const ddl = readFileSync(new URL("../gen/fixtures/blobs/db/framework/blob.sql", import.meta.url), "utf8");
+  const base = ["-h", process.env.B11A_PG_HOST ?? "127.0.0.1", "-p", process.env.B11A_PG_PORT ?? "5432", "-U", process.env.B11A_PG_USER ?? "postgres", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"];
+  const database = "b11a_claim_" + process.pid;
+  const psql = (sql, db = database) => new Promise((resolve) => {
+    const started = Date.now();
+    const child = spawn("psql", [...base, "-d", db, "-f", "-"], { env: { ...process.env, PGOPTIONS: "-c lc_messages=C" } });
+    let stdout = "", stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.on("close", (code) => resolve({ code, stdout: stdout.trim(), stderr: stderr.trim(), ms: Date.now() - started }));
+    child.stdin.end(sql);
+  });
+  const created = await psql(`CREATE DATABASE ${database};`, "postgres");
+  if (created.code !== 0) { check("claim_pg: a scratch database is made", false, created.stderr); return; }
+  try {
+    const setup = await psql(`CREATE SCHEMA framework;
+CREATE FUNCTION framework.require_rows(affected bigint, code text) RETURNS bigint LANGUAGE plpgsql AS $$
+BEGIN
+ IF affected = 0 THEN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE=code; END IF;
+ RETURN affected;
+END $$;
+${ddl}
+CREATE TABLE note(id text PRIMARY KEY, cover text);
+INSERT INTO framework.blob(key,party,created_at,attached_at) VALUES
+ ('post/mine.png','p-1','2026-11-13T02:00:00Z',NULL),
+ ('post/mine2.png','p-1','2026-11-13T02:00:00Z',NULL),
+ ('post/mine3.png','p-1','2026-11-13T02:00:00Z',NULL),
+ ('post/mine4.png','p-1','2026-11-13T02:00:00Z',NULL),
+ ('post/other.png','p-2','2026-11-13T02:00:00Z',NULL),
+ ('post/attached.png','p-1','2026-11-13T02:00:00Z','2026-11-13T02:30:00Z'),
+ ('post/old.png','p-1','2026-11-12T02:00:00Z',NULL),
+ ('post/race.png','p-1','2026-11-13T02:00:00Z',NULL);`);
+    check("claim_pg: the DDL and the rows are set up", setup.code === 0, setup.stderr);
+    const prepare = `PREPARE claim(text[],timestamptz,timestamptz,text) AS ${SQL["framework/blob_attach"].trim().replace(/;$/, "")};\n`;
+    const write = (keys, id, party = "p-1") => `${prepare}BEGIN;\nEXECUTE claim(ARRAY[${keys.map((k) => `'${k}'`).join(",")}]::text[],'2026-11-13T03:00:00Z','2026-11-12T03:00:00Z','${party}');\nINSERT INTO note VALUES('${id}','${keys[0]}');\nCOMMIT;\n`;
+    const attached = async () => Object.fromEntries((await psql("SELECT key, attached_at IS NOT NULL FROM framework.blob ORDER BY key;")).stdout.split("\n").map((line) => line.split("|")).map(([k, v]) => [k, v === "t"]));
+    const good = await psql(write(["post/mine.png", "post/mine2.png"], "n1"));
+    let state = await attached();
+    check("claim_pg: the uploader's own unattached keys inside orphan_hours are claimed with the write", good.code === 0 && state["post/mine.png"] && state["post/mine2.png"], { good, state });
+    for (const [label, keys] of [
+      ["another party's key", ["post/other.png"]],
+      ["an attached key", ["post/attached.png"]],
+      ["a key past orphan_hours", ["post/old.png"]],
+      ["a key with no row", ["post/none.png"]],
+      ["one bad key among good ones (the good one is not claimed either)", ["post/mine3.png", "post/other.png"]],
+    ]) {
+      const got = await psql(write(keys, "n-" + label.length));
+      const notes = (await psql("SELECT count(*) FROM note;")).stdout;
+      state = await attached();
+      check(`claim_pg: ${label} is refused with blob_not_found and the write is rolled back`, got.code !== 0 && /ERROR:\s+blob_not_found/.test(got.stderr) && notes === "1" && !state["post/mine3.png"] && !state["post/other.png"], { got: got.stderr, notes, state });
+    }
+    const failed = await psql(write(["post/mine4.png"], "n1"));
+    state = await attached();
+    check("claim_pg: when the write fails (duplicate key) the claim is rolled back too", failed.code !== 0 && /duplicate key/.test(failed.stderr) && state["post/mine4.png"] === false, { failed: failed.stderr, state });
+    const party = await psql(write(["post/mine4.png"], "n9", "p-2"));
+    check("claim_pg: a writer of another party cannot claim the key (record_party)", party.code !== 0 && /blob_not_found/.test(party.stderr), party.stderr);
+    // 並んだ 2 本:A が FOR UPDATE で行を握ったまま待つ間、B は待ち、A の commit の後に「付いた」を見て断られる
+    const first = psql(`${prepare}BEGIN;\nEXECUTE claim(ARRAY['post/race.png']::text[],'2026-11-13T03:00:00Z','2026-11-12T03:00:00Z','p-1');\nSELECT pg_sleep(1.5);\nINSERT INTO note VALUES('race-a','post/race.png');\nCOMMIT;\n`);
+    await new Promise((r) => setTimeout(r, 300));
+    const second = await psql(write(["post/race.png"], "race-b"));
+    const winner = await first;
+    check("claim_pg: two writes racing for one key — the second waits for the first's lock and is refused", winner.code === 0 && second.code !== 0 && /blob_not_found/.test(second.stderr) && second.ms >= 900, { winner: winner.stderr, second: [second.stderr, second.ms] });
+  } finally {
+    await psql(`DROP DATABASE IF EXISTS ${database};`, "postgres");
+  }
+}
+
 const which = process.argv[2];
-const runs = { s3, r2, targets, read, record: recordAndAttach, sweep };
+const runs = { s3, r2, targets, read, gates, record: recordAndAttach, sweep, claim_pg: claimPg };
 if (!runs[which]) throw new Error("unknown check: " + which);
 await runs[which]();
 console.log(out.join("\n"));

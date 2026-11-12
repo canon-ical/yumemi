@@ -9,7 +9,8 @@
 ////
 //// 第 73 条 媒体の置き場(exit 4):`orphan_hours` が 1 未満、`access` の `kind` が `[a-z][a-z0-9_]*` でない・2 つ以上、
 //// `service` が無い・読みの Service でない・Args が無い、`fields` が空・重なる・Service の `Out` の欄に無い(`Out` が欄を持つ
-//// 1 構成子の record でない)。置き場の名の形と Lambda の名との重なりは第 62 条(env の名)が見る。
+//// 1 構成子の record でない)・型が `Blob`・`List(Blob)`・`Option(Blob)` でない。置き場の名の形と Lambda の名との重なりは
+//// 第 62 条(env の名)が見る。
 
 import glance
 import gleam/int
@@ -20,6 +21,7 @@ import yumemi/gen/digest
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App}
+import yumemi/gen/reader
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
 import yumemi/schema
@@ -42,18 +44,25 @@ pub fn queries(app: App) -> List(#(String, String)) {
     Some(blobs) -> {
       let f = schema.framework
       [
-        // 付いた印。`record_party` なら上げた party と書く party が同じ行だけ
+        // 付いた印(B11a r2)。書きの Service の transaction の中の 1 文:$1 の key の行を `FOR UPDATE` で引き、全部が在る・
+        // まだ付いていない・境の時刻 $3 より後に上げた・(`record_party` なら)上げた party が書く party $4 と同じ、のときだけ
+        // `attached_at` を立てる。1 つでも外れれば RAISE(P0001 `blob_not_found`)で transaction ごと取り消す。$1 は重ねない
         #(
           "framework/blob_attach",
           "-- GENERATED from framework.blob_attach — 手で編集しない\n"
-            <> "UPDATE "
+            <> "WITH held AS (SELECT key FROM "
             <> f
-            <> ".blob SET attached_at=$2::timestamptz WHERE key=ANY($1::text[]) AND attached_at IS NULL"
+            <> ".blob WHERE key=ANY($1::text[]) AND attached_at IS NULL AND created_at>$3::timestamptz"
             <> case blobs.record_party {
-            True -> " AND party=$3::text"
+            True -> " AND party=$4::text"
             False -> ""
           }
-            <> ";\n",
+            <> " FOR UPDATE), attached AS (UPDATE "
+            <> f
+            <> ".blob SET attached_at=$2::timestamptz WHERE key IN (SELECT key FROM held) RETURNING key)\n"
+            <> "SELECT "
+            <> f
+            <> ".require_rows(CASE WHEN count(*)=cardinality($1::text[]) THEN 1 ELSE 0 END,'blob_not_found') FROM attached;\n",
         ),
         #(
           "framework/blob_record",
@@ -252,17 +261,32 @@ fn access_notes(
               <> access.service
               <> " の Out が欄を持つ 1 構成子の record でない(key の欄を引けない)",
             ]
-            Some(labels) ->
-              list.filter(access.fields, fn(field) {
-                !list.contains(labels, field)
-              })
-              |> list.map(fn(field) {
-                where
-                <> " の欄 "
-                <> field
-                <> " が Service "
-                <> access.service
-                <> " の Out に無い"
+            Some(labelled) ->
+              list.filter_map(access.fields, fn(field) {
+                case list.key_find(labelled, field) {
+                  Error(_) ->
+                    Ok(
+                      where
+                      <> " の欄 "
+                      <> field
+                      <> " が Service "
+                      <> access.service
+                      <> " の Out に無い",
+                    )
+                  Ok(shape) ->
+                    case blob_field(shape) {
+                      True -> Error(Nil)
+                      False ->
+                        Ok(
+                          where
+                          <> " の欄 "
+                          <> field
+                          <> " の型が Blob・List(Blob)・Option(Blob) でない(Service "
+                          <> access.service
+                          <> " の Out)",
+                        )
+                    }
+                }
               })
           },
         ])
@@ -270,11 +294,12 @@ fn access_notes(
   ])
 }
 
+/// Service の module の 1 構成子の record `type_name` の欄の名と型(欄の名の無い欄があれば None)
 fn record_labels(
   units: List(Unit),
   service: String,
   type_name: String,
-) -> Option(List(String)) {
+) -> Option(List(#(String, model.TypeShape))) {
   case list.find(units, fn(unit) { unit.path == "service/" <> service }) {
     Error(_) -> None
     Ok(unit) ->
@@ -285,12 +310,19 @@ fn record_labels(
         ))
           if fields != []
         -> {
-          let labels =
+          let labelled =
             list.filter_map(fields, fn(field) {
-              option.to_result(g.variant_field_label(field), Nil)
+              case g.variant_field_label(field) {
+                Some(label) ->
+                  Ok(#(
+                    label,
+                    reader.shape_in(unit.module, g.variant_field_type(field)),
+                  ))
+                None -> Error(Nil)
+              }
             })
-          case list.length(labels) == list.length(fields) {
-            True -> Some(labels)
+          case list.length(labelled) == list.length(fields) {
+            True -> Some(labelled)
             False -> None
           }
         }
@@ -299,8 +331,34 @@ fn record_labels(
   }
 }
 
-fn out_fields(units: List(Unit), service: String) -> Option(List(String)) {
+fn out_fields(
+  units: List(Unit),
+  service: String,
+) -> Option(List(#(String, model.TypeShape))) {
   record_labels(units, service, "Out")
+}
+
+/// key を持つ欄の型:`Blob`・`List(Blob)`・`Option(Blob)`(B11a r2 ── ゲート 2 の P1-5)
+fn blob_field(shape: model.TypeShape) -> Bool {
+  case shape {
+    model.NamedShape(module: None, name: "List", parameters: [inner])
+    | model.NamedShape(
+        module: Some("gleam/option"),
+        name: "Option",
+        parameters: [inner],
+      )
+    | model.NamedShape(module: None, name: "Option", parameters: [inner]) ->
+      blob(inner)
+    _ -> blob(shape)
+  }
+}
+
+fn blob(shape: model.TypeShape) -> Bool {
+  case shape {
+    model.NamedShape(module: Some("yumemi/blob"), name: "Blob", parameters: []) ->
+      True
+    _ -> False
+  }
 }
 
 fn has_args(units: List(Unit), service: String) -> Bool {

@@ -57,25 +57,31 @@ export async function sign(request, { keyId, secret, sessionToken, region, servi
 
 /**
  * S3 の presign(yumemi-016-b11a)。`url` は object の URL(key は区間ごとに RFC 3986 で符号にした形、`/` はそのまま)で、
- * 返りは期限付きの URL の字。署名するのは host だけで、本文は `UNSIGNED-PAYLOAD`。query の並びと符号は botocore の
- * `generate_presigned_url`(`S3SigV4QueryAuth`)と同じ:X-Amz-Algorithm・Credential・Date・Expires・SignedHeaders・
- * (sessionToken があれば)Security-Token、最後に X-Amz-Signature。`expires` は秒(1〜604800)。
+ * 返りは期限付きの URL の字。署名するのは host と `headers`(上げる人が同じ値で送る header ── PUT の `content-type`、
+ * B11a r2)で、本文は `UNSIGNED-PAYLOAD`。query の並びと符号は botocore の `generate_presigned_url`(`S3SigV4QueryAuth`)と
+ * 同じ:X-Amz-Algorithm・Credential・Date・Expires・SignedHeaders・(sessionToken があれば)Security-Token、最後に
+ * X-Amz-Signature。`expires` は秒(1〜604800)。
  */
-export async function presign({ method, url: raw, expires }, { keyId, secret, sessionToken, region, now = new Date() }) {
+export async function presign({ method, url: raw, expires, headers: extra = {} }, { keyId, secret, sessionToken, region, now = new Date() }) {
   if (!Number.isInteger(expires) || expires < 1 || expires > 604800) throw Object.assign(new Error("presign expires must be 1..604800 seconds"), { code: "invalid_expires", status: null });
   const url = new URL(raw);
   const amzDate = stamp(now);
   const scope = `${amzDate.slice(0, 8)}/${region}/s3/aws4_request`;
+  const headers = { host: url.host };
+  for (const [name, value] of Object.entries(extra)) {
+    const lower = name.toLowerCase();
+    if (!unsigned.has(lower)) headers[lower] = String(value).trim().replace(/\s+/g, " ");
+  }
   const params = [
     ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
     ["X-Amz-Credential", `${keyId}/${scope}`],
     ["X-Amz-Date", amzDate],
     ["X-Amz-Expires", String(expires)],
-    ["X-Amz-SignedHeaders", "host"],
+    ["X-Amz-SignedHeaders", Object.keys(headers).sort().join(";")],
   ];
   if (sessionToken) params.push(["X-Amz-Security-Token", sessionToken]);
   url.search = params.map(([name, value]) => `${rfc3986(name)}=${rfc3986(value)}`).join("&");
-  const { signature } = await signed({ method, url, headers: { host: url.host }, payload: "UNSIGNED-PAYLOAD", keyId, secret, region, service: "s3", amzDate });
+  const { signature } = await signed({ method, url, headers, payload: "UNSIGNED-PAYLOAD", keyId, secret, region, service: "s3", amzDate });
   return `${url.toString()}&X-Amz-Signature=${signature}`;
 }
 

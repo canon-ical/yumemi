@@ -364,7 +364,8 @@
         "key": "post/0b0e 1+2.png",
         "expires": 900,
         "endpoint": null,
-        "style": "virtual"
+        "style": "virtual",
+        "contentType": null
       },
       "creds": {
         "keyId": "AKIATESTYUMEMIC30001",
@@ -384,7 +385,8 @@
         "key": "post/0b0e.png",
         "expires": 3600,
         "endpoint": null,
-        "style": "virtual"
+        "style": "virtual",
+        "contentType": null
       },
       "creds": {
         "keyId": "AKIATESTYUMEMIC30001",
@@ -404,7 +406,8 @@
         "key": "a/b~c*d.png",
         "expires": 60,
         "endpoint": null,
-        "style": "virtual"
+        "style": "virtual",
+        "contentType": null
       },
       "creds": {
         "keyId": "AKIATESTYUMEMIC30001",
@@ -424,7 +427,8 @@
         "key": "post/日本.png",
         "expires": 600,
         "endpoint": "https://acct.r2.cloudflarestorage.com",
-        "style": "path"
+        "style": "path",
+        "contentType": null
       },
       "creds": {
         "keyId": "AKIATESTYUMEMIC30001",
@@ -444,7 +448,8 @@
         "key": "post//x.png",
         "expires": 600,
         "endpoint": "https://acct.r2.cloudflarestorage.com",
-        "style": "path"
+        "style": "path",
+        "contentType": null
       },
       "creds": {
         "keyId": "AKIATESTYUMEMIC30001",
@@ -455,6 +460,27 @@
       },
       "now": "2026-10-09T03:04:05.678Z",
       "expected": "https://acct.r2.cloudflarestorage.com/yumemi-media/post//x.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Signature=5ba3fc08e85acb45028f57936424f802083fded108e19b0a1717cae38399f3a0"
+    },
+    {
+      "name": "presign-put-content-type",
+      "input": {
+        "method": "PUT",
+        "bucket": "yumemi-media",
+        "key": "post/0b0e.png",
+        "expires": 900,
+        "endpoint": null,
+        "style": "virtual",
+        "contentType": "image/png"
+      },
+      "creds": {
+        "keyId": "AKIATESTYUMEMIC30001",
+        "secret": "test-yumemi-c3-secret-do-not-log/0123456789abcdef",
+        "sessionToken": "IQoJb3JpZ2luX2VjEPr//////////wEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3+/=/ZZZZ0123456789abcdefghijklmnopqrstuvwxyz==",
+        "region": "ap-northeast-1",
+        "service": "s3"
+      },
+      "now": "2026-10-09T03:04:05.678Z",
+      "expected": "https://yumemi-media.s3.ap-northeast-1.amazonaws.com/post/0b0e.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIATESTYUMEMIC30001%2F20261009%2Fap-northeast-1%2Fs3%2Faws4_request&X-Amz-Date=20261009T030405Z&X-Amz-Expires=900&X-Amz-SignedHeaders=content-type%3Bhost&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEPr%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwEaDmFwLW5vcnRoZWFzdC0xIkcwRQIhAKtestSessionTokenForYumemiC3%2B%2F%3D%2FZZZZ0123456789abcdefghijklmnopqrstuvwxyz%3D%3D&X-Amz-Signature=d6eabdb071d4c9d1187812e4e76975528305a4d34b80c6c5b17441e2b1da1b5f"
     }
   ],
   "ports": {
