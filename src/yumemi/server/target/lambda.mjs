@@ -161,8 +161,10 @@ const drained=stream=>new Promise(resolve=>{
  * DB は `database(x.env, observe)` で、`x.env` は Target の字だけの写し。dispatch には env の欄にも同じ写しを渡す。
  * `system`(yumemi-016-c9)は `system.mjs` の `systemHttp` が返す口で、`AppSystem` と B10 の入口の
  * `POST <prefix>/_yumemi/system/<名>/<口>` を health の次、dispatch の前に答える(答えない要求には null)。
+ * `before`(yumemi-016-b7)は `before.mjs` の `front` が返す口で、Workers の `handlers` と同じく system の次、dispatch の前に
+ * 宣言の順の ★ の前段を呼ぶ(Response で閉じればそれを返し、Request なら dispatch にその Request を渡す)。
  */
-export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled,system}) {
+export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled,system,before}) {
  let invocation=0;
  return {
   async fetch(request,t) {
@@ -171,6 +173,11 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
    if(answered) return answered;
    const called=system?await system(request,t):null;
    if(called) return called;
+   if(before) {
+    const fronted=await before(request,t);
+    if(fronted.response) return fronted.response;
+    request=fronted.request;
+   }
    const db=database(env,observe);
    const writes=recording(db);
    let response;
