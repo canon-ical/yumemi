@@ -1190,7 +1190,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
             Some(service),
             Some(hook),
           )
-          // 鍵の替えは Service を呼ばない。`seal` の照合は生成と一緒に便 B12b が入れる
+          // 鍵の替えは Service を呼ばない。`seal` の照合は第 88 条(`emit/seals.gleam`)
           model.RekeyJob(..) -> #(None, None)
         }
         case service {
@@ -1357,19 +1357,9 @@ pub fn counted_call_notes(
 /// 0.16.0 の語のうち、宣言の型と読みだけが入り、生成がまだ入っていないもの(便 D0)。宣言したアプリは exit 1 で止め、
 /// 語と、生成が入る便の名(design.v0「便の割り ── yumemi 0.16.0 の便」)を名指しする ── 黙って通すと、宣言が何も起こさない。
 /// 語の便が生成を入れたら、その語の行をここから外す。
-pub fn pending_notes(app: model.App) -> List(stop.Note) {
-  let server = app.server
-  let jobs = list.flat_map(server.cron, fn(cron) { cron.jobs })
-  let rekey =
-    list.any(jobs, fn(job) {
-      case job {
-        model.RekeyJob(..) -> True
-        _ -> False
-      }
-    })
-  [
-    #(rekey, "cron の Rekey", "B12b"),
-  ]
+pub fn pending_notes(_app: model.App) -> List(stop.Note) {
+  // 0.16.0 の語は全部生成に入った(最後は B12b の Rekey と C8 の FaceEntry)。次の版で生成しない語を足すときの置き場
+  []
   |> list.filter_map(fn(row) {
     let #(declared, word, flight) = row
     case declared {

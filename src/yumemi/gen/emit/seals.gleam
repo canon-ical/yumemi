@@ -13,9 +13,14 @@
 //// 第 77 条 持ち主ごとの欄(exit 4):`Sealed(String, OwnerKey)` の欄の Entity が、どの `seals` の持ち主でもなく持ち主への関係
 //// (Option でも List でもない `Held` / `Has`)も持たない・2 つ以上の `seals` に当たる・その欄を 2 つ以上持つ(AAD は欄の名を
 //// 持たない)・key が 1 つでない・`InObject`、欄が `Option` か `List`、`seals` を宣言していない
+////
+//// 鍵の替え(yumemi-016-b12b):cron の `Rekey(seal:)` を宣言した封じにだけ SQL の既定 `framework/seal_<name>_rekey_{page,swap,count}`
+//// を足し、`cron_runtime.mjs` の仕事 `rekey<Name>` が framework の `cron.rekey`(`server/seal.mjs` の `rekeySeal`)を呼ぶ。
+//// 第 88 条 鍵の替えの宣言(exit 4):`Rekey` の `seal` が `seals` の `name` に無い、その封じが `previous` を持たない(包み直す前の鍵が無い)
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/types.{type File, File}
@@ -126,13 +131,31 @@ CREATE TABLE IF NOT EXISTS " <> f <> "." <> table <> " (
 "
 }
 
+/// cron の `Rekey(seal:)` の封じの名(宣言の順、重なりは 1 つ)
+pub fn rekeyed(app: App) -> List(String) {
+  list.flat_map(app.server.cron, fn(cron) {
+    list.filter_map(cron.jobs, fn(job) {
+      case job {
+        model.RekeyJob(seal: seal) -> Ok(seal)
+        _ -> Error(Nil)
+      }
+    })
+  })
+  |> list.unique
+}
+
 pub fn queries(app: App) -> List(#(String, String)) {
   let f = schema.framework
+  let rekeyed = rekeyed(app)
   list.flat_map(app.server.seals, fn(seal) {
     let table = f <> "." <> seal.name <> "_key"
     let column = owner_column(seal)
+    let rekey = case list.contains(rekeyed, seal.name) {
+      True -> rekey_queries(seal, table, column)
+      False -> []
+    }
     // 持ち主の鍵の穴に型を付けない ── 既にある表の列(musearch の `framework.chat_key` は uuid)にも text の列にも合う
-    [
+    list.append([
       #(
         "framework/seal_" <> seal.name <> "_get",
         "-- GENERATED from framework.seal_get — 手で編集しない\n"
@@ -156,8 +179,71 @@ pub fn queries(app: App) -> List(#(String, String)) {
           <> column
           <> ";\n",
       ),
-    ]
+    ], rekey)
   })
+}
+
+/// 鍵の替えの 3 文(yumemi-016-b12b)。頁は `previous` の key_id の行を持ち主の順に(`$3` は開けずに残した行の数で、その分を
+/// 飛ばす)、持ち主は DB の字(`::text`)で返す ── 包みの AAD は書きと同じ字。swap は持ち主・古い dek・古い key_id を条件にした
+/// CAS(読んでから消された行・別の起床が先に包み直した行は 0 行)。count は残りの行と、どちらの key_id とも違う行
+fn rekey_queries(
+  seal: model.Seal,
+  table: String,
+  column: String,
+) -> List(#(String, String)) {
+  let key = "framework/seal_" <> seal.name <> "_rekey_"
+  [
+    #(
+      key <> "page",
+      "-- GENERATED from framework.seal_rekey_page — 手で編集しない\n"
+        <> "SELECT "
+        <> column
+        <> "::text AS owner, encode(dek,'hex') AS dek, key_id FROM "
+        <> table
+        <> " WHERE key_id=$1 ORDER BY "
+        <> column
+        <> " LIMIT $2 OFFSET $3;\n",
+    ),
+    #(
+      key <> "swap",
+      "-- GENERATED from framework.seal_rekey_swap — 手で編集しない\n"
+        <> "UPDATE "
+        <> table
+        <> " SET dek=decode($2,'hex'), key_id=$3 WHERE "
+        <> column
+        <> "=$1 AND dek=decode($4,'hex') AND key_id=$5 RETURNING "
+        <> column
+        <> ";\n",
+    ),
+    #(
+      key <> "count",
+      "-- GENERATED from framework.seal_rekey_count — 手で編集しない\n"
+        <> "SELECT count(*) FILTER (WHERE key_id<>$1)::integer AS remaining, "
+        <> "count(*) FILTER (WHERE key_id<>$1 AND ($2::text IS NULL OR key_id<>$2))::integer AS unknown FROM "
+        <> table
+        <> ";\n",
+    ),
+  ]
+}
+
+/// `cron_runtime.mjs` の仕事が framework に渡す封じの字(`{name,kek,previous}`)。`seals` に無い名は None(第 88 条が止める)
+pub fn seal_js(app: App, name: String) -> Option(String) {
+  list.find(app.server.seals, fn(seal) { seal.name == name })
+  |> option.from_result
+  |> option.map(seal_literal)
+}
+
+fn seal_literal(seal: model.Seal) -> String {
+  "{name:"
+  <> quoted(seal.name)
+  <> ",kek:"
+  <> quoted(seal.kek)
+  <> ",previous:"
+  <> case seal.previous {
+    Some(previous) -> quoted(previous)
+    None -> "null"
+  }
+  <> "}"
 }
 
 /// `runtime.mjs` の spec の `seals` の欄(宣言の無い app は空の字)
@@ -167,19 +253,7 @@ pub fn spec_js(app: App) -> String {
     seals ->
       "const seals={"
       <> string.join(
-        list.map(seals, fn(seal) {
-          seal.name
-          <> ":{name:"
-          <> quoted(seal.name)
-          <> ",kek:"
-          <> quoted(seal.kek)
-          <> ",previous:"
-          <> case seal.previous {
-            Some(previous) -> quoted(previous)
-            None -> "null"
-          }
-          <> "}"
-        }),
+        list.map(seals, fn(seal) { seal.name <> ":" <> seal_literal(seal) }),
         ",",
       )
       <> "};\n"
@@ -268,8 +342,33 @@ fn snake_name(name: String) -> Bool {
   }
 }
 
-/// 第 76 条・第 77 条
+/// 第 76 条・第 77 条・第 88 条
 pub fn notes(app: App) -> List(Note) {
+  list.append(seal_notes(app), rekey_notes(app))
+}
+
+/// 第 88 条 鍵の替えの宣言
+fn rekey_notes(app: App) -> List(Note) {
+  list.filter_map(rekeyed(app), fn(name) {
+    let found = case list.find(app.server.seals, fn(seal) { seal.name == name }) {
+      Error(_) -> Ok("seals に name \"" <> name <> "\" が無い")
+      Ok(model.Seal(previous: None, ..)) ->
+        Ok("seals の " <> name <> " が previous を持たない(包み直す前の鍵が無い)")
+      Ok(_) -> Error(Nil)
+    }
+    result.map(found, fn(text) {
+      Note(
+        class: stop.Conflict,
+        text: "server.gleam: [第 88 条 鍵の替えの宣言] Rekey(seal: \""
+          <> name
+          <> "\") の "
+          <> text,
+      )
+    })
+  })
+}
+
+fn seal_notes(app: App) -> List(Note) {
   let names = list.map(app.server.seals, fn(seal) { seal.name })
   let declarations =
     list.flat_map(app.server.seals, fn(seal) {
