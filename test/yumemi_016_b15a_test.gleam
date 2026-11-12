@@ -214,19 +214,6 @@ pub fn empty_is_none_names_an_unknown_service_test() {
   |> should.be_true
 }
 
-/// `Idempotent` と `Origins` は B15b で入るまで、今までどおり exit 1。
-pub fn idempotent_and_origins_still_wait_for_b15b_test() {
-  let #(code, found, _) =
-    generated(intake(
-      "server.EmptyIsNone(service: \"note_create\"), server.Origins(entry: \"api\", env: \"O\")",
-    ))
-  code |> should.equal(1)
-  list.map(found, stop.line)
-  |> should.equal([
-    "[exit 1 生成器の不足] server.gleam: intake の Idempotent・Origins を宣言した ── 生成器の不足:0.16.0 の便 B15b で入る",
-  ])
-}
-
 // ── 入口の読み(子の node)────────────────────────────────────────────────────
 
 fn all_ok(output: String) -> Nil {

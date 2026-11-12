@@ -5,7 +5,7 @@
 // spec の欄:
 // - `registry` / `attached` / `c`(生成の codec)/ `runtime`(生成の runtime:resolveSession・resolveApiKey・
 //   apiKeyHmac・invoke・run・step)/ `entryCredential`(yumemi/entry の credential)
-// - `hosts`: 入口の名 -> env の変数名(`WWW_HOST`)
+// - `hosts`: 入口の名 -> env の変数名(`WWW_HOST`)。値は `t.vars`(0.16.0 B15b ── env を直に読まない)
 // - `args`: Service -> [[欄, 型の語彙]]。語彙は `decodeArg` を見よ
 // - `modules`: 列挙の module の名 -> JS の module(構成子の和)
 // - `phaseGates`: root を持たず、主体の相で絞る Service -> 通す相の名
@@ -17,6 +17,11 @@
 //   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から
 // - `pageviews`: 入口の名 -> 数える口(`{only,fields,sink}`)。面の門の `pageview` から(0.12)。受け口は `<prefix>/_yumemi/pageviews`
 // - `subjectFree`: 入口の主体の集合の検査を外す Service の名(`subject_free` の宣言から。主体を切り替える前に読む口)
+// - `idempotencyOff`: 冪等の記録を引かず書かない Service の名(0.16.0 B15b、`intake` の `Idempotent(enabled: False)`)。
+//   `Idempotency-Key`(MCP の `_idempotency_key` も)を持つ要求も、鍵の無い要求と同じに走る。無ければ空
+// - `origins`: 入口の名 -> env の名(0.16.0 B15b、`intake` の `Origins`)。在る入口の検査 3 は、App の全 host の origin で
+//   なく env の値(`t.vars`。`,` か空白で区切った origin の並び、`https://` の無い項は host と読む)の origin だけを通す。
+//   socket の口の Origin もその表。値が無い・空なら書きを全部断る(fail closed)
 // - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい
 //
 // 冪等キー(0.13):書きの Service(effect が write、`runtime.invoke` で走るもの)への要求が `Idempotency-Key` を
@@ -44,6 +49,8 @@
 //
 // 指し先(0.16.0、yumemi-016-c1):秘密・応答の後の仕事・流量・合図は `s.target`(`target.mjs` の `Target`、`targetIn(s)` で読む)だけを読む。
 // 入力に `target` が無ければ(0.15.0 の呼び方・test)env と execution から Workers の Target を組む(`targetOf`)。
+// 秘密でない env の字(入口の host・`COOKIE_DOMAIN`・`ISOLATE_MARKER`・MCP の認可サーバー・`Origins` の env)も `t.vars` で
+// 読む(0.16.0 B15b)── Target だけを渡し env を渡さない指し先でも入口が引ける。
 import * as framework_entry from '../entry.mjs';
 import * as mcp from './mcp.mjs';
 import * as color from '../front/color.mjs';
@@ -53,13 +60,17 @@ import { targetOf } from './target/env.mjs';
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
 const idempotencyHashKeyPrevious='IDEMPOTENCY_HASH_KEY_PREVIOUS';
-// 鍵の最短の長さ(字)。短い鍵は総当たりで割れるので、無いのと同じに断る
+// 鍵の最短の長さ(字)。短い鍵は総当たりで割れるので、無いのと同じに断る。browser の鍵も同じ長さ(0.16.0 B15b)
 const idempotencyHashKeyMin=32;
+const browserKeyMin=32;
 // 鍵の値 -> 取り込んだ鍵(の Promise)。isolate の中で使い回す。差し替えの間は今と前の 2 つで、増えすぎたら捨てる
 const idempotencyHashKeys=new Map();
 
 // 要求の指し先。入口(`host`)を通らず段を直に呼ぶ道(★ の port・test)でも、初めて読んだときに組んで置く
 const targetIn=s=>s.target??=targetOf(s.env,s.execution,{rateLimiter:s.rateLimiter});
+// 秘密でない env の字(`t.vars`)。`ISOLATE_MARKER` は test の印で、無ければ付けない
+const varsOf=(s,name)=>targetIn(s).vars(name);
+const isolateMarked=s=>varsOf(s,'ISOLATE_MARKER')==='1';
 
 export function http(spec) {
  const { c, registry, attached } = spec;
@@ -72,18 +83,20 @@ export function http(spec) {
  // `declare:<kind>` / `needs_declared:<kind>` の種類の並び
  const roleKinds=(name,role)=>(spec.roles?.[name]??[]).filter(x=>x.startsWith(role+':')).map(x=>x.slice(role.length+1));
  const maxBlobBytes=20*1024*1024;
+ // `env` は env か Target(★ は env を渡す)。`COOKIE_DOMAIN` は `t.vars`
  function sessionCookie(id,env,clear=false) {
-  return `session=${id}; Path=/; Domain=${env.COOKIE_DOMAIN}; HttpOnly; Secure; SameSite=Lax; Max-Age=${clear?0:cookieSeconds}`;
+  return `session=${id}; Path=/; Domain=${targetOf(env).vars('COOKIE_DOMAIN')}; HttpOnly; Secure; SameSite=Lax; Max-Age=${clear?0:cookieSeconds}`;
  }
  function cookies(header) {
   return Object.fromEntries((header??'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>{const i=s.indexOf('=');return [s.slice(0,i),s.slice(i+1)];}));
  }
  const base64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
  const bytes=raw=>Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0));
- // browser の鍵(`t.secret`)。無ければ投げる(署名は 503、確かめは印なし)。`env` は env か Target(★ は env を渡す)
+ // browser の鍵(`t.secret`)。無い・32 字より短いなら投げる(署名は 503、確かめは印なし)。`env` は env か Target(★ は env を渡す)
  async function browserKey(env) {
   const value=await targetOf(env).secret(bc.binding);
   if(value===null) throw new Error('browser key is missing');
+  if(value.length<browserKeyMin) throw new Error('browser key is too short');
   return crypto.subtle.importKey('raw',encoder.encode(value),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
  }
  // payload は `{id, <申告の claim>: 時刻, ..}`。`claims` は申告の claim の名 -> 時刻(印だけなら空)
@@ -113,7 +126,7 @@ export function http(spec) {
  }
  const newBrowserId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
  function browserSetCookie(s,signed) {
-  return `${bc.cookie}=${signed}; Path=/; Domain=${s.env.COOKIE_DOMAIN}; HttpOnly; Secure; SameSite=Lax; Max-Age=${browserSeconds}`;
+  return `${bc.cookie}=${signed}; Path=/; Domain=${varsOf(s,'COOKIE_DOMAIN')}; HttpOnly; Secure; SameSite=Lax; Max-Age=${browserSeconds}`;
  }
  const declaredOf=s=>s.browser?.declared??{};
  const credentialOf=entry=>entry?(spec.entryCredential??framework_entry.credential)(entry):null;
@@ -228,14 +241,14 @@ export function http(spec) {
   const headers=new Headers({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-control-path':s.trace.join(',')});
   if(status===401) headers.set('www-authenticate','Bearer');
   for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
-  if(s.env.ISOLATE_MARKER==='1') headers.set('x-isolate-marker',String(s.invocation??1));
+  if(isolateMarked(s)) headers.set('x-isolate-marker',String(s.invocation??1));
   if(s.liveToken&&status===200) headers.set(live.header,s.liveToken);
   return new Response(JSON.stringify(body??null),{status,headers});
  }
  function emptyResponse(s,status=202) {
   const headers=new Headers({'cache-control':'no-store','x-control-path':s.trace.join(',')});
   for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
-  if(s.env.ISOLATE_MARKER==='1') headers.set('x-isolate-marker',String(s.invocation??1));
+  if(isolateMarked(s)) headers.set('x-isolate-marker',String(s.invocation??1));
   return new Response(null,{status,headers});
  }
  function apiEncode(name,value) {
@@ -267,14 +280,16 @@ export function http(spec) {
  // (一意の制約の違反 23505 なら制約の名)。値を含む `detail` は出さない。応答は今までどおり 503 unavailable。
  // `message` は文言に値を含まない SQLSTATE の類(接続・制約・transaction・SQL・資源・上限・中断)のときだけ。22(データの
  // 例外)は入力の値を(`invalid input syntax for type uuid: "…"`)、JS の例外は入力の切れ端を(JSON.parse など)文言に
- // 含むことがあるので出さない(柏木 ゲート 2 の P1-3)
+ // 含むことがあるので出さない(柏木 ゲート 2 の P1-3)。codec の `unnamed_type`(0.16.0 R0)も出す ── 文言は class の名と
+ // 欄の名だけで値を含まない(R0 のゲート 2 の P1-2)
  const quietSqlstate=/^(08|23|25|40|42|53|54|57)[0-9A-Z]{3}$/;
+ const quietCodes=new Set(['unnamed_type']);
  function unavailableLog(s,error) {
   try {
    const code=typeof error?.code==='string'?error.code:null;
    console.error(JSON.stringify({yumemi:'request.unavailable',service:s.record?.name??null,code:error?.code??null,
     constraint:error?.constraint??null,table:error?.table??null,column:error?.column??null,name:error?.name??null,
-    message:code&&quietSqlstate.test(code)?String(error?.message??'').slice(0,500):null}));
+    message:code&&(quietSqlstate.test(code)||quietCodes.has(code))?String(error?.message??'').slice(0,500):null}));
   } catch {}
  }
  function failed(s,outcome) {
@@ -303,7 +318,7 @@ export function http(spec) {
    // 今までどおりどの host にも出ず、Origin にも入らない
    const hostFor=entry=>{
     const variable=[...entry.hosts].length?spec.hosts[entry.name]:undefined;
-    return variable?s.env[variable]:undefined;
+    return variable?varsOf(s,variable):undefined;
    };
    s.hosts=s.entries.map(hostFor).filter(Boolean);
    s.entry=s.entries.find(e=>hostFor(e)===s.url.host);
@@ -366,13 +381,19 @@ export function http(spec) {
   }
   fail('not_found',404);
  });
+ // 入口が `Origins` で宣言した origin の並び(0.16.0 B15b)。宣言の無い入口は null。env の値が無い・空なら空の並び(全部断る)
+ function entryOrigins(s) {
+  const variable=s.entry?spec.origins?.[s.entry.name]:undefined;
+  if(!variable) return null;
+  return (varsOf(s,variable)??'').split(/[\s,]+/).filter(Boolean).map(item=>(/^https?:\/\//.test(item)?item:'https://'+item).replace(/\/+$/,''));
+ }
  const origin=check('entry',3,s=>{
   if(isApiKeyEntry(s.entry)) return;
   const expected=hook('origin')?.(s);
   if(['POST','PUT','DELETE'].includes(s.request.method)) {
    if(expected) {
     if(s.request.headers.get('origin')!==expected) fail('forbidden',403);
-   } else if(!s.hosts.map(h=>'https://'+h).includes(s.request.headers.get('origin'))) fail('forbidden',403);
+   } else if(!(entryOrigins(s)??s.hosts.map(h=>'https://'+h)).includes(s.request.headers.get('origin'))) fail('forbidden',403);
   } else if(expected&&s.request.headers.get('origin')!==expected&&hook('origin_always')?.(s)) fail('forbidden',403);
  });
  const browser=check('resolve',4,async s=>{
@@ -398,8 +419,8 @@ export function http(spec) {
    return;
   }
   s.resolved=await spec.runtime.resolveSession(s.db,s.cookies.session,s.at);
-  if(s.cookies.session&&!s.resolved) s.setCookies.push(sessionCookie('',s.env,true));
-  if(s.resolved?.extended) s.setCookies.push(sessionCookie(s.cookies.session,s.env));
+  if(s.cookies.session&&!s.resolved) s.setCookies.push(sessionCookie('',targetIn(s),true));
+  if(s.resolved?.extended) s.setCookies.push(sessionCookie(s.cookies.session,targetIn(s)));
   if(!s.resolved&&c.tag(s.entry.admit)==='authenticated') fail('forbidden',403);
  });
  const subject=check('resolve',7,s=>{
@@ -591,9 +612,11 @@ export function http(spec) {
   if(!targetIn(s).signal) return liveRefused(s,'binding');
   const current=await live.verifyingKeys(targetIn(s),null);
   if(current.missing) { live.keyLog(current.missing,null); return liveRefused(s,'key'); }
-  // Origin は面の host(この入口の host)だけ。cross-site の WebSocket の乗っ取りを塞ぐ。★ の origin の hook が在ればその値
-  const expected=hook('origin')?.(s)??'https://'+s.url.host;
-  if(s.request.headers.get('origin')!==expected) return liveRefused(s,'origin');
+  // Origin は面の host(この入口の host)だけ。cross-site の WebSocket の乗っ取りを塞ぐ。★ の origin の hook が在ればその値、
+  // 入口が `Origins` を宣言していればその並び(0.16.0 B15b)
+  const expected=hook('origin')?.(s);
+  const allowed=expected?[expected]:entryOrigins(s)??['https://'+s.url.host];
+  if(!allowed.includes(s.request.headers.get('origin'))) return liveRefused(s,'origin');
   const verified=await live.verify(current.keys,s.url.searchParams.get('token'),s.resolved?.party==null?null:String(s.resolved.party),s.browser?.id??null,Math.floor(Date.parse(s.at)/1000));
   if(!verified.to) return liveRefused(s,verified.reason);
   // 札の期限と party を DO へ渡す(DO が期限で閉じる。張った後も札の期限が上限)
@@ -627,6 +650,8 @@ export function http(spec) {
   // MCP の `arguments._idempotency_key` も口がこの header に入れてある(`mcpCall`)── ★ の hook が外せば、どちらも鍵無し
   const key=s.request.headers.get('idempotency-key');
   if(key===null||!s.record?.module||c.tag(s.record.module.effect)!=='write') return null;
+  // `Idempotent(enabled: False)` の Service は記録を引かず書かない(鍵の形も見ない ── 鍵の無い要求と同じ。0.16.0 B15b)
+  if((spec.idempotencyOff??[]).includes(s.record.name)) return null;
   if(typeof key!=='string'||!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
   const current=await idempotencyHashKeyOf(targetIn(s),idempotencyHashKey);
   if(current.missing) {
@@ -687,7 +712,7 @@ export function http(spec) {
   if(stored.type) headers.set('content-type',stored.type);
   if(stored.status===401) headers.set('www-authenticate','Bearer');
   for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
-  if(s.env.ISOLATE_MARKER==='1') headers.set('x-isolate-marker',String(s.invocation??1));
+  if(isolateMarked(s)) headers.set('x-isolate-marker',String(s.invocation??1));
   return new Response(stored.body??null,{status:stored.status,headers});
  }
  // 記録があれば応答(同じ本文は記録の応答、違う本文は 409)、無ければ null。`quiet` は失敗の後の引き直しで、
@@ -736,7 +761,9 @@ export function http(spec) {
   console.error('yumemi pageview: event dropped',s.entry?.name??null,error);
  }
  const textField=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max?value:null;
- const pathField=value=>{const v=textField(value,2048);return v&&v.startsWith('/')&&!v.startsWith('//')&&!/[\\\u0000-\u001f]/.test(v)?v:null;};
+ // path は URL の pathname だけ(0.16.0 B15b)── `?`・`#` を持つ event は数えない(送り手の `pageview.mjs` は pathname を送るので
+ // 持たない。Service の `Path` の値型は `?`・`#` を通すので、受け口で落とす)
+ const pathField=value=>{const v=textField(value,2048);return v&&v.startsWith('/')&&!v.startsWith('//')&&!/[\\?#\u0000-\u001f]/.test(v)?v:null;};
  // 宣言した欄だけを取り出す。id は常に。形の外れた欄は落とし、必須の欄(id・kind・path)が外れたら null
  function pageviewEvent(config,raw) {
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.id!=='string'||!uuid.test(raw.id)) return null;
@@ -875,7 +902,7 @@ export function http(spec) {
   const match=mcp.accessPattern.exec(authorization);
   if(!match) return false;
   s.trace.push('resolve:6');
-  const digest=await spec.runtime.grantHmac(s.env,match[1]);
+  const digest=await spec.runtime.grantHmac(targetIn(s),match[1]);
   const resolved=await spec.runtime.resolveGrant(s.db,digest,s.at);
   if(!resolved||resolved.entry!==s.entry.name) return false;
   s.resolved=resolved;
@@ -908,7 +935,7 @@ export function http(spec) {
  }
  async function mcpEndpoint(s) {
   if(s.url.pathname.endsWith('/metadata'))
-   return s.request.method==='GET'?mcp.metadata(s):mcp.notAllowed(s,'GET');
+   return s.request.method==='GET'?mcp.metadata(s,varsOf(s,mcp.authorizationServerEnv)):mcp.notAllowed(s,'GET');
   if(s.request.method!=='POST') return mcp.notAllowed(s,'POST');
   const length=Number(s.request.headers.get('content-length'));
   if(Number.isFinite(length)&&length>mcpUploadBytes) return mcpTooLarge(s);

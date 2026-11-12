@@ -12,6 +12,7 @@
 ////   cookie の名も申告の種類の名も知らない ── WGy r4、0.12)。種類を持つ役は `declare:<kind>` / `needs_declared:<kind>`
 //// - pageviews:面の門の数える口(0.12)。入口の名 -> `{only, fields, sink}`。`ToService` の sink は Service が
 ////   印を root に運ぶか(`Carried(.., "browser", ..)`)を `browser` に持つ ── 運ばない Service では印の cookie を焼かない
+//// - emptyIsNone / idempotencyOff / origins:`intake` の宣言(0.16.0 B15)。宣言の無い app には書かない
 //// - hooks:業務の行(`args_before` / `api_encode` / `failure_status` / `failure` / `respond` / `route_skip` /
 ////   `origin` / `early` / `judge` / `raw_body` / `attached_args` / `external_id` / `db_error` / `write_gate`)
 
@@ -95,6 +96,69 @@ pub fn text(
     |> list.map(fn(name) {
       "http: intake の EmptyIsNone(service: \"" <> name <> "\")の Service が無い"
     })
+  // 冪等の記録を外す Service(0.16.0 B15b、`intake` の `Idempotent(enabled: False)`)。`enabled: True` は既定と同じで表に出ない
+  let idempotent =
+    list.filter_map(app.server.intake, fn(row) {
+      case row {
+        model.Idempotent(service: name, enabled: enabled) ->
+          Ok(#(name, enabled))
+        _ -> Error(Nil)
+      }
+    })
+  let idempotency_off =
+    idempotent
+    |> list.filter(fn(row) { !row.1 })
+    |> list.map(fn(row) { row.0 })
+    |> list.unique
+  let idempotent_notes =
+    idempotent
+    |> list.map(fn(row) { row.0 })
+    |> list.unique
+    |> list.filter_map(fn(name) {
+      let declared = "http: intake の Idempotent(service: \"" <> name <> "\")"
+      case list.find(app.services, fn(service) { service.module == name }) {
+        Error(_) -> Ok(declared <> "の Service が無い")
+        Ok(service) ->
+          case
+            service.effect,
+            list.contains(idempotent, #(name, True))
+            && list.contains(idempotent, #(name, False))
+          {
+            _, True -> Ok(declared <> "が enabled: True と False の両方にある")
+            model.ReadEffect, _ ->
+              Ok(declared <> "の Service が読み(冪等の記録は書きの Service だけ)")
+            _, _ -> Error(Nil)
+          }
+      }
+    })
+  // 入口ごとの origin(0.16.0 B15b、`intake` の `Origins`)。入口の名 -> env の名
+  let origins =
+    list.filter_map(app.server.intake, fn(row) {
+      case row {
+        model.Origins(entry: entry, env: env) -> Ok(#(entry, env))
+        _ -> Error(Nil)
+      }
+    })
+  let origin_notes =
+    origins
+    |> list.map(fn(row) { row.0 })
+    |> list.unique
+    |> list.filter_map(fn(name) {
+      let declared = "http: intake の Origins(entry: \"" <> name <> "\")"
+      case list.find(app.entries, fn(entry) { entry.name == name }) {
+        Error(_) -> Ok(declared <> "の入口が無い")
+        Ok(entry) ->
+          case
+            entry.credential,
+            list.length(list.filter(origins, fn(row) { row.0 == name }))
+          {
+            _, count if count > 1 -> Ok(declared <> "が 2 つ以上ある")
+            model.ApiKeyCredential, _ ->
+              Ok(declared <> "の入口は API key で、Origin を見ない")
+            _, _ -> Error(Nil)
+          }
+      }
+    })
   let attached_names =
     list.map(app.attached, fn(route) { naming.snake(route.name) })
   let framework_attached =
@@ -116,7 +180,13 @@ pub fn text(
     })
   let notes =
     list.map(
-      list.append(list.append(missing, port_missing), empty_missing),
+      list.flatten([
+        missing,
+        port_missing,
+        empty_missing,
+        idempotent_notes,
+        origin_notes,
+      ]),
       fn(text) { stop.Note(class: stop.Conflict, text: text) },
     )
   let enum_modules =
@@ -340,6 +410,23 @@ pub fn text(
           <> string.join(list.map(names, quoted), ",")
           <> "];\n"
       },
+      case idempotency_off {
+        [] -> ""
+        names ->
+          "const idempotencyOff=["
+          <> string.join(list.map(names, quoted), ",")
+          <> "];\n"
+      },
+      case origins {
+        [] -> ""
+        rows ->
+          "const origins={"
+          <> string.join(
+            list.map(rows, fn(row) { row.0 <> ":" <> quoted(row.1) }),
+            ",",
+          )
+          <> "};\n"
+      },
       "const keyPattern=",
       case list.contains(hook_names, "api_key_pattern") {
         True -> "h_apiKeyPattern"
@@ -356,6 +443,15 @@ pub fn text(
       case empty_none {
         [] -> ""
         _ -> ",emptyIsNone"
+      },
+      // 冪等の記録を外す Service と入口ごとの origin(0.16.0 B15b)。宣言が無い app の生成物は変えない
+      case idempotency_off {
+        [] -> ""
+        _ -> ",idempotencyOff"
+      },
+      case origins {
+        [] -> ""
+        _ -> ",origins"
       },
       "});\n",
     ])
@@ -542,30 +638,16 @@ fn custom_type(
   path: String,
   name: String,
 ) -> Result(#(String, List(String)), String) {
-  let record = case list.find(units, fn(unit) { unit.path == path }) {
-    Ok(unit) ->
-      case g.find_custom_type(unit.module, name) {
-        Some(glance.CustomType(
-          opaque_: False,
-          parameters: [],
-          variants: [variant],
-          ..,
-        )) ->
-          case
-            variant.fields != []
-            && list.all(variant.fields, fn(field) {
-              option.is_some(g.variant_field_label(field))
-            })
-          {
-            True -> Ok(#(unit, variant))
-            False -> Error(Nil)
-          }
-        _ -> Error(Nil)
-      }
-    Error(_) -> Error(Nil)
+  // record の判定は live の送り(`emit/front.gleam` の `arg_wire`)と同じ `reader.record_of`(0.16.0 B15b)
+  let record = case reader.record_of(units, path, name) {
+    Some(#(unit, glance.CustomType(parameters: [], ..), variant)) ->
+      Ok(#(unit, variant))
+    Some(_) -> Error(Some(path <> "." <> name <> " は型引数のある record"))
+    None -> Error(None)
   }
   case record {
-    Error(_) -> enum_type(units, path, name)
+    Error(Some(detail)) -> Error(detail)
+    Error(None) -> enum_type(units, path, name)
     Ok(#(unit, variant)) -> {
       let key = path <> "." <> name
       case list.contains(trail, key) {

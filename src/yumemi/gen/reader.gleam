@@ -76,6 +76,39 @@ fn module_of_type(annotation: glance.Type, imports: Imports) -> Option(String) {
   }
 }
 
+/// Args の欄の型 `path.name` が record か(0.16.0 B15b ── back の decode の語彙 `['record', …]` と live の送り `JsonWire` が
+/// この 1 つで決める)。record は、置き場の module が app の unit に在り(`gen/types/*` の値型と `yumemi/*` の framework の型は
+/// 文字列で読むので外す)、opaque でなく、構成子が 1 つで、欄が 1 つ以上で全部名付きの custom type。型引数は見ない ── 型引数の
+/// ある record は back が語彙を導けず hook を促し(exit 4)、live は JSON で送る。
+pub fn record_of(
+  units: List(Unit),
+  path: String,
+  name: String,
+) -> Option(#(Unit, glance.CustomType, glance.Variant)) {
+  let value_type =
+    string.starts_with(path, "gen/types/")
+    || string.starts_with(path, "yumemi/")
+  case value_type, list.find(units, fn(unit) { unit.path == path }) {
+    True, _ | _, Error(_) -> None
+    False, Ok(unit) ->
+      case g.find_custom_type(unit.module, name) {
+        Some(
+          glance.CustomType(opaque_: False, variants: [variant], ..) as custom,
+        ) ->
+          case
+            variant.fields != []
+            && list.all(variant.fields, fn(field) {
+              option.is_some(g.variant_field_label(field))
+            })
+          {
+            True -> Some(#(unit, custom, variant))
+            False -> None
+          }
+        _ -> None
+      }
+  }
+}
+
 /// `module` の中に書かれた型の注釈 -> `TypeShape`(import は `module` のものを引く)。別 module の record の欄の型を読む(0.16.0 B15a)
 pub fn shape_in(
   module: glance.Module,
