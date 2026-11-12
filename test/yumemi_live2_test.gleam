@@ -197,7 +197,8 @@ pub fn live_emits_the_fragment_and_the_wrapper_test() {
     client,
     "import { block as liveBlock, start as startLive } from \"__YUMEMI_BUILD__/yumemi/yumemi/front/live_block.mjs\";",
   )
-  has(client, "  yumemi: { block: liveBlock },\n")
+  // 0.16.0:逃げ道のある面(article の public は clock を持つ)は `upload` も渡す
+  has(client, "  yumemi: { block: liveBlock, upload: yumemiUpload },\n")
   has(
     client,
     "startLive({ socket: \"/api/_yumemi/live\", reload: reloadPage });",

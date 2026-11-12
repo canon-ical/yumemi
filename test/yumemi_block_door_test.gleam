@@ -150,7 +150,7 @@ pub fn escapes_get_yumemi_block_without_the_live_runtime_test() {
     client,
     "import { block as yumemiBlock, start as startBlock } from \"__YUMEMI_BUILD__/yumemi/yumemi/front/block.mjs\";\n",
   )
-  has(client, "  yumemi: { block: yumemiBlock },\n")
+  has(client, "  yumemi: { block: yumemiBlock, upload: yumemiUpload },\n")
   has(client, "});\nstartBlock();\n")
   string.contains(client, "live_block") |> should.be_false
   string.contains(client, "startLive") |> should.be_false
@@ -193,7 +193,8 @@ pub fn live_and_fixed_on_one_page_test() {
   string.contains(loader, "pub fn block_article(") |> should.be_false
   has(loader, "pub fn live_article(")
   let client = text_of(files, "public/priv/static/_yumemi/client.mjs")
-  has(client, "  yumemi: { block: liveBlock },\n")
+  // 0.16.0:逃げ道のある面(article の public は clock を持つ)は `upload` も渡す
+  has(client, "  yumemi: { block: liveBlock, upload: yumemiUpload },\n")
   string.contains(client, "startBlock();") |> should.be_false
 }
 

@@ -216,6 +216,9 @@ pub type Style {
   Spaces(white_space: WhiteSpace)
   /// 字の傾き(`font-style`、0.13.1)。
   Slant(slant: FontSlant)
+  /// 箱を描かない(`display: none`、0.16.0)。`State(Succeeded, [Hide])` のように状態の中で使う ── 生成のクラスの
+  /// `display`(`Flow` の `flex`・`grid`)より規則の強さが高いので、同じ class の `Flow` に勝つ。
+  Hide
   State(state: Interaction, styles: List(Style))
   Responsive(at: Breakpoint, styles: List(Style))
 }

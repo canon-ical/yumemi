@@ -21,6 +21,23 @@ pub type Role {
   Toolbar
 }
 
+/// iframe の `sandbox` の許しの語(HTML の仕様の語のうち、Chromium の `sandbox.supports` が通す 12 語、0.16.0)。
+/// 字の素通しは置かない。`allow-top-navigation-to-custom-protocols` は Chromium が知らない語なので入れない。
+pub type Sandbox {
+  AllowDownloads
+  AllowForms
+  AllowModals
+  AllowOrientationLock
+  AllowPointerLock
+  AllowPopups
+  AllowPopupsToEscapeSandbox
+  AllowPresentation
+  AllowSameOrigin
+  AllowScripts
+  AllowTopNavigation
+  AllowTopNavigationByUserActivation
+}
+
 /// 何も出さない属性。
 pub fn none() -> Attribute {
   el.no_attribute()
@@ -188,6 +205,38 @@ pub fn inputmode(value: String) -> Attribute {
 
 pub fn referrerpolicy(value: String) -> Attribute {
   string("referrerpolicy", value)
+}
+
+/// `sandbox`(0.16.0)。許しの語を書いた順に空白で繋ぐ(重なりは 1 つに)。空の list は値の空の `sandbox`(全部を禁じる。
+/// `el.to_string` は値の空の属性を名だけで書く ── `sandbox=""` と同じ)。
+/// 先が同じ origin の iframe に `AllowScripts` と `AllowSameOrigin` を並べると、中の script が sandbox を外せる
+/// (HTML の仕様の注意)── 並べるのは別の origin の部品に限る。
+pub fn sandbox(allows: List(Sandbox)) -> Attribute {
+  string(
+    "sandbox",
+    allows
+      |> list.unique
+      |> list.map(sandbox_token)
+      |> string.join(" "),
+  )
+}
+
+fn sandbox_token(allow: Sandbox) -> String {
+  case allow {
+    AllowDownloads -> "allow-downloads"
+    AllowForms -> "allow-forms"
+    AllowModals -> "allow-modals"
+    AllowOrientationLock -> "allow-orientation-lock"
+    AllowPointerLock -> "allow-pointer-lock"
+    AllowPopups -> "allow-popups"
+    AllowPopupsToEscapeSandbox -> "allow-popups-to-escape-sandbox"
+    AllowPresentation -> "allow-presentation"
+    AllowSameOrigin -> "allow-same-origin"
+    AllowScripts -> "allow-scripts"
+    AllowTopNavigation -> "allow-top-navigation"
+    AllowTopNavigationByUserActivation ->
+      "allow-top-navigation-by-user-activation"
+  }
 }
 
 pub fn loading(value: String) -> Attribute {

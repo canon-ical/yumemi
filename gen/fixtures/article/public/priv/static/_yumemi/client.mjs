@@ -1209,7 +1209,7 @@ start({
     }
   },
   escapes: { clock: mount },
-  yumemi: { block },
+  yumemi: { block, upload },
   go,
   reload
 });

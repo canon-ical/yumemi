@@ -171,6 +171,7 @@ pub fn to_sketch(style: css.Style) -> List(sketch_css.Style) {
       sketch_css.white_space(white_space_value(white_space)),
     ]
     css.Slant(slant:) -> [sketch_css.font_style(slant_value(slant))]
+    css.Hide -> [sketch_css.display("none")]
     css.State(state, styles) -> state_style(state, styles)
     css.Responsive(at, styles) -> {
       let #(hovers, styles) = list.partition(styles, is_hover_capable)
