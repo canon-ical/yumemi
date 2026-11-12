@@ -1262,7 +1262,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
 }
 
 /// 第 67 条 面は数える口の Service を呼ばない(exit 4、0.16.0 B9 ── B13 のゲート 2 の P1-2):どこかの面の門の `pageview` が
-/// `ToService` で指す Service を、面(`faces` の名と、その面の Page・Layout・Block・Component が使う Service の名)が読み・書きで
+/// `ToService` で指す Service を、面(`faces` の名と、その面の Page・Layout・Block・Widget・Component が使う Service の名)が読み・書きで
 /// 呼んでいる。数える口の Service は受け口(`<prefix>/_yumemi/pageviews`)だけが呼び、runtime の route の表に無い ── 面の api の
 /// route は生成を通っても実行時に 404 になる。route の宣言の側は第 66 条(`emit/http.gleam`)が止める。
 pub fn counted_call_notes(

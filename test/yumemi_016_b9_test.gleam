@@ -22,16 +22,29 @@ fn edit(dir: String, path: String, from: String, to: String) -> Bool
 @external(javascript, "./yumemi_016_b9_test_ffi.mjs", "check")
 fn check(which: String) -> String
 
+@external(javascript, "./yumemi_016_b9_test_ffi.mjs", "write_file")
+fn write_file(dir: String, path: String, text: String) -> Nil
+
 /// fixture `from` の写しに `edits` を当てて生成し、(停止コード, 診断の文, `http_runtime.mjs` の字)。
 fn generated(
   from: String,
   edits: List(#(String, String, String)),
+) -> #(Int, List(String), String) {
+  generated_writing(from, edits, [])
+}
+
+/// `generated` の、写しに新しい file(`files` の (path, 字))も書く形。
+fn generated_writing(
+  from: String,
+  edits: List(#(String, String, String)),
+  files: List(#(String, String)),
 ) -> #(Int, List(String), String) {
   let dir = copy_app(from)
   list.each(edits, fn(item) {
     let #(path, old, new) = item
     edit(dir, path, old, new) |> should.be_true
   })
+  list.each(files, fn(item) { write_file(dir, item.0, item.1) })
   let assert Ok(#(files, found)) = yumemi_gen.generate(dir)
   remove_app(dir)
   let http = case
@@ -168,6 +181,76 @@ pub fn face_calling_a_counted_service_stops_test() {
     "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404、第 67 条)",
   )
   |> should.be_true
+}
+
+const counted_stop =
+  "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404、第 67 条)"
+
+/// 面の Layout の Widget が数える口の Service を `of` に置く(ゲート 2 の P2-2)。
+pub fn widget_calling_a_counted_service_stops_test() {
+  let #(code, lines, _) =
+    generated(
+      cms,
+      list.append(to_service(), [
+        #(
+          "public/src/layout.gleam",
+          "Widget(area: \"page\", of: service.WidgetList, render: One(blocks.Feed)),",
+          "Widget(area: \"page\", of: service.PageResolve, render: One(blocks.Feed)),",
+        ),
+      ]),
+    )
+  code |> should.equal(4)
+  says(lines, counted_stop) |> should.be_true
+}
+
+/// 面の Component の `calls` が数える口の Service を名指す(ゲート 2 の P2-2)。
+pub fn component_calls_a_counted_service_stops_test() {
+  let #(code, lines, _) =
+    generated_writing(cms, to_service(), [
+      #(
+        "public/src/components/count_send.gleam",
+        component("[service.PageResolve]", ""),
+      ),
+    ])
+  code |> should.equal(4)
+  says(lines, counted_stop) |> should.be_true
+}
+
+/// 面の Component の `reloads` の `read` が数える口の Service(`calls` は別の Service)(ゲート 2 の P2-2)。
+pub fn component_reloads_a_counted_service_stops_test() {
+  let #(code, lines, _) =
+    generated_writing(cms, to_service(), [
+      #(
+        "public/src/components/count_send.gleam",
+        component(
+          "[service.WidgetList]",
+          "\npub const reloads: live.Reloads(service.Service, resolve.Field) = live.Reloads(\n  read: service.PageResolve,\n  on: [resolve.Path],\n)\n",
+        ),
+      ),
+    ])
+  code |> should.equal(4)
+  says(lines, counted_stop) |> should.be_true
+}
+
+/// 数える口の Service を呼ぶ Component の字(`calls` と、足す `reloads` の行)。
+fn component(calls: String, reloads: String) -> String {
+  "//// 数える口の Service を呼ぶ Component(第 67 条の test)。
+
+import gen/live/page_resolve as resolve
+import gen/route
+import gen/service
+import yumemi/front/el.{type Element}
+import yumemi/front/html
+import yumemi/front/live
+
+pub const calls: List(service.Service) = " <> calls <> "
+
+pub const after_send: List(#(service.Service, live.After(route.Route))) = []
+" <> reloads <> "
+pub fn view(_it: resolve.Args) -> Element {
+  html.div_([], [el.text(\"数える\")])
+}
+"
 }
 
 // ── 入口の検査(子の node)────────────────────────────────────────────────────

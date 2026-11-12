@@ -111,7 +111,7 @@
 
 ## README に足す文の案(Declarations の節、`ReadSession` の箇条の後)
 
-> - **A declaration met by a consent** (0.16.0). `ConsentDeclaration(kind:, claim:, max_age_days:, consent:)` in `browser.declarations` reads the declaration from the account for a signed-in browser request: if the session's party holds the consent `consent` (a name in `consents`, else exit 4), the declaration is met; if it does not, the declaration is absent even when the browser cookie carries it. An anonymous request reads the cookie only; an API-key or MCP request reads the cookie only (an MCP request has no cookie, so it stays `declaration_missing`). This happens at the head of check 9, before the `judge` hook, so the hook can still override it per entry. It applies to every Session entry. When the `ReadSession` route answers a party that holds the consent and the cookie lacks the declaration, it writes the declaration onto the cookie (keeping the mark, or making one) with `Set-Cookie` and a `framework/browser` row, so the browser keeps it after signing out. If that fails (the database or the browser key), the response is unchanged and one line is logged without values. A declaration a hook met without the consent is never written to the cookie.
+> - **A declaration met by a consent** (0.16.0). `ConsentDeclaration(kind:, claim:, max_age_days:, consent:)` in `browser.declarations` reads the declaration from the account for a signed-in browser request: if the session's party holds the consent `consent` (a name in `consents`, else exit 4), the declaration is met; if it does not, the declaration is absent even when the browser cookie carries it. An anonymous request reads the cookie only; an API-key or MCP request reads the cookie only (an MCP request has no cookie, so it stays `declaration_missing`). This happens at the head of check 9, before the `judge` hook, so the hook can still override it per entry. It applies to every Session entry. When the `ReadSession` route answers a party that holds the consent and the cookie lacks the declaration, it writes the declaration onto the cookie (keeping the mark, or making one) with `Set-Cookie` and a `framework/browser` row, so the browser keeps it after signing out. If that fails (the database or the browser key), the response is unchanged and one line is logged without values. A declaration a hook met without the consent is never written to the cookie. A `consent_bake(s, kinds)` hook, if the app has one, is called with the kinds about to be written (after the `judge` hook); when it returns false nothing is written for that request, so an app can keep a subject or an entry (a store session, say) from writing the declaration.
 
 第 67 条は「Counting pageviews」の `ToService` の箇条の末尾に:
 
@@ -125,3 +125,55 @@
 - 焼き直しの `Set-Cookie` を面の入口が頁の応答へ通すか(musearch の `worker/entry.mjs` の役)は、kit の窓の範囲で見ていない
 - Lambda の指し先での焼き直しは test していない(`signBrowser` は `t.secret`、行は `spec.runtime.run` で、指し先の差は Target が吸う形)
 - `gleam test` を 1 回の run で通しきってはいない(module ごとに分けて回した)
+
+## r2(ゲート 2 の P1-2・P1-3・P1-1 の一部・P2-1・P2-2)
+
+真壁[IM]、2026-11-12。基点 `d13293d`(BRIEF r2)。
+
+| 項 | 充足 | どこ |
+|---|---|---|
+| 1 P1-2 印と欄は ★ の前の cookie から | 済 | `http.mjs` の `consentDeclared` / `consentBake` |
+| 2 P1-3 ★ `consent_bake(s, kinds)` | 済 | `http.mjs` の `consentBake`、頭の注記の `hooks`、README の案に 1 文 |
+| 3 P1-1 の一部 鍵が無いときに行を書かない | 済 | `consentBake`(署名を行より先に) |
+| 4 P2-1 | 済 | `reader/server.gleam` の第 67 条の注記に Widget |
+| 5 P2-2 | 済 | `yumemi_016_b9_test.gleam` に 3 本 |
+| 6 test | 済 | 下の「test」 |
+
+### 1 印と欄
+
+- `consentDeclared` は cookie の読みを写しにして `s.browserHeld={id, claims, declared}` に残す(cookie が無ければ `{id:null, claims:{}, declared:{}}`)。r1 は `declared` だけを残していた。`s.browser` も `claims` を写した新しい object にする ── ★ が `s.browser.claims` をその場で書き換えても `s.browserHeld` に届かない
+- `consentBake` は焼くかの判定・印・他の申告の欄を全部 `s.browserHeld` から取る。`s.browser` は見ない
+- **★ の契約の変化:** r1 の `s.browserHeld` は申告の種類 -> true の表だった。r2 は `{id, claims, declared}` で、★ が cookie の申告を読むなら `s.browserHeld.declared[kind]`。r1 は未 merge なので musearch の ★ にはまだ書かれていない(U-B9 で書くときにこの形)
+
+### 2 `consent_bake`
+
+- 焼く種類が 1 つ以上あるときだけ、★ `judge` の後・署名と行の前に `consent_bake(s, kinds)` を呼ぶ(`kinds` は種類の名の並び、例 `["adult"]`)。**hook が在り、偽を返せば焼かない。**hook が無ければ焼く。値は `await` する(async でもよい)
+- 偽で判定するので、hook を置いて何も返さない(`undefined`)と焼かない ── 閉じる向きに倒れる。README の案の文は「returns false」と書いた。厳密に `=== false` にするかは鷹野さんの判断(今は falsy)
+- musearch の `adult_sync.mjs:27`(店の session を外す)は `consent_bake: (s) => s.resolved?.subject_kind !== 'store'` と書ける。test で 1 本(店の session で同意あり → 焼かない、muse の主体 → 焼く)
+
+### 3 鍵
+
+- 申告の欄を先に組み、`signBrowser` を `framework/browser` の `run` より先にした。鍵が無い・短いと `signBrowser` が `browser.key_missing` の 1 行を出して投げ、行を書かずに抜ける。行の失敗(DB)は署名の後なので、`Set-Cookie` は付けない(r1 と同じ)
+- 門と shell の `Set-Cookie` を捨てる件(P1-1 の本体)は触っていない(列 F、F2)
+
+### 5 第 67 条の test
+
+- `widget_calling_a_counted_service_stops_test`:cms の Layout の `Widget(of: service.WidgetList)` を `PageResolve` に替える → exit 4 と第 67 条の文
+- `component_calls_a_counted_service_stops_test`:写しに `public/src/components/count_send.gleam`(`calls = [service.PageResolve]`)を書く → 同
+- `component_reloads_a_counted_service_stops_test`:同じ Component で `calls = [service.WidgetList]`、`reloads.read = service.PageResolve` → 同
+- 写しに file を書く ffi `write_file` を `yumemi_016_b9_test_ffi.mjs` に足した
+- 3 本が集め方に効いているかを mutation で確かめた:`gen.gleam` の Component の `calls`・`reloads` の足しだけを外しても 3 本とも通る ── `reader/front.gleam` の `service_references` が `front.services` に Widget・Component の `calls`・`reloads` をすでに入れているため(gen.gleam の足しは重ね。face_service_names と同じ形なので残した)。`service_references` の Component の項と Widget の項も外すと 3 本とも落ちる(9 passed・3 failures、`build/b9r2-mutant.txt`)。戻して 12 passed
+
+### test
+
+- 直す前(test だけ足した状態):`build/b9r2-before.txt` で NG 10・ok 24(read 1・bake 8・fail 1)。落ちたのは「the cookie's own reading is kept」(形の変更)、★ が `s.browser` を null・置き換え・その場の書き換えにしたときの印と region の 3 件(柏木の probe の 1 の形)、`consent_bake` の 5 件、「no browser key: no framework/browser row」
+- 直した後:`node test/yumemi_016_b9_check.mjs <case>` で read 11・hook 2・bake 18・fail 5・plain 3、計 **39 ok・NG 0**(`build/b9r2-check.txt`)
+- gleam の `yumemi_016_b9_test`(子の node で `*_test` を順に呼ぶ):**12 passed・0 failures**(`build/b9r2-yumemi_016_b9_test.txt`)
+- `gleam format --check` で `test/yumemi_016_b9_test.gleam`・`src/yumemi/gen/reader/server.gleam` は整形済み(全体には基点からの未整形の file が別にある)
+- root の `gleam test` は回していない(BRIEF のとおり)
+
+### 確かめていないこと(r2)
+
+- `consent_bake` を musearch の実際の ★ に書いて回してはいない(U-B9)
+- `http.mjs` の変更が他の module の test(`framework/browser` を使う `declare` の口など)に効くかは root の `gleam test` を回していないので見ていない。`declare` の口のコードは触っていない
+- 生成物(fixture の golden)は `http.mjs` を写すだけで生成の字は変わらない読み。生成し直しはしていない

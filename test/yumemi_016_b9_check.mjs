@@ -3,7 +3,8 @@
 // `read`:申告の読み ── 匿名は cookie だけ、session の主体がいるブラウザの要求は同意だけ、API key・MCP は cookie だけ。`consent` の無い申告は前のまま。
 // `hook`:★ の `judge` は写しの後に走り、上書きできる。
 // `bake`:session の読みが同意を持つアカウントの cookie に申告を焼き直す(`Set-Cookie` と `framework/browser` の行)。焼かない場合。
-// `fail`:焼けない(DB・鍵)とき応答はそのまま、log は 1 行で値を出さない。
+//   印と欄は ★ の前の cookie から(★ が s.browser を替えても)。★ の `consent_bake` が偽を返せば焼かない。
+// `fail`:焼けない(DB・鍵)とき応答はそのまま、log は 1 行で値を出さない。鍵が無ければ行も書かない。
 // `plain`:`consent` の無い browser の宣言では s.browser も応答も前と同じ。
 const out = [];
 const check = (name, ok, detail) => out.push((ok ? "ok " : "NG ") + name + (ok ? "" : " " + JSON.stringify(detail)));
@@ -76,7 +77,7 @@ async function read() {
   check("signed in with the consent and a cookie without it: passes", got.status === 200, got);
   got = await judged(h, { browser: held.browser, resolved: resolvedWith(["use"]) });
   check("signed in without the consent, an old declaration in the cookie: 403 declaration_missing", got.status === 403 && got.body.code === "declaration_missing", got);
-  check("the cookie's own reading is kept for the bake", got.s.browserHeld?.adult === true && got.s.browser.id === id, got.s);
+  check("the cookie's own reading is kept for the bake", got.s.browserHeld?.declared?.adult === true && got.s.browserHeld.id === id && got.s.browser.id === id, got.s);
   got = await judged(h, { browser: null, resolved: resolvedWith(["use"]) });
   check("signed in without the consent and no cookie: s.browser stays null", got.status === 403 && got.s.browser === null, got.s.browser);
   got = await judged(h, { entry: keyEntry, browser: null, resolved: resolvedWith(["adult"]) });
@@ -127,6 +128,35 @@ async function bake() {
   got = await executed(h, { resolved: resolvedWith(["adult"]), browser: regionHeld.browser });
   const kept = await h.verifyBrowser(targetWith(), got.cookies[0]?.slice(4, got.cookies[0].indexOf(";")), at);
   check("an existing cookie keeps its id and its other declarations", kept?.id === id && kept.declared.adult === true && kept.declared.region === true && calls[0]?.[1]?.[0] === id, { kept, calls });
+  // ★ が `s.browser` を null にしても、id と claims を落として置き換えても、印と他の申告の欄は ★ の前の cookie から取る
+  for (const [label, judge] of [
+    ["null", (s) => { s.browser = null; }],
+    ["replaced", (s) => { s.browser = { id: null, claims: {}, declared: { ...(s.browser?.declared ?? {}) } }; }],
+    ["mutated", (s) => { if (s.browser) { s.browser.id = null; delete s.browser.claims.region_declared_at; } }],
+  ]) {
+    calls = [];
+    h = build(consented, { calls, hooks: { judge } });
+    got = await executed(h, { resolved: resolvedWith(["adult"]), browser: (await cookieOf(h, { region_declared_at: at })).browser });
+    const after = await h.verifyBrowser(targetWith(), got.cookies[0]?.slice(4, got.cookies[0].indexOf(";")), at);
+    check("★ judge sets s.browser " + label + ": the bake keeps the cookie's id and region", after?.id === id && after.declared.adult === true && after.declared.region === true && calls.length === 1 && calls[0][1][0] === id, { after, calls });
+  }
+  // ★ の `consent_bake` が偽を返せば焼かない(musearch の店の session の除き)。真なら焼く。既定は焼く(上の件)
+  const seenKinds = [];
+  calls = [];
+  h = build(consented, { calls, hooks: { consent_bake: (s, kinds) => { seenKinds.push(kinds); return s.resolved?.subject_kind !== "store"; } } });
+  got = await executed(h, { resolved: resolvedWith(["adult"], { subject_kind: "store", subject_id: 3 }), browser: null });
+  check("★ consent_bake returns false (a store session with the consent): no Set-Cookie, no row", got.cookies.length === 0 && calls.length === 0 && got.body.party === 7, { cookies: got.cookies, calls });
+  check("★ consent_bake gets the kinds to bake", JSON.stringify(seenKinds[0]) === JSON.stringify(["adult"]), seenKinds);
+  got = await executed(h, { resolved: resolvedWith(["adult"], { subject_kind: "muse", subject_id: 4 }), browser: null });
+  check("★ consent_bake returns true: bakes", got.cookies.length === 1 && calls.length === 1, { cookies: got.cookies, calls });
+  calls = [];
+  got = await executed(h, { resolved: resolvedWith(["adult"]), browser: (await cookieOf(h, { adult_declared_at: at })).browser });
+  check("★ consent_bake is not called when nothing is to bake", seenKinds.length === 2 && calls.length === 0, seenKinds);
+  // ★ の consent_bake は ★ judge の後に呼ばれる
+  const order = [];
+  h = build(consented, { hooks: { judge: () => { order.push("judge"); }, consent_bake: () => { order.push("consent_bake"); return true; } } });
+  await executed(h, { resolved: resolvedWith(["adult"]), browser: null });
+  check("★ consent_bake runs after ★ judge", JSON.stringify(order) === JSON.stringify(["judge", "consent_bake"]), order);
   // 焼かない場合
   calls = [];
   h = build(consented, { calls });
@@ -150,11 +180,13 @@ async function fail() {
   let got = await logged(() => executed(h, { resolved: resolvedWith(["adult"]), browser: null }));
   check("a DB failure: 200 and no Set-Cookie", got.value.response.status === 200 && got.value.cookies.length === 0 && got.value.body.party === 7, got.value.body);
   check("a DB failure: one line without the value", got.logs.length === 1 && got.logs[0].yumemi === "browser.consent_bake_failed" && !JSON.stringify(got.logs).includes("090"), got.logs);
-  const keyless = build(consented);
+  const keylessCalls = [];
+  const keyless = build(consented, { calls: keylessCalls });
   const s = { target: targetWith({}), trace: [], setCookies: [], at, entry: browserEntry, resolved: resolvedWith(["adult"]), browser: null, args: {}, record: session };
   got = await logged(async () => { await keyless.judge(s); const response = await keyless.execute(s); return { response, body: await response.json() }; });
   check("no browser key: 200 and no Set-Cookie", got.value.response.status === 200 && (got.value.response.headers.getSetCookie?.() ?? []).length === 0 && got.value.body.party === 7, got.value.body);
   check("no browser key: one line (browser.key_missing)", got.logs.length === 1 && got.logs[0].yumemi === "browser.key_missing", got.logs);
+  check("no browser key: no framework/browser row", keylessCalls.length === 0, keylessCalls);
 }
 
 async function plainCase() {
