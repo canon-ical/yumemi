@@ -404,6 +404,7 @@ fn generate_with_faces(
       back_output.files,
       lambda_stars(app, app_dir),
       dir_name(app_dir),
+      lambda_faces(app, app_dir, discovered.packages),
     )
   let back_output = back.Output(files: back_files, notes: back_output.notes)
   let notes = list.flatten([notes, back_output.notes, lambda_notes])
@@ -432,6 +433,30 @@ fn lambda_stars(app: model.App, app_dir: String) -> List(#(String, String)) {
     Some(declared) ->
       case targets.has_lambda(declared) {
         True -> lambda_emit.star_scripts(app_dir)
+        False -> []
+      }
+    None -> []
+  }
+}
+
+/// Lambda の 1 つの関数に入れる面(`Lambda` を宣言した app だけ面の `priv/static` を読む、yumemi-016-c8)
+fn lambda_faces(
+  app: model.App,
+  app_dir: String,
+  packages: List(face.Package),
+) -> List(lambda_emit.Face) {
+  case app.server.targets {
+    Some(declared) ->
+      case targets.has_lambda(declared) {
+        True ->
+          list.map(packages, fn(package) {
+            lambda_emit.Face(
+              name: package.name,
+              dir: relative_dir(app_dir, package.path),
+              package: face.package_name(package.path),
+              statics: lambda_emit.static_files(package.path),
+            )
+          })
         False -> []
       }
     None -> []
