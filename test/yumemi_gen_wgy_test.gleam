@@ -266,7 +266,15 @@ pub fn cron_and_shell_follow_the_declarations_test() {
   let shell = file(files, "src/gen/shell.mjs")
   string.contains(
     shell,
-    "if(controller.cron==='0 16 * * *') execution.waitUntil(Promise.all([listArticle(db,env),publishDue(db,env)]));",
+    "if(controller.cron==='0 16 * * *') execution.waitUntil(Promise.all([listArticle(db,t),publishDue(db,t)]));",
+  )
+  |> should.be_true
+  // 0.16.0(yumemi-016-c4a):cron の仕事には execution を持つ Target を渡す(仕事の `x.after` が待たれる)
+  string.contains(shell, "  const t=workersTarget(env,execution);\n")
+  |> should.be_true
+  string.contains(
+    shell,
+    "import { handlers, appSystem, durableObject, workersTarget } from '",
   )
   |> should.be_true
   string.contains(shell, "execution.waitUntil(sweep(db,env));")

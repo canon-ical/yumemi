@@ -7,6 +7,9 @@ import { recording } from './outbox.mjs';
 import { expHeader, partyHeader } from './live.mjs';
 import { workersTarget } from './target/workers.mjs';
 
+// 生成の `shell.mjs` の scheduled が cron の仕事へ渡す Target を組む口(0.16.0、yumemi-016-c4a)
+export { workersTarget };
+
 /**
  * fetch と queue。fetch が 202 を返したか、outbox へ INSERT する文を commit したら(status によらず、
  * 生成の書きも手書きの SQL も)、outbox を送る(同じ invocation の `t.after` = waitUntil)。書きの無い要求では送らない。

@@ -125,6 +125,35 @@ async function fails(run, answer) {
   check("失敗の message に鍵・session token・署名を入れない", !leaked, e.message);
 }
 
+// ── 失敗の写し(C4a、C3 のゲート 2 の P1-1〜3)──────────────────────────────
+{
+  // 署名の合わない 403:AWS の message は正規化した要求(`x-amz-security-token:<値>` の行)を返す
+  const creds = fixture.ports.sqs.creds;
+  const canonical = `The request signature we calculated does not match the signature you provided. The Canonical String for this request should have been\n'POST\n/\n\ncontent-type:application/x-amz-json-1.0\nhost:sqs.ap-northeast-1.amazonaws.com\nx-amz-date:20261009T030405Z\nx-amz-security-token:${creds.sessionToken}\n'`;
+  let e = await fails((c) => sendMessage({ queueUrl, body: "x" }, c), reply(403, JSON.stringify({ __type: "com.amazon.coral.service#InvalidSignatureException", message: canonical })));
+  check("403 の誤りの message に session token・鍵を出さない(伏せる)", e?.code === "InvalidSignatureException" && e.status === 403 && !e.message.includes(creds.sessionToken) && !e.message.includes(creds.secret), e && { code: e.code, message: e.message });
+  e = await fails((c) => sendMessage({ queueUrl, body: "x" }, c), reply(403, JSON.stringify({ __type: "InvalidSignatureException", message: `x-amz-security-token:${creds.sessionToken} secret=${creds.secret}` })));
+  check("短い message の中の session token・鍵も伏せる(切りでなく伏せで消える)", !e.message.includes(creds.sessionToken) && !e.message.includes(creds.secret) && e.message.split("[redacted]").length === 3, e && { message: e.message });
+  e = await fails((c) => sendMessage({ queueUrl, body: "x" }, c), reply(400, JSON.stringify({ __type: "X", message: "a".repeat(5000) })));
+  check("AWS の message は長さで切る(200 字)", e?.code === "X" && e.message.length < 300, e && { length: e.message.length });
+  // 410 は header が無くても GoneException(本文が message だけ・空)
+  e = await fails((c) => postToConnection({ endpoint: "https://abc123.execute-api.ap-northeast-1.amazonaws.com/prod", connectionId: "x", data: "1" }, c), reply(410, '{"message":"Gone"}'));
+  check("apigateway: 410 は header が無くても GoneException", e?.code === "GoneException" && e.status === 410, e && { code: e.code, status: e.status });
+  e = await fails((c) => deleteConnection({ endpoint: "https://abc123.execute-api.ap-northeast-1.amazonaws.com/prod", connectionId: "x" }, c), reply(410, ""));
+  check("apigateway: 本文の空の 410 も GoneException", e?.code === "GoneException" && e.status === 410, e && { code: e.code, status: e.status });
+  // 本文の読みが途中で落ちる
+  const broken = { status: 200, headers: new Headers(), text: async () => { throw new TypeError("terminated"); } };
+  e = await fails((c) => sendMessage({ queueUrl, body: "x" }, c), broken);
+  check("本文の読みが落ちたら code read_failed・status(原因は cause)", e?.code === "read_failed" && e.status === 200 && e.cause instanceof TypeError, e && { code: e.code, status: e.status });
+  // 字でも Uint8Array でもない data は送らずに落とす
+  const rec = recorder(() => reply(200, ""));
+  e = await postToConnection({ endpoint: "https://abc123.execute-api.ap-northeast-1.amazonaws.com/prod", connectionId: "x", data: { n: 1 } }, credsFor(fixture.ports.post_to_connection, rec.fetch)).then(() => null, (x) => x);
+  check("apigateway: 字でも Uint8Array でもない data は code invalid_body・status null で送らない", e?.code === "invalid_body" && e.status === null && rec.calls.length === 0, e && { code: e.code, status: e.status, calls: rec.calls.length });
+  // 字でない __type・message は型の名・message に使わない
+  e = await fails((c) => sendMessage({ queueUrl, body: "x" }, c), reply(500, JSON.stringify({ __type: { a: 1 }, message: { b: 2 } })));
+  check("字でない __type・message は使わず http_<status>", e?.code === "http_500" && !e.message.includes("[object Object]"), e && { code: e.code, message: e.message });
+}
+
 // ── fromEnv:Lambda の実行ロールの一時の鍵 ──────────────────────────────
 {
   const env = { AWS_ACCESS_KEY_ID: "ASIAFROMENV", AWS_SECRET_ACCESS_KEY: "sec", AWS_SESSION_TOKEN: "tok", AWS_REGION: "ap-northeast-1" };
