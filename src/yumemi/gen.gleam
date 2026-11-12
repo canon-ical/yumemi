@@ -257,6 +257,9 @@ fn generate_with_faces(
     )
   let hashes = hash.of(units)
   let app_queries = sql_files(app_dir <> "/db/queries")
+  // 生成の key.gleam を書く Entity(第 63 条の `Key(<Entity>)`・第 64 条は同じ判定を引く、B2a のゲート 2 の P1-2)
+  let keyed = back.keyed_entities(app)
+  let keyed_names = list.map(keyed, fn(item) { { item.0 }.type_name })
   let allow_usages = allow_reader.read(units)
   let entry_output = entry.emit(app, hashes)
   let lock =
@@ -301,8 +304,8 @@ fn generate_with_faces(
       reader.entry_notes(app),
       server_reader.notes(app),
       // 0.16.0:手書きの verb の口(第 63 条)と生成の key.gleam の名(第 64 条)。宣言の無い app は 1 行も出さない
-      manual_verb.notes(app, app_queries),
-      reader.key_name_notes(app),
+      manual_verb.notes(app, app_queries, keyed_names),
+      reader.key_name_notes(app, keyed),
       targets.notes(
         app,
         list.map(discovered.packages, fn(package) {

@@ -151,7 +151,7 @@ pub fn text(
       "};\n",
       "const verbs={\n",
       verb.runtime_table(app)
-        |> list.append(manual_verb.runtime_table(app))
+        |> list.append(manual_verb.runtime_table(app, queries))
         |> list.map(fn(row) { " " <> row.0 <> ":" <> row.1 <> ",\n" })
         |> string.concat,
       "};\n",
