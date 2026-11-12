@@ -404,3 +404,39 @@ briefs/results-yumemi-016-c9.md:166:  - 第 69 条の 16 行
 - 版付きの kind で logic が `args.version` を CAS に渡す作りだと、`conflict` は retry しても通らず DLQ まで回る(柏木の「案の弱い所」のまま)
 - fixture の写しの生成で、`targets.json` 以外の tracked な gleam の file(`src/gen/types/*.gleam` ほか 19 本)が commit したものと字で違った。1 本(`types/slug.gleam`)を見ると import の並びだけの差(commit した側は gleam format 済み)で、r3 の変更とは関係しない。残りの 18 本の中身は見ていない
 - P1-1(nonce)・P1-2(IdP の側の鍵の持ち方)は BRIEF のとおり触っていない
+
+# r4(release/0.16.0 `3eda6f3` を merge して衝突を解く、真壁 Opus `--p0`)
+
+`git merge forgejo/release/0.16.0`(rebase しない)。入ってきたのは B9・B1a・B8・F1。merge commit は `e61844c`、生成し直しは `b6150c6`。
+
+## 衝突した hunk ごとの解き方
+
+| file | hunk | 解き方 |
+|---|---|---|
+| `src/yumemi/gen.gleam` | import(C9 の `emit/system as system_emit` と B1a の `emit/typed_read`) | 両方の行を残す |
+| `src/yumemi/gen/emit/runtime.gleam` | import(C9 の `emit/system` と B1a の `emit/typed_read`) | 両方の行を残す |
+| `src/yumemi/gen/reader/server.gleam` | 待ちの表の前の `let`(C9 は `system_ports` を、B9 側は `consent` を外していた) | 両方外す(`consent`・`system_ports` とも使い手が無くなる) |
+| `src/yumemi/gen/reader/server.gleam` | 待ちの表の行(C9 は C9 の 2 行を、release は B8・B9 の行を外していた) | 4 行とも外す。残りは C8・B5・B6・B7・B11a・B12a・B12b・B14 の 8 行 |
+| `src/yumemi/gen/targets.gleam` | `env_rows` と `declared_env_rows` の頭 | `env_rows` は `list.flatten([declared_env_rows, system.env_rows, challenge の YUMEMI_CHALLENGE_TEST])`(並びは宣言 → B10 → B8)。`declared_env_rows` は C9 の `pub` のまま、中身は両方で同じ(衝突の外)。注は「B10 と FW の決め打ちの名(B8)の外」に書き足した。第 69 条の突き合わせに `YUMEMI_CHALLENGE_TEST` は入れない(C9 が作る名は `_URL`・`_SYSTEM_KEY`・`_PREVIOUS` で終わるので重ならない、振る舞いは r3 のまま) |
+| `test/yumemi_016_d0_test.gleam` | 待ちの行の期待 | B8・B9・C9 の 4 行を外し、8 行(上の表と同じ並び) |
+| `test/yumemi_016_d0_test.gleam` | `notes` の件数 | 14 → 8(B2b・B9・B1a・B8・C9 の 2 行)。注に C9 を足した |
+
+## 生成し直し
+
+- 全 34 fixture を `gleam run -m yumemi/gen -- <dir> <dir>` で書いた(exit は全部 0)。merge で差が出たのは `challenge` の 4 file(`build.mjs`・`shell.mjs`・`shell.lambda.mjs`・`targets.json`)で、C9 の AppSystem の殻(`systemHttp`)と `YUMEMI_APP_SYSTEM_KEY`・`_PREVIOUS` の行が入った。`YUMEMI_CHALLENGE_TEST` の行は残っている。commit した
+- `lambda_target` は差 0
+- `article`・`cms`・`notes` にも差が出たが、この作業木で in-place に書いたときの環境の差(面の `node_modules` に esbuild が無い、gleam format の差、`notes` の `sql.mjs` は 0.13.0 以来触られていない)で merge と関係しない。戻した。`yumemi_016_b1a_check.mjs` の unchanged の 3 件(notes 46・article 155・cms 137 file が committed と一字も違わない)で、生成器の側に差が無いことを見た
+- 落ちる側の fixture の in-place 生成で出た untracked(`src/gen/`・`_diagnostics.txt`)は消した
+
+## 走らせたもの
+
+- `gleam build`(`build/r4-build.txt`):exit 0、警告は前からある `secret.gleam` の未使用の constructor だけ
+- `node test/yumemi_016_c9_check.mjs`(`build/r4-c9-check.txt`):`ok` 79 行、NG 0
+- `node test/yumemi_016_b8_check.mjs <case>`(`build/r4-b8-check-<case>.txt`):`pass` 21・`testkey` 13・`order` 5・`closed` 21・`token` 12・`switch` 1・`plain` 3・`p0001` 6 ok、NG 0(計 82、B8 r2 と同じ件数)
+- `node test/yumemi_016_b1a_check.mjs`(`build/r4-b1a-check.txt`):`ok` 20 行、NG 0
+- root の `gleam test`(`build/r4-gleam-test.txt`):`849 passed, no failures`。Hex の rate limit で落ちた module は無かった
+
+## 確かめていないこと(r4)
+
+- `env_rows` の並び(宣言 → B10 → B8)は、`challenge` と `systems` を両方宣言した fixture が無いので、その組の `targets.json` は見ていない
+- B8・B1a・F1 の README の案と C9 の README の案の文の重なりは見ていない(README は触らない)
