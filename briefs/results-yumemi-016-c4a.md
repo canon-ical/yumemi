@@ -105,7 +105,7 @@
 
 `## Deploy` の節(Workers の後)に 1 段落:
 
-> **Lambda (0.16.0).** `yumemi/server/target/lambda.mjs` exports `lambda(app, options)`, which returns one Lambda handler for a Function URL (payload 2.0), an SQS event source and an EventBridge Scheduler schedule whose input is `{"yumemi":"cron","cron":"<the Workers cron expression>","at":"<aws.scheduler.scheduled-time>"}`. Any other event throws. Put the function behind CloudFront: the handler answers 403 unless the `x-yumemi-origin-secret` header equals the secret `YUMEMI_ORIGIN_SECRET`, and only then takes the host from `x-forwarded-host`. Work passed to `x.after` runs after the response stream is closed (set the Function URL's invoke mode to `RESPONSE_STREAM`) and the handler waits for it before returning. Secrets listed in `options.secrets` are read from Secrets Manager with the execution role's credentials and kept for five minutes; other names are read from the environment. `x.env` on Lambda is a frozen copy of the string environment without `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`; bindings (`.get()`, `.send()`, …) do not exist there. Rate limits are not counted on Lambda yet.
+> **Lambda (0.16.0).** `yumemi/server/target/lambda.mjs` exports `lambda(app, options)`, which returns one Lambda handler for a Function URL (payload 2.0), an SQS event source and an EventBridge Scheduler schedule whose input is `{"yumemi":"cron","cron":"<the Workers cron expression>","at":"<aws.scheduler.scheduled-time>"}`. Any other event throws. Put the function behind CloudFront: the handler answers 403 unless the `x-yumemi-origin-secret` header equals the secret `YUMEMI_ORIGIN_SECRET`, and only then takes the host from `x-forwarded-host`. Work passed to `x.after` starts when `x.after` is called and is awaited after the response stream is closed (set the Function URL's invoke mode to `RESPONSE_STREAM`); the handler waits for it before returning, and work that fails is dropped. Secrets listed in `options.secrets` are read from Secrets Manager with the execution role's credentials and kept for five minutes. If a read fails, a value read earlier in the same execution environment is returned, even after the five minutes, and a line naming the secret (never its value) is logged; without such a value the read throws. Other names are read from the environment. `x.env` on Lambda is a frozen copy of the string environment without `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`; bindings (`.get()`, `.send()`, …) do not exist there. Rate limits are not counted on Lambda yet.
 
 ## 確かめていないこと
 
@@ -117,3 +117,26 @@
 - `YUMEMI_OUTBOX_QUEUE_URL` の名と、`x-forwarded-host` が無いときの 403、一時の鍵を `x.env` から外したことは私の決め。C4b・鷹野さんの判断で替えてよい
 - 4 便のまとめの見直しの P1-3(connector の log の status)は B3、P1-1 は B15b の担当で触っていない
 - `gleam format --check` は私の触った file(`back.gleam`・`yumemi_gen_wgy_test.gleam`・`yumemi_016_c4a_test.gleam`・`yumemi_aws_test.gleam`)は通る。基点から整っていない 8 file(`markdown.gleam`・`emit/runtime.gleam` ほか)はそのまま
+
+## r2(ゲート 2 の P2 3 件と P1-1 の裁定)
+
+真壁(Opus、`--p0`)、2026-11-12。触った file は `src/yumemi/server/target/lambda.mjs`・`test/yumemi_016_c4a_check.mjs`・この results だけ。
+
+- **P2-1**(`after`):`after(work){const p=Promise.resolve(work);p.catch(()=>{});works.push(p);}` の形にした。落ちた仕事の受けを溜める時に付けるので、`drain` までに I/O を挟んでも unhandledRejection にならない。check に「`t.after(Promise.reject(..))` → timer で 5ms 待つ → 返る」の行を足した(`unhandledRejection` の listener で数える)。直す前の形(`build/dev` の写しの 1 行だけを戻した)では、この行が `NG … {"status":200,"unhandled":["早く落ちた仕事"]}` になった(`build/c4a-r2-check-old-after.txt`)
+- **P2-2**(`readSecret`):`result` が object でない(null・字)なら `TargetError('secret_unreadable')`。200 の空の本文(`call` が null を返す)もこちらに入る。check を 1 行(200 で `"not an object"`)。直す前の形では `NG … ── null`(`build/c4a-r2-check-old-p22.txt`)
+- **P2-3**:上の「README に足す文の案」を「starts when `x.after` is called and is awaited after the response stream is closed」に直した。P1-1 の裁定に合わせて、秘密の読みが落ちたときの 1 文も足した
+- **P1-1 の裁定**:実行環境ごとに「最後に読めた値」(`known`、名 → 字か null)を持つ。読みが `secret_unreadable` で落ちたとき、最後に読めた値が字なら、5 分を越えていてもそれを返し、`{"yumemi":"secret.stale","name":"<名>","reason":"<AWS の型の名か code>"}` の 1 行を log に出す(値は入れない)。字を持っていなければ今のまま投げる。null(`ResourceNotFoundException`)は今のまま 5 分持ち、`known` も null に替わる ── 消された秘密の古い字を返さないため
+  - 落ちた読みは前と同じく `held` に持たず、次の呼びで読み直す(古い値を返している間も、呼びのたびに Secrets Manager を叩く。その分の待ちと log が呼びの数だけ出る)
+  - log の口は `options.log`(既定 `console.error`)。test が差す口として足した
+  - check を 2 行:持っている時は古い値と log 1 行(log に値と token が入らない)、持っていない時は `secret_unreadable` を投げて log を出さない。前からの「読めなければ secret_unreadable」の行は、持っていない秘密の形に移した(持っている秘密では投げなくなったため)
+
+### 回したもの
+
+- `gleam build --target javascript`:`Compiled in 3.60s`(`build/c4a-r2-build.txt`)
+- `node test/yumemi_016_c4a_check.mjs`:`ok` 51 行、`NG` 0 行(`build/c4a-r2-check.txt`)
+- `node test/yumemi_aws_check.mjs`:`ok` 52 行、`NG` 0 行(`build/c4a-r2-aws.txt`)
+- root の `gleam test` は BRIEF のとおり回していない
+
+### 贄川さん・鷹野さんへ
+
+- **`test/yumemi_016_c4a_test.gleam:22` が check の行の数を 47 で固定している。**r2 で 4 行足して 51 になったので、このままでは `gleam test` のこの test が落ちる。BRIEF の「触らない file」なので直していない。`should.equal(47)` を `51` に替える 1 行(と 12 行目の doc の「計 47 件」)が要る

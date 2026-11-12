@@ -35,7 +35,8 @@ const encoder=new TextEncoder();
  * `options`:
  * - `secrets`:Secrets Manager から読む秘密の名の並び(生成器の `targets.json` の `secrets`)。無い名は `process.env` の字
  * - `queueUrl`:outbox を送る SQS の queue の URL。無ければ env `YUMEMI_OUTBOX_QUEUE_URL`、それも無ければ outbox は null
- * - `env`(既定 `process.env`)・`fetch`・`now`(ms を返す関数)・`awslambda`(既定 `globalThis.awslambda`):test が差す口
+ * - `env`(既定 `process.env`)・`fetch`・`now`(ms を返す関数)・`log`(1 行を受ける関数、既定 `console.error`)・
+ *   `awslambda`(既定 `globalThis.awslambda`):test が差す口
  * `awslambda` が在れば `awslambda.streamifyResponse(async (event, responseStream, context) => ..)` を返し、無ければ
  * `async (event, context) => 返り` を返す。
  */
@@ -44,10 +45,13 @@ export function lambda(app,options={}) {
  const now=options.now??Date.now;
  const secrets=new Set(options.secrets??[]);
  const queueUrl=options.queueUrl??(typeof env.YUMEMI_OUTBOX_QUEUE_URL==='string'&&env.YUMEMI_OUTBOX_QUEUE_URL?env.YUMEMI_OUTBOX_QUEUE_URL:null);
+ const log=options.log??(line=>console.error(line));
  // 実行環境の中で持つ秘密(名 → {at, value: Promise<string|null>})。読めなかった値は持たない
  const held=new Map();
+ // 最後に読めた値(名 → string|null)。Secrets Manager が落ちたとき、字を持っていれば 5 分を越えてもそれを返す
+ const known=new Map();
  const creds=()=>({...fromEnv(env),...(options.fetch?{fetch:options.fetch}:{}),now:()=>new Date(now())});
- const shared={env,now,secrets,queueUrl,held,creds};
+ const shared={env,now,log,secrets,queueUrl,held,known,creds};
  const awslambda=options.awslambda===undefined?globalThis.awslambda:options.awslambda;
  if(awslambda&&typeof awslambda.streamifyResponse==='function') {
   return awslambda.streamifyResponse(async (event,responseStream,context)=>{
@@ -78,23 +82,31 @@ export function lambda(app,options={}) {
 }
 
 /**
- * Lambda の Target(1 回の起動ごと)。after は `works` に溜め、殻が応答の後に待つ。secret は表の名を Secrets Manager から
- * 読み実行環境の中で 5 分持つ。limit は今は全部通す(B6 で Postgres に替える)。signal・app・assets・blobs・cache は null。
+ * Lambda の Target(1 回の起動ごと)。after は `works` に溜め、殻が応答の後に待つ(落ちたときの受けは溜めるときに付ける)。
+ * secret は表の名を Secrets Manager から読み実行環境の中で 5 分持つ。読みが落ちたときは、前に読めた字があればそれを返し
+ * (Lambda は可用性のための待機の側)、値を含まない 1 行を log に出す。limit は今は全部通す(B6 で Postgres に替える)。
+ * signal・app・assets・blobs・cache は null。
  */
-function lambdaTarget({env,now,secrets,queueUrl,held,creds},works) {
+function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds},works) {
  const copy={};
  for(const [name,value] of Object.entries(env)) if(typeof value==='string'&&!hidden.has(name)) copy[name]=value;
  const t=target({
-  after(work) {works.push(Promise.resolve(work));},
+  // 受けを今付ける(drain までに I/O を挟むと、早く落ちた仕事が unhandledRejection で process を落とす)
+  after(work) {const p=Promise.resolve(work);p.catch(()=>{});works.push(p);},
   async secret(name) {
    if(!secrets.has(name)) return typeof env[name]==='string'&&env[name]!==''&&!hidden.has(name)?env[name]:null;
    const at=now();
    const cached=held.get(name);
    if(cached&&at-cached.at<secretTtlMs) return cached.value;
-   const value=readSecret(name,creds);
+   const value=readSecret(name,creds).then(read=>{known.set(name,read);return read;},error=>{
+    // 読めなかった値は持たない(次の呼びで読み直す)
+    if(held.get(name)?.value===value) held.delete(name);
+    const last=known.get(name);
+    if(typeof last!=='string') throw error;
+    try { log(JSON.stringify({yumemi:'secret.stale',name,reason:error?.cause?.code??error?.code??null})); } catch {}
+    return last;
+   });
    held.set(name,{at,value});
-   // 読めなかった値は持たない(次の呼びで読み直す)
-   value.catch(()=>{ if(held.get(name)?.value===value) held.delete(name); });
    return value;
   },
   vars(name) {return Object.hasOwn(copy,name)?copy[name]:undefined;},
@@ -115,7 +127,8 @@ function lambdaTarget({env,now,secrets,queueUrl,held,creds},works) {
  return t;
 }
 
-// Secrets Manager の `GetSecretValue`。無い秘密は null、`SecretString` の無い(binary の)秘密・読めない時は secret_unreadable
+// Secrets Manager の `GetSecretValue`。無い秘密は null、`SecretString` の無い(binary の)秘密・object でない本文・読めない時は
+// secret_unreadable
 async function readSecret(name,creds) {
  let result;
  try {result=await getSecretValue({name},creds());}
@@ -123,6 +136,7 @@ async function readSecret(name,creds) {
   if(cause?.code==='ResourceNotFoundException') return null;
   throw new TargetError('secret_unreadable',{cause});
  }
+ if(!result||typeof result!=='object') throw new TargetError('secret_unreadable');
  const value=result?.SecretString;
  if(value===undefined||value===null||value==='') {
   if(result?.SecretBinary!==undefined) throw new TargetError('secret_unreadable');

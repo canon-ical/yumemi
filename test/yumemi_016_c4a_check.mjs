@@ -274,6 +274,23 @@ const rejects = async (run) => {
     )(httpEvent(), {}),
   );
   check("after:app が投げても溜めた仕事を待ってから投げる", e?.message === "boom" && JSON.stringify(thrown) === JSON.stringify(["after"]), { e: e?.message, thrown });
+  // ゲート 2 の P2-1:早く落ちた仕事の後に I/O(timer)を挟んでも unhandledRejection にならない
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason?.message ?? String(reason));
+  process.on("unhandledRejection", onUnhandled);
+  const early = await lambda(
+    fakeApp({
+      fetch: async (_r, t) => {
+        t.after(Promise.reject(new Error("早く落ちた仕事")));
+        await sleep(5);
+        return new Response("ok", { status: 200, headers: { "content-type": "text/plain" } });
+      },
+    }),
+    { env: baseEnv, awslambda: null },
+  )(httpEvent(), {});
+  await sleep(5);
+  process.off("unhandledRejection", onUnhandled);
+  check("after:reject の後に timer で 5ms 待ってから返っても unhandledRejection にならず、応答は壊れない", early?.statusCode === 200 && unhandled.length === 0, { status: early?.statusCode, unhandled });
 }
 
 // ── 5:Target ──────────────────────────────────────────────────────────────
@@ -297,7 +314,8 @@ const rejects = async (run) => {
       return new Response("");
     },
   });
-  const handler = lambda(app, { env: baseEnv, secrets: ["SECRET_HMAC", "MISSING", "BINARY"], fetch, now: () => clock, awslambda: null });
+  const logs = [];
+  const handler = lambda(app, { env: baseEnv, secrets: ["SECRET_HMAC", "MISSING", "BINARY"], fetch, now: () => clock, log: (line) => logs.push(line), awslambda: null });
   await handler(httpEvent(), {});
   const reads = () => calls.filter((c) => c.target === "secretsmanager.GetSecretValue" && c.body.SecretId === "SECRET_HMAC").length;
   const a = await t.secret("SECRET_HMAC");
@@ -314,10 +332,28 @@ const rejects = async (run) => {
   check("secret:5 分の内の同時の読みは 1 回に畳む", (await p1) === "v2" && (await p2) === "v2" && reads() === 2, { reads: reads() });
   clock += secretTtlMs;
   failNext = true;
+  const stale = await t.secret("SECRET_HMAC");
+  check("secret(P1-1 の裁定):5 分を越えて読みが落ちても、前に読めた値を持っていればそれを返し、値を含まない 1 行を log に出す", stale === "v2" && reads() === 3 && logs.length === 1 && JSON.stringify(JSON.parse(logs[0])) === JSON.stringify({ yumemi: "secret.stale", name: "SECRET_HMAC", reason: "InternalServiceError" }) && !logs[0].includes("v2") && !logs[0].includes(TOKEN), { stale, reads: reads(), logs });
+  const d = await t.secret("SECRET_HMAC");
+  check("secret:読めなかった値は持たず、次の呼びで読み直す", d === "v2" && reads() === 4 && logs.length === 1, { d, reads: reads(), logs });
+}
+{
+  // 前に読めた値を持っていない秘密の読みが落ちたら投げる
+  const { fetch } = aws({ "secretsmanager.GetSecretValue": [500, JSON.stringify({ __type: "InternalServiceError", message: `boom x-amz-security-token:${TOKEN}` })] });
+  let t;
+  const logs = [];
+  await lambda(fakeApp({ fetch: (_r, target) => ((t = target), new Response("")) }), { env: baseEnv, secrets: ["SECRET_HMAC"], fetch, log: (line) => logs.push(line), awslambda: null })(httpEvent(), {});
   const e = await rejects(() => t.secret("SECRET_HMAC"));
   check("secret:読めなければ TargetError secret_unreadable(status 503、message に token を出さない)", e instanceof TargetError && e.code === "secret_unreadable" && e.status === 503 && e.connector === "target" && !String(e.message).includes(TOKEN) && !String(e.cause?.message).includes(TOKEN), e && { code: e.code, cause: e.cause?.message });
-  const d = await t.secret("SECRET_HMAC");
-  check("secret:読めなかった値は持たず、次の呼びで読み直す", d === "v2" && reads() === 4, { d, reads: reads() });
+  check("secret(P1-1 の裁定):前に読めた値を持っていなければ、読みが落ちたら今のまま投げる(log は出さない)", e?.code === "secret_unreadable" && logs.length === 0, { code: e?.code, logs });
+}
+{
+  // ゲート 2 の P2-2:200 で object でない本文は「無い」でなく「読めない」
+  const { fetch } = aws({ "secretsmanager.GetSecretValue": [200, '"not an object"'] });
+  let t;
+  await lambda(fakeApp({ fetch: (_r, target) => ((t = target), new Response("")) }), { env: baseEnv, secrets: ["ODD"], fetch, awslambda: null })(httpEvent(), {});
+  const e = await rejects(() => t.secret("ODD"));
+  check("secret:Secrets Manager が 200 で object でない本文を返したら secret_unreadable(null として持たない)", e?.code === "secret_unreadable", e?.code ?? e);
 }
 {
   const { fetch } = aws({
