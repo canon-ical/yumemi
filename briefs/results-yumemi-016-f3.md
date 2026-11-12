@@ -75,7 +75,7 @@
 
 ## 確かめていないこと
 
-- **kit を持つ面で、本物の gleam が新しい key の下でどう build するか。**字の違う kit が別の cache を引くことは key の比べで見た。冷えた cache で gleam が版を解き直し、manifest の古さを拾うところまでは回していない。今の fixture と test に、yumemi 以外の path 依存の指紋を温まった cache に持つ面が無いため(F1 の柏木の見立てでは y0 の (b) の 1 つだけ)
+- **kit を持つ面で、本物の gleam が新しい key の下でどう build するか。**字の違う kit が別の cache を引くことは key の比べで見た。冷えた cache で gleam が版を解き直し、manifest の古さを拾うところまでは回していない。今の fixture と test に、yumemi 以外の path 依存の指紋を温まった cache に持つ面が無いため(F1 の柏木の見立てでは y0 の (b) の 1 つだけ)〔柏木 ゲート 2 の注:local だけの依存で生成器の道(key → 戻す → `gleam build` → 預ける)を本物の gleam 1.19.2 で回した(`build/kashiwagi-f3/fp.mjs`・`fp.txt`)。字の同じ面が別の中身の kit を指す・同じ置き場で kit を書き換える・kit の先の gear を書き換えるの 3 つで、F1 の key は温まった cache を戻して解き直さず落ち(exit 1、`Resolving` 0)、F3 の key は冷えた cache で解き直して通った(exit 0、`Resolving` 1)。ただし面の lock が kit に追いついていないと、F3 でも同じ key の 2 回目は温まった cache を戻して解き直さず落ちる(P1)。gleam は gear の指紋を書かない(kit と yumemi だけ)〕
 - **path 依存の `gleam.toml` 以外の変更**(kit の src など)は key に入らない。src は gleam が path から compile するので、cache の取り違えにはならないと読んでいる。確かめてはいない
 - `[dependencies]` を TOML の複数行の inline table や、ほかの書き方で書いた path 依存は読まない。gleam が書く形と、`[dependencies.<名>]` の表だけを読む
 - 基点の木で計測の回を回していない。b1a の 1 が基点でも出ることは、呼び手と cwd から読んだもので、走らせてはいない
