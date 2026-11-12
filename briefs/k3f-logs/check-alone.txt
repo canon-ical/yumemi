@@ -1,0 +1,38 @@
+ok SentOk: the rule needs both ok and sent-<service> (:state and the data-yumemi-state copy)
+ok SentOk: a name that is not a service name writes no rule
+ok Hide: the rule is display:none under :state(ok), and under data-yumemi-state=ok inside @supports not
+ok upload: the face escape gets yumemi.upload and keeps yumemi.block
+ok upload: the kit escape (<kit>.<name>) gets the same yumemi.upload and yumemi.block
+ok upload: upload(file) posts the file to the runtime's upload route and resolves to the key
+ok upload: a failed upload rejects (the escape decides what to show)
+ok upload: a failed upload's Error carries the response status (415 tells the image-type refusal from 500)
+ok sandbox: the heaven_frame 4 allows come out as written, in order
+ok sandbox: [] is an empty sandbox (all forbidden), not a missing attribute
+ok sandbox: all 12 allows are distinct tokens the browser supports
+ok sandbox: a repeated allow is written once
+ok sandbox: a Block fragment applied by morph (client) carries the same characters as SSR
+ok Hide: before the send the generated display of Flow stays (flex / grid) and bare Hide is none
+ok Hide: :state(ok) hides over the class's flex and grid, whichever order the Styles were written; Failed stays
+ok Hide: when the state changes the place comes back, and Failed hides
+ok SentOk: before any send both places keep the class's display (flex / grid)
+ok SentOk: the named service's success hides its place only (k3_a ok: a none, b grid)
+ok SentOk: the other service's success does not hide it, and the first comes back (k3_b ok: a flex, b none)
+ok SentOk: a failed send of the named service does not hide (k3_b error: a flex, b grid)
+ok page: no page errors
+ok gen: the face with the new words exits as the plain copy (0)
+ok gen: the escape / raw CSS / stop lines do not change (第 29〜31 条 and the escape count)
+ok gen: the worded copy really uses publish.succeeded / create.succeeded in the two-send Component
+ok gen: the live module carries `succeeded` as css.SentOk of its service
+NG gen: the worded face type-checks with publish.succeeded (gleam build) ── exit 1 (build/k3-fx/worded-build.txt)   Resolving versions
+error: Hex API failure
+
+There was a problem when using the Hex API.
+
+This was error from the Hex client library:
+
+    The rate limit for the Hex API has been exceeded
+
+
+ok gen: the bundled client.mjs of the two copies is the same below the source-hash line (the words are server-side)
+
+---
