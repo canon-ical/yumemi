@@ -14,6 +14,7 @@ import yumemi/gen/reader/gate.{
   Consented, Declared, Deny, Every, Exact, Gate, Redirect, Rule, SafeParam,
   SignedIn, SubjectKind, ToSignIn,
 }
+import yumemi/gen/stop
 
 const cms = "gen/fixtures/cms"
 
@@ -119,7 +120,7 @@ pub fn consent_app_gate_passes_the_browser_cookie_test() {
   |> should.be_true
   gate
   |> string.contains(
-    "    holdBrowserCookies(request, response);\n    const session = await response.json();\n",
+    "    const session = await response.json();\n    holdBrowserCookies(request, response);\n",
   )
   |> should.be_true
   gate
@@ -130,6 +131,12 @@ pub fn consent_app_gate_passes_the_browser_cookie_test() {
   |> should.be_true
   // 外の口は 1 つ(包んだ `serve`)、中身は `serveBare`
   gate |> string.contains("function serveBare(dispatch) {\n") |> should.be_true
+  // 行を足した応答は cache に載せない(r2、ゲート 2 の P1-1)
+  gate
+  |> string.contains(
+    "  headers.set(\"cache-control\", \"private, no-store\");\n",
+  )
+  |> should.be_true
   gate
   |> string.split("export function serve(")
   |> list.length
@@ -138,7 +145,7 @@ pub fn consent_app_gate_passes_the_browser_cookie_test() {
   let shell = text_of(files, "public/src/gen/shell.mjs")
   shell
   |> string.contains(
-    "          if (response.ok) {\n            // 焼き直しの browser の cookie の行を門に預ける(016-f2、`gate.serve` が頁の応答へ足す)\n            gate.holdBrowserCookies(request, response);\n            session = await response.json();\n          }\n",
+    "          if (response.ok) {\n            // 本文が読めたら、焼き直しの browser の cookie の行を門に預ける(016-f2、`gate.serve` が頁の応答へ足す)\n            session = await response.json();\n            gate.holdBrowserCookies(request, response);\n          }\n",
   )
   |> should.be_true
   shell
@@ -159,6 +166,21 @@ pub fn plain_app_gate_and_shell_are_unchanged_test() {
   text_of(consent, "public/src/gen/gate.mjs")
   |> string.slice(0, 200)
   |> should.not_equal(string.slice(gate, 0, 200))
+}
+
+/// browser の cookie の名が session の cookie の名(`session`)と同じなら exit 4(第 72 条、r2 のゲート 2 の P1-2)。
+pub fn session_named_browser_cookie_stops_test() {
+  let dir = copy_app(cms)
+  edit(dir, "src/server.gleam", "  cookie: \"_fx\",", "  cookie: \"session\",")
+  |> should.be_true
+  let assert Error(found) = yumemi_gen.generate(dir)
+  remove_app(dir)
+  stop.worst([found]) |> should.equal(4)
+  stop.line(found)
+  |> string.contains(
+    "browser: cookie の名 \"session\" は session の cookie と同じ名(第 72 条)",
+  )
+  |> should.be_true
 }
 
 pub fn none_cookie_is_the_same_text_test() {

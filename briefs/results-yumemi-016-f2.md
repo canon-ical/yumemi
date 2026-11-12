@@ -26,7 +26,7 @@
 
 ## 2 止める道の決め
 
-**通すのは、session の読みが 2xx で返ったときに預けた行**。応答の種類では分けず、`serve` が返すすべての応答に足す。
+**通すのは、session の読みが 2xx で返り、本文が JSON として読めたときに預けた行**(r2 で json の後へ動かした)。応答の種類では分けず、`serve` が返すすべての応答に足す。足した応答の `cache-control` は `private, no-store` に上書きする(r2)。
 
 | 道 | 通すか | 理由 |
 |---|---|---|
@@ -36,10 +36,11 @@
 | 門の `Deny`(403・404 の平文)・`Admitted` の 403 | 通す | 中身はその人自身のアカウントの同意から作った申告で、止めた理由とは関係が無い。漏れるものは無い |
 | 失敗の頁(0.14.3、門の失敗を頁に替えたもの・route に当たらない path の 404) | 通す | 替えた頁は元の応答の header を持たないので、`serve` の外側で足す(test で確かめた) |
 | shell の失敗(読みの 403・404・5xx の頁や平文) | 通す | 預けた行は shell が何を返しても `serve` で足す |
-| 読みの 5xx・例外・読めない(門の 503) | 通さない | 読みが 2xx でなければ預けない。B9 の焼きも成功した読みの応答にしか載らない |
+| 読みの 5xx・例外・読めない(門の 503) | 通さない | 読みが 2xx でなければ預けない。2xx でも本文が JSON として読めなければ預けない(預けは `response.json()` の後、r2)。B9 の焼きも成功した読みの応答にしか載らない |
 | 読みの 401・403(門の sign-in へ) | 通さない | 同上 |
 | 匿名・同意の無い人 | 載るものが無い | B9 が焼かない |
-| route に当たらず `Every` も無い path・`env.SVELTE` | 通さない | session を読まない |
+| route に当たらず `Every` も無い path・失敗の頁の無い面の `env.SVELTE` | 通さない | session を読まない |
+| 失敗の頁と `Every` を持つ面の `env.SVELTE`(頁を求める要求) | 通す | 門が `Every` のために読み、`serve` が足す。`cache-control` は `private, no-store` に上書きする(r2、元の `public, max-age=3600` は捨てる) |
 
 - `serve` を通らない呼び方(手書きの入口が `before_route`・`after_response` を直に呼ぶ形)には足さない。生成の shell は `gate.serve` だけを使う。musearch の www の入口も shell の `default`(= `gate.serve`)を呼ぶ
 
@@ -136,3 +137,47 @@
 - client 遷移の fetch(`x-yumemi-navigate`)と断片の口(`x-yumemi-block`)の応答に載った `Set-Cookie` を、ブラウザが同じ origin の fetch で受けること(Fetch の仕様どおりの読み)
 - musearch に当てた振る舞い。この便では musearch を読んだだけで、触っていない
 - 門の後ろで ★ hook が自分で `s.setCookies` に browser の cookie を積む app(B9 の焼き以外)。`ConsentDeclaration` を宣言していなければ、門は通さない
+
+## r2(ゲート 2 の P1 2 件・P2 2 件、BRIEF r2)
+
+真壁[IM]、2026-11-12。基点は BRIEF r2 の commit `c8943ec`。
+
+| 項 | 充足 | どこ |
+|---|---|---|
+| 1 P1-1 cache を閉じる | 済。`Set-Cookie` を 1 本でも足す応答は `cache-control: private, no-store` に上書き。足さない応答は触らない | `gate.gleam` の `cookie_lines` の `withBrowserCookies`(`headers.set("cache-control", "private, no-store")` の 1 行) |
+| 2 P1-2 名の止め | 済。`BrowserCookie` の `cookie` が `"session"` なら exit 4。**第 72 条を取った**(既にある条で browser の cookie の名を縛るものが無いため) | `reader/server.gleam` の `browser_of` |
+| 3 P2-2 預けを json の後へ | 済。門と shell とも `response.json()` が通った後に預ける | `gate.gleam` の `read_session_ok_held`、`front.gleam` の `shell_holds_cookies` |
+| 4 P2-1 results の `env.SVELTE` の行 | 済。上の「2」の表を 2 行に分けた(柏木の文案のとおり、cache の扱いを足した) | 上の「2」 |
+| 5 test | `yumemi_016_f2_test` 9 passed・0 failures、`yumemi_016_f2_check` ok 31・NG 0 | 下 |
+
+- shell の側は自分で `Set-Cookie` を足さない(預けるだけで、足すのは `gate.serve` の `withBrowserCookies`)。shell の預けた行が載る応答も同じ所を通るので、P1-1 の上書きは 1 か所で門と shell の両方に効く
+- 第 72 条の文言:`server: browser: cookie の名 "session" は session の cookie と同じ名(第 72 条)`。reader の `Unsupported("server", ..)` で exit 4。**並ぶ便が番号を取るなら merge の順で振り直す。**振り直す所は `reader/server.gleam` の文言 1 か所と `test/yumemi_016_f2_test.gleam` の `session_named_browser_cookie_stops_test` の期待の文
+- 生成の字が変わるのは `ConsentDeclaration` を宣言した app だけ。committed の fixture に宣言したものは無いので、生成し直す fixture は無い(`git status` で生成物の差なし)
+- README の文案(上)は「Lines are passed only when the session read answered 2xx」を「answered 2xx with a JSON body」に、「and the failure page.」の後に「A response that carries such a line is sent with `cache-control: private, no-store`.」を足す形にしてほしい(README は触っていない)
+
+### test(r2 で足した・変えたもの)
+
+- `yumemi_016_f2_test.gleam`(9 本、`build/f2r2-test-f2.txt`)
+  - `session_named_browser_cookie_stops_test`(新):cms の写しの `cookie: "_fx"` を `"session"` にすると `generate` が Error、worst 4、第 72 条の文
+  - `consent_app_gate_passes_the_browser_cookie_test`:預けの順(json の後)と `headers.set("cache-control", "private, no-store")` の字、shell の塊の順
+- `yumemi_016_f2_check.mjs`(ok 31・NG 0、`build/f2r2-check.txt`。r1 の 27 に 4 件足した)
+  - `page`:1 回目の頁(行あり)は `private, no-store`。cookie を持った 2〜4 回目(行なし)は `cache-control` が無いまま
+  - `stops`:読みが 2xx で本文が JSON でない → 503 で `_fx` は載らない
+  - `failure`:柏木の probe の形 ── 失敗の頁と `Every` を持つ門で、route に当たらない `/_app/x.js` を `env.SVELTE` の形(200・`public, max-age=3600`)で返す。行が載る応答は `private, no-store`、cookie を持った 2 回目(行なし)は `public, max-age=3600` のまま
+  - 偽の shell の預けの順も json の後へ揃えた
+- 逆の確かめ:書き出した `build/f2-gate/{plain,failure}/gate.mjs` を r1 の形(預けを json の前・上書き無し)に手で戻して回すと、足した 3 件(`page` の cache・`stops` の JSON でない読み・`failure` の SVELTE)が NG になる。戻した後で元の file に戻した
+
+### 確かめたこと(r2)
+
+- `gleam build --target javascript`:exit 0(`build/f2r2-build.txt`)
+- `yumemi_016_f2_test`:9 passed, 0 failures(子の node で `*_test` を順に呼ぶ形、`build/f2r2-test-f2.txt`)
+- `node test/yumemi_016_f2_check.mjs {page,stops,failure,shell,none}`:ok 31・NG 0(`build/f2r2-check.txt`)
+- reader を触ったので近い module も回した:`yumemi_016_b9_test` 12 passed・0 failures、`yumemi_012_y5_test` 19 passed・0 failures(`build/f2r2-rerun-*.txt`)
+- `gleam format --check` を触った 4 file に当てて通る
+
+### 確かめていないこと(r2)
+
+- root の `gleam test`(BRIEF のとおり回していない)
+- 生成の `shell.mjs` を build して回すこと(r1 と同じ。shell の字は文字列で縛り、振る舞いは偽の shell)
+- workerd・実ブラウザで `private, no-store` が付いた応答の扱い。node 24 の undici でだけ見た
+- `env.SVELTE` の実物の応答(偽の 200 `public, max-age=3600` で代えた)

@@ -4641,9 +4641,9 @@ fn shell_holds_cookies(text: String, cookie: Option(String)) -> String {
         text,
         "          if (response.ok) session = await response.json();\n",
         "          if (response.ok) {\n"
-          <> "            // 焼き直しの browser の cookie の行を門に預ける(016-f2、`gate.serve` が頁の応答へ足す)\n"
-          <> "            gate.holdBrowserCookies(request, response);\n"
+          <> "            // 本文が読めたら、焼き直しの browser の cookie の行を門に預ける(016-f2、`gate.serve` が頁の応答へ足す)\n"
           <> "            session = await response.json();\n"
+          <> "            gate.holdBrowserCookies(request, response);\n"
           <> "          }\n",
       )
   }

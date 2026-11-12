@@ -4,7 +4,8 @@
 // `yumemi_016_f2_test_ffi.mjs` が `node test/yumemi_016_f2_check.mjs <which>` で走らせ、1 行 1 件の ok / NG を出す。
 // `page`:同意を持つログイン済みの人の頁に `_fx` の行だけが載る。cookie を持って来た 2 回目からは焼きも行も無い。
 // `stops`:門の redirect(sign-in・`Redirect`)・Deny の 403 と 404 にも載る。匿名・同意の無い人・読みの 5xx では載らない。
-// `failure`:失敗の頁に替えた後(門の失敗・route に当たらない path)にも載る。
+// `failure`:失敗の頁に替えた後(門の失敗・route に当たらない path)にも載る。`Every` が読んだ `env.SVELTE` の
+//   `public` の応答に載るときは `cache-control` が `private, no-store` に替わり、載らない応答は元のまま(r2)。
 // `shell`:門が session を読まない面で、shell が自分で読んで預けた行が載る(URL の `-` を `_` に戻した要求でも)。
 // `none`:名を持たない門(宣言しない app)は何も通さない。
 import fs from "node:fs";
@@ -67,6 +68,7 @@ const APP = {
     const url = new URL(request.url);
     if (url.pathname !== "/api/session") return new Response("{}", { status: 404 });
     reads += 1;
+    if (mode.session === "text") return new Response("<html>not json</html>", { status: 200, headers: [["set-cookie", "_fx=text; Path=/"]] });
     if (mode.session !== 200) return new Response("down", { status: mode.session, headers: [["set-cookie", "_fx=down; Path=/"]] });
     const cookies = jar(request.headers.get("cookie"));
     const browser = cookies._fx ? await h.verifyBrowser(targetWith(), cookies._fx, at) : null;
@@ -89,14 +91,16 @@ for (const variant of ["plain", "failure", "unread", "none"]) {
 const load = (variant) => import(pathToFileURL(path.join(root, "build/f2-gate", variant, "gate.mjs")).href);
 
 // 偽の shell:`shellReads` なら門の後に自分で session を読み、行を門に預ける(生成の shell の session の Vars と同じ字)
-function page(gate, { shellReads = false } = {}) {
+// `svelte` なら route に当たらない `/_app/` の path は `env.SVELTE` の形(200・`public, max-age=3600`)で返す
+function page(gate, { shellReads = false, svelte = false } = {}) {
   return async (request, env, before) => {
+    if (svelte && before.route === null && new URL(request.url).pathname.startsWith("/_app/")) return new Response("asset", { status: 200, headers: { "content-type": "text/javascript", "cache-control": "public, max-age=3600" } });
     if (before.route === null) return new Response("<html><head></head><body>missing</body></html>", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
     if (shellReads && before.session === undefined) {
       const response = await env.APP.fetch(new Request(new URL("/api/session", request.url), request));
       if (response.ok) {
-        gate.holdBrowserCookies(request, response);
         await response.json();
+        gate.holdBrowserCookies(request, response);
       }
     }
     return new Response("<html><head></head><body>page</body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
@@ -113,7 +117,7 @@ function failurePage(gate) {
 async function get(server, pathname, cookies = {}, headers = pageHeaders) {
   const cookie = Object.entries(cookies).map(([k, v]) => k + "=" + v).join("; ");
   const response = await server.fetch(new Request("https://www.example" + pathname, { headers: { ...headers, ...(cookie ? { cookie } : {}) } }), env);
-  return { status: response.status, location: response.headers.get("location"), lines: response.headers.getSetCookie(), text: await response.text(), failure: response.headers.get("x-yumemi-failure") };
+  return { status: response.status, location: response.headers.get("location"), lines: response.headers.getSetCookie(), cache: response.headers.get("cache-control"), text: await response.text(), failure: response.headers.get("x-yumemi-failure") };
 }
 const browserRows = () => rows.filter((row) => row[0] === "framework/browser").length;
 // `_fx` の行が 1 つだけで、他の名(session・other・_fxx)が無い
@@ -129,9 +133,10 @@ async function pageCase() {
   check("first page: the bake wrote one framework/browser row", browserRows() === 1, rows);
   const baked = await h.verifyBrowser(targetWith(), valueOf(first), at);
   check("the passed cookie holds the declaration", baked?.declared?.adult === true, baked);
+  check("first page: the response carrying the line is cache-control: private, no-store", first.cache === "private, no-store", first);
   for (const pathname of ["/home", "/article/1", "/home"]) {
     const next = await get(server, pathname, { session: "consent", _fx: valueOf(first) });
-    check(`with the cookie, ${pathname}: no Set-Cookie and no new row`, next.status === 200 && next.lines.length === 0 && browserRows() === 1, { next, rows });
+    check(`with the cookie, ${pathname}: no Set-Cookie, no new row, cache-control untouched`, next.status === 200 && next.lines.length === 0 && browserRows() === 1 && next.cache === null, { next, rows });
   }
   check("one session read per page request (the gate's)", reads === 4, reads);
   // cookie を持たないブラウザ(通らなかったとき)は毎回焼く ── 通った cookie を持てば止まることの対照
@@ -171,13 +176,19 @@ async function stops() {
   try { got = await get(server, "/home", { session: "consent" }); } finally { console.error = before; }
   check("session read 5xx: 503 and its Set-Cookie is not passed (the gate logs one line)", got.status === 503 && got.lines.length === 0 && logs.length === 1 && logs[0].startsWith("yumemi gate: session read error 500"), { got, logs });
   reset();
+  mode.session = "text";
+  const textLogs = [];
+  console.error = (...items) => textLogs.push(items.map(String).join(" "));
+  try { got = await get(server, "/home", { session: "consent" }); } finally { console.error = before; }
+  check("session read 2xx with a non-JSON body: 503 and its Set-Cookie is not passed (held only after json)", got.status === 503 && got.lines.length === 0 && textLogs.length === 1, { got, textLogs });
+  reset();
   got = await get(server, "/nowhere", { session: "consent" });
   check("unmatched path without a failure page: no session read, no Set-Cookie", got.status === 404 && got.lines.length === 0 && reads === 0, { got, reads });
 }
 
 async function failureCase() {
   const gate = await load("failure");
-  const server = gate.serve(page(gate), failurePage(gate));
+  const server = gate.serve(page(gate, { svelte: true }), failurePage(gate));
   reset();
   let got = await get(server, "/forbidden", { session: "consent" });
   check("gate Deny replaced by the failure page keeps the browser cookie", got.status === 403 && got.failure === "403" && got.text.includes("failure") && onlyBrowser(got), got);
@@ -192,6 +203,12 @@ async function failureCase() {
   check("page 200 carries the browser cookie (failure serve)", got.status === 200 && onlyBrowser(got), got);
   const next = await get(server, "/home", { session: "consent", _fx: valueOf(got) });
   check("with the cookie: no Set-Cookie, no new row (failure serve)", next.lines.length === 0 && browserRows() === 1, { next, rows });
+  // `Every` が読む面の `env.SVELTE`(route に当たらない、頁を求める要求)── ゲート 2 の P1-1 の probe の形
+  reset();
+  got = await get(server, "/_app/x.js", { session: "consent" });
+  check("env.SVELTE public response that gets the line: cache-control becomes private, no-store", got.status === 200 && got.text === "asset" && onlyBrowser(got) && got.cache === "private, no-store", got);
+  const again = await get(server, "/_app/x.js", { session: "consent", _fx: valueOf(got) });
+  check("env.SVELTE response without a line keeps public, max-age=3600", again.status === 200 && again.lines.length === 0 && again.cache === "public, max-age=3600", again);
 }
 
 async function shell() {
