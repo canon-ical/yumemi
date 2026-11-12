@@ -202,7 +202,6 @@ pub fn declaration_stops_every_word_test() {
     line("quotas(Quota)", "B6"),
     line("before(Before)", "B7"),
     line("challenge(Challenge)", "B8"),
-    line("browser.declarations の ConsentDeclaration", "B9"),
     line("systems(System)", "C9"),
     line("connectors の SystemCall", "C9"),
     line("blobs(Blobs)", "B11a"),
@@ -213,7 +212,7 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(14)
+  list.length(notes) |> should.equal(13)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -252,7 +251,8 @@ pub fn each_word_alone_test() {
     ),
     #(
       "pub const browser: server.BrowserCookie = server.BrowserCookie(cookie: \"b\", key_binding: \"K\", max_age_days: 30, declarations: [server.ConsentDeclaration(kind: \"adult\", claim: \"a\", max_age_days: 30, consent: \"adult\")])",
-      [line("browser.declarations の ConsentDeclaration", "B9")],
+      // 便 B9 で読みと焼き直しが入り、止まらない
+      [],
     ),
     #(
       "pub const systems: List(server.System) = [server.System(name: \"crm\", methods: [])]",
@@ -324,7 +324,7 @@ pub fn without_new_words_nothing_stops_test() {
   |> should.equal(#(None, [], [], [], [], [], None, [], None, [], [], []))
 }
 
-/// 0.15.0 の `Declaration` は `consent: None`、`ConsentDeclaration` だけが B9 で止まる。
+/// 0.15.0 の `Declaration` は `consent: None` で止まらない。
 pub fn plain_declaration_is_not_pending_test() {
   let text =
     "import yumemi/server\n\npub const browser: server.BrowserCookie = server.BrowserCookie(cookie: \"b\", key_binding: \"K\", max_age_days: 30, declarations: [server.Declaration(kind: \"adult\", claim: \"a\", max_age_days: 30)])\n"

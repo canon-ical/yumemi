@@ -144,6 +144,7 @@ pub fn notes(app: model.App, units: List(Unit)) -> List(Note) {
     requirement_notes(app, units),
     role_notes(app),
     declaration_notes(app),
+    consent_declaration_notes(app),
     counted_notes(app, units),
     media_notes(app),
   ])
@@ -242,6 +243,27 @@ fn declaration_notes(app: model.App) -> List(Note) {
         Note(stop.Conflict, "server.gleam: browser: " <> text)
       })
     }
+  }
+}
+
+/// `ConsentDeclaration` の同意の名(0.16.0 B9)は `consents` の名(第 32 条の同意の綴りと同じ止め)。
+fn consent_declaration_notes(app: model.App) -> List(Note) {
+  case app.server.browser {
+    None -> []
+    Some(browser) ->
+      list.flat_map(browser.declarations, fn(d) {
+        case d.consent {
+          Some(consent) ->
+            consent_note(
+              app,
+              consent,
+              "server.gleam: browser.declarations の ConsentDeclaration(kind: \""
+                <> d.kind
+                <> "\")",
+            )
+          None -> []
+        }
+      })
   }
 }
 

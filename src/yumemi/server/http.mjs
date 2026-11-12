@@ -13,8 +13,10 @@
 // - `attached`: 口の名 -> ★ の実装(framework の session の口は機関が持つ)
 // - `roles`: attached の口の名 -> 役の名の並び(`read_session` / `switch_subject` / `tail_path` と、種類を持つ
 //   `declare:<kind>` / `needs_declared:<kind>`)。app の `src/server.gleam` の `attached_roles` から。framework は口の名を知らない
-// - `browserCookie`: browser の署名 cookie(`{cookie,binding,maxAgeDays,declarations:[{kind,claim,maxAgeDays}]}`)か null。
-//   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から
+// - `browserCookie`: browser の署名 cookie(`{cookie,binding,maxAgeDays,declarations:[{kind,claim,maxAgeDays,consent?}]}`)か null。
+//   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から。`consent` は
+//   `ConsentDeclaration` の同意の名(0.16.0 B9)── session の主体がいるブラウザの要求では、申告をアカウントの同意だけで読む
+//   (検査 9 の頭、`consentDeclared`)。session の読み(`read_session`)は同意を持つアカウントの cookie に申告を焼き直す
 // - `pageviews`: 入口の名 -> 数える口(`{only,fields,sink}`)。面の門の `pageview` から(0.12)。受け口は `<prefix>/_yumemi/pageviews`
 // - `subjectFree`: 入口の主体の集合の検査を外す Service の名(`subject_free` の宣言から。主体を切り替える前に読む口)
 // - `idempotencyOff`: 冪等の記録を引かず書かない Service の名(0.16.0 B15b、`intake` の `Idempotent(enabled: False)`)。
@@ -547,9 +549,46 @@ export function http(spec) {
   }
   return null;
  }
+ // 0.16.0 B9:`consent` を持つ申告は、session の主体がいるブラウザの要求(API key・MCP でない)ならアカウントの同意だけで決める
+ // ── 同意を持てば満たし、持たなければ cookie の申告があっても満たさない。匿名は cookie の申告だけ。cookie の読みは
+ // `s.browserHeld` に残す(焼き直しが見る)。★ の `judge` はこの後に走るので、入口ごとの例外は ★ が上書きできる
+ function consentDeclared(s) {
+  const consented=(bc?.declarations??[]).filter(d=>d.consent);
+  if(!consented.length||!s.resolved||isApiKeyEntry(s.entry)||s.medium==='mcp') return;
+  s.browserHeld=declaredOf(s);
+  const declared={...s.browserHeld};
+  for(const d of consented) {
+   if((s.resolved.consents??[]).some(x=>x.kind===d.consent)) declared[d.kind]=true;
+   else delete declared[d.kind];
+  }
+  s.browser=s.browser?{...s.browser,declared}:Object.keys(declared).length?{id:null,claims:{},declared}:null;
+ }
+ // session の読みの応答に、アカウントが同意を持ち cookie が持たない申告を焼き直す(印は今のものを保ち、無ければ作る)。
+ // 見るのは ★ の `judge` の前の値(同意と cookie)── ★ が入口ごとに満たした申告は焼かない。焼けなければ(DB・鍵)
+ // 応答はそのままにして 1 行(値は出さない)
+ async function consentBake(s) {
+  if(!s.browserHeld) return;
+  const kinds=(bc.declarations??[]).filter(d=>d.consent&&!s.browserHeld[d.kind]&&(s.resolved.consents??[]).some(x=>x.kind===d.consent));
+  if(!kinds.length) return;
+  const id=s.browser?.id??newBrowserId(),claims={...(s.browser?.claims??{})};
+  let signed;
+  try {
+   for(const d of kinds) {
+    claims[d.claim]=s.at;
+    await spec.runtime.run(s.db,'framework/browser',[id,s.at,d.kind]);
+   }
+   signed=await signBrowser(targetIn(s),id,claims);
+  } catch(error) {
+   // 鍵の外れは `signBrowser` が `browser.key_missing` の 1 行を出してある
+   if(!error?.browserKey) try { console.error(JSON.stringify({yumemi:'browser.consent_bake_failed',declarations:kinds.map(d=>d.kind)})); } catch {}
+   return;
+  }
+  s.setCookies.push(browserSetCookie(s,signed));
+ }
  const judge=check('judge',9,s=>{
   const resolved=s.resolved,who=new Set(['anyone']);
   if(s.pageview||s.live) return;
+  consentDeclared(s);
   hook('judge')?.(s,{fail});
   if(resolved) who.add('party');
   if(resolved?.subject_kind) { who.add('as_'+resolved.subject_kind); who.add(resolved.subject_kind); }
@@ -588,6 +627,7 @@ export function http(spec) {
    }
    if(roleOf(s.record.name,'read_session')) {
     const r=s.resolved,declared=declaredOf(s);
+    await consentBake(s);
     // 同意は party が持つ種類を全部返す(種類の名を framework は知らない)
     return response(s,r?{party:r.party,subject:r.subject_kind?{kind:r.subject_kind,id:r.subject_id,handle:r.handle,phase:r.phase}:null,subjects:r.subjects,consents:Object.fromEntries((r.consents??[]).map(x=>[x.kind,true])),suspended:r.suspended,declared}:{anonymous:true,declared});
    }
