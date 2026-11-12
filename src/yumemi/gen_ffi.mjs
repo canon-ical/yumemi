@@ -172,13 +172,17 @@ export function restoreDependencyCache(tempFace, cacheDir) {
   return manifest;
 }
 
-export function persistDependencyCache(tempFace, cacheDir, manifestBefore) {
+export function persistDependencyCache(tempFace, cacheDir, manifestBefore, buildStatus) {
   if (cacheDir === null) return;
   // build の間に gleam が版を解き直して作業用の写しの manifest.toml を書き換えたら(面の lock が kit に追いついていない)、預けない。
   // 解き直した manifest は写しにしか残らず、預けた packages を次に戻すと gleam は古い lock のまま build して落ちる(F4)
   if (temporaryManifest(tempFace) !== manifestBefore) return;
+  // build が落ちた回と、`build/packages/packages.toml` が無い回(gleam が解き直しと download を終えていない)も預けない。gleam は
+  // 解き直す前に path 依存の指紋(`<名>.config_fingerprint`)を書くので、解き直しが Hex に届かずに落ちても指紋だけが残り、預けると
+  // 次の生成は解き直さずに古い lock のまま build して落ち続ける(F4 r2)
+  if (buildStatus !== 0) return;
   const builtPackages = path.join(tempFace, "build/packages");
-  if (!fs.existsSync(builtPackages)) return;
+  if (!fs.existsSync(path.join(builtPackages, "packages.toml"))) return;
   const cachedPackages = path.join(cacheDir, "packages");
   fs.mkdirSync(cacheDir, { recursive: true });
   // git 依存の `.git` は読み取り専用(0444)の file を持つ。写すと 2 回目の上書き(out decoder の build の後と runtime の build の後)が
@@ -419,7 +423,7 @@ function compileCurrentOutDecoders(sourceFace, outputFace, tempRoot, face) {
     cwd: tempFace,
     encoding: "utf8",
   });
-  persistDependencyCache(tempFace, dependencyCache, manifestBefore);
+  persistDependencyCache(tempFace, dependencyCache, manifestBefore, build.status);
   if (build.status !== 0) {
     retainPackageContext(outputFace, face, "out-decoder", tempFace);
     const detail = diagnosticDetail(build, tempRoot, outputFace, face, "out-decoder");
@@ -517,7 +521,7 @@ function bundleOne(outDir, appDir, face, output = face, accepted = null) {
       cwd: tempFace,
       encoding: "utf8",
     });
-    persistDependencyCache(tempFace, dependencyCache, manifestBefore);
+    persistDependencyCache(tempFace, dependencyCache, manifestBefore, runtimeBuild.status);
     if (runtimeBuild.status !== 0) {
       fs.rmSync(sourcePath, { force: true });
       const detail = diagnosticDetail(

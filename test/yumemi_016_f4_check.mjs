@@ -2,6 +2,7 @@
 // P1-1:面の lock が kit に追いついていないとき、gleam が解き直した build の packages を預けない(2 回目も通る)。生成器と同じ順
 // (key → 書き直し → 戻す → gleam build → 預ける)を本物の gleam で回す。依存はすべて local で、proxy は死なせる(Hex に問わない)。
 // P1-2:辿った kit の `[dev-dependencies]` の path 依存は key に入れない(その dir が無くても null にならない)。
+// r2(F4 のゲート 2 の P1-1):解き直しが落ちた build(Hex に届かない代わりに、build の間だけ gear を退ける)と、落ちた build は預けない。
 // 1 行 1 件の ok / NG。写しと cache は `build/f4-fx`(git の外)。`F4_GEN_FFI` で比べる gen_ffi.mjs を差し替えられる(直す前の形を見る)。
 import fs from "node:fs";
 import path from "node:path";
@@ -59,8 +60,8 @@ function gleamBuild(cwd) {
 }
 
 let n = 0;
-/** 生成器の道を 1 回(`compileCurrentOutDecoders`・`bundleOne` と同じ順)。 */
-function gen(face) {
+/** 生成器の道を 1 回(`compileCurrentOutDecoders`・`bundleOne` と同じ順)。`away` を渡せば、その dir を build の間だけ退ける。 */
+function gen(face, away = null) {
   const temp = path.join(work, "tmp", String(++n), "public");
   fs.mkdirSync(temp, { recursive: true });
   fs.cpSync(path.join(face, "src"), path.join(temp, "src"), { recursive: true });
@@ -68,8 +69,10 @@ function gen(face) {
   ffi.prepareTemporaryPackage(face, temp);
   const warm = cacheDir !== null && fs.existsSync(path.join(cacheDir, "packages"));
   const before = ffi.restoreDependencyCache(temp, cacheDir);
+  if (away !== null) fs.renameSync(away, away + ".away");
   const r = gleamBuild(temp);
-  ffi.persistDependencyCache(temp, cacheDir, before);
+  if (away !== null) fs.renameSync(away + ".away", away);
+  ffi.persistDependencyCache(temp, cacheDir, before, r.status);
   const kept = cacheDir !== null && fs.existsSync(path.join(cacheDir, "packages"));
   return { ...r, warm, kept, show: `exit=${r.status} warm=${warm} kept=${kept} resolving=${r.resolving} ${r.error}` };
 }
@@ -94,6 +97,27 @@ const freshFirst = gen(fresh);
 check("fresh: the first generation keeps its packages in the cache", freshFirst.status === 0 && freshFirst.kept, freshFirst.show);
 const freshSecond = gen(fresh);
 check("fresh: the second generation uses the warm cache without resolving", freshSecond.status === 0 && freshSecond.warm && freshSecond.resolving === 0, freshSecond.show);
+
+// ── r2:解き直しが落ちた回は預けない ──────────────────────────────────────────────────────────────────
+// gleam は解き直す前に kit の指紋を書く。解き直しが落ちると指紋だけが残り(packages.toml は無い)、預けると次の生成は解き直さずに
+// 古い lock のまま build して `Unknown module` で落ち続ける。Hex に届かない回の代わりに、1 回目の build の間だけ gear を退ける
+const broken = place("broken", kitGear("c"), manifestPlain);
+const brokenFirst = gen(broken, path.join(work, "places/broken/gear"));
+check("broken: the first generation fails while resolving", brokenFirst.status !== 0 && brokenFirst.resolving > 0, brokenFirst.show);
+check("broken: the fingerprints of a failed resolution are not kept in the cache", !brokenFirst.kept, brokenFirst.show);
+const brokenSecond = gen(broken);
+check("broken: the second generation resolves again and passes", brokenSecond.status === 0 && brokenSecond.resolving > 0, brokenSecond.show);
+const brokenThird = gen(broken);
+check("broken: the third generation passes too", brokenThird.status === 0, brokenThird.show);
+
+// 面の lock が合っていても、build が落ちた回(面の src の誤り)は預けない
+const failing = place("failing", kitPlain("d"), manifestPlain);
+fs.writeFileSync(path.join(failing, "src/public.gleam"), "import kit\nimport yumemi\npub fn main() { kit.x() + yumemi.nope() }\n");
+const failingFirst = gen(failing);
+check("failing: a build that fails on the face source is not kept", failingFirst.status !== 0 && !failingFirst.kept, failingFirst.show);
+fs.writeFileSync(path.join(failing, "src/public.gleam"), faceSrc);
+const failingSecond = gen(failing);
+check("failing: once the source is fixed, the build is kept", failingSecond.status === 0 && failingSecond.kept, failingSecond.show);
 
 // ── P1-2:辿った kit の `[dev-dependencies]` は辿らない、面の `[dev-dependencies]` は今のまま辿る ─────────────────
 const key = (face) => ffi.dependencyCacheDirectory(face, "public");
