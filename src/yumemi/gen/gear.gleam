@@ -608,8 +608,8 @@ fn gear_notes(
   case package.targets_unreadable {
     "" -> {
       let #(target_notes, supported, modules) = target_notes(package)
-      let graph = case modules {
-        [] -> []
+      let #(graph, unresolved) = case modules {
+        [] -> #([], [])
         _ -> package_graph(package)
       }
       let ranges = module_ranges(modules, graph)
@@ -624,7 +624,7 @@ fn gear_notes(
         // 指し先が 1 つの gear はどの file もその指し先の殻にしか入らないので、辿らない
         case supported {
           Some([_]) -> []
-          _ -> graph_notes(package, graph, ranges)
+          _ -> graph_notes(package, graph, ranges, unresolved)
         },
         helper_notes(package, all, supported),
       ])
@@ -938,78 +938,103 @@ type Edge {
   Edge(line: Int, to: String, external: Bool)
 }
 
-/// package の `src/` の file ごとの import(gear の中の相対の道と、同じ package の Gleam の module の import だけ)。
-/// JS の file は字の走査の import、`.gleam` は `@external` と `import`。
-fn package_graph(package: Package) -> List(#(String, List(Edge))) {
+/// gear の中を指すのに file に解けない相対の import `#(file, 行, 指し先)`(yumemi-016-b4、G3 のゲート 2 の P1-2)。
+type Unresolved {
+  Unresolved(file: String, line: Int, specifier: String)
+}
+
+/// package の `src/` の file ごとの import(gear の中の相対の道と、同じ package の Gleam の module の import だけ)と、
+/// gear の中を指すのに file に解けない相対の import。JS の file は字の走査の import、`.gleam` は `@external` と `import`。
+fn package_graph(
+  package: Package,
+) -> #(List(#(String, List(Edge))), List(Unresolved)) {
   let scripts = js_files(package.dir)
   let units = case source.load(package.dir) {
     Ok(units) -> units
     Error(_) -> []
   }
   let modules = list.map(units, fn(unit) { unit.path })
-  let local = fn(file, specifier) {
-    local_file(package.name, file, specifier, scripts, modules)
+  // 相対の import の 1 つを辺か、解けない import に。gear の外を指す道と相対でない指し先は第 56 条が見るので、どちらにもしない
+  let local = fn(file, line, specifier, external) {
+    case local_file(package.name, file, specifier, scripts, modules) {
+      Ok(to) -> Ok(Ok(Edge(line, to, external)))
+      Error(True) -> Ok(Error(Unresolved(file, line, specifier)))
+      Error(False) -> Error(Nil)
+    }
   }
-  list.append(
-    list.map(scripts, fn(file) {
-      let #(text, _) = read_text(package.dir <> "/src/" <> file)
-      #(
-        file,
-        scan(text)
-          |> list.filter_map(fn(found) {
-            case found.kind {
-              "import" ->
-                local(file, found.text)
-                |> result.map(fn(to) { Edge(found.line, to, False) })
-              _ -> Error(Nil)
+  let rows =
+    list.append(
+      list.map(scripts, fn(file) {
+        let #(text, _) = read_text(package.dir <> "/src/" <> file)
+        #(
+          file,
+          scan(text)
+            |> list.filter_map(fn(found) {
+              case found.kind {
+                "import" -> local(file, found.line, found.text, False)
+                _ -> Error(Nil)
+              }
+            }),
+        )
+      }),
+      list.map(units, fn(unit) {
+        let file = unit.path <> ".gleam"
+        let externals =
+          gleam_externals(unit.text)
+          |> list.filter_map(fn(row) { local(file, row.0, row.1, True) })
+        let imports =
+          list.filter_map(unit.module.imports, fn(definition) {
+            let import_ = definition.definition
+            case list.contains(modules, import_.module) {
+              True ->
+                Ok(
+                  Ok(Edge(
+                    line_of_byte(unit.text, import_.location.start),
+                    import_.module <> ".gleam",
+                    False,
+                  )),
+                )
+              False -> Error(Nil)
             }
-          }),
-      )
-    }),
-    list.map(units, fn(unit) {
-      let file = unit.path <> ".gleam"
-      let externals =
-        gleam_externals(unit.text)
-        |> list.filter_map(fn(row) {
-          local(file, row.1) |> result.map(fn(to) { Edge(row.0, to, True) })
-        })
-      let imports =
-        list.filter_map(unit.module.imports, fn(definition) {
-          let import_ = definition.definition
-          case list.contains(modules, import_.module) {
-            True ->
-              Ok(Edge(
-                line_of_byte(unit.text, import_.location.start),
-                import_.module <> ".gleam",
-                False,
-              ))
-            False -> Error(Nil)
-          }
-        })
-      #(file, list.append(externals, imports))
+          })
+        #(file, list.append(externals, imports))
+      }),
+    )
+  #(
+    list.map(rows, fn(row) { #(row.0, result.values(row.1)) }),
+    list.flat_map(rows, fn(row) {
+      list.filter_map(row.1, fn(found) {
+        case found {
+          Error(unresolved) -> Ok(unresolved)
+          Ok(_) -> Error(Nil)
+        }
+      })
     }),
   )
 }
 
-/// 相対の指し先を、`file` の dir から当てた gear の `src/` からの道に。gear の外と在らない file は Error。`.mjs` の file が
-/// 無く同じ名の Gleam の module があれば、その `.gleam`(build で `.mjs` になる)。
+/// 相対の指し先を、`file` の dir から当てた gear の `src/` からの道に。`.mjs` の file が無く同じ名の Gleam の module があれば、
+/// その `.gleam`(build で `.mjs` になる)。解けないとき、gear の中を指す道(`?`・`#` の付いた道、拡張子の無い道、在らない
+/// file)は Error(True)、相対でない指し先と gear の外を指す道と gear の build の `gleam.mjs` は Error(False)。
 fn local_file(
   gear: String,
   file: String,
   specifier: String,
   scripts: List(String),
   modules: List(String),
-) -> Result(String, Nil) {
+) -> Result(String, Bool) {
   case
     string.starts_with(specifier, "./") || string.starts_with(specifier, "../")
   {
-    False -> Error(Nil)
+    False -> Error(False)
     True -> {
       let folder =
         string.split(file, "/")
         |> list.reverse
         |> list.drop(1)
       case resolve(list.append(folder, [gear]), string.split(specifier, "/")) {
+        // gear の build の頭の `gleam.mjs` は Gleam の prelude の写しで、指し先の部品を持たない
+        Ok([package, "gleam.mjs"]) if package == gear -> Error(False)
         Ok([package, first, ..rest]) if package == gear -> {
           let path = string.join([first, ..rest], "/")
           case list.contains(scripts, path), string.ends_with(path, ".mjs") {
@@ -1018,13 +1043,13 @@ fn local_file(
               let module = string.drop_end(path, 4)
               case list.contains(modules, module) {
                 True -> Ok(module <> ".gleam")
-                False -> Error(Nil)
+                False -> Error(True)
               }
             }
-            False, False -> Error(Nil)
+            False, False -> Error(True)
           }
         }
-        _ -> Error(Nil)
+        _ -> Error(False)
       }
     }
   }
@@ -1069,63 +1094,84 @@ fn owners(ranges: List(#(String, String)), file: String) -> List(String) {
 /// 第 93 条:指し先ごとの module の範囲の file を、範囲の違う file が import している(G1 のゲート 2 の P1-2)。Lambda の
 /// module が Workers の module を、指し先に依らない file が指し先ごとの module を import すると、その file を引く殻に
 /// ほかの指し先の部品が入る。辿りは 1 段ずつ見る(Lambda の module → 共有の file → Workers の module は、共有の file の
-/// import で止まる)。
+/// import で止まる)。gear の中を指すのに file に解けない相対の import(`./w.mjs?v=1`・`./w.mjs#a`・`./w`・在らない file)は
+/// 辿れず、node は `?` と `#` を落として読むので範囲を越えうる ── 見分けられないものは止める(fail closed、yumemi-016-b4)。
 fn graph_notes(
   package: Package,
   graph: List(#(String, List(Edge))),
   ranges: List(#(String, String)),
+  unresolved: List(Unresolved),
 ) -> List(Note) {
   let labels = fn(names) { string.join(list.map(names, label), "・") }
-  list.flat_map(graph, fn(node) {
-    let #(file, edges) = node
-    let from = owners(ranges, file)
-    list.filter_map(edges, fn(edge) {
-      let to = owners(ranges, edge.to)
-      let place =
+  let unresolved_notes =
+    list.map(unresolved, fn(found) {
+      conflict(
         package.name
-        <> "/src/"
-        <> file
-        <> ":"
-        <> string.inspect(edge.line)
-        <> ": "
-      case to, from {
-        [], _ -> Error(Nil)
-        _, _ if to == from -> Error(Nil)
-        _, [] ->
-          Ok(conflict(
-            place
-              <> edge.to
-              <> " を import している。"
-              <> edge.to
-              <> " は "
-              <> labels(to)
-              <> " の module",
-            93,
-            "指し先ごとの module の import",
-            "指し先ごとの module はその指し先の殻だけが import する。指し先に依らない file から import すると、ほかの指し先の殻にも入る",
-            "この import を外す。指し先ごとの違いは、指し先ごとの module の側から共有の file を import して実装を渡す形で書く",
-          ))
-        _, _ ->
-          Ok(conflict(
-            place
-              <> labels(from)
-              <> " の module が "
-              <> labels(to)
-              <> " の module の "
-              <> edge.to
-              <> " を import している",
-            93,
-            "指し先ごとの module の import",
-            "指し先ごとの module はほかの指し先の module を import しない。import すると "
-              <> labels(from)
-              <> " の殻に "
-              <> labels(to)
-              <> " の部品が入る",
-            "両方で使う部分を指し先に依らない file に分け、両方の module からそれを import する",
-          ))
-      }
+          <> "/src/"
+          <> found.file
+          <> ":"
+          <> string.inspect(found.line)
+          <> ": import \""
+          <> found.specifier
+          <> "\" が gear の中の file に解けない(? や # の付いた道、拡張子の無い道、在らない file)",
+        93,
+        "指し先ごとの module の import",
+        "解けない import は辿れず、指し先ごとの module の範囲を越えていないか見分けられない",
+        "import は gear の中に在る file の道を拡張子まで書き、? と # を付けない(Gleam の module は <道>.mjs)",
+      )
     })
-  })
+  let crossing =
+    list.flat_map(graph, fn(node) {
+      let #(file, edges) = node
+      let from = owners(ranges, file)
+      list.filter_map(edges, fn(edge) {
+        let to = owners(ranges, edge.to)
+        let place =
+          package.name
+          <> "/src/"
+          <> file
+          <> ":"
+          <> string.inspect(edge.line)
+          <> ": "
+        case to, from {
+          [], _ -> Error(Nil)
+          _, _ if to == from -> Error(Nil)
+          _, [] ->
+            Ok(conflict(
+              place
+                <> edge.to
+                <> " を import している。"
+                <> edge.to
+                <> " は "
+                <> labels(to)
+                <> " の module",
+              93,
+              "指し先ごとの module の import",
+              "指し先ごとの module はその指し先の殻だけが import する。指し先に依らない file から import すると、ほかの指し先の殻にも入る",
+              "この import を外す。指し先ごとの違いは、指し先ごとの module の側から共有の file を import して実装を渡す形で書く",
+            ))
+          _, _ ->
+            Ok(conflict(
+              place
+                <> labels(from)
+                <> " の module が "
+                <> labels(to)
+                <> " の module の "
+                <> edge.to
+                <> " を import している",
+              93,
+              "指し先ごとの module の import",
+              "指し先ごとの module はほかの指し先の module を import しない。import すると "
+                <> labels(from)
+                <> " の殻に "
+                <> labels(to)
+                <> " の部品が入る",
+              "両方で使う部分を指し先に依らない file に分け、両方の module からそれを import する",
+            ))
+        }
+      })
+    })
+  list.append(unresolved_notes, crossing)
 }
 
 /// gear が Gleam で import する、gear でない local・git の package(依存を辿った閉包。Hex・gear・yumemi で辿るのを止める)に、

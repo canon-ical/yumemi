@@ -262,14 +262,11 @@ fn placed(
     list.find(entity.fields, fn(field) {
       field.name == entity.name <> naming.pascal(prop.name)
     })
-  case storage.in_object(app, entity.module), row, field, prop.kind {
-    True, _, _, _ -> #([], [
-      where <> " の Blob(Durable Object の器の Entity は PostgreSQL の述語が見られない)",
-    ])
-    _, _, _, model.SumProp(..) -> #([], [
+  case row, field, prop.kind {
+    _, _, model.SumProp(..) -> #([], [
       where <> " の Blob(構成子が 2 つ以上の型の中)",
     ])
-    _, Ok(model.SplitColumns(columns: split, ..)), _, _ ->
+    Ok(model.SplitColumns(columns: split, ..)), _, _ ->
       list.map(found, fn(template) {
         case template {
           Member(label: label, inner: Key) ->
@@ -292,7 +289,7 @@ fn placed(
       |> list.fold(#([], []), fn(acc, item) {
         #(list.append(acc.0, item.0), list.append(acc.1, item.1))
       })
-    _, Ok(model.ArrayColumn(..)), Ok(field), _ ->
+    Ok(model.ArrayColumn(..)), Ok(field), _ ->
       case found, verb.sql_type_field(app, field) {
         [Each(Key)], "text[]" -> #(
           [BlobColumn(table, field.column, SqlArray)],
@@ -302,8 +299,8 @@ fn placed(
           where <> " の Blob(storage の Array の列が text[] の key の並びでない)",
         ])
       }
-    _, Ok(_), _, _ -> #([], [where <> " の Blob(storage の Text の列)"])
-    _, Error(_), Ok(field), _ ->
+    Ok(_), _, _ -> #([], [where <> " の Blob(storage の Text の列)"])
+    Error(_), Ok(field), _ ->
       case verb.sql_type_field(app, field), found {
         "text", [Key] -> #([BlobColumn(table, field.column, Single)], [])
         // 一番外が record(object)なら JSON の字。`List`(SQL の配列の字になる)・key の字と混ざる形は見られない
@@ -336,7 +333,7 @@ fn placed(
           where <> " の Blob(" <> kind <> " の列に key の字そのものでなく入る)",
         ])
       }
-    _, _, Error(_), _ -> #([], [where <> " の Blob(列が無い)"])
+    _, Error(_), _ -> #([], [where <> " の Blob(列が無い)"])
   }
 }
 

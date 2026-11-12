@@ -406,7 +406,7 @@ fn storage_units(storage: String) -> List(source.Unit) {
   units_with(article_fixture, [
     unit(
       "server",
-      "import yumemi/server.{Array, Column, DurableObject, InObject, Split, Text}\n\n"
+      "import yumemi/server.{Array, Column, DurableObject, Split, Text}\n\n"
         <> "pub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: [])]\n"
         <> "pub const storage: List(server.Storage) = "
         <> storage
@@ -415,20 +415,18 @@ fn storage_units(storage: String) -> List(source.Unit) {
   ])
 }
 
-/// `InObject` の Entity は PG の verb SQL を出さず、`Column` は INSERT / RETURNING / UPDATE の列名を替える。
-/// 穴の数は変えない(Property 1 つに穴 1 つ)。
-pub fn storage_moves_entities_and_renames_columns_test() {
+/// `Column` は INSERT / RETURNING / UPDATE の列名を替える。穴の数は変えない(Property 1 つに穴 1 つ)。
+/// (`InObject` の Entity が PG の verb SQL を出さない形は 0.16.0 B4 で閉じた ── `yumemi_016_b4_test`)
+pub fn storage_renames_columns_test() {
   let units =
     storage_units(
-      "[InObject(entity: \"tag\", object: \"TagDo\"), Column(entity: \"article\", property: \"title\", column: \"headline\")]",
+      "[Column(entity: \"article\", property: \"title\", column: \"headline\")]",
     )
   let assert Ok(app) = reader.read(units)
   server_reader.notes(app) |> should.equal([])
   let files =
     verb.sql(app, hash.of(units))
     |> list.map(fn(file) { #(file.path, file.text) })
-  list.any(files, fn(item) { string.ends_with(item.0, "_tag.sql") })
-  |> should.be_false
   let create = file(files, "db/queries/verb/create_article.sql")
   string.contains(create, "headline") |> should.be_true
   string.contains(create, ",title,") |> should.be_false
@@ -443,11 +441,11 @@ pub fn storage_moves_entities_and_renames_columns_test() {
 }
 
 /// `Text` は構成子の snake 名を列の値へ写し、`Split` は穴 1 つを列に割って UPDATE を組の代入にする。
-/// 無い Entity / Property / 器は exit 4 で名指し。
+/// 無い Entity / Property は exit 4 で名指し。
 pub fn storage_text_split_and_unknown_names_test() {
   let units =
     storage_units(
-      "[Text(entity: \"article\", property: \"body\", values: [#(\"Short\", \"s\")]), Split(entity: \"article\", property: \"slug\", columns: [#(\"a\", \"slug_a\"), #(\"b\", \"slug_b\")]), Array(entity: \"ghost\", property: \"x\", element: \"uuid\"), Column(entity: \"article\", property: \"nope\", column: \"y\"), InObject(entity: \"tag\", object: \"Missing\")]",
+      "[Text(entity: \"article\", property: \"body\", values: [#(\"Short\", \"s\")]), Split(entity: \"article\", property: \"slug\", columns: [#(\"a\", \"slug_a\"), #(\"b\", \"slug_b\")]), Array(entity: \"ghost\", property: \"x\", element: \"uuid\"), Column(entity: \"article\", property: \"nope\", column: \"y\")]",
     )
   let assert Ok(app) = reader.read(units)
   let files =
@@ -458,11 +456,8 @@ pub fn storage_text_split_and_unknown_names_test() {
   string.contains(create, "::jsonb->>'a')") |> should.be_true
   string.contains(create, "WHEN 'short' THEN 's'") |> should.be_true
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(3)
-  [
-    "storage の Entity が無い: ghost", "storage article に Property が無い: nope",
-    "器が durable_objects に無い: Missing",
-  ]
+  list.length(notes) |> should.equal(2)
+  ["storage の Entity が無い: ghost", "storage article に Property が無い: nope"]
   |> list.each(fn(text) {
     list.any(notes, fn(note) { string.contains(note.text, text) })
     |> should.be_true

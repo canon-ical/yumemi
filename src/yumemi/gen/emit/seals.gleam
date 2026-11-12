@@ -9,10 +9,10 @@
 ////   `sealedOwner(..)`(`codec.gleam`)
 ////
 //// 第 76 条 封じの宣言(exit 4):`name` が `[a-z_][a-z0-9_]*` でない・重なる、`kek` が空、`previous` が `kek` と同じ、
-//// `PerOwner` の `entity` が Entity に無い・`InObject`・key が 1 つでない。env の名の形と重なりは第 62 条が見る
+//// `PerOwner` の `entity` が Entity に無い・key が 1 つでない。env の名の形と重なりは第 62 条が見る
 //// 第 77 条 持ち主ごとの欄(exit 4):`Sealed(String, OwnerKey)` の欄の Entity が、どの `seals` の持ち主でもなく持ち主への関係
 //// (Option でも List でもない `Held` / `Has`)も持たない・2 つ以上の `seals` に当たる・その欄を 2 つ以上持つ(AAD は欄の名を
-//// 持たない)・key が 1 つでない・`InObject`、欄が `Option` か `List`、`seals` を宣言していない
+//// 持たない)・key が 1 つでない、欄が `Option` か `List`、`seals` を宣言していない
 ////
 //// 鍵の替え(yumemi-016-b12b):cron の `Rekey(seal:)` を宣言した封じにだけ SQL の既定 `framework/seal_<name>_rekey_{page,swap,count}`
 //// を足し、`cron_runtime.mjs` の仕事 `rekey<Name>` が framework の `cron.rekey`(`server/seal.mjs` の `rekeySeal`)を呼ぶ。
@@ -25,7 +25,6 @@ import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/types.{type File, File}
 import yumemi/gen/model.{type App, type Entity}
-import yumemi/gen/storage
 import yumemi/gen/stop.{type Note, Note}
 import yumemi/schema
 
@@ -395,21 +394,10 @@ fn seal_notes(app: App) -> List(Note) {
           seal.name <> " の PerOwner(entity: \"" <> owner <> "\") が Entity に無い",
         ]
         Ok(found) ->
-          list.flatten([
-            case storage.in_object(app, owner) {
-              True -> [
-                seal.name
-                <> " の持ち主 "
-                <> owner
-                <> " が InObject(DEK の表は Postgres に置く)",
-              ]
-              False -> []
-            },
-            case found.key_props {
-              [_] -> []
-              _ -> [seal.name <> " の持ち主 " <> owner <> " の key が 1 つでない"]
-            },
-          ])
+          case found.key_props {
+            [_] -> []
+            _ -> [seal.name <> " の持ち主 " <> owner <> " の key が 1 つでない"]
+          }
       }
       list.flatten([name, twice, kek, entity])
     })
@@ -450,11 +438,7 @@ fn seal_notes(app: App) -> List(Note) {
             [_] -> []
             _ -> ["key が 1 つでない(AAD は行の鍵 1 つ)"]
           }
-          let object = case storage.in_object(app, entity.module) {
-            True -> ["InObject(持ち主ごとの鍵は Postgres の行)"]
-            False -> []
-          }
-          list.flatten([shape, count, seal, key, object])
+          list.flatten([shape, count, seal, key])
           |> list.map(fn(text) {
             Note(
               class: stop.Conflict,

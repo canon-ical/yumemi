@@ -66,9 +66,6 @@ pub fn build(app: App, hashes: hash.Hashes) -> #(List(File), List(Skipped)) {
 fn build_arrows(app: App, hashes: hash.Hashes) -> #(List(File), List(Skipped)) {
   list.fold(app.services, #([], []), fn(acc, service) {
     reads.root_arrows(app, service)
-    |> list.filter(fn(arrow) {
-      !storage.in_object_named(app, arrow.target_entity)
-    })
     |> list.fold(acc, fn(inner, arrow) {
       let #(files, skipped) = inner
       let query = reads.arrow_query(arrow)
@@ -138,10 +135,7 @@ fn build_queries(
   list.fold(app.services, #([], []), fn(acc, service) {
     list.fold(service.queries, acc, fn(inner, query) {
       let #(files, skipped) = inner
-      case storage.in_object_named(app, query.select.from) {
-        True -> inner
-        False -> query_file(app, hashes, service, query, files, skipped)
-      }
+      query_file(app, hashes, service, query, files, skipped)
     })
   })
 }

@@ -29,7 +29,6 @@ import yumemi/gen/naming
 import yumemi/gen/relation
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop
-import yumemi/gen/storage
 
 const framework = "../../yumemi/yumemi/server/"
 
@@ -515,9 +514,6 @@ fn reads_text(
     app.services
     |> list.flat_map(fn(service) {
       service.queries
-      |> list.filter(fn(query) {
-        !storage.in_object_named(app, query.select.from)
-      })
       |> list.map(fn(query) { read_row(app, queries, service, query) })
     })
   let manual =

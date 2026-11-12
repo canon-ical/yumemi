@@ -607,7 +607,6 @@ pub type RootShape {
 
 /// `server.storage` の 1 行(Entity の器と列の写像)。entity は module 名。
 pub type Storage {
-  InObject(entity: String, object: String)
   InSchema(entity: String, schema: String)
   DerivedProp(entity: String, property: String)
   ReadFrom(entity: String, relation: String)
