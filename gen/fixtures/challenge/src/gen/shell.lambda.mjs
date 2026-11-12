@@ -5,12 +5,14 @@ import { build } from './build.mjs';
 import { purgeIdempotency, takeLease, sweepLeases } from '../../yumemi/yumemi/server/cron.mjs';
 import { database } from '../../yumemi/yumemi/server/driver.mjs';
 import { dispatch } from './entry/http.mjs';
-import { run } from './runtime.mjs';
+import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';
 import { sweep,consume } from './queue_runtime.mjs';
+import { systemHttp, httpSystems, appMethods } from '../../yumemi/yumemi/server/system.mjs';
 const observe=event=>console.log(JSON.stringify({component:'database',...event}));
+const system=systemHttp({prefixes:['/api'],systems:httpSystems({app:appMethods({database,observe,issueSession,revokeParty,resolveSession,run}),methods:null,names:[]})});
 const crons=[];
-const secrets=['CHALLENGE_SECRET', 'SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET'];
-const app=lambdaApp({dispatch,database,observe,sweep,consume,health:health({build,target:'lambda',prefixes:['/api']}),
+const secrets=['CHALLENGE_SECRET', 'SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET', 'YUMEMI_APP_SYSTEM_KEY', 'YUMEMI_APP_SYSTEM_KEY_PREVIOUS'];
+const app=lambdaApp({dispatch,database,observe,sweep,consume,system,health:health({build,target:'lambda',prefixes:['/api']}),
  async scheduled(cron,db,t,at) {
   if(!await takeLease({db,run,cron,at})) return [];
   const work=[purgeIdempotency({db,env:t,run,at}),sweepLeases({db,run,at})];
