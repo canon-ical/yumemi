@@ -3754,7 +3754,8 @@ pub fn front_emit_blob_fields_issue_tokens_and_upload_only_registered_tokens_tes
   [
     "if (files.length > 0) { if (!spec.upload) raw = await uploadOnce(files[0], uploaded); }",
     "const key = await upload(file);",
-    "if (!response.ok) throw new Error(\"blob upload failed\");",
+    // 0.16.0 K3 r2:失敗の Error は応答の status を持つ(逃げ道が 415 を見分ける、`yumemi_016_k3_check.mjs`)
+    "if (!response.ok) throw Object.assign(new Error(\"blob upload failed\"), { status: response.status });",
   ]
   |> list.each(fn(row) { string.contains(runtime, row) |> should.be_true })
   string.contains(runtime, "document.addEventListener(\"change\"")

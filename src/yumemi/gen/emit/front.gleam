@@ -10100,6 +10100,10 @@ fn live_module_text(target: LiveTarget) -> String {
   <> "  live.out("
   <> svc
   <> ", slot_name(slot))\n}\n\n"
+  <> "/// この Service の最後の送りが通った間(`css.State(succeeded, [css.Hide])`)。\n"
+  <> "pub const succeeded: css.Interaction = css.SentOk("
+  <> svc
+  <> ")\n\n"
   <> "/// 送りのボタン。叩くのはこの Service 1 本。\n"
   <> "pub fn send(class: css.Class, children: List(el.Element)) -> el.Element {\n"
   <> "  live.send("

@@ -4605,6 +4605,7 @@ fn is_internal_reference(path: String, name: String) -> Bool {
     | "yumemi/front/html", "meta"
     | "yumemi/front/html", "title"
     | "yumemi/front/css", "class_styles"
+    | "yumemi/front/css", "SentOk"
     | "yumemi/front/sketch_css", "class_name"
     | "yumemi/front/sketch_css", "stable_hash"
     | "yumemi/front/live", "bind"

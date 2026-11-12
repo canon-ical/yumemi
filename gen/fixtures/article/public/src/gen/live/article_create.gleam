@@ -84,6 +84,9 @@ pub fn out(slot: Slot) -> el.Element {
   live.out("article_create", slot_name(slot))
 }
 
+/// この Service の最後の送りが通った間(`css.State(succeeded, [css.Hide])`)。
+pub const succeeded: css.Interaction = css.SentOk("article_create")
+
 /// 送りのボタン。叩くのはこの Service 1 本。
 pub fn send(class: css.Class, children: List(el.Element)) -> el.Element {
   live.send("article_create", class, children)

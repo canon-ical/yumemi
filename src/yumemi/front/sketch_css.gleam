@@ -365,6 +365,7 @@ fn state_style(
     css.Waiting -> component_state("waiting", styles)
     css.Succeeded -> component_state("ok", styles)
     css.Failed -> component_state("error", styles)
+    css.SentOk(service) -> sent_ok_state(service, styles)
     css.ThemeImage -> [sketch_css.selector(theme_image_selector, styles)]
   }
 }
@@ -389,6 +390,42 @@ fn component_state(
   ]
 }
 
+/// 名指した Service の最後の送りの成功。runtime は host に `ok` と `sent-<service>` を並べて立てる。
+/// Service の名(生成器が書く snake の字)でない字は規則を出さない。
+fn sent_ok_state(
+  service: String,
+  styles: List(sketch_css.Style),
+) -> List(sketch_css.Style) {
+  case is_service_name(service) {
+    False -> []
+    True -> [
+      sketch_style.Media("@supports selector(:state(ok))", [
+        sketch_css.selector(sent_ok_selector(service), styles),
+      ]),
+      sketch_style.Media("@supports not selector(:state(ok))", [
+        sketch_css.selector(sent_ok_attribute_selector(service), styles),
+      ]),
+    ]
+  }
+}
+
+fn sent_ok_selector(service: String) -> String {
+  ":is(:state(ok):state(sent-" <> service <> ") *)"
+}
+
+fn sent_ok_attribute_selector(service: String) -> String {
+  ":is([data-yumemi-state~=\"ok\"][data-yumemi-state~=\"sent-"
+  <> service
+  <> "\"] *)"
+}
+
+fn is_service_name(service: String) -> Bool {
+  service != ""
+  && list.all(string.to_graphemes(service), fn(char) {
+    string.contains("abcdefghijklmnopqrstuvwxyz0123456789_", char)
+  })
+}
+
 fn state_selector(name: String) -> String {
   ":is(:state(" <> name <> ") *)"
 }
@@ -404,15 +441,27 @@ fn component_state_in_media(
   styles: List(css.Style),
 ) -> List(sketch_css.Style) {
   let styles = list.flat_map(styles, to_sketch)
-  let name = case state {
-    css.Waiting -> "waiting"
-    css.Succeeded -> "ok"
-    _ -> "error"
+  case state {
+    css.SentOk(service) ->
+      case is_service_name(service) {
+        False -> []
+        True -> [
+          sketch_css.selector(sent_ok_selector(service), styles),
+          sketch_css.selector(sent_ok_attribute_selector(service), styles),
+        ]
+      }
+    _ -> {
+      let name = case state {
+        css.Waiting -> "waiting"
+        css.Succeeded -> "ok"
+        _ -> "error"
+      }
+      [
+        sketch_css.selector(state_selector(name), styles),
+        sketch_css.selector(state_attribute_selector(name), styles),
+      ]
+    }
   }
-  [
-    sketch_css.selector(state_selector(name), styles),
-    sketch_css.selector(state_attribute_selector(name), styles),
-  ]
 }
 
 /// hover が出来る端末だけの media。sketch の `media.Query` に `hover` が無いので、
@@ -431,7 +480,8 @@ fn in_media(style: css.Style) -> List(sketch_css.Style) {
   case style {
     css.State(css.Waiting as state, styles)
     | css.State(css.Succeeded as state, styles)
-    | css.State(css.Failed as state, styles) ->
+    | css.State(css.Failed as state, styles)
+    | css.State(css.SentOk(..) as state, styles) ->
       component_state_in_media(state, styles)
     _ -> to_sketch(style)
   }

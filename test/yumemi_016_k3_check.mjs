@@ -31,6 +31,7 @@ const el = await front("el.mjs");
 const html = await front("html.mjs");
 const css = await front("css.mjs");
 const sketch = await front("sketch_css.mjs");
+const live = await front("live.mjs");
 
 const heaven = [new attr.AllowScripts(), new attr.AllowSameOrigin(), new attr.AllowPopups(), new attr.AllowPopupsToEscapeSandbox()];
 const all = [
@@ -53,6 +54,10 @@ const classes = {
   grid: [new css.State(new css.Succeeded(), toList([new css.Hide()])), new css.Flow(new css.Grid(2, px(4)))],
   failed: [new css.Flow(new css.Row(px(2), false)), new css.State(new css.Failed(), toList([new css.Hide()]))],
   bare: [new css.Hide()],
+  // 送り 2 つの Component の中:名指した Service の成功の間だけ隠す(r2、`gen/live/<service>` の `succeeded` の値)
+  sentA: [new css.Flow(new css.Stack(px(8))), new css.State(new css.SentOk("k3_a"), toList([new css.Hide()]))],
+  sentB: [new css.State(new css.SentOk("k3_b"), toList([new css.Hide()])), new css.Flow(new css.Grid(2, px(4)))],
+  sentBad: [new css.State(new css.SentOk("k3_a) *, body :is(x"), toList([new css.Hide()]))],
 };
 const names = {};
 const [hideCss] = sketch.collect(() => {
@@ -63,30 +68,45 @@ const [hideCss] = sketch.collect(() => {
 // `:state()` の側を回し、写しの側は字で見る
 const fallbackBlock = hideCss.split("@supports not selector(:state(ok)) {")[1]?.split("\n}\n")[0] ?? "";
 const fallbackRule = new RegExp(`\\.${names.stack}:is\\(\\[data-yumemi-state~="ok"\\] \\*\\) \\{\\s*display: none;`);
+const sentFallback = new RegExp(`\\.${names.sentA}:is\\(\\[data-yumemi-state~="ok"\\]\\[data-yumemi-state~="sent-k3_a"\\] \\*\\) \\{\\s*display: none;`);
+// 写しの規則は、それを包む一番近い `@supports` が `not` の側
+const sentFallbackAt = hideCss.search(sentFallback);
+const sentFallbackInNot = sentFallbackAt > 0 && hideCss.slice(hideCss.lastIndexOf("@supports", sentFallbackAt)).startsWith("@supports not selector(:state(ok))");
+check("SentOk: the rule needs both ok and sent-<service> (:state and the data-yumemi-state copy)", hideCss.includes(`.${names.sentA}:is(:state(ok):state(sent-k3_a) *)`) && sentFallbackInNot && !hideCss.includes(`.${names.sentA}:is(:state(ok) *)`), hideCss.slice(0, 1600));
+check("SentOk: a name that is not a service name writes no rule", !hideCss.includes(`.${names.sentBad}:`) && !hideCss.includes("body :is(x"), hideCss);
 check("Hide: the rule is display:none under :state(ok), and under data-yumemi-state=ok inside @supports not", hideCss.includes(`.${names.stack}:is(:state(ok) *)`) && fallbackRule.test(fallbackBlock), hideCss.slice(0, 800));
 
 // ── 試験の server ──────────────────────────────────────────────────────────────
 
-const state = { uploads: [], fail: false };
+const state = { uploads: [], fail: false, status: 500, sends: [], sendFail: false };
+const sendSpec = (name) => ({ method: "POST", path: `/api/k3/${name}`, read: false, upload: false, accepted: false, entry: false, args: [], refused: [], requires: [], slots: {}, ok: { then: "stay" }, error: { then: "stay" } });
 // 生成の client.mjs(逃げ道のある面、`Live` 無し)の形。逃げ道は面の `probe` と kit の `kit_k3.pick`
 const clientMjs = `import { start as startInteractive } from "/src/interactive.mjs";
 import { upload as yumemiUpload } from "/src/interactive.mjs";
 import { block as yumemiBlock, start as startBlock } from "/src/block.mjs";
 const seen = (key) => (element, yumemi) => { (globalThis.__seen ??= {})[key] = yumemi; element.dataset.mounted = "1"; };
 startInteractive({
-  components: {},
+  components: { "k3-two": { services: { k3_a: ${JSON.stringify(sendSpec("a"))}, k3_b: ${JSON.stringify(sendSpec("b"))} }, reloads: null } },
   escapes: { probe: seen("probe"), "kit_k3.pick": seen("kit_k3.pick") },
   yumemi: { block: yumemiBlock, upload: yumemiUpload },
   go: null, reload: null,
 });
 startBlock();
 `;
+const plainClass = css.class$(toList([]));
+const twoSends = el.to_string(live.component("k3-two", '{"k3_a":{},"k3_b":{}}', html.div_(toList([]), toList([
+  live.send("k3_a", plainClass, toList([el.text("A")])),
+  live.send("k3_b", plainClass, toList([el.text("B")])),
+  html.div_(toList([attr.id("sent-a"), el.class_attribute(css.class$(toList(classes.sentA)))]), toList([el.text("a")])),
+  html.div_(toList([attr.id("sent-b"), el.class_attribute(css.class$(toList(classes.sentB)))]), toList([el.text("b")])),
+]))));
 const pageHtml = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>k3</title>
 <script type="module" src="/_yumemi/client.mjs"></script><style>${hideCss}</style></head><body>
 <yumemi-escape name="probe"></yumemi-escape><yumemi-escape name="kit_k3.pick"></yumemi-escape>
 <div id="ssr">${heavenHtml}${allHtml}${noneHtml}</div><div id="client"><iframe data-k3="heaven"></iframe></div>
 <k3-host id="host"><div id="stack" class="${names.stack}">a</div><div id="grid" class="${names.grid}">b</div><div id="failed" class="${names.failed}">c</div></k3-host>
 <div id="bare" class="${names.bare}">e</div>
+${twoSends}
 </body></html>`;
 
 const server = http.createServer(async (request, response) => {
@@ -104,11 +124,17 @@ const server = http.createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(chunk);
     state.uploads.push({ type: request.headers["content-type"], body: Buffer.concat(chunks).toString("utf8") });
     if (state.fail) {
-      response.writeHead(500, { "content-type": "application/json" });
+      response.writeHead(state.status, { "content-type": "application/json" });
       return response.end("{}");
     }
     response.writeHead(200, { "content-type": "application/json" });
     return response.end(JSON.stringify({ key: `blob-${state.uploads.length}` }));
+  }
+  if (url.pathname.startsWith("/api/k3/") && request.method === "POST") {
+    for await (const _chunk of request);
+    state.sends.push(url.pathname.slice("/api/k3/".length));
+    response.writeHead(state.sendFail ? 400 : 200, { "content-type": "application/json" });
+    return response.end(state.sendFail ? '{"code":"bad"}' : "{}");
   }
   if (url.pathname === "/") {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -142,8 +168,18 @@ try {
   const rejected = await page.evaluate(async () => {
     try { await globalThis.__seen.probe.upload(new File(["x"], "b.png", { type: "image/png" })); return "resolved"; } catch (error) { return String(error?.message); }
   });
-  state.fail = false;
   check("upload: a failed upload rejects (the escape decides what to show)", rejected === "blob upload failed", rejected);
+  // r2:失敗の Error は応答の status を持つ(blob_field の「JPEG と PNG だけ」は 415 で見分ける)
+  const statusOf = (status) => {
+    state.status = status;
+    return page.evaluate(async () => {
+      try { await globalThis.__seen["kit_k3.pick"].upload(new File(["x"], "c.gif", { type: "image/gif" })); return "resolved"; } catch (error) { return { message: error?.message, status: error?.status, isError: error instanceof Error }; }
+    });
+  };
+  const refused415 = await statusOf(415);
+  const failed500 = await statusOf(500);
+  state.fail = false;
+  check("upload: a failed upload's Error carries the response status (415 tells the image-type refusal from 500)", refused415.status === 415 && refused415.isError && refused415.message === "blob upload failed" && failed500.status === 500, JSON.stringify({ refused415, failed500 }));
 
   // ── sandbox ──
   const frames = await page.evaluate((tokens) => {
@@ -187,6 +223,31 @@ try {
   });
   const error = await display();
   check("Hide: when the state changes the place comes back, and Failed hides", error.stack === "flex" && error.grid === "grid" && error.failed === "none", JSON.stringify(error));
+
+  // ── SentOk(送り 2 つの Component、実の runtime の送り)──
+  const sent = () => page.evaluate(() => {
+    const host = document.querySelector("k3-two");
+    return { a: getComputedStyle(document.getElementById("sent-a")).display, b: getComputedStyle(document.getElementById("sent-b")).display, states: [...host.yumemiInternals?.states ?? []].join(" ") || host.getAttribute("data-yumemi-state") || "" };
+  });
+  const press = async (name, expected) => {
+    await page.click(`k3-two [data-yumemi-send="${name}"]`);
+    await page.waitForFunction((want) => {
+      const host = document.querySelector("k3-two");
+      return host.getAttribute("aria-busy") === null && state(host).includes(want);
+      function state(element) { return element.matches(`:state(${want.split(" ")[0]})`) && element.matches(`:state(sent-${want.split(" ")[1]})`) ? want : ""; }
+    }, expected, { timeout: 5000 });
+    return sent();
+  };
+  const sentBefore = await sent();
+  check("SentOk: before any send both places keep the class's display (flex / grid)", sentBefore.a === "flex" && sentBefore.b === "grid", JSON.stringify(sentBefore));
+  const afterA = await press("k3_a", "ok k3_a");
+  check("SentOk: the named service's success hides its place only (k3_a ok: a none, b grid)", afterA.a === "none" && afterA.b === "grid", JSON.stringify(afterA));
+  const afterB = await press("k3_b", "ok k3_b");
+  check("SentOk: the other service's success does not hide it, and the first comes back (k3_b ok: a flex, b none)", afterB.a === "flex" && afterB.b === "none", JSON.stringify(afterB));
+  state.sendFail = true;
+  const failB = await press("k3_b", "error k3_b");
+  state.sendFail = false;
+  check("SentOk: a failed send of the named service does not hide (k3_b error: a flex, b grid)", failB.a === "flex" && failB.b === "grid" && JSON.stringify(state.sends) === '["a","b","b"]', JSON.stringify({ failB, sends: state.sends }));
   check("page: no page errors", errors.length === 0, errors.join(" | "));
   await context.close();
 } finally {
@@ -222,6 +283,13 @@ pub fn k3_words() -> el.Element {
   ])
 }
 `);
+// r2:送り 2 つの Component(article_manage)が、生成の live module の `succeeded` で名指した Service の成功の間だけ隠す
+const manage = path.join(worded, "public/src/components/article_manage.gleam");
+const manageText = fs.readFileSync(manage, "utf8");
+const sendLine = `    publish.send(css.class([]), [el.text("公開する")]),\n`;
+fs.writeFileSync(manage, manageText.replace(sendLine, `${sendLine}    html.p(css.class([css.Flow(css.Stack(css.Px(4.0))), css.State(publish.succeeded, [css.Hide])]), [], [el.text("公開の前")]),
+    html.p(css.class([css.State(create.succeeded, [css.Hide])]), [], [el.text("写しの前")]),
+`));
 const generate = (dir, log) => {
   const result = spawnSync("gleam", ["run", "-m", "yumemi/gen", "--", dir, dir], { cwd: root, encoding: "utf8", timeout: 300000 });
   const text = `${result.stdout ?? ""}${result.stderr ?? ""}`;
@@ -232,7 +300,16 @@ const plainRun = generate(plain, "plain.txt");
 const wordedRun = generate(worded, "worded.txt");
 check("gen: the face with the new words exits as the plain copy (0)", plainRun.status === 0 && wordedRun.status === 0, `plain ${plainRun.status} worded ${wordedRun.status} (build/k3-fx/*.txt)`);
 check("gen: the escape / raw CSS / stop lines do not change (第 29〜31 条 and the escape count)", plainRun.lines.length > 0 && JSON.stringify(plainRun.lines) === JSON.stringify(wordedRun.lines), JSON.stringify({ plain: plainRun.lines, worded: wordedRun.lines }));
+check("gen: the worded copy really uses publish.succeeded / create.succeeded in the two-send Component", manageText.includes(sendLine) && fs.readFileSync(manage, "utf8").includes("css.State(publish.succeeded, [css.Hide])"));
+const liveText = fs.readFileSync(path.join(worded, "public/src/gen/live/article_publish.gleam"), "utf8");
+check("gen: the live module carries `succeeded` as css.SentOk of its service", liveText.includes('pub const succeeded: css.Interaction = css.SentOk("article_publish")\n'), liveText.slice(0, 400));
+// 生成した face を型検査する(★ の `publish.succeeded` が生成の live module で解ける)。manifest は写しにあるので Hex の解決は無い
+const built = spawnSync("gleam", ["build"], { cwd: path.join(worded, "public"), encoding: "utf8", timeout: 300000 });
+fs.writeFileSync(path.join(work, "worded-build.txt"), `${built.stdout ?? ""}${built.stderr ?? ""}`);
+check("gen: the worded face type-checks with publish.succeeded (gleam build)", built.status === 0, `exit ${built.status} (build/k3-fx/worded-build.txt) ${`${built.stderr ?? ""}`.slice(-400)}`);
 const client = (dir) => fs.readFileSync(path.join(dir, "public/priv/static/_yumemi/client.mjs"), "utf8");
-check("gen: the bundled client.mjs of the two copies is the same (the words are server-side)", client(plain) === client(worded));
+// 頭の 1 行は Component の source の hash(r2 で worded の Component を替えたので違う)── 2 行目からを比べる
+const body = (text) => text.slice(text.indexOf("\n") + 1);
+check("gen: the bundled client.mjs of the two copies is the same below the source-hash line (the words are server-side)", body(client(plain)) === body(client(worded)));
 
 console.log(out.join("\n"));

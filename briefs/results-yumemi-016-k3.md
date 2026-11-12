@@ -84,3 +84,76 @@
 - `allow-top-navigation-to-custom-protocols` は Chromium(playwright-core の版)でだけ見て外した。Firefox・Safari は見ていない
 - Hide の語の生成物(`style.css`)への出方は、写しの Block の関数が頁で描かれないので見ていない(class の CSS は `sketch_css.collect` で見た)
 - musearch の逃げ道を実際に書き直してはいない(見立てだけ)
+
+## r2
+
+真壁[IM]、2026-11-12(新しい session、r1 = `53dc267` を受けて)。経過 約 20 分。条文の番号は足していない。DDL 無し。版の行・CHANGELOG・README・tag・push は触っていない。証跡は `build/*.txt`(git の外)。
+
+### 1〜6 の充足
+
+| # | 中身 | 置き場 | 充足 |
+|---|---|---|---|
+| 1 案 A | `css.Interaction` に `SentOk(service: String)`。生成器が `gen/live/<service>.gleam` に `pub const succeeded: css.Interaction = css.SentOk("<service>")`(doc の注 1 行と空行で 3 行)を書く。★ は `css.State(publish.succeeded, [css.Hide])`。CSS は host に `ok` と `sent-<service>` が両方ある間:`:is(:state(ok):state(sent-<service>) *)`(`@supports selector(:state(ok))` の中)と写し `:is([data-yumemi-state~="ok"][data-yumemi-state~="sent-<service>"] *)`(`@supports not` の中)。`Responsive` の中は 2 通りの選択子を並べる(`Succeeded` と同じ扱い)。Service の名(`[a-z0-9_]+`)でない字は規則を出さない(選択子への字の差し込みの柵) | `src/yumemi/front/css.gleam`・`sketch_css.gleam`・`src/yumemi/gen/emit/front.gleam`(`live_module_text`) | 済 |
+| 2 第 3 条 | `is_internal_reference` の表に `"yumemi/front/css", "SentOk"`。const の中・unqualified の別名(`css.{SentOk as Ok2}`)でも止まる(`references` は const も unqualified も引く)。生成の live module は GENERATED の印で ★ の読みから外れるので止まらない | `src/yumemi/gen/reader/front.gleam` | 済 |
+| 3 上げの status | `throw Object.assign(new Error("blob upload failed"), { status: response.status })`。message は今のまま | `src/yumemi/front/interactive.mjs` | 済 |
+| 4 Chromium | 送り 2 つの Component(実の runtime の `start` と submit、route は試験の server)で下の check | `test/yumemi_016_k3_check.mjs` | 済 |
+| 5 部分走り | 下 | | 済(全部 ok) |
+| 6 symlink | 生成の前に fixture の 4 面に置いた esbuild の symlink は、test の前に `node_modules` ごと消した。`find gen/fixtures -type l` が空、`git clean -ndX gen/fixtures` が空 | | 済 |
+
+### 語ごとの test(r2 で足した分)
+
+`test/yumemi_016_k3_test.gleam`(r1 の 10 + r2 の 7 = 17 test)。check は `build/k3-check-r2.txt`(27 行すべて ok、NG 0)。
+
+| 語 | Gleam の test | check の行 |
+|---|---|---|
+| `SentOk` の CSS | `sent_ok_names_the_service_css_test`(2 通りの選択子、名指しの無い `:is(:state(ok) *)` は出ない)、`sent_ok_in_responsive_and_bad_name_test`(`Responsive` の中、`"x) *, body :is(y"` は規則 0) | `SentOk: the rule needs both ok and sent-<service>`・`a name that is not a service name writes no rule` |
+| 生成の `succeeded` | `live_module_carries_succeeded_test`(commit した fixture の `article_publish.gleam`) | `gen: the live module carries succeeded`・`gen: the worded copy really uses publish.succeeded / create.succeeded in the two-send Component`・`gen: the worded face type-checks with publish.succeeded (gleam build)`(article の写しの `article_manage`(送り 2 つ)に `css.State(publish.succeeded, [css.Hide])` と `create.succeeded` を足して生成し、生成した public を `gleam build` で型検査 ── exit 0) |
+| 第 3 条 | 通る形 `sent_ok_through_live_module_does_not_stop_test`(送り 2 つの Component の const の class に `publish.succeeded`、`第 3 条` の停止 0・その Component の停止 0)。止まる形 `sent_ok_written_by_hand_stops_test`(`css.SentOk("article_publish")` と別名 `Ok2("article_create")` を書いた ★ ── 第 3 条の停止が 1 つ(同じ口は 1 つにまとめる `list.unique`)、字に `css.SentOk`、停止コード 4)。kit `sent_ok_in_kit_stops_test`(`kit_unit_notes` で第 3 条、停止コード 4) | ── |
+| 2 送りの Chromium | `sent_ok_two_sends_in_browser_test` | 送りの前:a `flex`・b `grid`。`k3_a` の成功:a `none`・b `grid`。`k3_b` の成功:a `flex`(戻る)・b `none`。`k3_b` の失敗(400):a `flex`・b `grid`。route を叩いた順が `["a","b","b"]`。頁の error 0 |
+| upload の status | (r1 の `upload_reaches_face_and_kit_escapes_test` が `upload:` の行を全部読む) | `upload: a failed upload's Error carries the response status (415 tells the image-type refusal from 500)` ── kit の逃げ道 `kit_k3.pick` の `upload` が 415 で `{ message: "blob upload failed", status: 415, isError: true }`、500 で `status: 500` |
+
+既存の test の期待を 1 か所替えた:`yumemi_gen_test.front_emit_blob_fields_issue_tokens_and_upload_only_registered_tokens_test` が runtime の `throw new Error("blob upload failed");` の字を持っていた → `throw Object.assign(..., { status: response.status });`。
+
+check の `gen:` の 1 行を替えた:写しの Component を替えたので束ねた client.mjs の頭の 1 行(Component の source の hash)が違う。2 行目からを比べる(`body(client(plain)) === body(client(worded))`、ok)。
+
+### 生成物の差(r1 と同じ方法)
+
+基点 `29641d3` と作業木を `git archive` で scratchpad に出し(作業木は未 commit の `src`・`gen/fixtures` を重ねた)、両方で `gen/fixtures/{article,cms}` を生成して `diff -r -x node_modules -x build -x manifest.toml`(`build/gen-diff-r2-cms.txt`・`build/gen-diff-r2-article.txt`)。生成はどれも exit 0。
+
+- **cms(逃げ道も interactive Component も無い面と admin):差は public の client.mjs の 1 行だけ** ── `if (!response.ok) throw new Error("blob upload failed");` → `... throw Object.assign(new Error("blob upload failed"), { status: response.status });`(5 行の diff、hunk 1 つ)
+- **article:** 上の 1 行 + r1 の `yumemi: { block },` → `{ block, upload },` + `gen/live/` の 6 本(`article_blob_save`・`article_create`・`article_publish`・`article_title`・`blob_copy`・`widget_list`)にそれぞれ 3 行(注・`pub const succeeded`・空行)。他は差 0
+- live module の 3 行は案 A の決めそのもの。interactive Component の無い面には live module が無いので出ない
+- `src/gen/reads/*.gleam` の折り返しの差は r1 と同じく基点でも出る(基点と作業木の間に差は無い)。commit には載せていない
+- commit した fixture は作業木で生成し直した物で、scratchpad の作業木の生成物と `reads` を除いて差 0
+
+### 部分走り(5)
+
+scratchpad の runner(module の `*_test` を全部、または名指した 1 つを呼ぶ。gleeunit の全走りではない)で 1 回ずつ。
+
+- 手を入れた module と、触った src の振る舞いを見る module:`yumemi_016_k3_test`・`yumemi_012_y3_test`(第 3 条・live module)・`yumemi_0121_test`(状態の CSS と `sent-`)・`yumemi_gen_test`(live module の字・runtime の字)── **`294 passed, 0 failures`**(`build/r2-sub-1.txt`)。k3 は 17 件とも ok
+- r1 で rate limit のまま残った 4 件 ── **`4 passed, 0 failures`**(`build/r2-sub-2.txt`):`yumemi_block_door_test.generated_shell_serves_fixed_fragments_test`・`yumemi_live2_test.generated_shell_serves_the_fragment_test`・`yumemi_016_k1a_test.kit_escapes_are_bundled_into_the_face_client_test`・`yumemi_failure_test.generated_failure_page_serves_test`
+- この便の中で Hex の rate limit には当たらなかった
+
+### 消えるかの見立て(r2 で替わった所、musearch には触っていない)
+
+- **fold_on_ok:全部消える。**送りが 1 つの Component も 2 つ以上の Component も、`css.State(<live の別名>.succeeded, [css.Hide])` を畳む要素の class に書けば、MutationObserver も要素の `style` も要らない。名指しは Service の live module(`publish.succeeded`)で、その live module を import できるのは第 19 条で `calls` に並べた Component の中だけ ── 「この Component の、名指した Service」に合う
+- **blob_field の上げ:415 の見分けは書ける。**`try { key = await yumemi.upload(file) } catch (error) { error.status === 415 ? "JPEG と PNG だけ" : "上げられませんでした" }`。残るのは r1 に書いた `reupload` の `fileRequest("/api/blobs", file)`(印 1・3 の側、kit 便 2)だけ
+- heaven_frame は r1 の見立てのまま(type 24 の `100cqw + 44px`・`frameborder`・`width="100%"` が残る)
+
+### README に足す文の案(r1 の案に足す・替える)
+
+`## yumemi/front ── Named escapes (0.12)` の r1 の案の末尾に:
+
+> When the upload fails, the rejected `Error` carries the response `status` (for example `415` when the blob route refuses the content type), so an escape can tell the cases apart.
+
+`## yumemi/front ── Style (0.11.10)` の r1 の案を替えて:
+
+> `css.Hide` is `display: none`. Inside `css.State(css.Succeeded, [css.Hide])` (or `Failed`) it hides the element while the enclosing interactive Component's last send succeeded (or failed), and it wins over the class's own `display` from `Flow`. To name one Service of a Component that sends more than one, use the generated live module's `succeeded`: `css.State(publish.succeeded, [css.Hide])` hides while that Service's last send succeeded, and comes back when another Service is sent. `css.SentOk` itself is internal (Article 3); write it only through the live module.
+
+### 確かめていないこと(r2)
+
+- 全体の `gleam test` は回していない(brief どおり、publish の前に鷹野さん)
+- `:state()` の無い browser での `SentOk` の写し(`data-yumemi-state` の 2 つの属性の選択子)は実の browser で回していない。CSS の字と、その規則が `@supports not selector(:state(ok))` の中にあることだけを見た
+- 第 19 条で `publish.succeeded` を `calls` の外(Block や別の Component)から使えないことは test を書いていない(既存の第 19 条の import の検査に乗る、と読んだだけ)
+- 読みの Service(`widget_list`・`article_title`)の live module にも `succeeded` が出る。runtime は読みの成功でも `ok` と `sent-<read>` を立てる(`interactive.mjs` の `yumemiDone`)ので効くはずだが、読みでは browser で見ていない
+- 生成の `css.SentOk(...)` の字の検査(生成器が書く service の名が `[a-z0-9_]+` に収まること)は、live module の名が snake であることに頼っている。名の検査自体は sketch_css の柵(外れた字は規則 0)で見た

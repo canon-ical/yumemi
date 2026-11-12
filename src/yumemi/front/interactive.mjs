@@ -13,7 +13,8 @@
 // - 状態は `ElementInternals.states`(`:state()`)に立て、無ければ `data-yumemi-state` に同じ名を書く
 // - 逃げ道:`<yumemi-escape name>` の接続で `mount(element, yumemi)` を呼び、外れたら戻りの関数を呼ぶ(`yumemi` は
 //   `{ block, upload }`。`block` は `Live` のある面は `live_block.mjs` の、0.14.1 から `Live` の無い面も `block.mjs` の。
-//   `upload(file) -> Promise<key>` は 0.16.0 からここの `upload` ── 上げ先の path は逃げ道に見せない)
+//   `upload(file) -> Promise<key>` は 0.16.0 からここの `upload` ── 上げ先の path は逃げ道に見せない。失敗の Error は
+//   応答の `status` を持つ ── 逃げ道が 415 などを見分ける)
 // - dialog:invoker commands(`command` / `commandfor`)の無い browser では click で `showModal()` / `close()` を代わる
 // - notice:After の文言を sessionStorage の 1 つの鍵に置き、移った先(読み直した先)の `[data-yumemi-notice]` に 1 回出す
 // - 冪等キー(0.13):書きの送り(GET でも読みでも上げ口でもない)は、送る Args にキー(UUID)を 1 つ作って
@@ -143,7 +144,7 @@ export async function upload(file) {
     headers: { "content-type": file.type || "application/octet-stream" },
     body: file,
   });
-  if (!response.ok) throw new Error("blob upload failed");
+  if (!response.ok) throw Object.assign(new Error("blob upload failed"), { status: response.status });
   const result = await response.json();
   if (typeof result?.key !== "string" || result.key === "") throw new Error("blob response has no key");
   return result.key;
