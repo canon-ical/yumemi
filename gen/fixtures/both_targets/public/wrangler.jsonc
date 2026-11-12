@@ -1,0 +1,10 @@
+// ★ both_targets の面 public の Worker(yumemi-016-i1)。prefix `/api` と media の path の外を受け、静的な file は assets が
+// worker より先に配る。app へは service binding APP
+{
+  "name": "both-targets-public",
+  "main": "build/dev/javascript/public/gen/shell.mjs",
+  "compatibility_date": "2026-09-01",
+  "assets": { "directory": "priv/static" },
+  "routes": [{ "pattern": "www.example.com/*", "zone_name": "example.com" }],
+  "services": [{ "binding": "APP", "service": "both-targets-app" }]
+}
