@@ -1489,6 +1489,12 @@ fn client_text(
   )
   <> "\n"
   <> "import { start as startInteractive } from \"__YUMEMI_BUILD__/yumemi/yumemi/front/interactive.mjs\";\n"
+  // 0.16.0:逃げ道のある面だけ、上げ口 `yumemi.upload` を runtime から読む(逃げ道の無い面の字は変えない)
+  <> case escape_upload(escapes, kit_escapes) {
+    True ->
+      "import { upload as yumemiUpload } from \"__YUMEMI_BUILD__/yumemi/yumemi/front/interactive.mjs\";\n"
+    False -> ""
+  }
   <> case
     front_has_live(front),
     list.append(escapes, list.map(kit_escapes, fn(pair) { pair.1 }))
@@ -1543,8 +1549,9 @@ fn client_text(
     front_has_live(front),
     list.append(escapes, list.map(kit_escapes, fn(pair) { pair.1 }))
   {
-    True, _ -> "  yumemi: { block: liveBlock },\n"
-    False, [_, ..] -> "  yumemi: { block: yumemiBlock },\n"
+    True, [] -> "  yumemi: { block: liveBlock },\n"
+    True, [_, ..] -> "  yumemi: { block: liveBlock, upload: yumemiUpload },\n"
+    False, [_, ..] -> "  yumemi: { block: yumemiBlock, upload: yumemiUpload },\n"
     False, [] -> ""
   }
   <> "  "
@@ -1560,6 +1567,14 @@ fn client_text(
   }
   <> navigate_start
   <> service_worker_text(front.shell.head.service_worker)
+}
+
+/// 逃げ道(面の・kit の)があるか。あれば `mount` の 2 つ目の引数に `upload` を渡す(0.16.0)。
+fn escape_upload(
+  escapes: List(String),
+  kit_escapes: List(#(String, String)),
+) -> Bool {
+  escapes != [] || kit_escapes != []
 }
 
 /// 0.11.12:shell の service_worker を読み込み時に 1 回登録する。client 遷移では client.mjs を
@@ -10069,6 +10084,10 @@ fn live_module_text(target: LiveTarget) -> String {
   <> "  live.out("
   <> svc
   <> ", slot_name(slot))\n}\n\n"
+  <> "/// この Service の最後の送りが通った間(`css.State(succeeded, [css.Hide])`)。\n"
+  <> "pub const succeeded: css.Interaction = css.SentOk("
+  <> svc
+  <> ")\n\n"
   <> "/// 送りのボタン。叩くのはこの Service 1 本。\n"
   <> "pub fn send(class: css.Class, children: List(el.Element)) -> el.Element {\n"
   <> "  live.send("

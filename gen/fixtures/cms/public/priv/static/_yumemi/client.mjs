@@ -121,7 +121,7 @@ async function upload(file) {
     headers: { "content-type": file.type || "application/octet-stream" },
     body: file
   });
-  if (!response.ok) throw new Error("blob upload failed");
+  if (!response.ok) throw Object.assign(new Error("blob upload failed"), { status: response.status });
   const result = await response.json();
   if (typeof result?.key !== "string" || result.key === "") throw new Error("blob response has no key");
   return result.key;
