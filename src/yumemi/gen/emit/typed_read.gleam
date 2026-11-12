@@ -17,7 +17,7 @@
 //// 写しの表、`width` は組の大きさ。Option でない欄・素の値型・組の欄の列が NULL なら黙って値にしない:runtime の表の
 //// `nonnull`(列の名か位置)を runtime が見て、列を名指して落ちる(`read.columns` と同じ 503)。`List` の欄の要素の NULL
 //// も写しが名指して落ちる。Entity の `Read` も、Option でない Property の列を `nonnull` に書く(codec の decoder は
-//// 変えない ── 宣言の無い app の読みは変わらない)。
+//// 変えない ── 宣言の無い app の読みは変わらない)。`List` の Property(jsonb の並び)の NULL は codec と同じく `[]`。
 ////
 //// 第 68 条 型から写す読み(exit 4、SQL の file が無いのは exit 3):`service` が宣言に無い、Service の query と同じ名・
 //// 同じ Service に同じ `query` が 2 つ(`ManualRead` と合わせて)、`query`・`args` の名が口に使えない、`args` の型の字が
@@ -28,7 +28,7 @@
 //// `Option`・`List`)、record の欄が写せない(入れ子の record・sum・組・Entity、2 段の包み)、SELECT の列が record の欄と
 //// 食い違う、値型の読みの SELECT の列が 2 つ以上。
 //// B1c で足したもの:組の欄が写せない(入れ子の組・record・sum・Entity、2 段の包み)、SELECT の列の数が組の大きさと
-//// 違う、組の読みの SELECT の列の名が重なる(行の object で 1 つに潰れる)。
+//// 違う、組の読みの SELECT の列の名が重なる(行の object で 1 つに潰れる)・数字だけ(JS が鍵を並べ替える)。
 //// 宣言の無い app は 1 行も出さず、生成物も変えない。
 
 import glance
@@ -235,14 +235,17 @@ fn row(app: App, read: model.Read, entity: Entity, shape: Shape) -> String {
 }
 
 /// Entity の Option でない Property の列(decoder が NULL を値にする列)。`Split` の列・payload の列・`Link` は見ない
-/// (NULL を持ちうる)。payload を持つ sum は `<prop>_kind`。hook `decode_<module>` の Entity は空
+/// (NULL を持ちうる)。`List` の Property(jsonb の並び)も見ない ── codec は NULL を `[]` に読むので、宣言した読みも
+/// 揃える(B1c のゲート 2 の P1-1)。payload を持つ sum は `<prop>_kind`。hook `decode_<module>` の Entity は空
 fn entity_nonnull(app: App, entity: Entity) -> List(String) {
   case codec.read_columns(app, entity) {
     None -> []
     Some(pairs) ->
       list.filter_map(pairs, fn(pair) {
         case list.find(entity.props, fn(prop) { prop.name == pair.0 }) {
-          Ok(model.Prop(optional: False, kind: kind, ..) as prop) ->
+          Ok(
+            model.Prop(optional: False, repeated: False, kind: kind, ..) as prop,
+          ) ->
             case storage.split_columns(app, entity, prop.name), kind {
               [_, ..], _ -> Error(Nil)
               _, model.RelProp(kind: model.Link, ..) -> Error(Nil)
@@ -1730,7 +1733,9 @@ fn type_note(
 }
 
 /// 組の読みの SELECT の列(B1c)。列の数が字から分かれば組の大きさと突き合わせ、列の名が重なれば止める ── 行は列の名を
-/// 鍵にした object で来るので、同じ名の列は 1 つに潰れ、位置がずれる。`*` の在る SELECT は runtime が列の数を見る
+/// 鍵にした object で来るので、同じ名の列は 1 つに潰れ、位置がずれる。`*` の在る SELECT は runtime が列の数を見る。
+/// 数字だけの列の名(`AS "2"`)も止める ── JS の object は数字の鍵を数の順に先へ並べ替えるので、型が同じ欄どうしなら
+/// 値が黙って入れ替わる(B1c のゲート 2 の P1-2)
 fn positions(
   label: String,
   place: String,
@@ -1742,45 +1747,85 @@ fn positions(
   case select_columns(sql) {
     Error(_) -> []
     Ok(columns) ->
-      case list.contains(columns, Star), list.length(columns) == size {
-        True, _ -> []
-        False, False -> [
+      case list.filter_map(columns, digit_name) {
+        [_, ..] as digits -> [
           conflict(
             label
             <> " の "
             <> place
-            <> " の SELECT の列が "
-            <> int.to_string(list.length(columns))
-            <> " 個 ── 組の returns \""
-            <> read.returns
-            <> "\" は "
-            <> int.to_string(size)
-            <> " 個の欄を列の位置で写す。列の数を揃えるか、"
+            <> " の SELECT の列の名 "
+            <> string.join(digits, "・")
+            <> " が数字だけ ── 行の object は数字の鍵を数の順に並べ替えるので、列の位置で写すと欄がずれる。`AS <字で始まる名>` を付けるか、"
             <> back(app, read),
           ),
         ]
-        False, True -> {
-          let names = list.filter_map(columns, row_name)
-          case
-            list.filter(list.unique(names), fn(name) {
-              list.count(names, fn(other) { other == name }) > 1
-            })
-          {
-            [] -> []
-            twice -> [
-              conflict(
-                label
-                <> " の "
-                <> place
-                <> " の SELECT の列の名 "
-                <> string.join(twice, "・")
-                <> " が重なる ── 行は列の名で引くので同じ名の列は 1 つに潰れる。`AS <別の名>` を付けるか、"
-                <> back(app, read),
-              ),
-            ]
-          }
-        }
+        [] -> sized(label, place, read, size, columns, app)
       }
+  }
+}
+
+fn digit_name(column: Column) -> Result(String, Nil) {
+  case column {
+    Named(name) ->
+      case
+        name != ""
+        && list.all(string.to_graphemes(name), fn(char) {
+          string.contains("0123456789", char)
+        })
+      {
+        True -> Ok(name)
+        False -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn sized(
+  label: String,
+  place: String,
+  read: model.Read,
+  size: Int,
+  columns: List(Column),
+  app: App,
+) -> List(Note) {
+  case list.contains(columns, Star), list.length(columns) == size {
+    True, _ -> []
+    False, False -> [
+      conflict(
+        label
+        <> " の "
+        <> place
+        <> " の SELECT の列が "
+        <> int.to_string(list.length(columns))
+        <> " 個 ── 組の returns \""
+        <> read.returns
+        <> "\" は "
+        <> int.to_string(size)
+        <> " 個の欄を列の位置で写す。列の数を揃えるか、"
+        <> back(app, read),
+      ),
+    ]
+    False, True -> {
+      let names = list.filter_map(columns, row_name)
+      case
+        list.filter(list.unique(names), fn(name) {
+          list.count(names, fn(other) { other == name }) > 1
+        })
+      {
+        [] -> []
+        twice -> [
+          conflict(
+            label
+            <> " の "
+            <> place
+            <> " の SELECT の列の名 "
+            <> string.join(twice, "・")
+            <> " が重なる ── 行は列の名で引くので同じ名の列は 1 つに潰れる。`AS <別の名>` を付けるか、"
+            <> back(app, read),
+          ),
+        ]
+      }
+    }
   }
 }
 

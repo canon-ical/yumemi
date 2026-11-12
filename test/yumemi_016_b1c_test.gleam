@@ -322,6 +322,27 @@ pub fn unknown_names_are_not_compared_test() {
   ])
 }
 
+/// 数字だけの列の名(`AS "2"`)は exit 4 ── JS の object は数字の鍵を数の順に並べ替え、型が同じ欄の値が入れ替わる。数字で
+/// 終わるだけの名は止めない(B1c のゲート 2 の P1-2)
+pub fn digit_column_names_test() {
+  let notes =
+    generate("digits", [
+      reads([
+        row("digits", "List(#(Int, Int))", ""),
+        row("words", "List(#(Int, Int))", ""),
+      ]),
+      sql("digits", "SELECT 1 AS \"2\", 2 AS \"1\";\n"),
+      sql("words", "SELECT 1 AS \"a2\", 2 AS b1;\n"),
+    ])
+  clause(notes, "68")
+  |> should.equal([
+    c68
+    <> label("digits")
+    <> " の db/queries/note_pairs/digits.sql の SELECT の列の名 2・1 が数字だけ ── 行の object は数字の鍵を数の順に並べ替えるので、列の位置で写すと欄がずれる。`AS <字で始まる名>` を付けるか、"
+    <> back("digits", "List(#(Int, Int))", ""),
+  ])
+}
+
 // ── B1b のゲート 2 の P1-2 ─────────────────────────────────────────────────────
 
 const digest_module =
@@ -387,6 +408,58 @@ pub fn entity_named_record_and_entity_module_types_test() {
     <> " の returns \"note.Mood\" を型から写せない: Mood は構成子が 2 つ以上の sum ── "
     <> back("mood", "note.Mood", "\"entity/note\""),
   ])
+}
+
+// ── B1c のゲート 2 の P1-1 ─────────────────────────────────────────────────────
+
+const listed_entity_module =
+  "import gen/types/note_body.{type NoteBody}
+import gen/types/note_id.{type NoteId}
+import gen/types/note_title.{type NoteTitle}
+import yumemi/time.{type Datetime}
+import yumemi/verbs
+
+pub type Note {
+  Note(id: NoteId, title: NoteTitle, body: NoteBody, created_at: Datetime, tags: List(NoteTitle))
+}
+
+pub fn key(it: Note) -> NoteId {
+  it.id
+}
+
+pub const collection: String = \"notes\"
+
+pub const auto_key: List(String) = [\"id\"]
+
+pub const verbs: List(verbs.Rule(Nil)) = []
+"
+
+/// Entity の `List` の Property(jsonb の並び)の列は `nonnull` に書かない ── codec は NULL を `[]` に読むので、宣言した
+/// 読みも 503 にしない(★ から宣言へ移しても 200 のまま)。ほかの Option でない Property の列は今のまま
+pub fn entity_list_column_is_not_nonnull_test() {
+  let dir = base <> "/listed"
+  let _ = simplifile.delete(dir)
+  let assert Ok(_) = simplifile.create_directory_all(base)
+  let assert Ok(_) = simplifile.copy_directory("gen/fixtures/typed_tuple", dir)
+  put(dir <> "/src/entity/note.gleam", listed_entity_module)
+  put(
+    dir <> "/src/server.gleam",
+    server_head
+      <> row("all", "List(note.Note)", "\"entity/note\"")
+      <> server_tail,
+  )
+  put(
+    dir <> "/db/queries/note_pairs/all.sql",
+    "SELECT n.id, n.title, n.body_text, n.created_at, n.tags FROM app.note n;\n",
+  )
+  let assert Ok(#(files, _)) = yumemi_gen.generate(dir)
+  list.any(files, fn(file) {
+    string.contains(
+      file.text,
+      "out:['list',['entity','note']],columns:['id','title','body_text','created_at','tags'],nonnull:['id','title','body_text','created_at']},",
+    )
+  })
+  |> should.be_true
 }
 
 // ── SELECT の列の名(B1b のゲート 2 の P1-3)────────────────────────────────────────

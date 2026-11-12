@@ -111,3 +111,16 @@ B1b と同じ数え方:musearch staging `cbec96fb4` の `api/` を scratch に�
 - `Option(List(…))` の欄の要素の NULL は落とす(`List` の要素が Option でないため)。`List(Option(…))` は写しの表に無い(B1b のまま)
 - musearch の 43 本を実際に `Read` に書き替えて build・要求を通すこと(追随便)。数えは生成の notes と行までで、gleam build はしていない
 - `E'…'` の前の字の見分けは「語の字か `.` でない」。`U&'…'`・`B'…'`・`X'…'` は今までどおり(`\` を字の中に数えない)
+
+## r2(鷹野の裁定、ゲート 2 の P1-1・P1-2)
+
+- **P1-1 Entity の `List` の欄の NULL は `[]`**:`typed_read.gleam` の `entity_nonnull` は `repeated` の Property(jsonb の並び)の列を `nonnull` に書かない。codec の `list(raw??[])` と揃い、★ から宣言へ移しても 200 のまま。ほかの Option でない Property の列は今のまま 503。上の「確かめていないこと」の `repeated` の行はこれで外れる
+- **P1-2 数字だけの列の名を止める**:組の読みで SELECT の列の名(`Named`)が数字だけ(`AS "2"`)なら第 68 条で exit 4。文言は「SELECT の列の名 2・1 が数字だけ ── 行の object は数字の鍵を数の順に並べ替えるので、列の位置で写すと欄がずれる。`AS <字で始まる名>` を付けるか、行の写しを ★ に戻すなら…」。数字で終わるだけの名(`"a2"`・`b1`)は止めない。条の行(module の注記)に「・数字だけ(JS が鍵を並べ替える)」を足した。新しい条は取っていない。上の「確かめていないこと」の数字の名の行はこれで外れる
+- test:`yumemi_016_b1c_test` に `digit_column_names_test`(P1-2)と `entity_list_column_is_not_nonnull_test`(P1-1:`tags: List(NoteTitle)` を持つ Entity の読みの行が `columns:[…,'tags'],nonnull:['id','title','body_text','created_at']`)
+- 生成物:commit 済みの fixture の `src/gen/runtime.mjs` 5 本は `nonnull` を持たず、golden は変わらない(`grep -l "nonnull:"` 0 件)
+- 検証(r2 の後):
+  - `gleam build --target javascript`:exit 0。warning は既存の `src/yumemi/secret.gleam` の 1 件だけ(`build/r2-build.txt`)
+  - `node build/kw-b1c/one.mjs yumemi_016_b1c_test`:**16 passed, 0 failures**(r1 の 14 + 2、`build/r2-b1c-test.txt`)
+  - `node test/yumemi_016_b1c_check.mjs`:ok 21・NG 0、`b1b_check`:ok 28・NG 0、`b1a_check`:ok 21・NG 0(`build/r2-{b1c,b1b,b1a}-check.txt`)
+  - 回していない:root の `gleam test`(BRIEF で不要)、実の Postgres
+- DDL:無し
