@@ -4,7 +4,7 @@
 // 型の名(0.16.0、yumemi-016-r0):`tag` は値の class を名の表で引き、`System` -> `system` の snake にする。
 // `constructor.name` は束ね方(esbuild の `--minify`)で変わるので読まない。表は module の namespace の export の
 // 名(束ねても変わらない)から作る ── framework の module は下の `framework`、app の module は生成物
-// `gen/names.mjs` が `named(...)` で足す。表に無い class は名の分かる字で投げる(黙って別の名にしない)。
+// `gen/registry.mjs` が `gen/names.mjs` の `modules` を `named(...)` で足す。表に無い class は名の分かる字で投げる(黙って別の名にしない)。
 import * as prelude from '../../gleam.mjs';
 import * as gleam_option from '../../../gleam_stdlib/gleam/option.mjs';
 import * as blob from '../blob.mjs';
@@ -33,7 +33,7 @@ const names=new Map();
 const pending=[...framework];
 const snake=name=>name.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 
-/** app の module の namespace を名の表に足す(生成物 `gen/names.mjs` が読み込みの時に呼ぶ)。 */
+/** app の module の namespace を名の表に足す(生成物 `gen/registry.mjs` が `gen/names.mjs` の `modules` を渡して呼ぶ)。 */
 export function named(...modules) { pending.push(...modules); }
 
 /** 値の class の名(snake)。Gleam の構成子の class は export の名と同じ名を持つ。 */

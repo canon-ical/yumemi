@@ -52,7 +52,7 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   check("newId: the id is parsed by the value type of the Entity key (scalar name carried through)", ids.every((id) => id.startsWith("note_id:") && uuid.test(id.slice(8))), ids);
   const again = context(seed);
   const replay = [await again.newId("note_id"), await again.newId("note_id"), await again.newId("note_id")];
-  check("newId: the same seed and the same order of calls give the same ids (a retry does not change them)", replay.every((id, n) => id === ids[n]), replay);
+  check("newId: the same seed and the same order of calls give the same ids (the same seed replays the same ids)", replay.every((id, n) => id === ids[n]), replay);
   const other = context("1b6a3c52-6f0e-4c8e-9a43-2a6c1d3f9e01");
   check("newId: a different seed gives different ids", (await other.newId("note_id")) !== ids[0]);
 }
