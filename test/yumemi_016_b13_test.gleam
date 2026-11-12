@@ -1,5 +1,5 @@
 //// yumemi-016-b13(0.16.0 の便 B13)── 失敗の符号と status `failures`(`Status`・`ServiceStatus`・`Constraint`)、数える口の
-//// Service を route の表から外すこと(第 64 条)、B15b のゲート 2 の P1(browser の鍵の log・`Origins` の比べと log・
+//// Service を route の表から外すこと(第 66 条)、B15b のゲート 2 の P1(browser の鍵の log・`Origins` の比べと log・
 //// `unnamed_type` の欄の名)。生成器(`failures` の表、第 63・64 条)は fixture の写しに宣言を書いて生成し、入口の検査
 //// (`http.mjs`、子の node の `yumemi_016_b13_check.mjs`)は偽の spec で回す。
 
@@ -102,40 +102,55 @@ pub fn same_code_in_different_rows_is_fine_test() {
   code |> should.equal(0)
 }
 
-/// 第 63 条:status の幅の外・無い Service・同じ宣言が 2 つ・符号と制約名の綴りは、宣言の矛盾(exit 4)。
+/// 第 65 条:status の幅の外・無い Service・同じ宣言が 2 つ・符号と制約名の綴りは、宣言の矛盾(exit 4)。
 pub fn failure_conflicts_stop_test() {
   let #(code, lines, _) =
     generated(
       notes,
       failures(
-        "server.Status(code: \"moved\", status: 302), server.ServiceStatus(service: \"note_edit\", code: \"big\", status: 600), server.ServiceStatus(service: \"no_such\", code: \"x\", status: 404), server.Status(code: \"dup\", status: 409), server.Status(code: \"dup\", status: 409), server.ServiceStatus(service: \"note_edit\", code: \"twice\", status: 400), server.ServiceStatus(service: \"note_edit\", code: \"twice\", status: 404), server.Constraint(name: \"note_key\", code: \"a\"), server.Constraint(name: \"note_key\", code: \"b\"), server.Status(code: \"Bad-Code\", status: 400), server.Constraint(name: \"Note-Key\", code: \"c\")",
+        "server.Status(code: \"moved\", status: 302), server.ServiceStatus(service: \"note_edit\", code: \"big\", status: 600), server.ServiceStatus(service: \"no_such\", code: \"x\", status: 404), server.Status(code: \"dup\", status: 409), server.Status(code: \"dup\", status: 409), server.ServiceStatus(service: \"note_edit\", code: \"twice\", status: 400), server.ServiceStatus(service: \"note_edit\", code: \"twice\", status: 404), server.Constraint(name: \"note_key\", code: \"a\"), server.Constraint(name: \"note_key\", code: \"b\"), server.Status(code: \"Bad-Code\", status: 400), server.Constraint(name: \"Note-Key\", code: \"c\"), server.Constraint(name: \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", code: \"c\"), server.Constraint(name: \"ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\", code: \"c\")",
       ),
     )
   code |> should.equal(4)
-  says(lines, "Status(code: \"moved\")の status 302 が 400〜599 の外(第 63 条)")
+  says(lines, "Status(code: \"moved\")の status 302 が 400〜599 の外(第 65 条)")
   |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"note_edit\", code: \"big\")の status 600 が 400〜599 の外(第 63 条)",
+    "ServiceStatus(service: \"note_edit\", code: \"big\")の status 600 が 400〜599 の外(第 65 条)",
   )
   |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"no_such\", code: \"x\")の Service が無い(第 63 条)",
+    "ServiceStatus(service: \"no_such\", code: \"x\")の Service が無い(第 65 条)",
   )
   |> should.be_true
-  says(lines, "Status(code: \"dup\")が 2 つ以上ある(第 63 条)") |> should.be_true
+  says(lines, "Status(code: \"dup\")が 2 つ以上ある(第 65 条)") |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"note_edit\", code: \"twice\")が 2 つ以上ある(第 63 条)",
+    "ServiceStatus(service: \"note_edit\", code: \"twice\")が 2 つ以上ある(第 65 条)",
   )
   |> should.be_true
-  says(lines, "Constraint(name: \"note_key\")が 2 つ以上ある(第 63 条)")
+  says(lines, "Constraint(name: \"note_key\")が 2 つ以上ある(第 65 条)")
   |> should.be_true
-  says(lines, "Status(code: \"Bad-Code\")の符号 \"Bad-Code\" が [a-z][a-z0-9_]* でない")
+  says(
+    lines,
+    "Status(code: \"Bad-Code\")の符号 \"Bad-Code\" が [a-z][a-z0-9_]* でない",
+  )
   |> should.be_true
   says(lines, "Constraint(name: \"Note-Key\")の制約名が SQL の素の識別子でない")
   |> should.be_true
+  // PostgreSQL は識別子を 63 byte で切る ── 64 byte は止まり、63 byte は通る
+  says(lines, "の制約名が 63 byte を超える(第 65 条") |> should.be_true
+  says(
+    lines,
+    "Constraint(name: \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\")の制約名が 63 byte を超える",
+  )
+  |> should.be_true
+  says(
+    lines,
+    "Constraint(name: \"ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\")",
+  )
+  |> should.be_false
   // 幅の端(400・599)は通る
   let #(code, _, _) =
     generated(
@@ -165,7 +180,11 @@ pub fn origins_on_an_api_key_entry_stops_test() {
         "import yumemi/entry.{type Entry, All, Anonymous, AnySubject, Http, NoPages}",
         "import yumemi/entry.{type Entry, All, Anonymous, AnySubject, ApiKey, HttpApi, NoPages}",
       ),
-      #("src/entry.gleam", "  Http(\n    name: \"api\",", "  HttpApi(\n    name: \"api\","),
+      #(
+        "src/entry.gleam",
+        "  Http(\n    name: \"api\",",
+        "  HttpApi(\n    name: \"api\",",
+      ),
       #(
         "src/entry.gleam",
         "    pages: NoPages,",
@@ -182,7 +201,7 @@ pub fn origins_on_an_api_key_entry_stops_test() {
   |> should.be_true
 }
 
-// ── 生成:数える口の Service の route(第 64 条)─────────────────────────────
+// ── 生成:数える口の Service の route(第 66 条)─────────────────────────────
 
 const gate = "public/src/gate.gleam"
 
@@ -228,7 +247,7 @@ fn with_server(text: String) -> List(#(String, String, String)) {
 pub fn counted_service_has_no_route_test() {
   let #(code, lines, _) = generated(cms, to_service())
   code |> should.equal(0)
-  says(lines, "第 64 条") |> should.be_false
+  says(lines, "第 66 条") |> should.be_false
   let #(code, lines, _) =
     generated(
       cms,
@@ -239,7 +258,7 @@ pub fn counted_service_has_no_route_test() {
   code |> should.equal(4)
   says(
     lines,
-    "routes の POST /api/pv が門の pageview(public)の数える口の Service page_resolve を名指している",
+    "routes の POST /api/pv が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)",
   )
   |> should.be_true
   let #(code, lines, _) =
@@ -250,7 +269,10 @@ pub fn counted_service_has_no_route_test() {
       ),
     )
   code |> should.equal(4)
-  says(lines, "aliases の pv_alt が門の pageview(public)の数える口の Service page_resolve")
+  says(
+    lines,
+    "aliases の pv_alt が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)",
+  )
   |> should.be_true
   let #(code, lines, _) =
     generated(
@@ -259,7 +281,7 @@ pub fn counted_service_has_no_route_test() {
         "pub const routes: List(server.Route) = [server.Internal(service: \"page_resolve\")]",
       ),
     )
-  says(lines, "第 64 条") |> should.be_false
+  says(lines, "第 66 条") |> should.be_false
   code |> should.equal(0)
 }
 

@@ -9,7 +9,7 @@
 | 1 | `Status(code:, status:)` を runtime の表に。`failureStatus` は表 → ★ `failure_status` → 422 | `gen/emit/http.gleam`(`const failures`)、`server/http.mjs`(`failureStatus`) | 済 |
 | 2 | `ServiceStatus(service:, code:, status:)` を足し、`Status` より先に効く。無い Service は exit 4。musearch の行の分け | `server.gleam`・`gen/model.gleam`・`gen/reader/server.gleam`・`emit/http.gleam`・`http.mjs` | 済(表は下) |
 | 3 | `Constraint(name:, code:)` を表に。DB の失敗(SQLSTATE 23)の `constraint` がその名なら符号 `code` の業務の失敗 | `server/http.mjs` の `failure` の中(★ `failure` より先) | 済(status の引き方は「決めたこと」) |
-| 4 | 重なりの exit 4、条の番号 | `emit/http.gleam`(`failure_notes`) | 済。**第 63 条・第 64 条を使った**(下) |
+| 4 | 重なりの exit 4、条の番号 | `emit/http.gleam`(`failure_notes`) | 済。**第 65 条・第 66 条を使った**(下) |
 | 5 | `routeSkip` の置き換え:数える口の Service を route の表から引かない、route の宣言が名指せば exit 4 | `server/http.mjs`(`routesFor`)、`emit/http.gleam`(`counted_route_notes`) | 済(`Internal` は止めない ── 下) |
 | 6 | B15b のゲート 2 の P1-1・P1-3・P1-4 | `server/http.mjs`、`server/codec.mjs` | 済 |
 | 7 | test | `test/yumemi_016_b13_test.gleam`・`_check.mjs`・`_test_ffi.mjs`、d0・r0・b15b の追随 | 済 |
@@ -17,10 +17,10 @@
 
 ## 使った条の番号(merge の順で振り直す)
 
-- **第 63 条** 失敗の符号と status の宣言(exit 4):status が 400〜599 の外、`ServiceStatus` の Service が無い、同じ符号の `Status` が 2 つ、同じ (Service, 符号) の `ServiceStatus` が 2 つ、同じ名の `Constraint` が 2 つ、符号が `[a-z][a-z0-9_]*` でない、制約名が SQL の素の識別子でない
-- **第 64 条** 数える口の Service は route を持たない(exit 4):門の `pageview` の `ToService` が指す Service を、`routes` の `Route` / `RouteVia` か `aliases` の `Alias` が名指す
+- **第 65 条** 失敗の符号と status の宣言(exit 4):status が 400〜599 の外、`ServiceStatus` の Service が無い、同じ符号の `Status` が 2 つ、同じ (Service, 符号) の `ServiceStatus` が 2 つ、同じ名の `Constraint` が 2 つ、符号が `[a-z][a-z0-9_]*` でない、制約名が SQL の素の識別子でない
+- **第 66 条** 数える口の Service は route を持たない(exit 4):門の `pageview` の `ToService` が指す Service を、`routes` の `Route` / `RouteVia` か `aliases` の `Alias` が名指す
 
-B2a も並んで番号を取るので、merge の順で振り直す(文言の中の「(第 63 条)」「(第 64 条)」と `emit/http.gleam` の注記の 2 か所、test の期待の字)。
+B2a も並んで番号を取るので、merge の順で振り直す(文言の中の「(第 65 条)」「(第 66 条)」と `emit/http.gleam` の注記の 2 か所、test の期待の字)。
 
 ## 決めたこと
 
@@ -28,7 +28,7 @@ B2a も並んで番号を取るので、merge の順で振り直す(文言の中
 
 - 生成器は宣言のある app だけに `const failures={status:{'符号':status,…},services:{'Service':{'符号':status,…},…},constraints:{'制約名':'符号',…}};` を書き、`http({…,failures})` へ渡す。並びは宣言の順。宣言が無ければ字も出ない
 - runtime の引き:`services[Service][符号]` → `status[符号]` → ★ `failure_status(service, code)` → 422。表の引きは `Object.hasOwn` で、`constructor` などの継ぎの名を拾わない
-- 符号と制約名の綴りを第 63 条で縛ったのは、表の字を JS の literal に `'…'` で書くため(引用符を含む名で生成物が壊れない)と、runtime が業務の失敗と読む綴り(`[a-z][a-z0-9_]*`)に揃えるため
+- 符号と制約名の綴りを第 65 条で縛ったのは、表の字を JS の literal に `'…'` で書くため(引用符を含む名で生成物が壊れない)と、runtime が業務の失敗と読む綴り(`[a-z][a-z0-9_]*`)に揃えるため
 
 ### 制約の写し(3)
 
@@ -40,8 +40,8 @@ B2a も並んで番号を取るので、merge の順で振り直す(文言の中
 ### 数える口の Service(5)
 
 - runtime:`routesFor`(HTTP の照合と MCP の tool の両方が呼ぶ 1 本)が、`pageviews` の `sink.type==='service'` の Service と、その別名の行(`target` がその Service)を除く。受け口(`pageviewService`)は `registry` を直に引くので今までどおり呼ぶ
-- 生成器(第 64 条):`Route` / `RouteVia` と `Alias` が名指せば exit 4。**`Internal(service:)` は止めない** ── `Internal` は口を作らない宣言で、「受け口だけが呼ぶ」と食い違わない(registry の行は path が null で、受け口の `registry.find` は引ける)。brief の「route の宣言がその Service を名指していれば」を「口を作る宣言が」と読んだ
-- musearch の `routeSkip`(`pageview_record`)は、門の `ToService("pageview_record")` があるのでこの除きで要らなくなる。musearch に `pageview_record` の `Route` / `Alias` があれば第 64 条で止まる(musearch の宣言は見ていない)
+- 生成器(第 66 条):`Route` / `RouteVia` と `Alias` が名指せば exit 4。**`Internal(service:)` は止めない** ── `Internal` は口を作らない宣言で、「受け口だけが呼ぶ」と食い違わない(registry の行は path が null で、受け口の `registry.find` は引ける)。brief の「route の宣言がその Service を名指していれば」を「口を作る宣言が」と読んだ
+- musearch の `routeSkip`(`pageview_record`)は、門の `ToService("pageview_record")` があるのでこの除きで要らなくなる。musearch に `pageview_record` の `Route` / `Alias` があれば第 66 条で止まる(musearch の宣言は見ていない)
 
 ### B15b の P1(6)
 
@@ -56,7 +56,7 @@ B2a も並んで番号を取るので、merge の順で振り直す(文言の中
 | 分け | 行 | 表の行に開くと |
 |---|---|---|
 | `Status` で書ける | **1**(367 `name_taken`・`persona_already_on_store` → 409) | `Status` 2 行 |
-| `ServiceStatus` で書ける | **74** | `ServiceStatus` 155 行(重なりを除くと 154 ── `customer_edit`・`name_required` が 317 と 319 に同じ 400 で 2 回。移すときに 1 つにしないと第 63 条で止まる) |
+| `ServiceStatus` で書ける | **74** | `ServiceStatus` 155 行(重なりを除くと 154 ── `customer_edit`・`name_required` が 317 と 319 に同じ 400 で 2 回。移すときに 1 つにしないと第 65 条で止まる) |
 | どちらでも書けない | **0** | ── |
 | 判定の行でない | 45(注記 42、`export function`・`return undefined`・`}` の 3) | ── |
 
@@ -87,7 +87,7 @@ B2a も並んで番号を取るので、merge の順で振り直す(文言の中
 ## test
 
 - 新しい `yumemi_016_b13_test`:12 本(生成器 6 本、子の node の 6 case)。部分走り(scratchpad の runner が module の `*_test` を呼ぶ)で **12 passed, 0 failures**(`build/b13-sub-1.txt`)
-  - 生成器:3 語の表(宣言の順、`ServiceStatus` は Service ごとにまとまる)、同じ符号の `Status`・`ServiceStatus`・別の Service は重なりでない、第 63 条の 8 つの止めと幅の端(400・599 は通る)、宣言の無い app に `failures` の字が無い、API key の入口の `Origins` で exit 4、第 64 条(`Route`・`Alias` で exit 4、`Internal` と名指さない app は 0)
+  - 生成器:3 語の表(宣言の順、`ServiceStatus` は Service ごとにまとまる)、同じ符号の `Status`・`ServiceStatus`・別の Service は重なりでない、第 65 条の 8 つの止めと幅の端(400・599 は通る)、宣言の無い app に `failures` の字が無い、API key の入口の `Origins` で exit 4、第 66 条(`Route`・`Alias` で exit 4、`Internal` と名指さない app は 0)
   - node の check(`node test/yumemi_016_b13_check.mjs <case>`、計 48 行 ok・NG 0):`status` 11(`ServiceStatus` → `Status` → hook → 422、表が hook より先、継ぎの名、表の無い spec は前と同じ、Service の Fail の応答)、`constraint` 10(写しと status、Service ごとの status、status の無い符号は 422、hook の status、CHECK、表に無い制約は 503 と log、class 23 の外、表の無い spec、★ `failure` より先、表に無ければ ★ `failure` に届く)、`counted` 6(Service と別名の行が 404、他の Service と宣言の無い spec と `Store` は前と同じ、受け口は呼ぶ)、`keys` 5、`origins` 14、`log` 2
 - 追随した test:`yumemi_016_d0_test`(待ちの行 B13 を外し 17 → 16、`failures` 単独は止め無し)7 passed 0 failures。`yumemi_016_r0_test`(`typeName` の行 7 → 8)。`yumemi_016_b15b_check.mjs` の `keys`・`origins` は B13 の新しい log の行で STDERR が付いたので、その 2 case の頭で `console.error` を黙らせた(部分走りで `yumemi_016_b15b_test` 16 passed 0 failures、`yumemi_016_r0_test` 4 passed 0 failures)
 - 部分走り:`yumemi_012_y6_test` 14 passed 0 failures。`yumemi_mcp_test` は 1 回目に 1 本が `plain` の写しの生成で `The rate limit for the Hex API has been exceeded`(`build/mcp-fx/gen-plain.txt`)、単独で回し直して **4 passed, 0 failures**(`build/b13-final-yumemi_mcp_test.txt`)。作業木に root の `node_modules` が無かったので `npm ci` を回した(`build/b13-npm-ci.txt`)
@@ -112,3 +112,76 @@ B2a も並んで番号を取るので、merge の順で振り直す(文言の中
 - MCP の `tools/list` から数える口の Service が消えること:`routesFor` が HTTP と MCP の共通の 1 本なのでそう読んだが、MCP の口で直には回していない
 - 実の PostgreSQL の error の object(`code`・`constraint` の欄)は偽の Error で代えた。`postgres.js` / `pg` の欄の名が `constraint` であることは、今の `unavailableLog` と musearch の `dbError` が同じ欄を読んでいることに依る
 - 列 R の B2a との merge:`server.gleam`・`reader/server.gleam`・`test/yumemi_016_d0_test.gleam` の待ちの行の並び(B2a も自分の行を外す)は隣の行なので、merge で当たる見込みがある(推測)
+
+## r2(真壁、2026-11-12、BRIEF `briefs/BRIEF-yumemi-016-b13-r2.md`、基点 `f537327`)
+
+ゲート 2(`briefs/gate2-yumemi-016-b13.md`)の P1-1・P1-4・P2-1〜3 と、条の振り直し。P1-2・P1-3・P1-5 は触っていない。触った file は r1 の 14 file の内の 4 つ(`server/http.mjs`・`gen/emit/http.gleam`・`test/yumemi_016_b13_test.gleam`・`test/yumemi_016_b13_check.mjs`)と、この results。証跡は `build/b13r2-*.txt`(git の外)。
+
+### 1〜6 の充足
+
+| # | 中身 | 置き場 | 充足 |
+|---|---|---|---|
+| 1 | P1-1:`routesFor` で path の無い行(`Internal` の Service)を外す | `server/http.mjs` の `routesFor`(`.filter(r=>typeof r.path==='string')`、System の除き・数える口の除きの後、媒体の比べの前) | 済。check の `counted` に 1 行 |
+| 2 | P1-4:63 byte を超える制約名を第 65 条で止める | `emit/http.gleam` の `failure_notes`(素の識別子の形を満たして `string.byte_size > 63` のとき) | 済。gleam の test に 64 byte が止まり 63 byte が通る 3 行 |
+| 3 | 条の振り直し:63 → 65、64 → 66(B2a が 63・64 を使う) | `emit/http.gleam`(注記と文言)、`http.mjs:31`(P2-1)、`yumemi_016_b13_test.gleam`、この results の r1 の節 | 済(下に grep) |
+| 4 | P2-2:第 66 条の止まる側の 2 つの期待に「(第 66 条)」 | `yumemi_016_b13_test.gleam`(`routes` と `aliases` の期待を文言の末尾まで) | 済。止まらない側の `says(lines, "第 66 条") |> should.be_false` 2 つはそのまま |
+| 5 | P2-3:socket の `live.refused`(reason `origin`)に要求の Origin(200 字まで) | `server/http.mjs`(`liveRefused` に追いの欄、HTTP の `origin.refused` と同じ `originLogged`) | 済。check の `origins` に 2 行 |
+| 6 | check と gleam の test | 下 | 済 |
+
+### P1-1 の確かめ
+
+- **直す前の形で落ちる:**`http.mjs` を直す前に check の `counted` を回し、新しい行が `NG an Internal Service (path null) does not break the other routes 503`(`request.unavailable` の `TypeError` の log が 2 行)。直した後は ok
+- 外した行は path が無いので HTTP の照合にも MCP の tool(`toolsOf` が `routesFor` を引く)にも出られない行で、出せる行は減らない。受け口(`pageviewService`)の `registry.find` は `routesFor` を通らないので今までどおり
+
+### P1-4
+
+- 判定は「素の識別子の形で、かつ 63 byte を超える」とき `…の制約名が 63 byte を超える(第 65 条、PostgreSQL は識別子を 63 byte で切る)`。形の外の名は前のとおり「SQL の素の識別子でない」の 1 行だけ(2 行にしない)。素の識別子は ASCII だけなので byte と字は同じ数
+
+### P2-3
+
+- `liveRefused(s,reason,extra)` に追いの欄を足し、Origin の外れのときだけ `origin` を載せる。字は HTTP の `origin.refused` と同じ口(`originLogged`:要求の Origin の 200 字まで、無ければ null)。他の reason の行は前と同じ
+- check:`socket: the refused line carries the request Origin like origin.refused`、`socket: the Origin in the line is cut at 200`
+
+### 振り直した後の grep(`grep -rn "第 6[3-6] 条" src test briefs/results-yumemi-016-b13.md`、`build/b13r2-grep-articles.txt`)
+
+r2 の節を書く前に 37 行、第 65 条 25 回・第 66 条 16 回、**旧番号(63・64)は 0 回**。file ごとに results 9・`emit/http.gleam` 13・`http.mjs` 1・`yumemi_016_b13_test.gleam` 14。src と test の行:
+
+```
+src/yumemi/server/http.mjs:31:// route の宣言がその Service を名指すのは生成器が止める(第 66 条)
+src/yumemi/gen/emit/http.gleam:163:  // …(`failures`)の止め(第 65 条)と、数える口の Service の route(第 66 条)
+src/yumemi/gen/emit/http.gleam:477:/// …名と符号の形は第 65 条が見てある
+src/yumemi/gen/emit/http.gleam:530:/// 第 65 条 失敗の符号と status の宣言(exit 4):…
+src/yumemi/gen/emit/http.gleam:594:            <> " が 400〜599 の外(第 65 条)",
+src/yumemi/gen/emit/http.gleam:604:            <> "\" が [a-z][a-z0-9_]* でない(第 65 条、業務の失敗の綴り)",
+src/yumemi/gen/emit/http.gleam:611:              False -> [declared <> "の Service が無い(第 65 条)"]
+src/yumemi/gen/emit/http.gleam:619:                declared <> "の制約名が SQL の素の識別子でない(第 65 条)",
+src/yumemi/gen/emit/http.gleam:624:                <> "の制約名が 63 byte を超える(第 65 条、PostgreSQL は識別子を 63 byte で切る)",
+src/yumemi/gen/emit/http.gleam:635:      "http: failures の Status(code: \"" <> code <> "\")が 2 つ以上ある(第 65 条)"
+src/yumemi/gen/emit/http.gleam:642:      <> "\")が 2 つ以上ある(第 65 条)"
+src/yumemi/gen/emit/http.gleam:645:      "http: failures の Constraint(name: \"" <> name <> "\")が 2 つ以上ある(第 65 条)"
+src/yumemi/gen/emit/http.gleam:662:/// 第 66 条 数える口の Service は route を持たない(exit 4):…
+src/yumemi/gen/emit/http.gleam:681:      <> " を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)"
+test/yumemi_016_b13_test.gleam:2://// Service を route の表から外すこと(第 66 条)、…
+test/yumemi_016_b13_test.gleam:105:/// 第 65 条:status の幅の外・…
+test/yumemi_016_b13_test.gleam:115/119/124/127/130/133:(第 65 条)の止まる期待 6 つ
+test/yumemi_016_b13_test.gleam:143:  says(lines, "の制約名が 63 byte を超える(第 65 条") |> should.be_true
+test/yumemi_016_b13_test.gleam:204:// ── 生成:数える口の Service の route(第 66 条)──
+test/yumemi_016_b13_test.gleam:250:  says(lines, "第 66 条") |> should.be_false
+test/yumemi_016_b13_test.gleam:261:    "routes の POST /api/pv が…route を持たない(第 66 条)",
+test/yumemi_016_b13_test.gleam:274:    "aliases の pv_alt が…route を持たない(第 66 条)",
+test/yumemi_016_b13_test.gleam:284:  says(lines, "第 66 条") |> should.be_false
+```
+
+results の 9 行は r1 の節(12・20・21・23・31・43・44・59・90 行)の番号を同じく替えたもの。
+
+### test(r2)
+
+- `node test/yumemi_016_b13_check.mjs <case>` の 6 case(`status`・`constraint`・`counted`・`keys`・`origins`・`log`):**ok 51・NG 0**、STDERR 0 行(`build/b13r2-check-b13.txt`)。r1 の 48 行に `counted` 1・`origins` 2 を足した
+- `node test/yumemi_016_b15b_check.mjs <case>` の 7 case(`idempotent`・`target`・`keys`・`origins`・`pageview`・`log`・`live`):**ok 42・NG 0**、STDERR 0 行(`build/b13r2-check-b15b.txt`)
+- gleam の `yumemi_016_b13_test`(scratchpad の runner が module の `*_test` を呼ぶ):**12 passed, 0 failures**(`build/b13r2-yumemi_016_b13_test.txt`)。念のため `yumemi_016_b15b_test` も **16 passed, 0 failures**(`build/b13r2-yumemi_016_b15b_test.txt`)
+- root の `gleam test` は回していない(brief どおり)
+
+### 確かめていないこと(r2)
+
+- 実の `Internal` を使う app の生成物で入口を回すこと(check は registry の行を `path: null` で作って代えた。行の形はゲート 2 の node の確かめと同じ)
+- 63 byte の止めが実の PostgreSQL の切り方(byte 単位、多 byte の字の途中)と合うこと:素の識別子は ASCII だけなので字の途中は起きないと読んだ

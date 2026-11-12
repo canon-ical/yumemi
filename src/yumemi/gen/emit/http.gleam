@@ -160,7 +160,7 @@ pub fn text(
           }
       }
     })
-  // 失敗の符号と status・制約名と符号(0.16.0 B13、`failures`)の止め(第 63 条)と、数える口の Service の route(第 64 条)
+  // 失敗の符号と status・制約名と符号(0.16.0 B13、`failures`)の止め(第 65 条)と、数える口の Service の route(第 66 条)
   let failure_notes = failure_notes(app)
   let counted_route_notes = counted_route_notes(app)
   let attached_names =
@@ -474,7 +474,7 @@ pub fn text(
 }
 
 /// `failures` の表(0.16.0 B13)。`status` は符号 -> status、`services` は Service -> 符号 -> status(`ServiceStatus`、
-/// `status` より先に効く)、`constraints` は DB の制約名 -> 符号。並びは宣言の順。名と符号の形は第 63 条が見てある
+/// `status` より先に効く)、`constraints` は DB の制約名 -> 符号。並びは宣言の順。名と符号の形は第 65 条が見てある
 fn failures_js(rows: List(model.Failure)) -> String {
   let status =
     list.filter_map(rows, fn(row) {
@@ -527,9 +527,9 @@ fn failures_js(rows: List(model.Failure)) -> String {
   <> "}}"
 }
 
-/// 第 63 条 失敗の符号と status の宣言(exit 4):status が 400〜599 の外、`ServiceStatus` の Service が無い、同じ符号の
+/// 第 65 条 失敗の符号と status の宣言(exit 4):status が 400〜599 の外、`ServiceStatus` の Service が無い、同じ符号の
 /// `Status` が 2 つ・同じ (Service, 符号) の `ServiceStatus` が 2 つ・同じ名の `Constraint` が 2 つ、符号が業務の失敗の綴り
-/// (`[a-z][a-z0-9_]*`、runtime が業務の失敗と読む形)でない、制約名が SQL の素の識別子でない。
+/// (`[a-z][a-z0-9_]*`、runtime が業務の失敗と読む形)でない、制約名が SQL の素の識別子でない・63 byte を超える。
 fn failure_notes(app: App) -> List(String) {
   let rows = app.server.failures
   let services = list.map(app.services, fn(service) { service.module })
@@ -591,7 +591,7 @@ fn failure_notes(app: App) -> List(String) {
             declared
             <> "の status "
             <> int.to_string(status)
-            <> " が 400〜599 の外(第 63 条)",
+            <> " が 400〜599 の外(第 65 条)",
           ]
           _ -> []
         },
@@ -601,19 +601,29 @@ fn failure_notes(app: App) -> List(String) {
             declared
             <> "の符号 \""
             <> code
-            <> "\" が [a-z][a-z0-9_]* でない(第 63 条、業務の失敗の綴り)",
+            <> "\" が [a-z][a-z0-9_]* でない(第 65 条、業務の失敗の綴り)",
           ]
         },
         case row {
           model.ServiceStatusFailure(service: service, ..) ->
             case list.contains(services, service) {
               True -> []
-              False -> [declared <> "の Service が無い(第 63 条)"]
+              False -> [declared <> "の Service が無い(第 65 条)"]
             }
           model.ConstraintFailure(name: name, ..) ->
-            case word(name, "abcdefghijklmnopqrstuvwxyz_") {
-              True -> []
-              False -> [declared <> "の制約名が SQL の素の識別子でない(第 63 条)"]
+            case
+              word(name, "abcdefghijklmnopqrstuvwxyz_"),
+              string.byte_size(name) > 63
+            {
+              False, _ -> [
+                declared <> "の制約名が SQL の素の識別子でない(第 65 条)",
+              ]
+              // PostgreSQL は識別子を 63 byte で切る。`error.constraint` が切った名で来て宣言の名と一致しない
+              True, True -> [
+                declared
+                <> "の制約名が 63 byte を超える(第 65 条、PostgreSQL は識別子を 63 byte で切る)",
+              ]
+              True, False -> []
             }
           model.StatusFailure(..) -> []
         },
@@ -622,17 +632,17 @@ fn failure_notes(app: App) -> List(String) {
   list.flatten([
     each,
     list.map(twice(status_codes), fn(code) {
-      "http: failures の Status(code: \"" <> code <> "\")が 2 つ以上ある(第 63 条)"
+      "http: failures の Status(code: \"" <> code <> "\")が 2 つ以上ある(第 65 条)"
     }),
     list.map(twice(service_codes), fn(pair) {
       "http: failures の ServiceStatus(service: \""
       <> pair.0
       <> "\", code: \""
       <> pair.1
-      <> "\")が 2 つ以上ある(第 63 条)"
+      <> "\")が 2 つ以上ある(第 65 条)"
     }),
     list.map(twice(constraint_names), fn(name) {
-      "http: failures の Constraint(name: \"" <> name <> "\")が 2 つ以上ある(第 63 条)"
+      "http: failures の Constraint(name: \"" <> name <> "\")が 2 つ以上ある(第 65 条)"
     }),
   ])
 }
@@ -649,7 +659,7 @@ fn word(name: String, heads: String) -> Bool {
   }
 }
 
-/// 第 64 条 数える口の Service は route を持たない(exit 4):門の `pageview` が `ToService` で指す Service を、`routes` の
+/// 第 66 条 数える口の Service は route を持たない(exit 4):門の `pageview` が `ToService` で指す Service を、`routes` の
 /// `Route` / `RouteVia` か `aliases` の別名が名指している。数える口の Service は受け口(`<prefix>/_yumemi/pageviews`)だけが
 /// 呼び、runtime は route の表から引かない(受け口の bot・先読み・origin の検査を迂回させない)。`Internal` は口を作らない
 /// 宣言なので止めない。
@@ -668,7 +678,7 @@ fn counted_route_notes(app: App) -> List(String) {
       <> face
       <> ")の数える口の Service "
       <> service
-      <> " を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 64 条)"
+      <> " を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)"
     list.append(
       list.filter_map(app.server.routes, fn(route) {
         case route {

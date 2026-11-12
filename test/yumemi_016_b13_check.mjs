@@ -4,7 +4,7 @@
 // `constraint`:DB の制約の違反(SQLSTATE 23)は `failures.constraints` の符号の業務の失敗に写る(★ の `failure` より先)。
 // `counted`:数える口の Service は route の表から引かない(別名の行も)。受け口からは呼ばれる。
 // `keys`:browser の鍵が無い・短くて署名できないとき、理由と binding の名の 1 行(値は出さない)。
-// `origins`:`Origins` の比べは scheme と host の小文字・既定の port の除去で揃え、外れたら 1 行。宣言の無い入口は前と同じ。
+// `origins`:`Origins` の比べは scheme と host の小文字・既定の port の除去で揃え、外れたら 1 行(socket の口も要求の Origin を載せる)。宣言の無い入口は前と同じ。
 // `log`:`unnamed_type` の log の message に ★ の素の object の key は出ない。
 const out = [];
 const check = (name, ok, detail) => out.push((ok ? "ok " : "NG ") + name + (ok ? "" : " " + JSON.stringify(detail)));
@@ -128,6 +128,9 @@ async function counted() {
   check("another Service is routed as before", await routed({ pageviews }, "/api/note_create") === "note_create", null);
   check("without a ToService pageview the same Service is routed as before", await routed({}, "/api/pv") === "pv", null);
   check("a Store pageview does not take a Service out", await routed({ pageviews: { api: { ...pageviews.api, sink: { type: "store", resolve: "pv", rollupBy: [], excludeWhen: [] } } } }, "/api/pv") === "pv", null);
+  // `Internal` の Service(数える口でない)の行は path が null。route の表から外れ、他の route は引ける
+  const inner = async (path) => { try { return await routed({ registry: [...registry, record("inner", { path: null })] }, path); } catch (error) { return "threw: " + error.message; } };
+  check("an Internal Service (path null) does not break the other routes", await inner("/api/note_create") === "note_create", await inner("/api/note_create"));
   // 受け口は同じ Service を呼ぶ
   const calls = [];
   const h = build({ registry, args: { pv: [["path", ["text"]]] }, pageviews }, calls);
@@ -187,12 +190,15 @@ async function origins() {
     const s = (await h.host({ request: new Request("https://admin.test/_yumemi/live", { headers: { upgrade: "websocket", origin } }), target: live }, entries))[0];
     s.live = true; s.resolved = null; s.browser = null; s.at = new Date().toISOString();
     const { value, logs } = await logged(() => h.execute(s));
-    return { status: value.status, reasons: logs.map((line) => line.reason), lines: logs.length };
+    return { status: value.status, reasons: logs.map((line) => line.reason), lines: logs.length, origins: logs.map((line) => line.origin) };
   };
   got = await socket("https://face.test");
   check("socket: a normalized declared origin passes the Origin check", !got.reasons.includes("origin"), got);
   got = await socket("https://admin.test");
   check("socket: a refused origin is one line (reason origin)", got.status === 403 && got.lines === 1 && got.reasons[0] === "origin", got);
+  check("socket: the refused line carries the request Origin like origin.refused", got.origins[0] === "https://admin.test", got);
+  got = await socket("https://" + "x".repeat(300) + ".test");
+  check("socket: the Origin in the line is cut at 200", got.reasons[0] === "origin" && got.origins[0]?.length === 200, got);
 }
 
 async function log() {

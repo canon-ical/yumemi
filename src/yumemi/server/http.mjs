@@ -28,7 +28,7 @@
 // - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい
 //
 // 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
-// route の宣言がその Service を名指すのは生成器が止める(第 64 条)
+// route の宣言がその Service を名指すのは生成器が止める(第 66 条)
 //
 // 冪等キー(0.13):書きの Service(effect が write、`runtime.invoke` で走るもの)への要求が `Idempotency-Key` を
 // 持てば、(party, key) で `framework.idempotency` を引く。同じ本文(`request_hash`)の記録があれば記録した応答を
@@ -354,7 +354,9 @@ export function http(spec) {
  function routesFor(entry) {
   const apiEntry=isApiKeyEntry(entry);
   const readOnly=c.tag(entry.services)==='read_only';
+  // path の無い行(`Internal` の Service)は口を持たない ── 外さないと `depth` が投げて入口の全要求が 503 になる
   return [...registry.filter(r=>!r.module||![...r.module.service.allow].some(x=>c.tag(x.who)==='system')).filter(r=>!countedOnly.has(r.target??r.name)),...attached]
+   .filter(r=>typeof r.path==='string')
    .filter(r=>apiEntry===(r.credential==='api_key'))
    .filter(r=>!readOnly||(r.module?c.tag(r.module.effect)==='read':r.method==='GET'))
    .sort((a,b)=>depth(b)-depth(a));
@@ -414,13 +416,18 @@ export function http(spec) {
   try { const url=new URL(value); return /^https?:$/.test(url.protocol)?url.origin:null; } catch { return null; }
  }
  // 宣言した origin の並びに要求の Origin が在るか。`log` なら外れたとき要求の origin と入口の名を 1 行(秘密の値は無い。
- // socket の口は `liveRefused` が理由 `origin` の 1 行を出すので出さない)
+ // socket の口は `liveRefused` が理由 `origin` と要求の origin の 1 行を出すので出さない)
  function declaredOriginPasses(s,allowed,log) {
   const raw=s.request.headers.get('origin');
   const found=originOf(raw);
   if(found&&allowed.includes(found)) return true;
-  if(log) try { console.error(JSON.stringify({yumemi:'origin.refused',entry:s.entry?.name??null,origin:raw===null?null:String(raw).slice(0,200)})); } catch {}
+  if(log) try { console.error(JSON.stringify({yumemi:'origin.refused',entry:s.entry?.name??null,origin:originLogged(s)})); } catch {}
   return false;
+ }
+ // log に載せる要求の Origin(200 字まで、無ければ null)
+ function originLogged(s) {
+  const raw=s.request.headers.get('origin');
+  return raw===null?null:String(raw).slice(0,200);
  }
  const origin=check('entry',3,s=>{
   if(isApiKeyEntry(s.entry)) return;
@@ -654,15 +661,15 @@ export function http(spec) {
   // 入口が `Origins` を宣言していればその並び(0.16.0 B15b)
   const expected=hook('origin')?.(s);
   const declared=expected?null:entryOrigins(s);
-  if(declared?!declaredOriginPasses(s,declared,false):!(expected?[expected]:['https://'+s.url.host]).includes(s.request.headers.get('origin'))) return liveRefused(s,'origin');
+  if(declared?!declaredOriginPasses(s,declared,false):!(expected?[expected]:['https://'+s.url.host]).includes(s.request.headers.get('origin'))) return liveRefused(s,'origin',{origin:originLogged(s)});
   const verified=await live.verify(current.keys,s.url.searchParams.get('token'),s.resolved?.party==null?null:String(s.resolved.party),s.browser?.id??null,Math.floor(Date.parse(s.at)/1000));
   if(!verified.to) return liveRefused(s,verified.reason);
   // 札の期限と party を DO へ渡す(DO が期限で閉じる。張った後も札の期限が上限)
   return targetIn(s).signal.accept(s.request,verified);
  }
- // 外れは 403。理由を 1 行(札・鍵・宛先の値は出さない)
- function liveRefused(s,reason) {
-  try { console.error(JSON.stringify({yumemi:'live.refused',reason,entry:s.entry?.name??null})); } catch {}
+ // 外れは 403。理由を 1 行(札・鍵・宛先の値は出さない。Origin の外れは要求の Origin も)
+ function liveRefused(s,reason,extra={}) {
+  try { console.error(JSON.stringify({yumemi:'live.refused',reason,entry:s.entry?.name??null,...extra})); } catch {}
   return response(s,{code:'forbidden'},403);
  }
  // ── 冪等キー(0.13)─────────────────────────────────────────────────────
