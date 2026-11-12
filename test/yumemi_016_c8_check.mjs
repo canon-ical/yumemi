@@ -107,7 +107,7 @@ const event = (method, rawPath, host = "www.example.com", over = {}) => ({
 // ── 1 つ目の木:生成の shell を面の入口に ───────────────────────────────────────────
 const first = tree("app1", "[server.Workers, server.Lambda(faces: [])]");
 const shellText = first.text("src/gen/shell.lambda.mjs") ?? "";
-check("生成:殻が 2 つの面を import し faces・statics を lambda に渡す", first.made.isOk() && shellText.includes("import * as face_public from '../../../../../public/build/dev/javascript/public/gen/shell.mjs';") && shellText.endsWith("export const handler=lambda(app,{build,crons,secrets,count,faces,statics});\n"), first.made.isOk() ? shellText.slice(-400) : JSON.stringify(first.made[0]));
+check("生成:殻が 2 つの面を import し faces・statics を lambda に渡す", first.made.isOk() && shellText.includes("import * as face_public from '../../../../../public/build/dev/javascript/public/gen/shell.mjs';") && shellText.endsWith("export const handler=lambda(app,{build,crons,secrets,count,sockets,faces,statics});\n"), first.made.isOk() ? shellText.slice(-400) : JSON.stringify(first.made[0]));
 // 静的な file を関数の束に置く(表の道のうち article_font.css は置かない ── 束に無い file)
 const statics = JSON.parse(first.text("src/gen/targets.json") ?? "{}").statics ?? [];
 const fixtureCss = fs.readFileSync(path.join(root, "gen/fixtures/article/public/priv/static/fixture.css"));

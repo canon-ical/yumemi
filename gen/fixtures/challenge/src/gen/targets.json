@@ -1,6 +1,6 @@
 {
   "yumemi": "0.16.0",
-  "input": "40d355f53c88",
+  "input": "66f9decbf202",
   "targets": [
     "workers",
     "lambda"
@@ -97,6 +97,13 @@
       "kind": "secret",
       "by": "framework",
       "source": "live の札の前の鍵(任意、差し替えの間だけ)"
+    },
+    {
+      "name": "YUMEMI_LIVE_ENDPOINT",
+      "kind": "vars",
+      "by": "framework",
+      "source": "live の API Gateway の WebSocket の @connections の endpoint(https://<api-id>.execute-api.<region>.amazonaws.com/<stage>、任意、無ければ札も合図も無い)",
+      "note": "実行ロールに execute-api:ManageConnections が要る"
     },
     {
       "name": "MCP_AUTHORIZATION_SERVER",

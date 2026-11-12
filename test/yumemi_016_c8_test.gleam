@@ -107,7 +107,7 @@ pub fn the_shell_carries_the_faces_test() {
   |> should.be_true
   string.ends_with(
     text,
-    "export const handler=lambda(app,{build,crons,secrets,count,faces,statics});\n",
+    "export const handler=lambda(app,{build,crons,secrets,count,sockets,faces,statics});\n",
   )
   |> should.be_true
   // import は module の頭(observe より前)
@@ -227,7 +227,7 @@ pub fn no_face_app_keeps_the_shell_test() {
   let text = text_of(files, shell)
   string.ends_with(
     text,
-    "export const handler=lambda(app,{build,crons,secrets,count});\n",
+    "export const handler=lambda(app,{build,crons,secrets,count,sockets});\n",
   )
   |> should.be_true
   string.contains(text, "faces") |> should.be_false

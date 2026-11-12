@@ -64,7 +64,8 @@
 // 表に無い読みは header ごと無い)。書きの Service が commit したら、応答の後に(`t.after`、Workers は `waitUntil`)
 // 宛先へ合図する(`t.signal`、Workers は DO `YumemiLive`)。入口の prefix + `/_yumemi/live` の GET は socket の口で、札の署名・期限・
 // session の party(party の無い札は browser の印)・`Origin` を見てから、札の期限と party を載せて DO へ渡す(外れは
-// 403、理由を log に 1 行)。DO は期限の来た socket を閉じる。札・合図は `live.mjs`。
+// 403、理由を log に 1 行)。DO は期限の来た socket を閉じる。札・合図は `live.mjs`。Lambda は API Gateway の WebSocket と
+// 表 `framework.live_socket`(`live_socket.mjs`、0.16.0)で、確かめはこの口のまま。
 //
 // MCP の口(0.15.0、y-mcp-a):`credential: SessionMcp` の入口の prefix + `/_yumemi/mcp` は MCP(Streamable HTTP の
 // 最小の形 ── 状態なし、POST 1 つに JSON-RPC 1 つ、応答は JSON、GET は 405)の口で、検査 2 の頭で拾う(`mcp.mjs`)。
@@ -409,13 +410,17 @@ export function http(spec) {
    s.pathArgs={};
    return;
   }
-  // socket の口(0.14):入口の prefix + `/_yumemi/live` の GET。API key の入口には無い(札は session の party に結ぶ)
-  if(s.request.method==='GET'&&s.url.pathname===s.entry.prefix+'/_yumemi/live'&&!isApiKeyEntry(s.entry)) {
+  // socket の口(0.14):入口の prefix + `/_yumemi/live` の GET。API key の入口には無い(札は session の party に結ぶ)。
+  // Lambda の `$connect`(0.16.0、yumemi-016-c7)は event に path が無いので、その起動の要求は path に依らず socket の口で、
+  // 他の Service には届けない
+  const connecting=targetIn(s).signal?.connecting===true;
+  if(s.request.method==='GET'&&(connecting||s.url.pathname===s.entry.prefix+'/_yumemi/live')&&!isApiKeyEntry(s.entry)) {
    s.live=true;
    s.record={name:'_yumemi_live',method:'GET',path:s.url.pathname,who:'anyone'};
    s.pathArgs={};
    return;
   }
+  if(connecting) fail('not_found',404);
   // 媒体の読みの口(0.16.0 B11a):入口の prefix + `/_yumemi/media/<kind>/<id>/<key>` の GET と HEAD。`server.blobs` を宣言した
   // app だけ。key は残り全部(`/` を含む)。区間を戻せない path は 404(存在を漏らさない)。`s.record` は `kind` の読みの
   // Service の record(この入口に口の在る ── 直に呼べる Service だけ)で、`<id>` は Args の 1 つ目の欄の path の穴。検査 7〜9 と

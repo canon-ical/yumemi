@@ -39,6 +39,7 @@ import yumemi/gen/emit/entry
 import yumemi/gen/emit/hash
 import yumemi/gen/emit/http
 import yumemi/gen/emit/idempotency
+import yumemi/gen/emit/live_socket
 import yumemi/gen/emit/mcp
 import yumemi/gen/emit/pageview
 import yumemi/gen/emit/root
@@ -1539,7 +1540,8 @@ fn leased(app: App) -> Bool {
 
 fn lease_queries(app: App) -> List(#(String, String)) {
   case leased(app) {
-    True -> cron_lease.queries()
+    // 合図の接続の表の SQL も `Lambda` を宣言した app だけ(yumemi-016-c7。DDL は `emit/lambda` が足す)
+    True -> list.append(cron_lease.queries(), live_socket.queries())
     False -> []
   }
 }
@@ -1790,7 +1792,9 @@ pub fn lambda_shell(
   <> "});\n"
   // 流量の制限の数え(yumemi-016-b6)。`limit` が 1 分の窓で `framework/counter_take` を 1 文
   <> "const count=(env,name,key,window)=>takeCount({db:database(env,observe),run,name,key,window});\n"
-  <> "export const handler=lambda(app,{build,crons,secrets,count});\n"
+  // 合図の接続の表の口(yumemi-016-c7)。`YUMEMI_LIVE_ENDPOINT` が在れば signal は API Gateway の WebSocket
+  <> "const sockets=env=>({db:database(env,observe),run});\n"
+  <> "export const handler=lambda(app,{build,crons,secrets,count,sockets});\n"
 }
 
 /// 殻が import する gear の指し先ごとの module(G3)。module の上の段で gear の中の共有の file へ実装を渡すので、名を引かずに

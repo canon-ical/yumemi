@@ -111,7 +111,7 @@ pub fn quota_is_generated_test() {
   string.contains(lambda, ",sweepCounters({db,run,at})];\n") |> should.be_true
   string.contains(
     lambda,
-    "const count=(env,name,key,window)=>takeCount({db:database(env,observe),run,name,key,window});\nexport const handler=lambda(app,{build,crons,secrets,count});\n",
+    "const count=(env,name,key,window)=>takeCount({db:database(env,observe),run,name,key,window});\n",
   )
   |> should.be_true
 }

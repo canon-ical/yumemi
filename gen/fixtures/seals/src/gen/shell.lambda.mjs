@@ -25,4 +25,5 @@ const app=lambdaApp({dispatch,database,observe,sweep,consume,system,health:healt
  },
 });
 const count=(env,name,key,window)=>takeCount({db:database(env,observe),run,name,key,window});
-export const handler=lambda(app,{build,crons,secrets,count});
+const sockets=env=>({db:database(env,observe),run});
+export const handler=lambda(app,{build,crons,secrets,count,sockets});
