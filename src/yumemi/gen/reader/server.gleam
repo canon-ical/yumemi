@@ -1257,13 +1257,6 @@ pub fn notes(app: model.App) -> List(stop.Note) {
 pub fn pending_notes(app: model.App) -> List(stop.Note) {
   let server = app.server
   let targets = option.unwrap(server.targets, [])
-  let lambda =
-    list.any(targets, fn(target) {
-      case target {
-        model.LambdaTarget(..) -> True
-        model.WorkersTarget -> False
-      }
-    })
   let face_entries =
     list.any(targets, fn(target) {
       case target {
@@ -1301,7 +1294,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
     None -> False
   }
   [
-    #(lambda, "targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.generated_reads != [], "reads の Read", "B1a"),
     #(server.verbs != [], "verbs(ManualVerb)", "B2a"),

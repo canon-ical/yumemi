@@ -195,7 +195,6 @@ pub fn declaration_stops_every_word_test() {
   let units = with_server(text)
   pending(units)
   |> should.equal([
-    line("targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
     line("targets の FaceEntry", "C8"),
     line("reads の Read", "B1a"),
     line("verbs(ManualVerb)", "B2a"),
@@ -216,7 +215,7 @@ pub fn declaration_stops_every_word_test() {
   // reader.notes が返す行に入り、停止コードは 1(他に止まりが無い)
   let assert Ok(app) = reader.read(units)
   let notes = server_reader.notes(app)
-  list.length(notes) |> should.equal(17)
+  list.length(notes) |> should.equal(16)
   stop.worst(notes) |> should.equal(1)
 }
 
@@ -225,11 +224,9 @@ pub fn declaration_stops_every_word_test() {
 /// 新しい const を 1 つだけ持つ server。どれも model に写り、その語の 1 行だけで止まる。
 pub fn each_word_alone_test() {
   [
-    // 便 C2 で `targets` の読みが生き、`[Workers]` は止まらない。`Lambda` は殻(C4b)の不足だけで止まる
+    // 便 C2 で `targets` の読みが生き、`[Workers]` は止まらない。`Lambda` も便 C4b で殻が入り、止まらない
     #("pub const targets: List(server.Target) = [server.Workers]", []),
-    #("pub const targets: List(server.Target) = [server.Lambda(faces: [])]", [
-      line("targets の Lambda の殻(shell.lambda.mjs・targets.json)", "C4b"),
-    ]),
+    #("pub const targets: List(server.Target) = [server.Lambda(faces: [])]", []),
     #(
       "pub const reads: List(server.ManualRead) = [server.Read(service: \"note_list\", query: \"recent\", args: [], returns: \"List(note.Note)\", imports: [])]",
       [line("reads の Read", "B1a")],

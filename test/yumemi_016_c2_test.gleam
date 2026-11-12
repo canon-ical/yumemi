@@ -133,14 +133,12 @@ pub fn workers_writes_build_and_health_test() {
   |> should.be_true
 }
 
-/// `Lambda` を含む宣言:build.mjs と health までを書き、殻(shell.lambda.mjs・targets.json)は C4b の不足で exit 1。
-pub fn lambda_writes_build_and_names_c4b_test() {
+/// `Lambda` を含む宣言:build.mjs と health に加え、殻(shell.lambda.mjs・targets.json)を書く(0.16.0 の便 C4b で
+/// 生成器の不足の行を外した。殻と表の中身は `yumemi_016_c4b_test`)。
+pub fn lambda_writes_build_and_the_lambda_shell_test() {
   let #(lines, files) =
     generated("[server.Workers, server.Lambda(faces: [])]", [], [])
-  clauses(lines)
-  |> should.equal([
-    "[exit 1 生成器の不足] server.gleam: targets の Lambda の殻(shell.lambda.mjs・targets.json) を宣言した ── 生成器の不足:0.16.0 の便 C4b で入る",
-  ])
+  clauses(lines) |> should.equal([])
   string.contains(
     text_of(files, "src/gen/build.mjs"),
     ",targets:['workers','lambda']};\n",
@@ -148,8 +146,8 @@ pub fn lambda_writes_build_and_names_c4b_test() {
   |> should.be_true
   string.contains(text_of(files, "src/gen/shell.mjs"), "health:health(")
   |> should.be_true
-  has(files, "src/gen/shell.lambda.mjs") |> should.be_false
-  has(files, "src/gen/targets.json") |> should.be_false
+  has(files, "src/gen/shell.lambda.mjs") |> should.be_true
+  has(files, "src/gen/targets.json") |> should.be_true
 }
 
 // ── 3:第 58・61・62 条(reader の写しに条を当てる。生成を回すのは file の有無の配線を見る 1 回だけ)────────
