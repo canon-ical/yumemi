@@ -199,45 +199,12 @@ fn with_manual(
   )
 }
 
-/// `import <module>[.{…}][ as <名>]` の行を module ごとに 1 行へ(最初に出た順、名は和、別名は最初のもの)
+/// `import <module>[.{…}][ as <名>]` の行を module ごとに 1 行へ(`typed_read.merge_imports`、第 68 条の文言と同じ束ね)
 fn merged(lines: List(String)) -> List(String) {
-  let parsed =
-    list.map(lines, fn(line) {
-      let text = string.trim(string.drop_start(line, string.length("import ")))
-      let #(text, alias) = case string.split_once(text, " as ") {
-        Ok(#(text, alias)) -> #(string.trim(text), [string.trim(alias)])
-        Error(_) -> #(text, [])
-      }
-      case string.split_once(text, ".{") {
-        Ok(#(module, names)) -> #(
-          module,
-          string.drop_end(names, 1)
-            |> string.split(",")
-            |> list.map(string.trim)
-            |> list.filter(fn(name) { name != "" }),
-          alias,
-        )
-        Error(_) -> #(text, [], alias)
-      }
-    })
-  parsed
-  |> list.map(fn(item) { item.0 })
-  |> list.unique
-  |> list.map(fn(module) {
-    let same = list.filter(parsed, fn(item) { item.0 == module })
-    let names = list.flat_map(same, fn(item) { item.1 }) |> list.unique
-    let alias = list.flat_map(same, fn(item) { item.2 })
-    "import "
-    <> module
-    <> case names {
-      [] -> ""
-      _ -> ".{" <> string.join(names, ", ") <> "}"
-    }
-    <> case alias {
-      [first, ..] -> " as " <> first
-      [] -> ""
-    }
-  })
+  lines
+  |> list.map(fn(line) { string.drop_start(line, string.length("import ")) })
+  |> typed_read.merge_imports
+  |> list.map(fn(line) { "import " <> line })
 }
 
 fn one(app: model.App, service: model.Service, input_hash: String) -> File {

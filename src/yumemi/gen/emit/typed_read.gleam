@@ -646,13 +646,13 @@ pub fn notes(
                 <> " の decoder が宣言から導けない(codec.mjs の頭に名指し)── hooks に decode_"
                 <> entity.module
                 <> " を宣言するか、"
-                <> back(read),
+                <> back(app, read),
               ),
             ]
           },
           case sql, codec.read_columns(app, entity) {
             Ok(text), Some(expected) ->
-              compare(label, place, entity, read, text, expected)
+              compare(label, place, entity, back(app, read), text, expected)
             _, _ -> []
           },
         ])
@@ -684,7 +684,7 @@ fn compare(
   label: String,
   place: String,
   entity: Entity,
-  read: model.Read,
+  back: String,
   sql: String,
   expected: List(#(String, String)),
 ) -> List(Note) {
@@ -750,7 +750,7 @@ fn compare(
                         "・",
                       )
                       <> " ── 列を足すか、"
-                      <> back(read),
+                      <> back,
                     ),
                   ]
                 },
@@ -766,7 +766,7 @@ fn compare(
                       <> " の欄でない列がある: "
                       <> string.join(extra, "・")
                       <> " ── 列を外すか、"
-                      <> back(read),
+                      <> back,
                     ),
                   ]
                 },
@@ -778,32 +778,96 @@ fn compare(
   }
 }
 
-/// `ManualRead` に戻す 1 行の書き替え
-fn back(read: model.Read) -> String {
+/// `ManualRead` に戻す 1 行の書き替え。`ManualRead` の口は args の型の字と `imports` をそのまま書くので、args は写しの表の
+/// Gleam の綴り(`yumemi.Datetime` は `Datetime`)にし、生成の口が入れていた import(args の型と `Option(e.E)` の
+/// `Option`)を `imports` に足して module ごとに 1 行へ束ねる(そのまま貼って build が通る形)
+fn back(app: App, read: model.Read) -> String {
   let hook = "read_" <> read.service <> "_" <> read.query
+  let slots =
+    list.map(read.args, fn(arg) {
+      case manual_verb.slot_of(app, arg.0, arg.1) {
+        Ok(manual_verb.Arg(gleam: gleam, imports: imports, ..)) -> #(
+          #(arg.0, gleam),
+          imports,
+        )
+        _ -> #(arg, [])
+      }
+    })
+  let option = case returns_of(app, read) {
+    Rows(_, Maybe) -> [#("gleam/option", "Option")]
+    _ -> []
+  }
+  let imports =
+    list.append(
+      read.imports,
+      list.map(
+        list.append(option, list.flat_map(slots, fn(slot) { slot.1 })),
+        fn(pair) { pair.0 <> ".{type " <> pair.1 <> "}" },
+      ),
+    )
+    |> merge_imports
   "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \""
   <> read.service
   <> "\", query: \""
   <> read.query
   <> "\", args: ["
   <> string.join(
-    list.map(read.args, fn(arg) {
-      "#(\"" <> arg.0 <> "\", \"" <> arg.1 <> "\")"
+    list.map(slots, fn(slot) {
+      "#(\"" <> slot.0.0 <> "\", \"" <> slot.0.1 <> "\")"
     }),
     ", ",
   )
   <> "], returns: \""
   <> read.returns
   <> "\", imports: ["
-  <> string.join(
-    list.map(read.imports, fn(line) { "\"" <> line <> "\"" }),
-    ", ",
-  )
+  <> string.join(list.map(imports, fn(line) { "\"" <> line <> "\"" }), ", ")
   <> "], hook: \""
   <> hook
   <> "\")(hooks に Hook(name: \""
   <> hook
   <> "\", …) を足し ★ に書く)"
+}
+
+/// import の行の中身(`<module>[.{…}][ as <名>]`)を module ごとに 1 行へ(最初に出た順、名は和、別名は最初のもの)。
+/// `{…}` の中の `as`(`type Note as N`)は名の側に残す。`emit/reads` の口の import の束ねも引く
+pub fn merge_imports(lines: List(String)) -> List(String) {
+  let parsed =
+    list.map(lines, fn(line) {
+      let #(head, names) = case string.split_once(string.trim(line), ".{") {
+        Ok(#(module, after)) ->
+          case string.split_once(after, "}") {
+            Ok(#(inside, rest)) -> #(module <> rest, string.split(inside, ","))
+            Error(_) -> #(module, [after])
+          }
+        Error(_) -> #(string.trim(line), [])
+      }
+      let #(module, alias) = case string.split_once(head, " as ") {
+        Ok(#(module, alias)) -> #(string.trim(module), [string.trim(alias)])
+        Error(_) -> #(string.trim(head), [])
+      }
+      #(
+        module,
+        list.map(names, string.trim) |> list.filter(fn(name) { name != "" }),
+        alias,
+      )
+    })
+  parsed
+  |> list.map(fn(item) { item.0 })
+  |> list.unique
+  |> list.map(fn(module) {
+    let same = list.filter(parsed, fn(item) { item.0 == module })
+    let names = list.flat_map(same, fn(item) { item.1 }) |> list.unique
+    let alias = list.flat_map(same, fn(item) { item.2 })
+    module
+    <> case names {
+      [] -> ""
+      _ -> ".{" <> string.join(names, ", ") <> "}"
+    }
+    <> case alias {
+      [first, ..] -> " as " <> first
+      [] -> ""
+    }
+  })
 }
 
 /// SQL が生成の SQL(1 行目が `-- GENERATED`)か root の 1 文(`root.sql`)

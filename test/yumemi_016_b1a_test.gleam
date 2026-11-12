@@ -119,7 +119,7 @@ const c68 = "[exit 4 宣言の矛盾] server.gleam: [第 68 条 型から写す�
 const recent = "reads の Read(service: \"note_list\", query: \"recent\")"
 
 const back =
-  "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \"note_list\", query: \"recent\", args: [#(\"title\", \"Option(NoteTitle)\")], returns: \"List(note.Note)\", imports: [\"entity/note\"], hook: \"read_note_list_recent\")(hooks に Hook(name: \"read_note_list_recent\", …) を足し ★ に書く)"
+  "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \"note_list\", query: \"recent\", args: [#(\"title\", \"Option(NoteTitle)\")], returns: \"List(note.Note)\", imports: [\"entity/note\", \"gleam/option.{type Option}\", \"gen/types/note_title.{type NoteTitle}\"], hook: \"read_note_list_recent\")(hooks に Hook(name: \"read_note_list_recent\", …) を足し ★ に書く)"
 
 pub fn fixture_passes_test() {
   let notes = generate("pass", [])
@@ -170,6 +170,31 @@ pub fn columns_differ_from_the_entity_test() {
       <> back,
   ])
   stop.worst(notes) |> should.equal(4)
+}
+
+/// 戻す 1 行は写しの表の Gleam の綴り(`yumemi.Datetime` は `Datetime`)で、生成の口が入れていた import(args の型・
+/// `Option(e.E)` の `Option`)を足し、同じ module(returns の `entity/note` と `Key(Note)` の `Note`)を 1 行に束ねる
+pub fn back_line_carries_gleam_types_and_imports_test() {
+  let notes =
+    generate("back", [
+      sql(
+        "latest",
+        "SELECT n.id, n.title, n.created_at FROM app.note n WHERE $1::jsonb IS NOT NULL AND $2::timestamptz IS NOT NULL;\n",
+      ),
+      sql(
+        "one",
+        "SELECT n.id, n.title, n.created_at FROM app.note n WHERE n.id = $1::uuid;\n",
+      ),
+    ])
+  let backs =
+    clause(notes, "68")
+    |> list.filter_map(fn(line) { string.split_once(line, "1 行の書き替え: ") })
+    |> list.map(fn(pair) { pair.1 })
+  backs
+  |> should.equal([
+    "server.ManualRead(service: \"note_list\", query: \"latest\", args: [#(\"ids\", \"List(NoteId)\"), #(\"after\", \"Datetime\")], returns: \"Option(note.Note)\", imports: [\"entity/note\", \"gleam/option.{type Option}\", \"gen/types/note_id.{type NoteId}\", \"yumemi/time.{type Datetime}\"], hook: \"read_note_list_latest\")(hooks に Hook(name: \"read_note_list_latest\", …) を足し ★ に書く)",
+    "server.ManualRead(service: \"note_list\", query: \"one\", args: [#(\"note\", \"Key(Note)\")], returns: \"note.Note\", imports: [\"entity/note.{type Note}\", \"yumemi/er.{type Key}\"], hook: \"read_note_list_one\")(hooks に Hook(name: \"read_note_list_one\", …) を足し ★ に書く)",
+  ])
 }
 
 pub fn unnamed_expression_test() {
