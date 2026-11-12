@@ -35,6 +35,7 @@ import yumemi/gen/emit/static as static_emit
 import yumemi/gen/emit/types
 import yumemi/gen/emit/verb
 import yumemi/gen/face
+import yumemi/gen/gear
 import yumemi/gen/kit
 import yumemi/gen/kit/guide
 import yumemi/gen/model
@@ -303,6 +304,8 @@ fn generate_with_faces(
         }),
         fn(path) { simplifile.is_file(path) == Ok(True) },
       ),
+      // 0.16.0:gear の条文(第 53〜57 条)。gear を使わない app は 1 行も出さない
+      gear.notes(app, app_dir),
       cms.notes(app, units),
       collision_notes,
       root.notes(app),

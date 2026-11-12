@@ -1,0 +1,362 @@
+// gear の読みと JS の走査(0.16.0、yumemi-016-g1)。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の
+// 「gear ── 印と出どころは kit に揃え…」「gear の JS の走査」。
+//
+// - 読み:app の lock の package を `gen_ffi.mjs` の `locked_packages`(lock の無い app は `unlocked_packages`)で受け、
+//   `[yumemi] gear`・`targets` はその返りに乗せる(読み直さない)。返りに無い指し先ごとの module
+//   (`[yumemi.targets.<指し先>] module = "…"`)だけを、gear の `gleam.toml` から狭く読む(読めない形は止める)
+// - 走査:注釈と文字列の中身を空白にした字(行は元のまま)で、import の出どころ・Workers の部品・`x.secret("…")` /
+//   `x.vars("…")` の字の literal を拾う。**字を読む検査で、迂回を止めるものではない** ── 別名に入れて呼ぶ形
+//   (`const b = env.X; b.get()`)・分割代入(`const { X } = env`)・`x["secret"]("A")` は抜ける
+// - `scan_js`・`workers_parts` は app の ★ の警告(C4b、第 60 条)も呼ぶ
+
+import fs from "node:fs";
+import path from "node:path";
+import { toList } from "../../gleam.mjs";
+import { locked_packages, unlocked_packages } from "../gen_ffi.mjs";
+
+// ── 走査 ───────────────────────────────────────────────────────────────────
+
+// この語の後の `/` は正規表現の始まり(それ以外の語・数・`)`・`]` の後は割り算)
+const REGEX_AFTER_WORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
+
+/**
+ * JS の字の「骨」:注釈と、文字列・template の字の部分・正規表現の中身を空白にした字(改行は残すので、長さと行は元と同じ)。
+ * 引用符と template の `${ … }` の中の式は残す。
+ */
+export function js_code_view(source) {
+  const out = source.split("");
+  const n = source.length;
+  const blank = (from, to) => {
+    for (let k = from; k < to && k < n; k += 1) if (out[k] !== "\n") out[k] = " ";
+  };
+  const templates = []; // `${` を開いた時の `{` の深さ
+  let depth = 0;
+  let last = ""; // 直前の意味のある字(語なら語)
+  let i = 0;
+  // template の字の部分を `start` から読み、閉じの後か `${` の後の位置を返す
+  const template = (start) => {
+    let j = start;
+    while (j < n) {
+      if (source[j] === "\\") { j += 2; continue; }
+      if (source[j] === "`") { blank(start, j); last = "\""; return j + 1; }
+      if (source[j] === "$" && source[j + 1] === "{") {
+        blank(start, j);
+        templates.push(depth);
+        depth += 1;
+        last = "{";
+        return j + 2;
+      }
+      j += 1;
+    }
+    blank(start, n);
+    return n;
+  };
+  while (i < n) {
+    const char = source[i];
+    const next = source[i + 1];
+    if (char === "/" && next === "/") {
+      let j = source.indexOf("\n", i);
+      if (j < 0) j = n;
+      blank(i, j);
+      i = j;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      const close = source.indexOf("*/", i + 2);
+      const end = close < 0 ? n : close + 2;
+      blank(i, end);
+      i = end;
+      continue;
+    }
+    if (char === "\"" || char === "'") {
+      let j = i + 1;
+      while (j < n && source[j] !== char && source[j] !== "\n") j += source[j] === "\\" ? 2 : 1;
+      blank(i + 1, j);
+      i = j + 1;
+      last = "\"";
+      continue;
+    }
+    if (char === "`") {
+      i = template(i + 1);
+      continue;
+    }
+    if (char === "{") { depth += 1; last = "{"; i += 1; continue; }
+    if (char === "}") {
+      depth -= 1;
+      if (templates.length > 0 && templates[templates.length - 1] === depth) {
+        templates.pop();
+        i = template(i + 1);
+        continue;
+      }
+      last = "}";
+      i += 1;
+      continue;
+    }
+    if (char === "/") {
+      const regex = last === "" || (/^[A-Za-z_$]/.test(last) ? REGEX_AFTER_WORDS.has(last) : !/^[0-9)\]"]/.test(last));
+      if (regex) {
+        let j = i + 1;
+        let inClass = false;
+        while (j < n && source[j] !== "\n") {
+          if (source[j] === "\\") { j += 2; continue; }
+          if (source[j] === "[") inClass = true;
+          else if (source[j] === "]") inClass = false;
+          else if (source[j] === "/" && !inClass) break;
+          j += 1;
+        }
+        blank(i + 1, j);
+        i = j + 1;
+        while (i < n && /[a-z]/.test(source[i])) i += 1;
+        last = "\"";
+        continue;
+      }
+      last = "/";
+      i += 1;
+      continue;
+    }
+    if (/[A-Za-z_$0-9]/.test(char)) {
+      let j = i + 1;
+      while (j < n && /[A-Za-z_$0-9]/.test(source[j])) j += 1;
+      last = source.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (!/\s/.test(char)) last = char;
+    i += 1;
+  }
+  return out.join("");
+}
+
+/** 位置 `index` の行(1 から)。 */
+function lineAt(source, index) {
+  let line = 1;
+  for (let k = 0; k < index && k < source.length; k += 1) if (source[k] === "\n") line += 1;
+  return line;
+}
+
+/** 骨の `quote` の位置から始まる字の literal の中身(元の字)。template に `${` があれば読めない印 "?"。 */
+function literalAt(source, view, quote) {
+  const mark = view[quote];
+  const close = view.indexOf(mark, quote + 1);
+  const text = source.slice(quote + 1, close < 0 ? source.length : close);
+  return mark === "`" && text.includes("${") ? "?" : text;
+}
+
+const WORKERS_METHODS = "get|put|delete|list|send|sendBatch|limit|idFromName|idFromString|fetch|run|input";
+const MEMBER = String.raw`\s*(?:\?\.|\.)\s*`;
+
+/**
+ * JS の字を走査し、`[行, 種, 字]` の並びを返す(位置の順)。種は
+ * - "import":静的・動的な import と require の指し先(字の literal でない指し先は "?")
+ * - "workers":Workers の部品(`env` の欄に続く binding の口、大域の `caches`・`WebSocketPair`・`HTMLRewriter`、`request.cf`)
+ * - "name":`x.secret("…")`・`x.vars("…")` の引数が字の literal(アプリの名を知っている)
+ */
+export function scan_js(source) {
+  return toList(scan(source).map((found) => [found.line, found.kind, found.text]));
+}
+
+/** Workers の部品だけ(`cloudflare:*` の import を含む)を `[行, 字]` で。app の ★ の警告(C4b)が呼ぶ。 */
+export function workers_parts(source) {
+  return toList(
+    scan(source)
+      .filter((found) => found.kind === "workers" || (found.kind === "import" && found.text.startsWith("cloudflare:")))
+      .map((found) => [found.line, found.kind === "import" ? `import "${found.text}"` : found.text]),
+  );
+}
+
+function scan(source) {
+  const view = js_code_view(source);
+  const found = [];
+  const add = (index, kind, text) => found.push({ index, line: lineAt(source, index), kind, text });
+  // import:`import … from "x"`・`export … from "x"`・`import "x"`・`import("x")`・`require("x")`
+  for (const match of view.matchAll(/(?<![\w$.])(?:import|export)\s+[^'"`;()]*?(?<![\w$])from\s*(['"`])/g)) {
+    add(match.index, "import", literalAt(source, view, match.index + match[0].length - 1));
+  }
+  for (const match of view.matchAll(/(?<![\w$.])import\s*(['"`])/g)) {
+    add(match.index, "import", literalAt(source, view, match.index + match[0].length - 1));
+  }
+  for (const match of view.matchAll(/(?<![\w$.])(?:import|require)\s*\(\s*/g)) {
+    const at = match.index + match[0].length;
+    // 字の literal 1 つだけの引数(`import("x")`)だけを読む。`import("x" + y)`・`import(y)` は指し先が読めない印 "?"
+    const close = /['"`]/.test(view[at] ?? "") ? view.indexOf(view[at], at + 1) : -1;
+    const whole = close >= 0 && /^\s*[,)]/.test(view.slice(close + 1));
+    add(match.index, "import", whole ? literalAt(source, view, at) : "?");
+  }
+  // Workers の部品:`env.X.get(`・`env["X"].get(`(`x.env.X…`・`this.env.X…` も)
+  for (const match of view.matchAll(new RegExp(String.raw`(?<![\w$])env(?:${MEMBER}[A-Za-z_$][\w$]*|\s*(?:\?\.)?\s*\[[^\]\n]*\])${MEMBER}(?:${WORKERS_METHODS})\s*\(`, "g"))) {
+    add(match.index, "workers", source.slice(match.index, match.index + match[0].length).replace(/\s+/g, ""));
+  }
+  // 大域の caches・WebSocketPair・HTMLRewriter(欄の名としての `x.caches` は見ない。`globalThis.`・`self.` を前に付けた形は拾う)
+  for (const match of view.matchAll(/(?<![\w$])(?:(globalThis|self)\s*\.\s*)?(caches|WebSocketPair|HTMLRewriter)(?![\w$])/g)) {
+    const before = view.slice(0, match.index);
+    if (match[1] === undefined && /\.\s*$/.test(before)) continue;
+    if (match[1] !== undefined && /\.\s*$/.test(before)) continue;
+    add(match.index, "workers", match[2]);
+  }
+  for (const match of view.matchAll(new RegExp(String.raw`(?<![\w$])(?:request|req)${MEMBER}cf(?![\w$])`, "g"))) {
+    if (/\.\s*$/.test(view.slice(0, match.index))) continue;
+    add(match.index, "workers", source.slice(match.index, match.index + match[0].length).replace(/\s+/g, ""));
+  }
+  // アプリの名:`.secret("…")`・`.vars("…")`(`?.secret(`・`.secret?.(` も)
+  for (const match of view.matchAll(new RegExp(String.raw`(?:\?\.|\.)\s*(secret|vars)\s*(?:\?\.)?\s*\(\s*(['"\`])`, "g"))) {
+    const quote = match.index + match[0].length - 1;
+    const literal = literalAt(source, view, quote);
+    add(match.index, "name", `${match[1]}(${view[quote]}${literal}${view[quote]})`);
+  }
+  return found.sort((left, right) => left.index - right.index);
+}
+
+/** Gleam の字の骨:`//` の注釈と文字列の中身を空白にした字(行は元のまま)。 */
+function gleamCodeView(source) {
+  const out = source.split("");
+  const n = source.length;
+  let i = 0;
+  while (i < n) {
+    if (source[i] === "/" && source[i + 1] === "/") {
+      while (i < n && source[i] !== "\n") { out[i] = " "; i += 1; }
+      continue;
+    }
+    if (source[i] === "\"") {
+      let j = i + 1;
+      while (j < n && source[j] !== "\"") j += source[j] === "\\" ? 2 : 1;
+      for (let k = i + 1; k < j && k < n; k += 1) if (out[k] !== "\n") out[k] = " ";
+      i = j + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return out.join("");
+}
+
+/** Gleam の `@external(javascript, "<指し先>", …)` の指し先を `[行, 指し先]` で(注釈の中は読まない)。 */
+export function gleam_externals(source) {
+  const view = gleamCodeView(source);
+  const found = [];
+  for (const match of view.matchAll(/@external\s*\(\s*javascript\s*,\s*"/g)) {
+    const quote = match.index + match[0].length - 1;
+    const close = view.indexOf("\"", quote + 1);
+    found.push([lineAt(source, match.index), source.slice(quote + 1, close < 0 ? source.length : close)]);
+  }
+  return toList(found);
+}
+
+/** byte の位置(glance の Span)の行(1 から)。 */
+export function line_of_byte(text, offset) {
+  return lineAt(Buffer.from(text, "utf8").subarray(0, offset).toString("utf8"), Number.MAX_SAFE_INTEGER);
+}
+
+// ── 読み ───────────────────────────────────────────────────────────────────
+
+const JS_EXTENSIONS = [".mjs", ".js", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"];
+
+/** `<dir>/src` の下の JS の file(`src` からの道、並べた順)。Gleam が束に写す拡張子を全部見る。 */
+export function js_files(dir) {
+  const found = [];
+  const walk = (current, prefix) => {
+    let entries;
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch (_error) { return; }
+    for (const entry of entries) {
+      if (entry.isDirectory()) walk(path.join(current, entry.name), prefix + entry.name + "/");
+      else if (JS_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) found.push(prefix + entry.name);
+    }
+  };
+  walk(path.join(dir, "src"), "");
+  return toList(found.sort());
+}
+
+/** 字の file(読めなければ "" と false)。 */
+export function read_text(file) {
+  try { return [fs.readFileSync(file, "utf8"), true]; } catch (_error) { return ["", false]; }
+}
+
+/** file が在るか。 */
+export function is_file(file) {
+  try { return fs.statSync(file).isFile(); } catch (_error) { return false; }
+}
+
+const TARGET_NAMES = ["workers", "lambda"];
+
+/**
+ * gear の `gleam.toml` の指し先ごとの module(`[yumemi.targets.<指し先>]` の `module = "…"`)。`gen_ffi.mjs` の
+ * `locked_packages` の返りに無いので、この表だけを狭く読む。読める形は「見出し `[yumemi.targets.workers]`・
+ * `[yumemi.targets.lambda]` と、その下の `module = "<道>"` の 1 行・空行・注釈」だけで、`yumemi.` で始まる他の見出し・
+ * 他の key・2 回の見出しは読めない物として `{ unreadable }` を返す。
+ */
+function targetModules(tomlFile) {
+  let text;
+  try { text = fs.readFileSync(tomlFile, "utf8"); } catch (_error) { return { modules: [] }; }
+  const modules = [];
+  let current = null; // 読んでいる指し先(yumemi.targets.* の表の中)
+  let inMultiline = null;
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (inMultiline !== null) {
+      if (line.includes(inMultiline)) inMultiline = null;
+      continue;
+    }
+    const opened = line.match(/("""|''')/);
+    if (opened && line.split(opened[1]).length === 2) { inMultiline = opened[1]; }
+    const heading = line.match(/^\s*\[\s*([^\]]*?)\s*\]\s*(?:#.*)?$/);
+    if (heading && !line.trimStart().startsWith("[[")) {
+      const name = heading[1].split(".").map((part) => part.trim().replace(/^["']|["']$/g, "")).join(".");
+      if (name.startsWith("yumemi.")) {
+        const target = name.match(/^yumemi\.targets\.([a-z]+)$/)?.[1];
+        if (target === undefined || !TARGET_NAMES.includes(target)) return { unreadable: `[${heading[1]}] は読めない見出し(書けるのは [yumemi.targets.workers]・[yumemi.targets.lambda])` };
+        if (modules.some((row) => row[0] === target)) return { unreadable: `[yumemi.targets.${target}] が 2 回ある` };
+        current = target;
+        modules.push([target, null]);
+      } else {
+        current = null;
+      }
+      continue;
+    }
+    if (current === null) continue;
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    const module = line.match(/^\s*module\s*=\s*"([^"\\]*)"\s*(?:#.*)?$/)?.[1];
+    if (module === undefined) return { unreadable: `[yumemi.targets.${current}] の行が読めない(書けるのは module = "<道>" だけ): ${line.trim()}` };
+    const row = modules.find((item) => item[0] === current);
+    if (row[1] !== null) return { unreadable: `[yumemi.targets.${current}] の module が 2 回ある` };
+    row[1] = module;
+  }
+  const empty = modules.find((row) => row[1] === null);
+  if (empty) return { unreadable: `[yumemi.targets.${empty[0]}] に module が無い` };
+  return { modules };
+}
+
+/**
+ * app の依存の package(lock があれば lock、無ければ `gleam.toml` の path を辿った閉包。`gleam.toml` も無ければ空)を
+ * `#(lock がある, [#(name, source, dir, gear, targets を書いた, targets, 指し先ごとの module, unreadable, toml_missing)])` で。
+ * `unreadable` は lock の読めない理由に、gear の指し先ごとの module の表の読めない理由を足したもの。
+ */
+export function gear_entries(dir) {
+  const present = fs.existsSync(path.join(dir, "manifest.toml"));
+  const entries = present
+    ? locked_packages(dir)
+    : fs.existsSync(path.join(dir, "gleam.toml"))
+      ? unlocked_packages(dir)
+      : [];
+  return [present, toList(entries.map((entry) => {
+    const packageDir = entry.path ?? path.join(dir, "build/packages", entry.name);
+    const gear = entry.yumemi?.gear === true;
+    let unreadable = entry.unreadable ?? "";
+    let modules = [];
+    if (gear && unreadable === "") {
+      const read = targetModules(path.join(packageDir, "gleam.toml"));
+      if (read.unreadable !== undefined) unreadable = read.unreadable;
+      else modules = read.modules;
+    }
+    const targets = entry.yumemi?.targets;
+    return [
+      entry.name,
+      entry.source,
+      packageDir,
+      gear,
+      Array.isArray(targets),
+      toList(Array.isArray(targets) ? targets : []),
+      toList(modules),
+      unreadable,
+      entry.missingToml === true,
+    ];
+  }))];
+}
