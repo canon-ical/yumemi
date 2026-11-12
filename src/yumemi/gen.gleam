@@ -34,6 +34,7 @@ import yumemi/gen/emit/reads
 import yumemi/gen/emit/root
 import yumemi/gen/emit/sql
 import yumemi/gen/emit/static as static_emit
+import yumemi/gen/emit/typed_read
 import yumemi/gen/emit/types
 import yumemi/gen/emit/verb
 import yumemi/gen/face
@@ -327,6 +328,8 @@ fn generate_with_faces(
       ),
       // 0.16.0:手書きの verb の口(第 63 条)と生成の key.gleam の名(第 64 条)。宣言の無い app は 1 行も出さない
       manual_verb.notes(app, app_queries, keyed_names),
+      // 0.16.0:型から写す読み(第 68 条)と、Entity でない returns の B1b の待ちの行。宣言の無い app は 1 行も出さない
+      typed_read.notes(app, units, app_queries, keyed_names),
       reader.key_name_notes(app, keyed),
       targets.notes(
         app,

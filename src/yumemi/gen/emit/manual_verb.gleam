@@ -168,6 +168,11 @@ fn base(
 
 /// 写しの表の型の字(第 63 条の文言に並べる)。`keyed` は生成の key の在る Entity の型名
 fn table_text(app: App, keyed: List(String)) -> String {
+  type_names(app, keyed) <> "。ほかに yumemi.At・yumemi.NewKey"
+}
+
+/// 写しの表の型の字と包み(B1a の `Read` の args も同じ表を引く)
+pub fn type_names(app: App, keyed: List(String)) -> String {
   list.flatten([
     ["String", "Int", "Float", "Bool"],
     list.map(framework_types, fn(row) { row.0 }),
@@ -175,7 +180,12 @@ fn table_text(app: App, keyed: List(String)) -> String {
     list.map(keyed, fn(name) { "Key(" <> name <> ")" }),
   ])
   |> string.join("・")
-  <> " ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey"
+  <> " ── Option(…)・List(…)・Option(List(…)) で包んでよい"
+}
+
+/// 型の字に出る `Key(<Entity>)` の Entity がどれも生成の key の在る Entity か(B1a の `Read` の args も引く)
+pub fn keys_declared(type_: String, keyed: List(String)) -> Bool {
+  keys_known(type_, keyed)
 }
 
 /// 型の字に出る `Key(<Entity>)` の Entity がどれも生成の key の在る Entity か
@@ -446,6 +456,11 @@ pub fn runtime_table(
         <> "}",
     )
   })
+}
+
+/// 注記と字を空白 1 つに替えた SQL(B1a の `Read` が SELECT の列の名を読む)
+pub fn code(sql: String) -> String {
+  code_only(string.to_graphemes(sql), []) |> string.concat
 }
 
 /// SQL の字に出る `$n` の最大(無ければ 0)。注記(`--` の行・`/* */`)と字(`'…'`・`$tag$…$tag$`)の中は数えない
