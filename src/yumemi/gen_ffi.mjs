@@ -1057,3 +1057,17 @@ export function escape_names(dir) {
     return toList([]);
   }
 }
+
+// 回数の天井の時刻帯(0.16.0 B6、第 71 条)。IANA の `Area/Location` の形か `UTC` で、この node の ICU が知る名だけ真。
+// ずれの字(`+09:00`)と略称(`JST`)は形で断る(Intl はずれの字も受けるので先に形を見る)。Intl は大文字小文字を見ずに
+// 正しい綴りへ寄せるので、寄せた名と大文字小文字だけが違う綴り(`Asia/tokyo`・`ASIA/TOKYO`)は断る。ICU が別の名へ寄せる
+// 別名(`US/Eastern` -> `America/New_York`)は寄せた先と比べられないので、頭の大文字の形だけを見る
+export function iana_zone(name) {
+  if (name !== "UTC" && !/^[A-Z][A-Za-z_-]*(?:\/[A-Za-z0-9_+-]+)+$/.test(name)) return false;
+  try {
+    const resolved = new Intl.DateTimeFormat("en-US", { timeZone: name }).resolvedOptions().timeZone;
+    return resolved === name || resolved.toLowerCase() !== name.toLowerCase();
+  } catch {
+    return false;
+  }
+}

@@ -118,7 +118,8 @@ pub fn lambda_target_writes_the_shell_and_the_table_test() {
   let shell = text_of(files, "src/gen/shell.lambda.mjs")
   string.ends_with(
     shell,
-    "export const handler=lambda(app,{build,crons,secrets});\n",
+    // `limit` の数え(count)を渡す(yumemi-016-b6)
+    "export const handler=lambda(app,{build,crons,secrets,count});\n",
   )
   |> should.be_true
   string.contains(

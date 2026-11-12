@@ -15,6 +15,7 @@
 //// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
 //// | `src/gen/shell.lambda.mjs` | `server.targets` に `Lambda`(`lambda_shell` の字を `emit/lambda` が書く。`targets.json` も同じ) |
 //// | `db/framework/cron_lease.sql` | `server.targets` に `Lambda`(起床の鍵の表、`emit/cron_lease`。SQL の既定 `framework/cron_lease_*` も同じ) |
+//// | `db/framework/counter.sql` | `server.quotas` か `server.targets` に `Lambda`(数えの窓の表、`emit/counter`。SQL の既定 `framework/counter_*` も同じ) |
 //// | `src/gen/attached.mjs` | `server.attached`(入口の検査が registry と並べて引く) |
 //// | `src/gen/codec.mjs` | Entity と値型(`emit/codec`) |
 //// | `src/gen/names.mjs` | 型の名の表に足す module の一覧 `modules`(registry が `named(...modules)` で足す)。Entity・Service・collection・`entry` から import で届く app の module と、この回に書く `src/gen/**/*.gleam` |
@@ -29,6 +30,7 @@ import gleam/result
 import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/codec
+import yumemi/gen/emit/counter
 import yumemi/gen/emit/cron_lease
 import yumemi/gen/emit/entry
 import yumemi/gen/emit/hash
@@ -86,6 +88,7 @@ pub fn emit(
             pageview.queries(app),
             idempotency.queries(),
             lease_queries(app),
+            counter_queries(app),
             mcp.queries(app),
           ]),
         )
@@ -144,6 +147,7 @@ pub fn emit(
           pageview.files(app),
           idempotency.files(),
           lease_files(app),
+          counter_files(app),
           mcp.files(app, units),
           build_files(app, input),
         ])
@@ -1498,6 +1502,26 @@ fn lease_files(app: App) -> List(File) {
   }
 }
 
+/// 数えの窓の表を持つか(yumemi-016-b6)。回数の天井(`server.quotas`)はどの指し先でも、流量の制限は `Lambda` の殻が
+/// `framework/counter_take` で数える。表の DDL と SQL の既定、殻の掃除(`sweepCounters`)はこの app にだけ出す。
+fn counted(app: App) -> Bool {
+  app.server.quotas != [] || leased(app)
+}
+
+fn counter_queries(app: App) -> List(#(String, String)) {
+  case counted(app) {
+    True -> counter.queries()
+    False -> []
+  }
+}
+
+fn counter_files(app: App) -> List(File) {
+  case counted(app) {
+    True -> counter.files()
+    False -> []
+  }
+}
+
 /// 殻が `cron.mjs` から import する名
 fn cron_imports_of(app: App) -> String {
   string.join(
@@ -1509,6 +1533,10 @@ fn cron_imports_of(app: App) -> String {
       },
       case leased(app) {
         True -> ["takeLease", "sweepLeases"]
+        False -> []
+      },
+      case counted(app) {
+        True -> ["sweepCounters"]
         False -> []
       },
     ]),
@@ -1631,6 +1659,9 @@ pub fn lambda_shell(
     False ->
       "import { issueSession,resolveSession,revokeParty,run } from './runtime.mjs';\n"
   }
+  <> "import { takeCount } from '"
+  <> framework
+  <> "counter.mjs';\n"
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
   <> system_imports
@@ -1661,7 +1692,12 @@ pub fn lambda_shell(
   <> " async scheduled(cron,db,t,at) {\n"
   <> "  if(!await takeLease({db,run,cron,at})) return [];\n"
   // 冪等キーの古い行(0.13)と古い起床の鍵。どの式の起動でも消す
-  <> "  const work=[purgeIdempotency({db,env:t,run,at}),sweepLeases({db,run,at})];\n"
+  <> "  const work=[purgeIdempotency({db,env:t,run,at}),sweepLeases({db,run,at})"
+  <> case counted(app) {
+    True -> ",sweepCounters({db,run,at})"
+    False -> ""
+  }
+  <> "];\n"
   <> case pageview.stored(app) {
     True ->
       "  if(cron==="
@@ -1677,7 +1713,9 @@ pub fn lambda_shell(
   <> "  return work;\n"
   <> " },\n"
   <> "});\n"
-  <> "export const handler=lambda(app,{build,crons,secrets});\n"
+  // 流量の制限の数え(yumemi-016-b6)。`limit` が 1 分の窓で `framework/counter_take` を 1 文
+  <> "const count=(env,name,key,window)=>takeCount({db:database(env,observe),run,name,key,window});\n"
+  <> "export const handler=lambda(app,{build,crons,secrets,count});\n"
 }
 
 fn shell_text(app: App, input: String) -> String {
@@ -1798,6 +1836,11 @@ fn shell_text(app: App, input: String) -> String {
   <> "}));\n"
   <> case leased(app) {
     True -> "  execution.waitUntil(sweepLeases({db,run,at}));\n"
+    False -> ""
+  }
+  // 古い数えの窓(yumemi-016-b6)。冪等キーの掃除と同じ起床
+  <> case counted(app) {
+    True -> "  execution.waitUntil(sweepCounters({db,run" <> at_arg <> "}));\n"
     False -> ""
   }
   <> case pageview.stored(app) {
