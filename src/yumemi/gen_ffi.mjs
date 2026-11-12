@@ -62,7 +62,62 @@ function repositoryRoot(faceDir, toml) {
   return dependency ? path.resolve(faceDir, dependency[1]) : null;
 }
 
-function dependencyCacheDirectory(sourceFace, face) {
+/** `gleam.toml` の `[dependencies]`・`[dev-dependencies]` の path 依存(名と `base` 基準の絶対 path)。`[dependencies.<名>]` の表も読む。 */
+function pathDependenciesInToml(toml, base) {
+  const found = [];
+  let inDependencies = false;
+  let table = null;
+  for (const line of toml.split(/\r?\n/)) {
+    const header = line.match(/^\s*\[+\s*([^\]]+?)\s*\]+\s*(#.*)?$/);
+    if (header) {
+      const section = header[1].match(/^(?:dev[-_])?dependencies(?:\.\s*"?([^"]+?)"?)?$/);
+      inDependencies = section !== null && section[1] === undefined;
+      table = section?.[1] ?? null;
+      continue;
+    }
+    const inline = inDependencies
+      ? line.match(/^\s*"?([A-Za-z0-9_]+)"?\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)"/)
+      : null;
+    if (inline) found.push({ name: inline[1], dir: path.resolve(base, inline[2]) });
+    const field = table === null ? null : line.match(/^\s*path\s*=\s*"([^"]+)"/);
+    if (field) found.push({ name: table, dir: path.resolve(base, field[1]) });
+  }
+  return found;
+}
+
+/**
+ * 面が指す yumemi 以外の path 依存の `gleam.toml` の字(名の順)。面の `gleam.toml` と lock の local の package から始め、
+ * path 依存の `gleam.toml` の path 依存も辿る。読めない `gleam.toml` があれば null(cache を使わない)。
+ */
+function localDependencyTomls(sourceFace, toml, manifest) {
+  const queue = pathDependenciesInToml(toml, sourceFace);
+  for (const line of manifest.split(/\r?\n/)) {
+    if (!/^\s*(packages\s*=\s*\[\s*)?\{/.test(line) || !/source\s*=\s*"local"/.test(line)) continue;
+    const name = line.match(/\bname\s*=\s*"([^"]+)"/)?.[1];
+    const dir = line.match(/\bpath\s*=\s*"([^"]+)"/)?.[1];
+    if (name !== undefined && dir !== undefined) {
+      queue.push({ name, dir: path.resolve(sourceFace, dir.replaceAll("\\\\", "\\")) });
+    }
+  }
+  const seen = new Set();
+  const tomls = [];
+  while (queue.length > 0) {
+    const { name, dir } = queue.shift();
+    if (name === "yumemi" || seen.has(dir)) continue;
+    seen.add(dir);
+    let dependencyToml;
+    try {
+      dependencyToml = fs.readFileSync(path.join(dir, "gleam.toml"), "utf8");
+    } catch {
+      return null;
+    }
+    tomls.push(name + "\n" + dependencyToml);
+    queue.push(...pathDependenciesInToml(dependencyToml, dir));
+  }
+  return tomls.sort();
+}
+
+export function dependencyCacheDirectory(sourceFace, face) {
   const toml = fs.readFileSync(path.join(sourceFace, "gleam.toml"), "utf8");
   const root = repositoryRoot(sourceFace, toml);
   if (root === null) return null;
@@ -71,17 +126,23 @@ function dependencyCacheDirectory(sourceFace, face) {
     ? fs.readFileSync(sourceManifest, "utf8")
     : "";
   const rootToml = fs.readFileSync(path.join(root, "gleam.toml"), "utf8");
-  // key は面が宣言した字(gleam.toml・manifest.toml)と yumemi の gleam.toml だけ。面の置き場の path は入れない(F1):入れると
-  // 同じ宣言の写しが置き場ごとに冷えた cache を持ち、冷えた cache には path 依存の指紋(`<名>.config_fingerprint`)が無く、
-  // gleam が版を解き直して Hex の API に問う。gleam(1.19.2)は path 依存の gleam.toml が指紋より新しいときだけ照らし直し、
-  // 戻した指紋は写した時刻を持つので照らさない(manifest のまま build する)。yumemi 以外の path 依存の gleam.toml は key に入らない
-  const key = createHash("sha256")
+  const dependencyTomls = localDependencyTomls(sourceFace, toml, manifest);
+  if (dependencyTomls === null) return null;
+  // key は面が宣言した字(gleam.toml・manifest.toml)と yumemi の gleam.toml、yumemi 以外の path 依存の gleam.toml の字。面と path 依存の
+  // 置き場の path は入れない(F1):入れると同じ宣言の写しが置き場ごとに冷えた cache を持ち、冷えた cache には path 依存の指紋
+  // (`<名>.config_fingerprint`)が無く、gleam が版を解き直して Hex の API に問う。gleam(1.19.2)は path 依存の gleam.toml が指紋より
+  // 新しいときだけ照らし直し、戻した指紋は写した時刻を持つので照らさない(manifest のまま build する)。そのため path 依存の gleam.toml の
+  // 字を key に入れ、字の違う kit・gear は別の cache を使う(F3)。yumemi 以外の path 依存が無い面の key は F1 と同じ
+  const hash = createHash("sha256")
     .update(toml)
     .update("\n")
     .update(manifest)
     .update("\n")
-    .update(rootToml)
-    .digest("hex");
+    .update(rootToml);
+  for (const dependencyToml of dependencyTomls) {
+    hash.update("\n").update(dependencyToml);
+  }
+  const key = hash.digest("hex");
   const safeFace = face.replace(/[^A-Za-z0-9_.-]/g, "_");
   return path.join(process.cwd(), "build/yumemi-gen-front-cache", safeFace, key);
 }
