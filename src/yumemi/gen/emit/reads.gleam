@@ -23,44 +23,39 @@ pub fn emit(app: model.App, hashes: hash.Hashes) -> List(File) {
     || manual_reads(app, service) != []
   })
   |> list.map(fn(service) {
-    // `Read`(B1a)の在る Service は、その行を header の hash の入力に足す(宣言を替えれば hash が変わる)
-    let input_hash = case typed_read.entity_reads(app, service.module) {
+    // `Read`(B1a・B1b)の在る Service は、その行を header の hash の入力に足す(宣言を替えれば hash が変わる)
+    let typed = typed_read.mouth_reads(app, service.module)
+    let input_hash = case typed {
       [] -> hash.service(hashes, service.module)
-      typed ->
+      _ ->
         digest.short(
           hash.service(hashes, service.module)
           <> "\n"
-          <> typed_read.hash_rows(typed),
+          <> typed_read.hash_rows(list.map(typed, fn(item) { item.0 })),
         )
     }
     let file = one(app, service, input_hash)
     case manual_reads(app, service) {
       [] -> file
-      manual ->
-        with_manual(
-          file,
-          service,
-          manual,
-          typed_read.entity_reads(app, service.module) != [],
-        )
+      manual -> with_manual(file, service, manual, typed != [])
     }
   })
 }
 
-/// `server.reads` のうち Service の手書きの読み。`returns` が Entity の `Read`(B1a)は口の形が同じなので、
-/// hook の無い行として後ろに並べる(行の写しは runtime の表の `out`)。
+/// `server.reads` のうち Service の手書きの読み。`returns` が Entity・アプリの record・値型の `Read`(B1a・B1b)は口の形が
+/// 同じなので、hook の無い行として後ろに並べる(行の写しは runtime の表の `out`)。
 pub fn manual_reads(
   app: model.App,
   service: model.Service,
 ) -> List(model.ManualRead) {
   list.append(
     list.filter(app.server.reads, fn(read) { read.service == service.module }),
-    list.map(typed_read.entity_reads(app, service.module), fn(item) {
-      let #(read, _, shape) = item
-      // `Option(e.E)` の returns の `Option` は生成器が入れる(args の型の import と同じ)
-      let option = case shape {
-        typed_read.Maybe -> ["gleam/option.{type Option}"]
-        _ -> []
+    list.map(typed_read.mouth_reads(app, service.module), fn(item) {
+      let #(read, maybe) = item
+      // `Option(…)` の returns の `Option` は生成器が入れる(args の型の import と同じ)
+      let option = case maybe {
+        True -> ["gleam/option.{type Option}"]
+        False -> []
       }
       let slots =
         list.map(read.args, fn(arg) {
@@ -92,7 +87,9 @@ pub fn manual_reads(
 
 /// 手書きの SQL の読みの口(WGy r3)。型は宣言の綴りのまま、行の写しは runtime が hook へ渡す。
 /// `merge`(`Read` の在る Service、B1a)は import の行を module ごとに 1 行へ束ねる ── 写しの表の型の import と
-/// 宣言の `imports`・生成の import が同じ module を 2 度入れない。
+/// 宣言の `imports`・生成の import が同じ module を 2 度入れない。`Read` の無い Service も、同じ module が 2 度出る
+/// ときは束ねる(B1b、B1a のゲート 2 の P1-2 ── 全部の読みを `ManualRead` に戻すと Duplicate import で build が落ちた。
+/// 2 度出る import は今も build が落ちるので、build の通る app の生成物は変わらない)。
 fn with_manual(
   file: File,
   service: model.Service,
@@ -175,7 +172,10 @@ fn with_manual(
     list.filter(import_lines, fn(line) { string.trim(line) != "" })
     |> list.map(fn(line) { line <> "\n" })
     |> string.concat
-  let #(import_block, imports) = case merge {
+  let all_lines =
+    string.split(import_block <> imports, "\n")
+    |> list.filter(fn(line) { line != "" })
+  let #(import_block, imports) = case merge || twice(all_lines) {
     False -> #(import_block, imports)
     True -> #(
       string.split(import_block <> imports, "\n")
@@ -197,6 +197,11 @@ fn with_manual(
       <> body
       <> functions,
   )
+}
+
+/// 同じ module の import が 2 行以上あるか
+fn twice(lines: List(String)) -> Bool {
+  merged(lines) |> list.length < list.length(lines)
 }
 
 /// `import <module>[.{…}][ as <名>]` の行を module ごとに 1 行へ(`typed_read.merge_imports`、第 68 条の文言と同じ束ね)

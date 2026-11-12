@@ -368,6 +368,8 @@ export function runtime(spec) {
    case 'sum': return c.phase(spec.phaseModules[a],row?.[b]);
    case 'value': return c.parse(a,spec.decoders?.[a]?spec.decoders[a](row?.[b]):row?.[b]);
    case 'option': return c.option(row?.[b]??null,()=>decodeItem(a,row));
+   // `Read` の record・値型(B1b):生成器が returns の型から書いた写し(行 -> 値)
+   case 'row': return a(row);
   }
   throw new Error('invalid read shape: '+head);
  }
@@ -558,6 +560,13 @@ export function runtime(spec) {
     // 入口の log は SQL の符号の無い失敗の文言を伏せるので、ここで読みと列を名指す(値は出さない)
     const message='read '+entry.key+': the row has no column '+missing.join(', ');
     try { console.error(JSON.stringify({yumemi:'read.columns',read:entry.key,missing,message})); } catch {}
+    throw new Error(message);
+   }
+   // 値型の `Read`(B1b)は行の唯一の列を写す ── 列の数が違えば(`SELECT *` の読みも)列を名指して落ちる
+   const width=entry.width&&rows.length?Object.keys(rows[0]):null;
+   if(width&&width.length!==entry.width) {
+    const message='read '+entry.key+': the row has '+width.length+' columns ('+width.join(', ')+'), the read copies '+entry.width;
+    try { console.error(JSON.stringify({yumemi:'read.columns',read:entry.key,columns:width,message})); } catch {}
     throw new Error(message);
    }
    return decodeRows(entry.out,rows,entry.keyset,size);

@@ -130,8 +130,8 @@ pub fn fixture_passes_test() {
   stop.worst(notes) |> should.equal(0)
 }
 
-/// Entity でない returns(アプリの record)は便 B1b の待ちの行(exit 1)で、読みを名指す
-pub fn record_returns_wait_for_b1b_test() {
+/// 組の returns は便 B1c の待ちの行(exit 1)で、読みを名指す(アプリの record・値型は B1b で入った ── `yumemi_016_b1b_test`)
+pub fn tuple_returns_wait_for_b1c_test() {
   let notes =
     generate("record", [
       reads([
@@ -143,7 +143,7 @@ pub fn record_returns_wait_for_b1b_test() {
   |> list.filter(fn(note) { string.contains(note.text, "B1") })
   |> list.map(fn(note) { stop.line(note) })
   |> should.equal([
-    "[exit 1 生成器の不足] server.gleam: reads の Read(service: \"note_list\", query: \"counts\") の returns \"List(#(String, Int))\"(Entity でない record) を宣言した ── 生成器の不足:0.16.0 の便 B1b で入る",
+    "[exit 1 生成器の不足] server.gleam: reads の Read(service: \"note_list\", query: \"counts\") の returns \"List(#(String, Int))\"(組) を宣言した ── 生成器の不足:0.16.0 の便 B1c で入る",
   ])
   clause(notes, "68") |> should.equal([])
 }
