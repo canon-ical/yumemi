@@ -1338,7 +1338,6 @@ pub fn pending_notes(app: model.App) -> List(stop.Note) {
   [
     #(face_entries, "targets の FaceEntry", "C8"),
     #(server.wakes != [], "wakes(Wake)", "B5"),
-    #(server.quotas != [], "quotas(Quota)", "B6"),
     #(server.before != [], "before(Before)", "B7"),
     #(server.systems != [], "systems(System)", "C9"),
     #(system_ports, "connectors の SystemCall", "C9"),

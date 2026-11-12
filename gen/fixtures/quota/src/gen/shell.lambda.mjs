@@ -1,0 +1,23 @@
+//// GENERATED from entry.entries / server.gleam / framework Lambda adapter [sha256:a555f4decf84] — 手で編集しない
+import { lambda, lambdaApp } from '../../yumemi/yumemi/server/target/lambda.mjs';
+import { health } from '../../yumemi/yumemi/server/health.mjs';
+import { build } from './build.mjs';
+import { purgeIdempotency, takeLease, sweepLeases, sweepCounters } from '../../yumemi/yumemi/server/cron.mjs';
+import { database } from '../../yumemi/yumemi/server/driver.mjs';
+import { dispatch } from './entry/http.mjs';
+import { run } from './runtime.mjs';
+import { takeCount } from '../../yumemi/yumemi/server/counter.mjs';
+import { sweep,consume } from './queue_runtime.mjs';
+const observe=event=>console.log(JSON.stringify({component:'database',...event}));
+const crons=[];
+const secrets=['SECRET_HMAC', 'IDEMPOTENCY_HASH_KEY', 'IDEMPOTENCY_HASH_KEY_PREVIOUS', 'YUMEMI_LIVE_KEY', 'YUMEMI_LIVE_KEY_PREVIOUS', 'YUMEMI_ORIGIN_SECRET'];
+const app=lambdaApp({dispatch,database,observe,sweep,consume,health:health({build,target:'lambda',prefixes:['/api']}),
+ async scheduled(cron,db,t,at) {
+  if(!await takeLease({db,run,cron,at})) return [];
+  const work=[purgeIdempotency({db,env:t,run,at}),sweepLeases({db,run,at}),sweepCounters({db,run,at})];
+  work.push(sweep(db,t));
+  return work;
+ },
+});
+const count=(env,name,key,window)=>takeCount({db:database(env,observe),run,name,key,window});
+export const handler=lambda(app,{build,crons,secrets,count});

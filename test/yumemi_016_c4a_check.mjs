@@ -374,7 +374,9 @@ const rejects = async (run) => {
   check("vars:env の字、無い名は undefined、一時の鍵は undefined", t.vars("API_HOST") === "www.example.com" && t.vars("NOPE") === undefined && t.vars("AWS_SESSION_TOKEN") === undefined && t.vars("AWS_SECRET_ACCESS_KEY") === undefined && t.vars("AWS_ACCESS_KEY_ID") === "ASIAEXAMPLE");
   check("x.env:process.env の字だけの写し(凍結、一時の鍵を持たない、binding の口を持たない)", Object.isFrozen(env) && env.API_HOST === "www.example.com" && !("AWS_SESSION_TOKEN" in env) && !("AWS_SECRET_ACCESS_KEY" in env) && Object.values(env).every((v) => typeof v === "string") && JSON.stringify(Object.keys({ ...env })) === JSON.stringify(Object.keys(env)), Object.keys(env));
   check("P1-4:runtime が x.env を targetOf に渡しても binding の読みに落ちず Lambda の Target を返す", targetOf(env) === t && isTarget(t) && targetOf(t) === t);
-  check("limit は全部通す(B6 で替える)", (await t.limit("api", "k", 1)) === true && (await targetOf(env).limit("api", "k", 0)) === true);
+  // B6:数え(`count`)の無い殻の limit は全部通さず投げる(数えのある形は yumemi_016_b6_check.mjs)
+  const uncounted = await rejects(() => t.limit("api", "k", 1));
+  check("limit は数え(count)が無ければ limit_unavailable で投げる(B6)", uncounted?.code === "limit_unavailable" && uncounted?.status === 503, { code: uncounted?.code });
   check("signal・app・assets・blobs・cache は null、outbox は queue の URL が無ければ null", t.signal === null && t.app === null && t.assets === null && t.blobs === null && t.cache === null && t.outbox === null, { signal: t.signal, app: t.app, assets: t.assets, outbox: t.outbox });
 }
 {

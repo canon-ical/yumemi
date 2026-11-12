@@ -39,6 +39,11 @@
 //   見分ける ── 秘密が業者の公開の試験用の秘密で、かつ指し先に `YUMEMI_CHALLENGE_TEST=1` があるときだけ、hostname を見ず、
 //   応えに `action` が無くても通し、reCAPTCHA の score も見ない(通したら log `challenge.test_key` の 1 行)。印が無いのに
 //   試験用の秘密なら siteverify へ送らず 503(reason `key`)。試験用の秘密と印は本番に置かない。宣言が無ければ null
+// - `quotas`: 回数の天井(0.16.0 B6、`quotas` の宣言)。`[{name, services, party, browser, zone}]`。`services` の要求を、
+//   session の party があれば party の鍵(`p:<party>`)と上限 `party`、無ければ browser の印の鍵(`b:<id>`)と上限 `browser`
+//   で、時刻帯 `zone` の暦日の窓で数える(`framework/counter_take`、名は `quota:<name>`)。数えた後の数が上限を超えたら 429
+//   `quota_exceeded`(本文に `quota`)。上限 0 と、party も印も無い要求は数えずに 429。数えは冪等の記録の引きと人の確かめの
+//   後・Service の前の 1 文(読みの Service も。Service の transaction の外で、Service が落ちても戻さない)。無ければ null
 //
 // 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
 // route の宣言がその Service を名指すのは生成器が止める(第 66 条)
@@ -75,6 +80,7 @@ import * as mcp from './mcp.mjs';
 import * as color from '../front/color.mjs';
 import * as live from './live.mjs';
 import { targetOf } from './target/env.mjs';
+import { takeCount, dayStart } from './counter.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
@@ -286,7 +292,7 @@ export function http(spec) {
  function failureStatus(service,code) {
   return own(own(spec.failures?.services,service),code)??own(spec.failures?.status,code)??hook('failure_status')?.(service,code)??422;
  }
- const allowed=['not_found','forbidden','unauthorized','rate_limited','suspended','declaration_missing','consent_missing','invalid_argument','conflict'];
+ const allowed=['not_found','forbidden','unauthorized','rate_limited','quota_exceeded','suspended','declaration_missing','consent_missing','invalid_argument','conflict'];
  function failure(s,error) {
   // 数える口の受け口は、どの段で落ちても本体無しの 202(送り手に理由を返さない)。想定外の失敗だけ log へ
   if(s.pageview) { pageviewLog(s,error); return emptyResponse(s,202); }
@@ -302,7 +308,7 @@ export function http(spec) {
   // PostgreSQL の RAISE(P0001)の文言も業務の失敗の名
   const business=typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)&&(error.status===422||error.status===400||error.code==='P0001');
   const name=allowed.includes(error.message)||business?error.message:'unavailable';
-  const detail=name==='declaration_missing'||name==='consent_missing'?(error.detail??{}):{};
+  const detail=name==='declaration_missing'||name==='consent_missing'||name==='quota_exceeded'?(error.detail??{}):{};
   // RAISE(P0001)の業務の失敗も `failures` の表を引く(0.16.0 B8 ── B2b のゲート 2 P1-1)。先に付いた `status` が先
   const status=error.status??(name==='unavailable'?503:error.code==='P0001'?failureStatus(s.record?.name,name):422);
   if(name==='unavailable'&&status>=500) unavailableLog(s,error);
@@ -657,7 +663,7 @@ export function http(spec) {
     return response(s,{subject:{kind:rows[0].subject_kind,id:rows[0].subject_id}});
    }
    const port=spec.ports[s.record.name];
-   if(port) { await challenged(s); return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run}); }
+   if(port) { await challenged(s); await quota(s); return await port(s,{c,response,emptyResponse,fail,run:spec.runtime.run}); }
    if(hook('early')?.(s)) return emptyResponse(s,202);
    const keyed=await idempotencyOf(s);
    if(keyed===idempotencyUnkeyed) return response(s,{code:'unavailable'},503);
@@ -668,6 +674,8 @@ export function http(spec) {
    }
    // 人の確かめは記録の引きの後 ── 同じ鍵の送り直しは使い済みの token でも記録した応答を返す(Service は走らない)
    await challenged(s);
+   // 回数の天井は確かめの後 ── 送り直し(記録の応答)と通らない token の要求は数えない
+   await quota(s);
    // 書きの transaction が commit したら印を立てる(runtime の finish が呼ぶ。★ の db_error が写しで走らせ直しても元の s)
    s.afterCommit=()=>{s.liveCommitted=true;};
    let outcome;
@@ -683,6 +691,21 @@ export function http(spec) {
    livePublish(s);
    if(recovered) return recovered;
    return failure(s,error);
+  }
+ }
+ // ── 回数の天井(0.16.0 B6)──────────────────────────────────────────────────
+ // 宣言の順に数え、超えた天井で止める(後の天井は数えない)。数えは autocommit の 1 文で、Service の transaction の外 ──
+ // 読みの Service を書きの transaction にせず、同じ人の並んだ要求が行の lock を Service の間じゅう待たない。Service が
+ // 落ちても数えは戻さない(落ちる要求を只にしない。数えの正本は 1 文の upsert だけ)
+ async function quota(s) {
+  for(const q of spec.quotas??[]) {
+   if(!q.services.includes(s.record.name)) continue;
+   const party=s.resolved?.party;
+   const holder=party?{key:'p:'+party,limit:q.party}:s.browser?.id?{key:'b:'+s.browser.id,limit:q.browser}:null;
+   // party も印も無い要求は誰の数えにも載らないので通さない(cookie を落とせば天井を外れる、を作らない)
+   if(!holder||holder.limit<=0) fail('quota_exceeded',429,undefined,{quota:q.name});
+   const n=await takeCount({db:s.db,run:spec.runtime.run,name:'quota:'+q.name,key:holder.key,window:dayStart(Date.parse(s.at),q.zone)});
+   if(n>holder.limit) fail('quota_exceeded',429,undefined,{quota:q.name});
   }
  }
  // ── 人の確かめ(0.16.0 B8)──────────────────────────────────────────────────

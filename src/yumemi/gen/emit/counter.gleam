@@ -1,0 +1,69 @@
+//// 窓ごとの数え(0.16.0、yumemi-016-b6)── framework が持つ表 `framework.counter` の DDL と SQL。`server.quotas` か、
+//// `server.targets` に `Lambda` を宣言した app にだけ出す(宣言しない app の生成物は 1 字も変わらない)。設計の正典は tech
+//// `_drafts/yumemi-lambda/design.v0.md` の「B6 回数の天井」「契約の働き 8」。
+////
+//// - `db/framework/counter.sql` ── 表と索引の DDL。生成器が ▲ として吐き、app の DB に当てるのは DDL の便(鷹野専管)
+//// - SQL の既定 `framework/counter_{take,sweep}` ── `sql.mjs` に足す(app に ★ があれば勝つ)
+////
+//// 回数の天井(`http.mjs` の `quota`)は暦日の窓、Lambda の流量の制限(`target/lambda.mjs` の `limit`)は 1 分の窓で、どちらも
+//// `framework/counter_take` の 1 文で数える(`yumemi/server/counter.mjs`)。古い窓の行は冪等キーの掃除と同じ起床で消す
+//// (`sweepCounters`、窓の始まりの 2 日より前)。
+
+import yumemi/gen/digest
+import yumemi/gen/emit/types.{type File, File}
+import yumemi/schema
+
+pub fn files() -> List(File) {
+  [File(path: "db/framework/counter.sql", text: ddl())]
+}
+
+pub fn queries() -> List(#(String, String)) {
+  let f = schema.framework
+  [
+    #(
+      "framework/counter_sweep",
+      "-- GENERATED from framework.counter_sweep — 手で編集しない\n"
+        <> "DELETE FROM "
+        <> f
+        <> ".counter WHERE window_start<$1::timestamptz;\n",
+    ),
+    #(
+      "framework/counter_take",
+      "-- GENERATED from framework.counter_take — 手で編集しない\n"
+        <> "INSERT INTO "
+        <> f
+        <> ".counter(name,key,window_start,n) VALUES($1,$2,$3::timestamptz,1)\n"
+        <> "ON CONFLICT (name,key,window_start) DO UPDATE SET n="
+        <> f
+        <> ".counter.n+1 RETURNING n;\n",
+    ),
+  ]
+}
+
+/// header の hash は DDL の本文から(app の入力に依らない、framework の版で変わる)。
+pub fn ddl() -> String {
+  let body = ddl_body()
+  "-- GENERATED from yumemi framework.counter [sha256:"
+  <> digest.short(body)
+  <> "] — 手で編集しない\n"
+  <> body
+}
+
+fn ddl_body() -> String {
+  let f = schema.framework
+  "-- ▲ app の DB に当てるのは DDL の便。数えの窓ごとに 1 行(名, 鍵, 窓の始まり)。
+-- 回数の天井(`server.quotas`、名は quota:<名>、暦日の窓)と Lambda の流量の制限(名は limit:<名>、1 分の窓)が
+-- `framework/counter_take` の 1 文で足す。`quotas` を宣言した app・`Lambda` を宣言した殻を deploy する前に当てる。
+CREATE SCHEMA IF NOT EXISTS " <> f <> ";
+
+CREATE TABLE IF NOT EXISTS " <> f <> ".counter (
+  name text NOT NULL,
+  key text NOT NULL,
+  window_start timestamptz NOT NULL,
+  n integer NOT NULL,
+  CONSTRAINT counter_pkey PRIMARY KEY (name, key, window_start)
+);
+-- 窓の始まりの 2 日より前の行を cron が消す(`framework/counter_sweep`)
+CREATE INDEX IF NOT EXISTS counter_window_start ON " <> f <> ".counter (window_start);
+"
+}

@@ -52,6 +52,8 @@ const encoder=new TextEncoder();
  * - `build`:版の印(生成の `build.mjs`)。失敗の log の行に `input` を載せる
  * - `crons`:Scheduler の予定の表(生成の `targets.json` の `crons`、`{workers, scheduler}`)。在れば、表に無い式の event は
  *   `scheduled` を呼ばずに log の 1 行にする(古い版の予定の残り)
+ * - `count`:`limit` の数え(yumemi-016-b6)。`(env, name, key, window) => Promise<number>` で、生成の殻が `framework/counter_take`
+ *   の 1 文を渡す(`env` は `x.env` の写し、`window` は 1 分の窓の始まりの ISO の字)。無ければ `limit` は投げる(数えずに通さない)
  * - `env`(既定 `process.env`)・`fetch`・`now`(ms を返す関数)・`log`(1 行を受ける関数、既定 `console.error`)・
  *   `awslambda`(既定 `globalThis.awslambda`):test が差す口
  * `awslambda` が在れば `awslambda.streamifyResponse(async (event, responseStream, context) => ..)` を返し、無ければ
@@ -68,7 +70,7 @@ export function lambda(app,options={}) {
  // 最後に読めた値(名 → string|null)。Secrets Manager が落ちたとき、字を持っていれば 5 分を越えてもそれを返す
  const known=new Map();
  const creds=()=>({...fromEnv(env),...(options.fetch?{fetch:options.fetch}:{}),now:()=>new Date(now())});
- const shared={env,now,log,secrets,queueUrl,held,known,creds};
+ const shared={env,now,log,secrets,queueUrl,held,known,creds,count:options.count??null};
  const crons=Array.isArray(options.crons)?new Set(options.crons.map(cron=>cron.workers)):null;
  // 失敗の 1 行。値(message・本文・秘密)は載せず、入口・名(字のときだけ)・code・殻が付ける reason・版の印だけ
  const failed=(entry,error,extra={})=>{
@@ -189,10 +191,10 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
 /**
  * Lambda の Target(1 回の起動ごと)。after は `works` に溜め、殻が応答の後に待つ(落ちたときの受けは溜めるときに付ける)。
  * secret は表の名を Secrets Manager から読み実行環境の中で 5 分持つ。読みが落ちたときは、前に読めた字があればそれを返し
- * (Lambda は可用性のための待機の側)、値を含まない 1 行を log に出す。limit は今は全部通す(B6 で Postgres に替える)。
+ * (Lambda は可用性のための待機の側)、値を含まない 1 行を log に出す。limit は Postgres の 1 文で 1 分の窓を数える(B6)。
  * signal・app・assets・blobs・cache は null。
  */
-function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds},works) {
+function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},works) {
  const copy={};
  for(const [name,value] of Object.entries(env)) if(typeof value==='string'&&!hidden.has(name)) copy[name]=value;
  const t=target({
@@ -221,8 +223,13 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds},works) {
     catch(cause) {throw new TargetError('outbox_unsendable',{cause});}
    },
   },
-  // B6 で Postgres の 1 文に替える。今は数える所が無いので全部通す
-  async limit(_name,_key,_perMinute) {return true;},
+  // この鍵のこの 1 分の数(`framework/counter_take`、名は `limit:<名>`)が上限の内か(yumemi-016-b6)。Workers の Rate Limiting と
+  // 違い厳密で、上限を超えた要求も 1 文書く。数えが無い・落ちたら投げる(入口が 503 `rate_limit` にする ── 数えずに通さない)
+  async limit(name,key,perMinute) {
+   if(typeof count!=='function') throw new TargetError('limit_unavailable');
+   const window=new Date(Math.floor(now()/60000)*60000).toISOString();
+   return await count(copy,'limit:'+name,key,window)<=perMinute;
+  },
   signal:null,
   app:null,
   assets:null,

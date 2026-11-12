@@ -142,6 +142,7 @@ pub fn notes(app: model.App, units: List(Unit)) -> List(Note) {
   list.flatten([
     requirement_notes(app, units),
     challenge_notes(app, units),
+    quota_notes(app),
     role_notes(app),
     declaration_notes(app),
     consent_declaration_notes(app),
@@ -254,6 +255,56 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
       |> list.map(fn(text) { Note(stop.Conflict, text <> "(第 70 条)") })
     })
   list.append(field_notes, requirement_notes)
+}
+
+@external(javascript, "../../gen_ffi.mjs", "iana_zone")
+fn iana_zone(name: String) -> Bool
+
+/// 回数の天井(0.16.0 B6、第 71 条)。名は英小文字・数字・`_` の名で `quotas` の中で 1 つ、`services` は 1 つ以上で全部が
+/// 在る Service、上限は 0 以上(0 は「その主体には使わせない」)、`zone` は IANA の時刻帯の名(`Area/Location` の形か
+/// `UTC`)。`+09:00` のようなずれの字・`JST` のような略称は受けない ── 夏時刻の在る地域で暦日の区切りがずれ、略称は
+/// 地域で意味が割れる。
+fn quota_notes(app: model.App) -> List(Note) {
+  let quotas = app.server.quotas
+  list.flat_map(quotas, fn(quota) {
+    let where = "server.gleam: quotas の \"" <> quota.name <> "\""
+    list.flatten([
+      case snake_name(quota.name) {
+        True -> []
+        False -> [where <> " の name が [a-z_][a-z0-9_]* の名でない"]
+      },
+      case list.count(quotas, fn(other) { other.name == quota.name }) > 1 {
+        True -> [where <> " の name が quotas の中で 2 回以上ある"]
+        False -> []
+      },
+      case quota.services {
+        [] -> [where <> " の services が空"]
+        services ->
+          list.filter_map(services, fn(service) {
+            case list.any(app.services, fn(row) { row.module == service }) {
+              True -> Error(Nil)
+              False ->
+                Ok(where <> " の services の \"" <> service <> "\" が Service に無い")
+            }
+          })
+      },
+      case quota.party < 0 || quota.browser < 0 {
+        True -> [where <> " の上限(party・browser)が負"]
+        False -> []
+      },
+      case iana_zone(quota.zone) {
+        True -> []
+        False -> [
+          where
+          <> " の zone \""
+          <> quota.zone
+          <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC)でない",
+        ]
+      },
+    ])
+    |> list.unique
+    |> list.map(fn(text) { Note(stop.Conflict, text <> "(第 71 条)") })
+  })
 }
 
 fn snake_name(name: String) -> Bool {

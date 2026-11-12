@@ -1055,3 +1055,15 @@ export function escape_names(dir) {
     return toList([]);
   }
 }
+
+// 回数の天井の時刻帯(0.16.0 B6、第 71 条)。IANA の `Area/Location` の形か `UTC` で、この node の ICU が知る名だけ真。
+// ずれの字(`+09:00`)と略称(`JST`)は形で断る(Intl はずれの字も受けるので先に形を見る)
+export function iana_zone(name) {
+  if (name !== "UTC" && !/^[A-Z][A-Za-z_-]*(?:\/[A-Za-z0-9_+-]+)+$/.test(name)) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
