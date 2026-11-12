@@ -42,3 +42,16 @@ musearch に触ること(kit 便 2 と追随便が持つ)。kit image・ui・tou
 ## 返すもの
 
 `briefs/results-yumemi-016-k3.md`(1〜6 の充足、語ごとの test、生成物の差の確かめ方、消えるかの見立て、README に足す文の案、確かめていないこと)。
+
+## r2(鷹野、2026-11-12、r1 = 53dc267 を受けて)
+
+**真壁さんへ(Opus、新しい session)。**r1 の results を先に読む。止め線は経過 1 時間。決めと足す仕事は 3 つ。**ゲート 2 は鷹野が起こす。真壁は柏木を起こさない。**
+
+1. **印 4 の Service の語は案 A で入れる。**`css.Interaction` に `SentOk(service: String)` を足し、生成器が `gen/live/<service>.gleam` に `pub const succeeded: css.Interaction = css.SentOk("<service>")` を書く。★ は `css.State(publish.succeeded, [css.Hide])`
+2. **字の口を ★ から塞ぐ。**`SentOk` を、第 3 条の `is_internal_reference`(`src/yumemi/gen/reader/front.gleam:4584`)の表に `"yumemi/front/css", "SentOk"` として足す。★ と kit が `css.SentOk("…")` を直に書くと第 3 条で止まることを、通る形(`publish.succeeded`)と止まる形を 1 本ずつ test で見る。条の番号は足さない
+3. **上げの失敗に status を載せる。**runtime の `upload` が投げる Error に、応答の `status` を載せる(例 `Object.assign(new Error("blob upload failed"), { status })`)。逃げ道が 415 を見分けられることを check で見る。全部の面の client.mjs が 1 行変わるのは認める。宣言の無い面の生成物の差は、この 1 行だけであることを r1 と同じ方法で確かめて results に書く
+4. 送りが 2 つある Component で、名指した Service の成功の間だけ隠れ、もう一方の Service の成功では隠れないことを、実の Chromium で見る
+5. root の `gleam test` は、Lambda の窓の 4 便と同じ時間なので、全体を回さない。手を入れた module と r1 で rate limit のまま残った 4 件だけを部分走りで 1 回。全体の通しは publish の前に鷹野が回す
+6. r1 の失敗例を足す:fixture に置いた symlink は、test を回す前に消す
+
+results は `briefs/results-yumemi-016-k3.md` に `## r2` の節を足す。
