@@ -2,6 +2,10 @@
 // `node test/yumemi_live_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。
 // `yumemi_live_worker.mjs` を root の esbuild で束ね、root の workerd(devDependencies)に DO の namespace(`YumemiLive`)・
 // 鍵・host の binding を付けて載せ、node の WebSocket と HTTP で叩く。workerd の log(stderr)も読む。
+// 合否は時刻の待ちや秒の閾値に掛けない(yumemi-016-c7)。期限は器に時計を渡して鳴らし(`/_test/expire` の `expire(now)`、
+// header `x-test-now` の `publish(now)`)、実時間の経過に依らずに前と後を見る。来るはずの物を待つ `until` の上限は、負荷の
+// 下でも届く長さ(20 秒)にして、届いた時点で次へ進む。来ないはずの物は、同じ器の後の合図が届いた後に数える。
+// 作業の dir は env `YUMEMI_LIVE_DIR`(既定 `build/live-workerd`。並べて回すときに分ける)。
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
@@ -25,7 +29,7 @@ async function freePort() {
 }
 
 async function main() {
-  const dir = join(root, 'build', 'live-workerd');
+  const dir = process.env.YUMEMI_LIVE_DIR ? join(root, process.env.YUMEMI_LIVE_DIR) : join(root, 'build', 'live-workerd');
   mkdirSync(dir, { recursive: true });
   const esbuild = await import(join(root, 'node_modules', 'esbuild', 'lib', 'main.js'));
   await esbuild.build({
@@ -65,7 +69,7 @@ const api :Workerd.Worker = (
   const origin = 'https://' + host;
   try {
     for (let i = 0; ; i++) {
-      try { await fetch(base + '/_test/state'); break; } catch { if (i > 100) throw new Error('workerd did not start: ' + logs.join('')); await sleep(100); }
+      try { await fetch(base + '/_test/state'); break; } catch { if (i > 600) throw new Error('workerd did not start: ' + logs.join('')); await sleep(100); }
     }
     await run({ base, origin, logs });
   } finally {
@@ -126,7 +130,7 @@ async function run({ base, origin, logs }) {
       req.end();
     });
   }
-  const until = async (fn, ms = 2000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await sleep(20); } return fn(); };
+  const until = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await sleep(20); } return fn(); };
   const decode = (token) => JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString());
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -140,15 +144,17 @@ async function run({ base, origin, logs }) {
   const signedBy = async (token, signer) => token.split('.')[1] === Buffer.from(await crypto.subtle.sign('HMAC', signer, encoder.encode('yumemi-live/1\n' + token.split('.')[0]))).toString('base64url');
   const browserCookie = async (id) => (await fetch(base + '/_test/browser?id=' + id)).text();
   const refusedLines = () => logs.join('').split('\n').filter((line) => line.includes('"yumemi":"live.refused"'));
-  const lastReason = async (before) => { await until(() => refusedLines().length > before, 1000); const line = refusedLines()[before]; return line ? JSON.parse(line.slice(line.indexOf('{'))).reason : null; };
+  const lastReason = async (before) => { await until(() => refusedLines().length > before); const line = refusedLines()[before]; return line ? JSON.parse(line.slice(line.indexOf('{'))).reason : null; };
 
   // ── 札 ──
+  const issuedFrom = Math.floor(Date.now() / 1000);
   const first = await read('n1', 'sa');
+  const issuedTo = Math.ceil(Date.now() / 1000);
   const token = first.headers.get('x-yumemi-live');
   check('token: a read that passed carries x-yumemi-live', first.status === 200 && typeof token === 'string', [first.status, token]);
   const payload = decode(token);
   const now = Math.floor(Date.now() / 1000);
-  check('token: the payload is the destination, the party and an expiry one hour out', payload.to === 'note:n1' && payload.party === 'party-a' && Math.abs(payload.exp - (now + 3600)) <= 5 && Object.keys(payload).sort().join() === 'exp,party,to', payload);
+  check('token: the payload is the destination, the party and an expiry one hour out', payload.to === 'note:n1' && payload.party === 'party-a' && payload.exp - 3600 >= issuedFrom && payload.exp - 3600 <= issuedTo && Object.keys(payload).sort().join() === 'exp,party,to', payload);
   check('token: holds no value of the Entity', !token.includes('secret') && !JSON.stringify(payload).includes('secret-title'), payload);
   const denied = await read('n1', 'sb');
   check('token: a party that cannot read gets 404 and no token', denied.status === 404 && denied.headers.get('x-yumemi-live') === null, [denied.status, denied.headers.get('x-yumemi-live')]);
@@ -158,7 +164,7 @@ async function run({ base, origin, logs }) {
   const noKey = await read('n1', 'sa', 'nokey');
   const shortKey = await read('n1', 'sa', 'shortkey');
   check('token: no key or a short key, no token and the read still answers 200', noKey.status === 200 && shortKey.status === 200 && noKey.headers.get('x-yumemi-live') === null && shortKey.headers.get('x-yumemi-live') === null, [noKey.status, shortKey.status]);
-  await until(() => logs.join('').split('\n').filter((line) => line.includes('live.key_missing')).length >= lines + 2, 1000);
+  await until(() => logs.join('').split('\n').filter((line) => line.includes('live.key_missing')).length >= lines + 2);
   const keyLines = logs.join('').split('\n').filter((line) => line.includes('live.key_missing')).slice(lines);
   check('token: a missing key is one log line each, with the binding name and the reason', keyLines.length === 2 && keyLines[0].includes('"binding":"YUMEMI_LIVE_KEY"') && keyLines[0].includes('"reason":"absent"') && keyLines[1].includes('"reason":"short"'), keyLines);
 
@@ -189,7 +195,7 @@ async function run({ base, origin, logs }) {
       // WebSocket の試みも拒否の行を 1 つ出す。次の件の行と取り違えないよう、その行が来るまで待つ
       const lines = refusedLines().length;
       const ws = await open(value, options);
-      await until(() => refusedLines().length > lines, 1000);
+      await until(() => refusedLines().length > lines);
       check('socket: ' + label + ' cannot open a WebSocket', !ws.open, null);
       if (ws.open) ws.ws.close();
     }
@@ -213,26 +219,38 @@ async function run({ base, origin, logs }) {
   const c1 = await open(tokenC, { session: 'sc' });
   const a2 = await open(await tokenOf('n2', 'sa'), { session: 'sa' });
   check('signal: a second reader (party-c) and a reader of another note open', c1.open && a2.open, null);
+  // 来ないはずの合図は、同じ器(note:n1)への後の書きの合図が a1 に届いた後に数える(待つ長さで決めない)
+  // 返りは後の書きの 1 を除いた、前から来ていた数(後の書きが届かなければ -1)
+  const barrier = async () => {
+    const before = a1.messages.length;
+    const written = await edit('n1', 'same', 'sc');
+    if (written.status !== 200 || !await until(() => a1.messages.length > before)) return -1;
+    a1.messages.splice(a1.messages.length - 1, 1);
+    return a1.messages.length;
+  };
   const written = await edit('n1', 'changed-by-c', 'sc');
   check('signal: the write answers 200', written.status === 200, written);
   const arrived = await until(() => a1.messages.length >= 1 && c1.messages.length >= 1);
   check('signal: every socket on note:n1 gets it (the writer\'s own page too)', arrived, [a1.messages, c1.messages]);
   check('signal: the signal is the one word 1, no body, no diff, no value', a1.messages.every((m) => m === '1') && c1.messages.every((m) => m === '1') && a1.messages.length === 1, [a1.messages, c1.messages]);
-  await sleep(300);
-  check('signal: a socket on note:n2 gets nothing', a2.messages.length === 0, a2.messages);
+  // note:n2 の器の後の合図(a2 自身への)が届いた時点で、n1 の合図が混ざっていない
+  await edit('n2', 'n2-barrier', 'sa');
+  await until(() => a2.messages.length >= 1);
+  check('signal: a socket on note:n2 gets nothing', a2.messages.length === 1, a2.messages);
+  a2.messages.length = 0;
   a1.messages.length = 0; c1.messages.length = 0;
   const refused = await edit('n1', 'refuse', 'sc');
-  await sleep(500);
-  check('signal: a business failure (nothing committed) sends nothing', refused.status === 422 && a1.messages.length === 0, [refused.status, a1.messages]);
+  const afterRefused = await barrier();
+  check('signal: a business failure (nothing committed) sends nothing', refused.status === 422 && afterRefused === 0, [refused.status, afterRefused, a1.messages]);
   const rejected = await edit('n1', 'reject', 'sc');
-  await sleep(500);
+  const afterRejected = await barrier();
   const rejectRows = (await (await fetch(base + '/_test/state')).json()).rejects;
-  check('signal: a refusal that wrote its own row (step.reject) sends nothing', rejected.status === 422 && rejectRows.length === 1 && a1.messages.length === 0, [rejected.status, rejectRows, a1.messages]);
+  check('signal: a refusal that wrote its own row (step.reject) sends nothing', rejected.status === 422 && rejectRows.length === 1 && afterRejected === 0, [rejected.status, rejectRows, afterRejected, a1.messages]);
   const outsider = await edit('n1', 'outsider', 'sb');
-  await sleep(500);
-  check('signal: a write refused by the root (404) sends nothing', outsider.status === 404 && a1.messages.length === 0, [outsider.status, a1.messages]);
+  const afterOutsider = await barrier();
+  check('signal: a write refused by the root (404) sends nothing', outsider.status === 404 && afterOutsider === 0, [outsider.status, afterOutsider, a1.messages]);
   a1.ws.send('ping');
-  check('signal: ping is answered pong by the auto response', await until(() => a1.messages.includes('pong'), 1500), a1.messages);
+  check('signal: ping is answered pong by the auto response', await until(() => a1.messages.includes('pong')), a1.messages);
   a1.messages.length = 0;
 
   // ── 合図が書きの応答を変えない ──
@@ -243,23 +261,25 @@ async function run({ base, origin, logs }) {
   for (const env of ['nobinding', 'nokey', 'broken', 'throws', 'slow']) {
     const result = await edit('n1', 'same', 'sc', env);
     check('write: with ' + env + ' the answer is the same status and body', result.status === baseline.status && result.body === baseline.body, [result, baseline]);
-    if (env === 'slow') check('write: a publish that takes 3 seconds does not hold the answer', result.ms < 1500, result.ms);
+    // 遅い合図(偽の binding は 60 秒待つ)が終わる前に応答が来た:応答の直後に器の終わりの数が 0
+    if (env === 'slow') { const calls = (await (await fetch(base + '/_test/state')).json()).calls; check('write: a slow publish does not hold the answer (the answer comes before the publish ends)', result.status === 200 && calls.slowDone === 0, [result.status, calls]); }
   }
-  await sleep(500);
-  check('write: no binding or no key sends nothing', a1.messages.length === 0, a1.messages);
-  await sleep(3000);
-  const state = await (await fetch(base + '/_test/state')).json();
+  const afterModes = await barrier();
+  check('write: no binding or no key sends nothing', afterModes === 0, [afterModes, a1.messages]);
+  let state;
+  for (let i = 0; i < 1000; i++) { state = await (await fetch(base + '/_test/state')).json(); if (state.calls.broken >= 1 && state.calls.throws >= 1 && state.calls.slow >= 1) break; await sleep(20); }
   check('write: the broken, throwing and slow bindings were called (the write did try)', state.calls.broken === 1 && state.calls.throws === 1 && state.calls.slow === 1, state.calls);
+  await until(() => logs.join('').split('\n').filter((line) => line.includes('"yumemi":"live.publish_failed"')).length >= 2);
   const failedLines = logs.join('').split('\n').filter((line) => line.includes('"yumemi":"live.publish_failed"'));
   check('write: a failed publish is one log line each, without the destination', failedLines.length === 2 && failedLines.every((line) => !line.includes('note:') && !line.includes(KEY)), failedLines);
   check('write: the edit committed in every mode', state.notes.find((n) => n.id === 'n1').title === 'same', state.notes);
 
-  await r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, decode, forge, signedBy, browserCookie, refusedLines, lastReason, logs, base, origin, a1, newKey });
+  await r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, decode, forge, signedBy, browserCookie, refusedLines, lastReason, logs, base, origin, a1, c1, newKey });
   for (const ws of [a1, c1, a2]) ws.ws.close();
 }
 
 // r2(柏木のゲート 2 の P0-1・P1-2・P1-4・P1-5・P2-1)
-async function r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, decode, forge, signedBy, browserCookie, refusedLines, lastReason, logs, base, origin, a1, newKey }) {
+async function r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, decode, forge, signedBy, browserCookie, refusedLines, lastReason, logs, base, origin, a1, c1, newKey }) {
   const refusedAs = async (label, token, options, reason) => {
     const before = refusedLines().length;
     const result = await refusal(token, options);
@@ -267,13 +287,16 @@ async function r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, 
     check(label + ' is 403 (reason ' + reason + ')', result.status === 403 && logged === reason, [result.status, logged]);
     const lines = refusedLines().length;
     const ws = await open(token, options);
-    await until(() => refusedLines().length > lines, 1000);
+    await until(() => refusedLines().length > lines);
     check(label + ' cannot open a WebSocket', !ws.open, null);
     if (ws.open) ws.ws.close();
   };
 
-  // ── P0-1 張った socket は札の期限で閉じる ──
-  const soon = await forge({ to: 'note:n1', party: 'party-a', exp: Math.floor(Date.now() / 1000) + 2 });
+  // ── P0-1 張った socket は札の期限で閉じる(yumemi-016-c7:器に時計を渡して、期限の前と後を実時間の経過に依らずに見る)──
+  // 札の期限は実時間の 10 分先(この試験の間に実時間の alarm は鳴らない。a1・c1 の期限の 1 時間より前)。器の `expire(now)` に
+  // 期限の 1 ms 前と期限ちょうどの時計を渡す(DO の alarm は `expire(Date.now())`)
+  const exp = Math.floor(Date.now() / 1000) + 600;
+  const soon = await forge({ to: 'note:n1', party: 'party-a', exp });
   const near = await open(soon, { session: 'sa' });
   // 同じ札の生の socket(close の frame の code を読む。workerd の手元は close の後も TCP を開けたままで、node の
   // WebSocket は CLOSING で止まり close の event も code も出ない)
@@ -283,10 +306,14 @@ async function r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, 
     req.on('response', () => resolve(null));
     req.end();
   });
-  check('expiry: a token two seconds from its expiry opens', near.open && raw !== null, null);
-  const closedAt = await until(() => near.ws.readyState >= 2, 5000);
-  check('expiry: the socket is closed by the server at the expiry without any write', closedAt && near.messages.length === 0, [near.ws.readyState, near.messages]);
-  await until(() => raw && Buffer.concat(raw.frames).includes(Buffer.from([0x88])), 2000);
+  check('expiry: a token before its expiry opens', near.open && raw !== null, [near.open, raw !== null]);
+  const ring = async (at) => (await fetch(base + '/_test/expire?to=note:n1&now=' + at)).json();
+  const early = await ring(exp * 1000 - 1);
+  check('expiry: one millisecond before the expiry the object closes nothing and its alarm is the earliest expiry', early.closed === 0 && early.next === exp * 1000 && near.ws?.readyState === 1, [early, near.ws?.readyState]);
+  const due = await ring(exp * 1000);
+  const closedAt = await until(() => near.ws?.readyState >= 2);
+  check('expiry: at the expiry the object closes the two sockets of that token without any write, and the earlier ones stay', due.closed === 2 && closedAt && near.messages.length === 0 && a1.ws.readyState === 1 && c1.ws.readyState === 1, [due, near.ws?.readyState, near.messages]);
+  await until(() => raw && Buffer.concat(raw.frames).includes(Buffer.from([0x88])));
   const frame = raw ? Buffer.concat(raw.frames) : Buffer.alloc(0);
   const at = frame.indexOf(0x88);
   check('expiry: the close frame is code 4001 "expired"', at >= 0 && frame.readUInt16BE(at + 2) === 4001 && frame.subarray(at + 4, at + 2 + (frame[at + 1] & 0x7f)).toString() === 'expired', frame.toString('hex'));
@@ -295,18 +322,18 @@ async function r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, 
   near.messages.length = 0;
   const after = await edit('n1', 'after-expiry', 'sc');
   await until(() => a1.messages.length >= 1);
-  await new Promise((resolve) => setTimeout(resolve, 300));
   check('expiry: a write after the expiry does not reach the expired socket (a live one gets it)', after.status === 200 && near.messages.length === 0 && a1.messages.length === 1, [after.status, near.messages, a1.messages]);
   a1.messages.length = 0;
-  // alarm の無い器でも、期限の過ぎた socket に publish は送らず閉じる
-  const late = await open(await forge({ to: 'note:n1', party: 'party-a', exp: Math.floor(Date.now() / 1000) + 2 }), { session: 'sa', env: 'noalarm' });
-  const lateLive = await open(await forge({ to: 'note:n1', party: 'party-a', exp: Math.floor(Date.now() / 1000) + 600 }), { session: 'sa', env: 'noalarm' });
-  await new Promise((resolve) => setTimeout(resolve, 3200));
-  check('expiry: without the alarm the expired socket is still open before a write', late.open && lateLive.open && late.ws.readyState === 1, [late.open, late.ws?.readyState]);
-  const lateWrite = await edit('n1', 'after-expiry-2', 'sc', 'noalarm');
+  // alarm の無い器でも、期限の過ぎた socket に publish は送らず閉じる。書きの合図に時計(header `x-test-now`)を渡し、late の
+  // 期限ちょうどで publish させる(lateLive の期限はその先)
+  const lateExp = Math.floor(Date.now() / 1000) + 600;
+  const late = await open(await forge({ to: 'note:n1', party: 'party-a', exp: lateExp }), { session: 'sa', env: 'noalarm' });
+  const lateLive = await open(await forge({ to: 'note:n1', party: 'party-a', exp: lateExp + 600 }), { session: 'sa', env: 'noalarm' });
+  check('expiry: without the alarm the socket is still open before a write', late.open && lateLive.open && late.ws.readyState === 1, [late.open, late.ws?.readyState]);
+  const lateWrite = await call('PUT', '/api/notes/n1', { session: 'sc', env: 'noalarm', extra: { 'x-test-now': String(lateExp * 1000) }, body: { title: 'after-expiry-2' } });
   await until(() => lateLive.messages.length >= 1);
-  await until(() => late.ws.readyState >= 2, 1000);
-  check('expiry: publish() sends nothing to an expired socket and closes it (a live one gets 1)', lateWrite.status === 200 && late.messages.length === 0 && late.ws.readyState >= 2 && lateLive.messages.length === 1, [lateWrite.status, late.messages, late.ws.readyState, lateLive.messages]);
+  await until(() => late.ws?.readyState >= 2);
+  check('expiry: publish(now) at the expiry sends nothing to the expired socket and closes it (a live one gets 1)', lateWrite.status === 200 && late.messages.length === 0 && late.ws?.readyState >= 2 && lateLive.messages.length === 1, [lateWrite.status, late.messages, late.ws?.readyState, lateLive.messages]);
   for (const ws of [late, lateLive]) if (ws.open) ws.ws.close();
   a1.messages.length = 0;
   // DO の受けは期限の無い・過ぎた・形の違う内部の要求を断る
@@ -362,7 +389,7 @@ async function r2({ call, read, edit, tokenOf, socketUrl, open, refusal, until, 
   const lines = () => logs.join('').split('\n').filter((line) => line.includes('"binding":"YUMEMI_LIVE_KEY_PREVIOUS"'));
   const beforeShort = lines().length;
   await refusedAs('rotate: a short previous key is not used, the old token', oldToken, { session: 'sa', env: 'shortprevious' }, 'signature');
-  await until(() => lines().length > beforeShort, 1000);
+  await until(() => lines().length > beforeShort);
   check('rotate: a short previous key logs live.key_missing with its binding name', lines().slice(beforeShort).some((line) => line.includes('"reason":"short"') && line.includes('live.key_missing')), lines().slice(beforeShort));
 
   // ── P1-5 test の無い道 ──

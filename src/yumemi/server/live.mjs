@@ -12,7 +12,8 @@
 //   署名は `yumemi-live/1\n<payload>` の HMAC。合図に載るのは 1 語だけで、札も合図も Entity の値を持たない
 // - 鍵の差し替え:札を作るのは今の鍵だけ、確かめは今の鍵と前の鍵(`YUMEMI_LIVE_KEY_PREVIOUS`、任意、同じ形)
 // - 期限:socket の口は確かめた札の `exp` と party を DO への内部の要求に載せ、DO は socket ごとに持つ。期限の来た
-//   socket は DO の alarm が閉じ、`publish()` も期限の過ぎた socket には送らず閉じる(張った後も期限が上限)
+//   socket は DO の alarm が閉じ、`publish()` も期限の過ぎた socket には送らず閉じる(張った後も期限が上限)。Lambda は
+//   API Gateway の WebSocket の接続を表の行に期限ごと持ち、合図は期限の過ぎた行に送らず、cron の起床が閉じる(`live_socket.mjs`)
 // - 合図:書きの Service の commit の後に、入口が `t.after`(Workers は `waitUntil`)で DO `YumemiLive`(binding `YUMEMI_LIVE`、
 //   `idFromName(<宛先>)`)の `publish()` を呼ぶ。応答は待たず、落ちても応答は変わらない(log に 1 行)
 // - 指し先(0.16.0 の `Target`)の `signal` が無ければ札も合図も無い(live を使わない app。Workers は binding `YUMEMI_LIVE`

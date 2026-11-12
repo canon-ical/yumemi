@@ -6,6 +6,8 @@
 //   `x-yumemi-origin-secret` が秘密 `YUMEMI_ORIGIN_SECRET` と合うときだけ `x-forwarded-host` を信じ、合わなければ 403
 // - SQS(`Records[].eventSource === 'aws:sqs'`)→ `app.deliver` → `{batchItemFailures}`(mapping に `ReportBatchItemFailures`)
 // - EventBridge Scheduler(入力 `{"yumemi":"cron","cron":"<Workers の式>","at":"<aws.scheduler.scheduled-time>"}`)→ `app.scheduled`
+// - API Gateway の WebSocket(`requestContext.eventType` が `CONNECT`・`DISCONNECT`・`MESSAGE`)→ 合図の表(`live_socket.mjs`、
+//   yumemi-016-c7)。`$connect` は Function URL と同じ確かめの後に `app.fetch` の socket の口
 // - どれでもない event は投げる(黙って 200 を返さない)
 //
 // streamify した handler の失敗(yumemi-016-c4b、PoC P4 ── tech `_drafts/yumemi-lambda/poc-p4.md`):実機では、streamify した
@@ -40,6 +42,7 @@ import { minuteStart } from '../counter.mjs';
 import { s3Store } from '../aws/s3.mjs';
 import { guarded } from '../blobs.mjs';
 import { cloudfrontCache } from '../aws/cloudfront.mjs';
+import { socketSignal, isSocketEvent, socketEvent, endpointName } from '../live_socket.mjs';
 
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
@@ -58,6 +61,8 @@ const encoder=new TextEncoder();
  *   `scheduled` を呼ばずに log の 1 行にする(古い版の予定の残り)
  * - `count`:`limit` の数え(yumemi-016-b6)。`(env, name, key, window) => Promise<number>` で、生成の殻が `framework/counter_take`
  *   の 1 文を渡す(`env` は `x.env` の写し、`window` は 1 分の窓の始まりの ISO の字)。無ければ `limit` は投げる(数えずに通さない)
+ * - `sockets`:合図の表の口(yumemi-016-c7)。`(env) => {db, run}` で、生成の殻が渡す。在って env `YUMEMI_LIVE_ENDPOINT` も在れば
+ *   signal は API Gateway の WebSocket(`live_socket.mjs`)、どちらか無ければ null
  * - `env`(既定 `process.env`)・`fetch`・`now`(ms を返す関数)・`log`(1 行を受ける関数、既定 `console.error`)・
  *   `awslambda`(既定 `globalThis.awslambda`):test が差す口
  * `awslambda` が在れば `awslambda.streamifyResponse(async (event, responseStream, context) => ..)` を返し、無ければ
@@ -74,7 +79,7 @@ export function lambda(app,options={}) {
  // 最後に読めた値(名 → string|null)。Secrets Manager が落ちたとき、字を持っていれば 5 分を越えてもそれを返す
  const known=new Map();
  const creds=()=>({...fromEnv(env),...(options.fetch?{fetch:options.fetch}:{}),now:()=>new Date(now())});
- const shared={env,now,log,secrets,queueUrl,held,known,creds,count:options.count??null};
+ const shared={env,now,log,secrets,queueUrl,held,known,creds,count:options.count??null,sockets:options.sockets??null};
  const crons=Array.isArray(options.crons)?new Set(options.crons.map(cron=>cron.workers)):null;
  // 失敗の 1 行。値(message・本文・秘密)は載せず、入口・名(字のときだけ)・code・殻が付ける reason・版の印だけ
  const failed=(entry,error,extra={})=>{
@@ -211,9 +216,10 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
  * blobs は S3 の API(yumemi-016-b11a):bucket は env `<store>` の字、endpoint は `<store>_ENDPOINT`(任意 ── R2 の S3 互換の口
  * `https://<account>.r2.cloudflarestorage.com` ほか、path-style)、署名の region は `<store>_REGION`(任意、既定は `AWS_REGION`。
  * R2 は `auto`)、鍵は秘密 `<store>_ACCESS_KEY_ID`・`<store>_SECRET_ACCESS_KEY`(任意 ── 両方在れば R2 の API token の鍵、無ければ
- * 実行ロールの一時の鍵)。bucket の字が無ければ null。signal・app・assets・cache は null。
+ * 実行ロールの一時の鍵)。bucket の字が無ければ null。signal は API Gateway の WebSocket と表 `framework.live_socket`
+ * (yumemi-016-c7、`live_socket.mjs`)。app・assets は null。
  */
-function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},works) {
+function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count,sockets},works) {
  const copy={};
  for(const [name,value] of Object.entries(env)) if(typeof value==='string'&&!hidden.has(name)) copy[name]=value;
  const t=target({
@@ -250,7 +256,7 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count},work
   },
   // 数えが DB の行なので、API key の入口は鍵が引けた要求だけを数える(知らない鍵で行を増やさない、ゲート 2 P1-4)
   limitAfterResolve:true,
-  signal:null,
+  signal:socketSignal({store:typeof sockets==='function'?()=>sockets(copy):null,endpoint:copy[endpointName],creds,now}),
   app:null,
   assets:null,
   blobs(store) {
@@ -318,9 +324,14 @@ async function other(app,event,t,crons) {
  if(isSqs(event)) return deliver(app,event.Records,t);
  if(isCron(event)) {
   if(crons&&!crons.has(event.cron)) throw Object.assign(new Error('yumemi lambda: a cron expression not in the crons table'),{[unknownCron]:true});
-  await app.scheduled({cron:event.cron,at:event.at},t);
+  // 期限の過ぎた socket の掃除は起床の鍵の外で、どの式の起床でも(yumemi-016-c7)。落ちは仕事の落ちの後に投げる
+  const [done,swept]=await Promise.allSettled([app.scheduled({cron:event.cron,at:event.at},t),t.signal?.sweep()]);
+  if(done.status==='rejected') throw done.reason;
+  if(swept.status==='rejected') throw swept.reason;
   return undefined;
  }
+ // API Gateway の WebSocket(yumemi-016-c7)。`$connect` は Function URL と同じ確かめで入口の socket の口へ
+ if(isSocketEvent(event)) return socketEvent(event,t,http=>respond(app,http,t));
  throw new Error('yumemi lambda: unknown event (not a Function URL payload 2.0, SQS or yumemi cron event)');
 }
 

@@ -105,6 +105,8 @@ export function durableObject(Adapter, methods) {
  * attachment に持ち、期限の無い・過ぎた要求は 403。期限の来た socket は alarm が閉じる(close code 4001 `expired`)。
  * `publish()` は期限の内の socket に `1` の 1 語を送り(期限の過ぎた socket には送らず閉じる)、送った数を返す。
  * ping には pong を runtime が返す(DO を起こさない)。socket から来た他の字は読まない。
+ * 時計:`publish(now)`・`expire(now)` は時刻(ms)を受ける(既定と alarm は今の時刻)。試験は時計を渡して、期限の前と後を
+ * 実時間の経過に依らずに確かめる(yumemi-016-c7)。
  */
 export class YumemiLive extends DurableObject {
  constructor(ctx,env) {
@@ -134,8 +136,7 @@ export class YumemiLive extends DurableObject {
   return !Number.isSafeInteger(exp)||exp*1000<=now;
  }
  close(socket) { try { socket.close(4001,'expired'); } catch {} }
- publish() {
-  const now=Date.now();
+ publish(now=Date.now()) {
   let sent=0;
   for(const socket of this.ctx.getWebSockets()) {
    if(this.expired(socket,now)) { this.close(socket); continue; }
@@ -143,16 +144,18 @@ export class YumemiLive extends DurableObject {
   }
   return sent;
  }
- // 期限の来た socket を閉じ、残りの一番早い期限に次の alarm を置く
- async alarm() {
-  const now=Date.now();
+ async alarm() { await this.expire(Date.now()); }
+ // 期限の来た socket を閉じ、残りの一番早い期限に次の alarm を置く。閉じた数と次の alarm(ms か null)を返す
+ async expire(now) {
   let next=null;
+  let closed=0;
   for(const socket of this.ctx.getWebSockets()) {
-   if(this.expired(socket,now)) { this.close(socket); continue; }
+   if(this.expired(socket,now)) { this.close(socket); closed++; continue; }
    const at=socket.deserializeAttachment().exp*1000;
    if(next===null||at<next) next=at;
   }
   if(next!==null) await this.ctx.storage.setAlarm(next);
+  return {closed,next};
  }
  webSocketMessage() {}
  webSocketClose(socket) { try { socket.close(); } catch {} }

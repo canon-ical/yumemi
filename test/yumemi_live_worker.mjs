@@ -8,6 +8,8 @@
 // 試験の切り替え:header `x-test-env` で env を替える(`nobinding` / `nokey` / `shortkey` / `broken` / `slow` / `throws` /
 // `sockthrows` / `rotated` / `newonly` / `shortprevious`)。header `x-test-host` で要求の host を替える(`ops` の入口)。
 // header `x-test-origin-hook` が在れば ★ の `origin` hook がその値を返す。
+// 時計(yumemi-016-c7):`GET /_test/expire?to=<宛先>&now=<ms>` は宛先の器の `expire(now)`(alarm の中身)を呼び、閉じた数と次の
+// alarm を返す。`noalarm` の要求に header `x-test-now`(ms)が在れば、その書きの合図は `publish(now)` で撃つ。
 import { http } from '../build/dev/javascript/yumemi/yumemi/server/http.mjs';
 import { runtime } from '../build/dev/javascript/yumemi/yumemi/server/runtime.mjs';
 import { handlers, YumemiLive } from '../build/dev/javascript/yumemi/yumemi/server/worker.mjs';
@@ -27,7 +29,7 @@ const notes = new Map([
 const rejects = [];
 const sessions = { sa: 'party-a', sb: 'party-b', sc: 'party-c' };
 // 合図の器の呼び(`slow` / `broken` / `throws` の偽の binding が数える)
-const calls = { slow: 0, broken: 0, throws: 0, sockthrows: 0, dbErrorLive: 0 };
+const calls = { slow: 0, slowDone: 0, broken: 0, throws: 0, sockthrows: 0, dbErrorLive: 0 };
 // 鍵の差し替えの試験の今の鍵
 const NEW_KEY = 'test-live-key-new-fedcba9876543210fedcba9876543210';
 
@@ -122,7 +124,7 @@ async function dispatch(input) {
 const worker = handlers({ dispatch, database, observe: () => {}, sweep: async () => 0, consume: async () => {} });
 
 // 試験の env。偽の binding は呼ばれた数を数える
-function testEnv(base, mode) {
+function testEnv(base, mode, now) {
   const fake = (publish, fetch = () => new Response(null, { status: 500 })) => ({ idFromName: (name) => name, get: () => ({ publish, fetch }) });
   // browser の鍵は Secret Store の形(`.get()`)
   const env = { ...base, BROWSER_KEY: { get: async () => 'test-browser-key-0123456789abcdef0123456789' }, OPS_HOST: 'ops.test' };
@@ -132,8 +134,8 @@ function testEnv(base, mode) {
     case 'shortkey': return { ...env, YUMEMI_LIVE_KEY: 'short' };
     // DO の publish が落ちる
     case 'broken': return { ...env, YUMEMI_LIVE: fake(async () => { calls.broken++; throw new Error('do down'); }) };
-    // DO の publish が 3 秒かかる
-    case 'slow': return { ...env, YUMEMI_LIVE: fake(async () => { calls.slow++; await new Promise((resolve) => setTimeout(resolve, 3000)); return 0; }) };
+    // DO の publish が 60 秒かかる(応答がその前に来るかを、終わりの数 `slowDone` で見る)
+    case 'slow': return { ...env, YUMEMI_LIVE: fake(async () => { calls.slow++; await new Promise((resolve) => setTimeout(resolve, 60000)); calls.slowDone++; return 0; }) };
     // namespace の get が投げる
     case 'throws': return { ...env, YUMEMI_LIVE: { idFromName: () => { calls.throws++; throw new Error('namespace down'); }, get: () => { throw new Error('x'); } } };
     // DO の fetch(socket の受け)が投げる
@@ -141,7 +143,12 @@ function testEnv(base, mode) {
     // 鍵の差し替えの途中(今の鍵が新しい鍵、前の鍵が元の鍵)・差し替えの後(新しい鍵だけ)・前の鍵が短い
     case 'rotated': return { ...env, YUMEMI_LIVE_KEY: NEW_KEY, YUMEMI_LIVE_KEY_PREVIOUS: env.YUMEMI_LIVE_KEY };
     case 'newonly': return { ...env, YUMEMI_LIVE_KEY: NEW_KEY };
-    case 'noalarm': return { ...env, YUMEMI_LIVE: env.YUMEMI_LIVE_NOALARM };
+    // alarm の無い器。時計が在れば合図は `publish(now)`
+    case 'noalarm': {
+      const ns = env.YUMEMI_LIVE_NOALARM;
+      if (now === null) return { ...env, YUMEMI_LIVE: ns };
+      return { ...env, YUMEMI_LIVE: { idFromName: (name) => ns.idFromName(name), get: (id) => { const stub = ns.get(id); return { publish: () => stub.publish(now), fetch: (request) => stub.fetch(request) }; } } };
+    }
     case 'shortprevious': return { ...env, YUMEMI_LIVE_KEY: NEW_KEY, YUMEMI_LIVE_KEY_PREVIOUS: 'short' };
   }
   return env;
@@ -150,7 +157,8 @@ function testEnv(base, mode) {
 export default {
   async fetch(request, env, execution) {
     const url = new URL(request.url);
-    const current = testEnv(env, request.headers.get('x-test-env'));
+    const clock = request.headers.get('x-test-now');
+    const current = testEnv(env, request.headers.get('x-test-env'), clock === null ? null : Number(clock));
     if (url.pathname === '/_test/state') return Response.json({ notes: [...notes.values()], calls, rejects });
     // DO の受けを入口を通さずに叩く(期限の無い・過ぎた内部の要求を断るか)
     if (url.pathname === '/_test/do') {
@@ -158,6 +166,10 @@ export default {
       if (url.searchParams.has('exp')) headers.set('x-yumemi-live-exp', url.searchParams.get('exp'));
       const answer = await env.YUMEMI_LIVE.get(env.YUMEMI_LIVE.idFromName('note:direct')).fetch(new Request('https://yumemi-live.internal/socket', { headers }));
       return new Response(String(answer.status));
+    }
+    if (url.pathname === '/_test/expire') {
+      const stub = env.YUMEMI_LIVE.get(env.YUMEMI_LIVE.idFromName(url.searchParams.get('to')));
+      return Response.json(await stub.expire(Number(url.searchParams.get('now'))));
     }
     if (url.pathname === '/_test/browser') return new Response(await h.signBrowser(current, url.searchParams.get('id'), {}));
     const host = request.headers.get('x-test-host');

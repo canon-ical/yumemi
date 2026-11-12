@@ -100,9 +100,10 @@ pub fn the_class_name_is_reserved_test() {
 /// workerd:札・socket の口(署名・期限・party・Origin)・合図・合図の失敗が書きの応答を変えないこと。
 /// r2:張った socket が札の期限で閉じる・party の無い札は browser に結ぶ・前の鍵・API key の入口・★ の origin
 /// hook・commit の後に投げた書き・DO の fetch が投げた socket。0.14.1:表に無い読み(公開のも)は札の header ごと無い。
+/// yumemi-016-c7:期限は器に時計を渡して(`expire(now)`・`publish(now)`)見て、時刻の待ちや秒の閾値で合否を決めない。
 pub fn live_on_workerd_test() {
   let out = live_check()
   string.contains(out, "NG ") |> should.be_false
   string.contains(out, "STDERR") |> should.be_false
-  string.split(out, "\n") |> list.length |> should.equal(93)
+  string.split(out, "\n") |> list.length |> should.equal(94)
 }

@@ -4,7 +4,8 @@
 ////
 //// | file | 中身 |
 //// |---|---|
-//// | `src/gen/shell.lambda.mjs` | `export const handler = lambda(app, {build, crons, secrets})`(`back.lambda_shell`) |
+//// | `src/gen/shell.lambda.mjs` | `export const handler = lambda(app, {build, crons, secrets, count, sockets})`(`back.lambda_shell`) |
+//// | `db/framework/live_socket.sql` | 合図の接続の表の DDL(`emit/live_socket`、yumemi-016-c7。SQL の既定は back の `sql.mjs`) |
 //// | `src/gen/targets.json` | deploy の台本が読む表:関数の入口、env の名(字・秘密の別、framework か app の宣言か)、cron の式の組、SQS の受け、CloudFront の割り |
 //// | `src/gen/build.mjs` | back が書いた版の印の `input` を、生成物と ★ の中身まで含めた hash(`deploy_hash`)に替えて書き直す |
 ////
@@ -25,6 +26,7 @@ import gleam/string
 import yumemi/gen/digest
 import yumemi/gen/emit/back
 import yumemi/gen/emit/hash
+import yumemi/gen/emit/live_socket
 import yumemi/gen/emit/pageview
 import yumemi/gen/emit/system
 import yumemi/gen/emit/types.{type File, File}
@@ -102,6 +104,7 @@ pub fn emit(
             list.filter(back_files, fn(file) {
               file.path != "src/gen/build.mjs"
             })
+            |> list.append(live_socket.files())
           let input =
             deploy_hash(units, stars, app_queries, [
               shell,
@@ -247,6 +250,13 @@ fn framework_env() -> List(EnvRow) {
     row("IDEMPOTENCY_RETENTION_HOURS", "vars", "冪等キーを持つ時間(任意、正の数、既定 24)"),
     row("YUMEMI_LIVE_KEY", "secret", "live の札の HMAC の鍵(32 字以上)"),
     row("YUMEMI_LIVE_KEY_PREVIOUS", "secret", "live の札の前の鍵(任意、差し替えの間だけ)"),
+    EnvRow(
+      "YUMEMI_LIVE_ENDPOINT",
+      "vars",
+      "framework",
+      "live の API Gateway の WebSocket の @connections の endpoint(https://<api-id>.execute-api.<region>.amazonaws.com/<stage>、任意、無ければ札も合図も無い)",
+      "実行ロールに execute-api:ManageConnections が要る",
+    ),
     row(
       "MCP_AUTHORIZATION_SERVER",
       "vars",
