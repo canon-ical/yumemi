@@ -2,6 +2,16 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.16.1 (unreleased)
+
+Services and Entities may live with their domain: `src/article.gleam` (the Entity) beside `src/article/publish.gleam` (a Service), the shape Gleam's own guides use. `src/service/**` and `src/entity/**` keep working exactly as before. See "Service と Entity の置き場(0.16.1)" in the README.
+
+- **The generator tells a Service and an Entity by what they contain**, outside `src/service/` and `src/entity/`: a module whose `pub const service` is typed `Service(…)` is a Service; a module whose `pub fn key` or `pub fn path_key` takes the module's own type first is an Entity. Inside `src/service/` and `src/entity/` the path decides, as in 0.16.0.
+- **Names.** A Service at `src/article/publish.gleam` is named `article_publish` (the path with `/` as `_`), so its routes, MCP tool, `gen/root/article_publish` and registry key are the ones `src/service/article_publish.gleam` had. An Entity outside `src/entity/` sits directly under `src/` and its path is its name (`src/article.gleam` is `article`).
+- **The generated code imports the real path** (`import article`, `'../article/publish.mjs'`). `server.gleam`'s `Read` / `ManualRead` `imports` may name either path (`"article"` or the old `"entity/article"`).
+- **An app that keeps `src/service/` and `src/entity/` gets the same generated files as 0.16.0, byte for byte.** `model.App` has a new field `moved` (the generator's own type).
+- **New stops (exit 4):** article 87 (one module has both marks, or a reserved path such as `types` or `pages/…` has one), article 88 (an Entity nested outside `src/entity/`), article 89 (two paths give one Service name or one Entity name, when one of them is outside `src/service/` / `src/entity/`), article 90 (a module with `collection`, `manual_verbs` or `handwritten_verbs` that is neither a Service nor an Entity, nested below `src/`).
+
 ## 0.16.0 (unreleased)
 
 The same generated app runs on Cloudflare Workers, on AWS Lambda, or on both at once. Faces can use kits and apps can use gears — your own Gleam packages, checked like your own code — and `src/server.gleam` gains declarations for work that used to be ★ hooks. See "Targets", "Kits", "Gears" and "`yumemi/server` ── the 0.16.0 declarations" in the README.

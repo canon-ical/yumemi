@@ -41,6 +41,30 @@ For example, in a repository with `api/` and faces beside it, `cd api && gleam r
 
 A face's `priv/static/_yumemi/client.mjs` is bundled with the esbuild the face's lockfile installed (`<face>/node_modules/.bin/esbuild`). When it is missing the generator stops with exit 3 and names the path — add `esbuild` to the face's `devDependencies` and run `npm ci` in the face. It does not fall back to `npx`.
 
+## Service と Entity の置き場(0.16.1)
+
+A Service or an Entity may sit in `src/service/` and `src/entity/` (as before 0.16.1) or with its domain, as Gleam's guides put it: the Entity in `src/article.gleam` and its Services in `src/article/publish.gleam`, `src/article/list.gleam`. Both shapes may be mixed in one app.
+
+**How the generator tells them.** In `src/service/**` every module is a Service and in `src/entity/**` every module is an Entity, decided by the path as before. Elsewhere it reads the module (its constants and functions, not its text):
+
+| | Service | Entity |
+|---|---|---|
+| Mark | `pub const service` typed `Service(…)` (qualified or not) | `pub fn key` or `pub fn path_key` whose first argument is an unqualified type defined in the same module |
+| Not a mark | `pub const service: String`, a private constant | `pub fn key(x: Int)`, a private `key` |
+
+A module with neither mark is an ordinary module. The paths `types`, `server`, `entry`, `layout`, `style`, `failure`, `shell`, `gate` and everything under `gen/`, `pages/`, `blocks/`, `components/` are reserved and never a Service or an Entity.
+
+**Names.** In `src/service/` and `src/entity/` the name is the last segment of the path, as before. Outside them a Service is named by its path with `/` as `_` (`src/article/publish.gleam` is `article_publish`, `src/ping.gleam` is `ping`), and an Entity sits directly under `src/` and is named by its path (`src/article.gleam` is `article`, its table and the prefix of its fields). Routes, MCP tools, `gen/root/<name>`, `gen/reads/<name>`, the registry and `ServiceStatusFailure(service: …)` all come from the name, so moving `src/service/article_publish.gleam` to `src/article/publish.gleam` changes none of them. The generated code imports the module where it is (`import article`, `'../article/publish.mjs'`). In `server.gleam`, a `Read` or `ManualRead`'s `imports` may write the Entity's real path (`"article"`) or the old one (`"entity/article"`).
+
+**What stops (exit 4).**
+
+- Article 87: one module has both a Service mark and an Entity mark, or a reserved path has a mark.
+- Article 88: an Entity mark on a nested path outside `src/entity/` (`src/store/blog.gleam`). An Entity sits directly under `src/` or in `src/entity/`.
+- Article 89: two paths give the same Service name (`src/article_publish.gleam` and `src/article/publish.gleam`, or `src/service/article_publish.gleam` and `src/article/publish.gleam`) or the same Entity name (`src/entity/article.gleam` and `src/article.gleam`). Two Service names that only share a path inside `src/service/` are left as in 0.16.0.
+- Article 90: a module that is neither a Service nor an Entity has `pub const collection`, `manual_verbs` or `handwritten_verbs` on a nested path (`src/article/picture.gleam`). Such a module sits directly under `src/`.
+
+Avoid naming a domain directory after a gear's module tree: two modules with one name stop `gleam build`.
+
 ## Developing yumemi
 
 ```
