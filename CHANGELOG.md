@@ -10,6 +10,9 @@ Services and Entities may live with their domain: `src/article.gleam` (the Entit
 - **Names.** A Service at `src/article/publish.gleam` is named `article_publish` (the path with `/` as `_`), so its routes, MCP tool, `gen/root/article_publish` and registry key are the ones `src/service/article_publish.gleam` had. An Entity outside `src/entity/` sits directly under `src/` and its path is its name (`src/article.gleam` is `article`).
 - **The generated code imports the real path** (`import article`, `'../article/publish.mjs'`). `server.gleam`'s `Read` / `ManualRead` `imports` may name either path (`"article"` or the old `"entity/article"`).
 - **An app that keeps `src/service/` and `src/entity/` gets the same generated files as 0.16.0, byte for byte**, as long as no module outside them carries a mark or trips one of the stops below. A module elsewhere that does is read the new way on upgrading: `src/cache.gleam` with `pub type Cache` and `pub fn key(it: Cache)` becomes the Entity `cache`, and a nested one stops (article 88). `model.App` has a new field `moved` (the generator's own type).
+- **A warning (exit 0)** names a module outside `src/service/` and `src/entity/` that has `pub const effect` but no `pub const service: Service(…)` annotation (none, or a type alias): it is read as an ordinary module, not a Service. In an app that keeps `src/service/` and `src/entity/`, the warning is the only change it brings, a line in `_diagnostics.txt`.
+- **Stops and warnings name a moved module by its real path** (`article/publish: …`, `src/article.gleam`), on stdout/stderr and in `_diagnostics.txt`. Nothing changes for an app without moved modules.
+- **`InObject` and `durable_objects` stay one more version.** Announced for removal in 0.17.0, they are removed in 0.18.0; 0.17.0 stops on them exactly as 0.16.0 does.
 - **New stops (exit 4):** article 87 (one module has both marks, or a reserved path such as `types` or `pages/…` has one), article 88 (an Entity nested outside `src/entity/`), article 89 (two paths give one Service name or one Entity name, when one of them is outside `src/service/` / `src/entity/`), article 90 (a module with `collection`, `manual_verbs` or `handwritten_verbs` that is neither a Service nor an Entity, nested below `src/`).
 
 ## 0.16.0 (unreleased)
@@ -20,7 +23,7 @@ The same generated app runs on Cloudflare Workers, on AWS Lambda, or on both at 
 
 These change an app that upgrades without declaring anything new. The first ones stop the generator or change answers; each has the step to take.
 
-- **`InObject` stops the generator (exit 4).** An Entity's record of truth is Postgres. *Upgrade:* move the Entity's rows to a table and remove the `InObject` line before upgrading. The constructor is removed in 0.17.0.
+- **`InObject` stops the generator (exit 4).** An Entity's record of truth is Postgres. *Upgrade:* move the Entity's rows to a table and remove the `InObject` line before upgrading. The constructor is removed in 0.18.0.
 - **The browser key must be at least 32 characters.** With a shorter (or missing) `key_binding`, a request that signs a browser mark or a declaration answers 503 and logs `browser.key_missing` (`absent` / `short`), and existing cookies are not read. *Upgrade:* put a key of 32 characters or more in place before deploying. Changing the key invalidates every existing browser cookie (marks and declarations), so plan the change. The key may now also be a plain secret.
 - **Every package in a face's lock is checked (articles 46–52).** A package in a face's `manifest.toml` that is not yumemi's side, a kit or one of `gleam_stdlib`, `gleam_json`, `gleam_time`, or whose source cannot be read, stops the generator with exit 4. *Upgrade:* drop other packages from the face, or move what the face needs into a kit.
 - **A `RAISE` business failure reads the status table.** A PostgreSQL `P0001` that reaches the entry (not taken by `db_error`) was always 422; it now goes through `failures`, then the ★ `failure_status` hook, then 422. *Upgrade:* if the app has a `failure_status` hook, check the codes your SQL raises — their status can change (a `not_found` raised in SQL can become 404).
@@ -66,10 +69,10 @@ These change an app that upgrades without declaring anything new. The first ones
 - **Record Args** are read from a JSON object (and from one query key on `GET`).
 - **Faces:** `attr.sandbox`, `css.Hide` (with a live module's `succeeded`), and `yumemi.upload(file)` for escapes.
 
-### Removed in 0.17.0
+### Removed in 0.18.0
 
-- The `InObject` constructor of `server.Storage` (0.16.0 stops the generator when it is used).
-- `durable_objects` and the `DurableObject` constructor as an app declaration. In 0.16.0 an app that declares `Lambda` and `durable_objects` stops with exit 4 (article 60), except a `DurableObject(module: "<gear>:<path>")` that points at a gear's Workers module; a Workers-only app keeps its Durable Objects. Use Durable Objects from a gear's Workers module.
+- The `InObject` constructor of `server.Storage` (0.16.0 and 0.17.0 stop the generator when it is used).
+- `durable_objects` and the `DurableObject` constructor as an app declaration. In 0.16.0 and 0.17.0 an app that declares `Lambda` and `durable_objects` stops with exit 4 (article 60), except a `DurableObject(module: "<gear>:<path>")` that points at a gear's Workers module; a Workers-only app keeps its Durable Objects. Use Durable Objects from a gear's Workers module.
 
 ## 0.15.0 (unreleased)
 

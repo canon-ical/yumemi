@@ -190,7 +190,7 @@ pub type Port {
 /// (Property 1 つに穴 1 つ、値は codec の encode)は変えない ── 割る・写すのは SQL の側でする。
 pub type Storage {
   /// 0.16.0 で閉じた(生成器が exit 4 で止める)。Entity の正本は Postgres だけ ── Durable Object の SQLite は Lambda から
-  /// 読めない。構成子は 0.17.0 で消す(消すと `server.gleam` が型の誤りで落ち、生成器が名指しできないので 1 版だけ残す)
+  /// 読めない。構成子は 0.18.0 で消す(消すと `server.gleam` が型の誤りで落ち、生成器が名指しできないので、それまで残す)
   InObject(entity: String, object: String)
   /// Entity の表を `app` でない schema に置く(`public`)。生成器はこの Entity の表を `<schema>.<表>` で書く。
   /// 書かなければ `app`(`yumemi/schema.app`)

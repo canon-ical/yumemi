@@ -197,7 +197,9 @@ pub fn kind(unit: Unit) -> Kind {
 
 fn see(unit: Unit) -> Seen {
   let path = unit.path
-  case string.starts_with(path, "service/"), string.starts_with(path, "entity/")
+  case
+    string.starts_with(path, "service/"),
+    string.starts_with(path, "entity/")
   {
     True, _ -> Seen(path, ServiceUnit(last(path)), path)
     _, True -> Seen(path, EntityUnit(last(path)), path)
@@ -269,7 +271,8 @@ fn entity_mark(module: glance.Module) -> Bool {
 /// 第 87 条・第 88 条
 fn mark_problems(unit: Unit) -> List(String) {
   let path = unit.path
-  case string.starts_with(path, "service/") || string.starts_with(path, "entity/")
+  case
+    string.starts_with(path, "service/") || string.starts_with(path, "entity/")
   {
     True -> []
     False -> {
@@ -385,12 +388,15 @@ fn outer_problems(unit: Unit, seen: List(Seen)) -> List(String) {
     True -> {
       let module = g.in_order(unit.module)
       let found =
-        list.filter(["collection", "manual_verbs", "handwritten_verbs"], fn(name) {
-          case g.find_constant(module, name) {
-            Some(glance.Constant(publicity: glance.Public, ..)) -> True
-            _ -> False
-          }
-        })
+        list.filter(
+          ["collection", "manual_verbs", "handwritten_verbs"],
+          fn(name) {
+            case g.find_constant(module, name) {
+              Some(glance.Constant(publicity: glance.Public, ..)) -> True
+              _ -> False
+            }
+          },
+        )
       case found {
         [] -> []
         _ -> [
@@ -403,6 +409,82 @@ fn outer_problems(unit: Unit, seen: List(Seen)) -> List(String) {
       }
     }
   }
+}
+
+/// 印の取りこぼしの警告(exit 0)。`service/`・`entity/` と予約の道の外で `pub const effect` を持つのに Service の印が
+/// 無い module は、普通の module として読んだことを名指す(`pub const service` の注釈が無い・型の別名で書いたもの)。
+/// `classify` の後の units に掛ける(移したものは鍵の道なので当たらない)。当たる module が無い app は 1 行も出さない
+pub fn unmarked_notes(units: List(Unit)) -> List(Note) {
+  list.filter_map(units, fn(unit) {
+    let path = unit.path
+    let outside =
+      !string.starts_with(path, "service/")
+      && !string.starts_with(path, "entity/")
+      && !reserved(path)
+    let module = g.in_order(unit.module)
+    let effect = case g.find_constant(module, "effect") {
+      Some(glance.Constant(publicity: glance.Public, ..)) -> True
+      _ -> False
+    }
+    case outside && effect && !service_mark(module) {
+      False -> Error(Nil)
+      True ->
+        Ok(Note(
+          class: stop.Warning,
+          text: "src/"
+            <> path
+            <> ".gleam: pub const effect を持つが Service の印が無いので、Service でなく普通の module として読んだ ── Service にするなら pub const service: Service(…) の注釈が要る(型の別名や注釈の無い形は印にならない)",
+        ))
+    }
+  })
+}
+
+/// 止めと警告の文言の中の、移した module の鍵の道を本当の道へ戻す(`service/article_publish` -> `article/publish`、
+/// `src/entity/article.gleam` -> `src/article.gleam`)。鍵の前後が道の字(英小文字・数字・`_`、後ろは `/` も)に続く所は
+/// 替えない。旧い並びだけの app(`moved == []`)は素通し
+pub fn relocate_notes(notes: List(Note), layout: Layout) -> List(Note) {
+  case layout.moved {
+    [] -> notes
+    moved -> list.map(notes, relocate_note(_, moved))
+  }
+}
+
+pub fn relocate_note(note: Note, moved: List(#(String, String))) -> Note {
+  case moved {
+    [] -> note
+    _ ->
+      Note(
+        ..note,
+        text: list.fold(moved, note.text, fn(text, pair) {
+          replace_bounded(text, pair.0, pair.1)
+        }),
+      )
+  }
+}
+
+fn replace_bounded(text: String, key: String, real: String) -> String {
+  case string.split(text, key) {
+    [] | [_] -> text
+    [first, ..pieces] ->
+      list.fold(pieces, first, fn(acc, piece) {
+        let before = case string.last(acc) {
+          Ok(char) -> path_char(char)
+          Error(_) -> False
+        }
+        let after = case string.first(piece) {
+          Ok(char) -> path_char(char) || char == "/"
+          Error(_) -> False
+        }
+        case before || after {
+          True -> acc <> key <> piece
+          False -> acc <> real <> piece
+        }
+      })
+  }
+}
+
+fn path_char(char: String) -> Bool {
+  string.contains("abcdefghijklmnopqrstuvwxyz0123456789_", char)
 }
 
 fn last(path: String) -> String {
@@ -433,7 +515,11 @@ fn relocate_text(
   let text =
     list.fold(moved, text, fn(text, pair) {
       let #(key, real) = pair
-      string.replace(text, "src/" <> key <> ".gleam", "src/" <> real <> ".gleam")
+      string.replace(
+        text,
+        "src/" <> key <> ".gleam",
+        "src/" <> real <> ".gleam",
+      )
     })
   case string.ends_with(path, ".gleam"), string.ends_with(path, ".mjs") {
     True, _ ->
@@ -446,7 +532,10 @@ fn relocate_text(
 }
 
 /// 行頭の `import <鍵>` の後が `.`・空白・行末のものを本当の道へ
-fn relocate_import_line(line: String, moved: List(#(String, String))) -> String {
+fn relocate_import_line(
+  line: String,
+  moved: List(#(String, String)),
+) -> String {
   case string.starts_with(line, "import ") {
     False -> line
     True ->

@@ -216,6 +216,16 @@ fn generate_with_faces(
   )
   // 0.17.0:Service と Entity を中身で見分け、置き場を移したものを内の鍵へ写す(旧い並びだけの app は何も替えない)
   use #(units, placed) <- result.try(layout.classify(units))
+  // 0.17.0:ここから先の止め(Error の 1 行)と notes の文言は、移した module の鍵の道を本当の道へ戻して出す
+  generate_placed(app_dir, units, placed)
+  |> result.map_error(fn(note) { layout.relocate_note(note, placed.moved) })
+}
+
+fn generate_placed(
+  app_dir: String,
+  units: List(source.Unit),
+  placed: layout.Layout,
+) -> Result(#(List(types.File), List(Note), List(#(String, String))), Note) {
   use app <- result.try(reader.read(units) |> result.map_error(read_note))
   let app = model.App(..app, moved: placed.moved) |> layout.key_reads
   use discovered <- result.try(
@@ -310,6 +320,8 @@ fn generate_with_faces(
     })
   let notes =
     list.flatten([
+      // 0.17.0:外で `pub const effect` を持つのに Service の印が無い module(exit 0)。当たらない app は 1 行も出さない
+      layout.unmarked_notes(units),
       front_notes,
       verb.notes(app),
       reader.missing_key_notes(units),
@@ -415,11 +427,13 @@ fn generate_with_faces(
   let back_output = back.Output(files: back_files, notes: back_output.notes)
   // 0.17.0:生成物の中の在処の字だけを、内の鍵から本当の道へ戻す(`_diagnostics.txt` には掛けない)
   let written = layout.relocate(list.flatten([made, back_output.files]), placed)
+  // 移した module の止めと警告の文言は本当の道で出す(`leftovers` は鍵の道そのものを名指すので戻さない)
   let notes =
     list.flatten([
-      notes,
-      back_output.notes,
-      lambda_notes,
+      layout.relocate_notes(
+        list.flatten([notes, back_output.notes, lambda_notes]),
+        placed,
+      ),
       layout.leftovers(written, placed),
     ])
   let diagnostics = case notes {

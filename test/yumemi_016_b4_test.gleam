@@ -1,4 +1,4 @@
-//// 0.16.0 B4 ── `InObject` を exit 4 で閉じる(構成子は 0.17.0 まで残す)、第 60 条(`Lambda` を宣言した app の
+//// 0.16.0 B4 ── `InObject` を exit 4 で閉じる(構成子は 0.18.0 まで残す)、第 60 条(`Lambda` を宣言した app の
 //// `durable_objects`。`"<gear>:<道>"` を指す行は止めない)、gear の中の file の解けない相対の import を第 86 条で止める
 //// (G3 のゲート 2 の P1-2)。宣言しない fixture の生成物が基点と 1 字も変わらないことは便の results(`build/b4-golden-diff.txt`)。
 
@@ -50,7 +50,7 @@ fn generated_with(
 }
 
 const closed =
-  "[exit 4 宣言の矛盾] server: storage: InObject tag ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres(Durable Object の SQLite は Lambda から読めない)── この行を外し、Entity を Postgres の表に置く(器の行は Postgres へ移してから。構成子は 0.17.0 で消す)"
+  "[exit 4 宣言の矛盾] server: storage: InObject tag ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres(Durable Object の SQLite は Lambda から読めない)── この行を外し、Entity を Postgres の表に置く(器の行は Postgres へ移してから。構成子は 0.18.0 で消す)"
 
 /// 指し先を宣言しない app でも、`InObject` は reader が exit 4 で名指しして止める
 pub fn in_object_stops_with_exit_4_test() {
@@ -84,7 +84,7 @@ pub fn in_object_without_a_literal_entity_is_named_test() {
   |> should.be_true
 }
 
-/// 構成子は 0.17.0 まで残る(消すと app の `server.gleam` が型の誤りで落ち、生成器が名指しできない)── この行が型検査を通ること
+/// 構成子は 0.18.0 まで残る(消すと app の `server.gleam` が型の誤りで落ち、生成器が名指しできない)── この行が型検査を通ること
 pub fn in_object_constructor_remains_test() {
   let row: server.Storage = server.InObject(entity: "tag", object: "TagDo")
   row
@@ -132,7 +132,7 @@ fn clause_60(fixture: String, extra: String) -> List(String) {
 pub fn lambda_app_durable_objects_stop_except_gear_modules_test() {
   clause_60(lambda_target, objects)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 60 条 指し先で動かない宣言] durable_objects の DurableObject(class: \"TagDo\") が app の module \"tag_do\" を指す ── Lambda を宣言した app は durable_objects を書けない(Durable Object は Lambda の殻で動かない。durable_objects は 0.16.0 で FW の語から外れ、構成子は 0.17.0 で消す)。器の行は Postgres の表に移し、Workers だけで動かす DO は gear の Workers の module に置いて module: \"<gear>:<道>\" で指す",
+    "[exit 4 宣言の矛盾] server.gleam: [第 60 条 指し先で動かない宣言] durable_objects の DurableObject(class: \"TagDo\") が app の module \"tag_do\" を指す ── Lambda を宣言した app は durable_objects を書けない(Durable Object は Lambda の殻で動かない。durable_objects は 0.16.0 で FW の語から外れ、構成子は 0.18.0 で消す)。器の行は Postgres の表に移し、Workers だけで動かす DO は gear の Workers の module に置いて module: \"<gear>:<道>\" で指す",
   ])
 }
 

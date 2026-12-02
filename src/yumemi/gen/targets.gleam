@@ -8,8 +8,8 @@
 //// - 第 59 条 cron の式は全指し先へ写せる(exit 4、`Lambda` を宣言した app だけ):`server.cron` の Workers の 5 欄の式が
 ////   5 欄でない、日と曜日の両方が `*` でない、Scheduler に無い綴りと曜日の数・`L`(曜日は SUN〜SAT の名だけ)。文言に写した先の式(`scheduler`)を添える(yumemi-016-c4b)
 //// - 第 60 条 指し先で動かない宣言(exit 4、`Lambda` を宣言した app だけ):`durable_objects` の行。Durable Object は Lambda の
-////   殻で動かず、`durable_objects` は FW の語から外す(役員 2026-11-12、構成子は 0.17.0 で消す)。`"<gear>:<道>"`(gear の
-////   Workers の module)を指す行は止めない(鷹野の裁定 (i)、2026-11-13 ── gear の側で DO を宣言する口は 0.17.0)。gear の
+////   殻で動かず、`durable_objects` は FW の語から外す(役員 2026-11-12、構成子は 0.18.0 で消す)。`"<gear>:<道>"`(gear の
+////   Workers の module)を指す行は止めない(鷹野の裁定 (i)、2026-11-13 ── gear の側で DO を宣言する口は 0.18.0)。gear の
 ////   Lambda の module を指す形は第 85 条が止める
 //// - 第 61 条 `<prefix>/_yumemi/` の下は FW のもの(exit 4):route・alias・attached の path が、どれかの入口の
 ////   `<prefix>/_yumemi` かその下(health・live・mcp・system/… ほか FW の口)にある。0.15.0 の reader に同じ検査は無かった。
@@ -424,7 +424,7 @@ fn object_notes(app: App, targets: List(model.Target)) -> List(Note) {
                 <> "\") が app の module \""
                 <> object.module
                 <> "\" を指す ── Lambda を宣言した app は durable_objects を書けない(Durable Object は Lambda の殻で動かない。"
-                <> "durable_objects は 0.16.0 で FW の語から外れ、構成子は 0.17.0 で消す)。器の行は Postgres の表に移し、"
+                <> "durable_objects は 0.16.0 で FW の語から外れ、構成子は 0.18.0 で消す)。器の行は Postgres の表に移し、"
                 <> "Workers だけで動かす DO は gear の Workers の module に置いて module: \"<gear>:<道>\" で指す",
             ))
         }

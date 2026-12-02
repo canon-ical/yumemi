@@ -108,13 +108,15 @@ pub fn new_layout_is_moved_to_the_keys_test() {
     ),
     placed.moved,
   )
-  |> should.equal(glance.Import(
-    location: glance.Span(0, 0),
-    module: "service/article_read",
-    alias: Some(glance.Named("read")),
-    unqualified_types: [],
-    unqualified_values: [],
-  ))
+  |> should.equal(
+    glance.Import(
+      location: glance.Span(0, 0),
+      module: "service/article_read",
+      alias: Some(glance.Named("read")),
+      unqualified_types: [],
+      unqualified_values: [],
+    ),
+  )
   layout.key_import_text("article.{type Article}", placed.moved)
   |> should.equal("entity/article.{type Article}")
   layout.key_import_text("article/read", placed.moved)
@@ -172,12 +174,17 @@ pub fn relocate_rewrites_only_the_paths_test() {
 
 const root = "build/017-layout-stops"
 
-const service_mark = "pub type Args {\n  Args\n}\n\npub const service: Service(Args, Nil, Nil) = Service(allow: [], logic: logic)\n"
+const service_mark =
+  "pub type Args {\n  Args\n}\n\npub const service: Service(Args, Nil, Nil) = Service(allow: [], logic: logic)\n"
 
-const entity_mark = "pub type Blog {\n  Blog(id: Int)\n}\n\npub fn key(it: Blog) -> Int {\n  it.id\n}\n"
+const entity_mark =
+  "pub type Blog {\n  Blog(id: Int)\n}\n\npub fn key(it: Blog) -> Int {\n  it.id\n}\n"
 
 /// `files`(src からの道, 字)だけの app を組んで生成した返り(止まれば Error の 1 行)
-fn stopped(name: String, files: List(#(String, String))) -> Result(Nil, String) {
+fn stopped(
+  name: String,
+  files: List(#(String, String)),
+) -> Result(Nil, String) {
   let dir = root <> "/" <> name
   let _ = simplifile.delete(dir)
   list.each(files, fn(file) {
@@ -241,7 +248,12 @@ pub fn two_paths_of_one_name_stop_test() {
     #("entity/blog.gleam", entity_mark),
     #("blog.gleam", entity_mark),
   ])
-  |> says(["第 89 条", "Entity の名 blog", "src/entity/blog.gleam", "src/blog.gleam"])
+  |> says([
+    "第 89 条",
+    "Entity の名 blog",
+    "src/entity/blog.gleam",
+    "src/blog.gleam",
+  ])
 }
 
 /// 第 90 条:ER の外の module(collection)が入れ子の道
@@ -278,4 +290,141 @@ pub fn helpers_with_like_names_are_not_marks_test() {
   // 止めは layout から出ない(types.gleam が無いので reader の不足で止まる)
   let assert Error(note) = yumemi_gen.generate(dir)
   stop.code(note.class) |> should.equal(3)
+}
+
+// ── 印の取りこぼしの警告と、止めの文言の本当の道 ─────────────────────────────
+
+/// fixture を `build/017-layout-stops/<名>` へ写し、`edit` で src を替えて生成した返り
+fn generate_copy(
+  fixture: String,
+  name: String,
+  edit: fn(String) -> Nil,
+) -> Result(#(List(types.File), List(stop.Note)), stop.Note) {
+  let dir = root <> "/" <> name
+  let _ = simplifile.delete(dir)
+  let assert Ok(_) = simplifile.create_directory_all(root)
+  let assert Ok(_) = simplifile.copy_directory("gen/fixtures/" <> fixture, dir)
+  edit(dir <> "/src")
+  yumemi_gen.generate(dir)
+}
+
+fn write(path: String, text: String) -> Nil {
+  let assert Ok(_) = simplifile.write(path, text)
+  Nil
+}
+
+fn drop_effect(path: String) -> Nil {
+  let assert Ok(text) = simplifile.read(path)
+  write(
+    path,
+    string.replace(text, "pub const effect: Effect = Write\n", "")
+      |> string.replace("import yumemi/effect.{type Effect, Write}\n", ""),
+  )
+}
+
+/// P1-2:`service/`・`entity/` の外で `pub const effect` を持つのに Service の印が無い module(注釈が型の別名・注釈が無い)は
+/// exit 0 の警告で本当の道を名指す。印のある Service・旧い並びの Service・effect の無い helper には出ず、旧い並びの app の
+/// 生成物は警告の他は替わらない
+pub fn an_effect_without_the_mark_is_named_test() {
+  let assert Ok(#(base_files, base_notes)) =
+    generate_copy("article", "unmarked", fn(_) { Nil })
+  let alias =
+    "import yumemi/effect.{type Effect, Write}\nimport yumemi/service.{type Service, Service}\n\npub type Args {\n  Args\n}\n\ntype S =\n  Service(Args, Nil, Nil)\n\npub const effect: Effect = Write\n\npub const service: S = Service(allow: [], logic: logic)\n"
+  let bare =
+    "import yumemi/effect.{type Effect, Write}\n\npub const effect: Effect = Write\n"
+  let helper = "pub const service: String = \"x\"\n"
+  let assert Ok(#(files, notes)) =
+    generate_copy("article", "unmarked", fn(src) {
+      let assert Ok(_) = simplifile.create_directory_all(src <> "/article")
+      write(src <> "/article/aliased.gleam", alias)
+      write(src <> "/bare.gleam", bare)
+      write(src <> "/article/helper.gleam", helper)
+    })
+  let warned =
+    list.filter(notes, fn(note) { string.contains(note.text, "Service の印が無い") })
+  list.map(warned, fn(note) {
+    #(
+      note.class,
+      list.filter(
+        ["pub const effect", "pub const service: Service(…)"],
+        fn(word) { !string.contains(note.text, word) },
+      ),
+      string.split(note.text, ".gleam:") |> list.first,
+    )
+  })
+  |> should.equal([
+    #(stop.Warning, [], Ok("src/article/aliased")),
+    #(stop.Warning, [], Ok("src/bare")),
+  ])
+  stop.worst(notes) |> should.equal(0)
+  // 警告を除けば notes は元のまま。`_diagnostics.txt` の他の生成物は、src の hash(足した module の分だけ替わる)を伏せると
+  // byte で同じ
+  list.filter(notes, fn(note) { !list.contains(warned, note) })
+  |> should.equal(base_notes)
+  let masked = fn(files: List(types.File)) {
+    list.filter_map(files, fn(file) {
+      case file.path == "_diagnostics.txt" {
+        True -> Error(Nil)
+        False -> Ok(#(file.path, mask_hashes(file.text)))
+      }
+    })
+  }
+  masked(files) |> should.equal(masked(base_files))
+  // 旧い並びの元の app には 1 行も出ない
+  list.filter(base_notes, fn(note) {
+    string.contains(note.text, "Service の印が無い")
+  })
+  |> should.equal([])
+}
+
+/// P1-3:移した Service の止めは本当の道(`article/publish`)で出る。旧い並び(`moved == []`)は字が替わらない。
+/// 鍵の前後が道の字に続く所は替えない
+pub fn a_moved_module_is_named_by_its_real_path_test() {
+  let assert Error(new) =
+    generate_copy("article_domain", "relocated_new", fn(src) {
+      drop_effect(src <> "/article/publish.gleam")
+    })
+  new.text |> should.equal("article/publish: Service.effect が無い")
+  let assert Error(old) =
+    generate_copy("article", "relocated_old", fn(src) {
+      drop_effect(src <> "/service/article_publish.gleam")
+    })
+  old.text |> should.equal("service/article_publish: Service.effect が無い")
+  let moved = [
+    #("service/article_publish", "article/publish"),
+    #("entity/article", "article"),
+  ]
+  let text =
+    "src/service/article_publish.gleam・service/article_publisher・my_entity/article・entity/article/x・entity/article: 鍵"
+  layout.relocate_note(stop.Note(class: stop.Missing, text: text), moved).text
+  |> should.equal(
+    "src/article/publish.gleam・service/article_publisher・my_entity/article・entity/article/x・article: 鍵",
+  )
+  layout.relocate_notes(
+    [stop.Note(class: stop.Missing, text: text)],
+    layout.Layout(moved: []),
+  )
+  |> should.equal([stop.Note(class: stop.Missing, text: text)])
+}
+
+fn mask_hashes(text: String) -> String {
+  case string.split(text, "sha256:") {
+    [first, ..pieces] ->
+      first
+      <> string.concat(
+        list.map(pieces, fn(piece) { "sha256:#" <> drop_hex(piece) }),
+      )
+    [] -> text
+  }
+}
+
+fn drop_hex(text: String) -> String {
+  case string.first(text) {
+    Ok(char) ->
+      case string.contains("0123456789abcdef", char) {
+        True -> drop_hex(string.drop_start(text, 1))
+        False -> text
+      }
+    Error(_) -> text
+  }
 }

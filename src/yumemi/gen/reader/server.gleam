@@ -610,7 +610,7 @@ fn port_of(
 
 fn storage_of(expression: glance.Expression) -> Result(model.Storage, String) {
   case g.ctor_name(expression) {
-    // 0.16.0 B4:Entity の正本は Postgres だけ(Lambda から DO の SQLite は読めない)。構成子は 0.17.0 で消す ── 消すと
+    // 0.16.0 B4:Entity の正本は Postgres だけ(Lambda から DO の SQLite は読めない)。構成子は 0.18.0 で消す ── 消すと
     // app の `server.gleam` が型の誤りで落ち、生成器が名指しできない
     Some("InObject") -> {
       let entity = case text(expression, "entity") {
@@ -620,7 +620,7 @@ fn storage_of(expression: glance.Expression) -> Result(model.Storage, String) {
       Error(
         "InObject"
         <> entity
-        <> " ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres(Durable Object の SQLite は Lambda から読めない)── この行を外し、Entity を Postgres の表に置く(器の行は Postgres へ移してから。構成子は 0.17.0 で消す)",
+        <> " ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres(Durable Object の SQLite は Lambda から読めない)── この行を外し、Entity を Postgres の表に置く(器の行は Postgres へ移してから。構成子は 0.18.0 で消す)",
       )
     }
     Some("InSchema") -> {
