@@ -408,7 +408,7 @@ fn storage_units(storage: String) -> List(source.Unit) {
 }
 
 /// `Column` は INSERT / RETURNING / UPDATE の列名を替える。穴の数は変えない(Property 1 つに穴 1 つ)。
-/// (`InObject` の Entity が PG の verb SQL を出さない形は 0.16.0 B4 で閉じた ── `yumemi_016_b4_test`)
+/// (`InObject` の Entity が PG の verb SQL を出さない形は 0.16.0 B4 で閉じ、0.18.0 で `InObject` ごと消えた)
 pub fn storage_renames_columns_test() {
   let units =
     storage_units(
