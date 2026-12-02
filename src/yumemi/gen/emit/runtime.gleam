@@ -24,6 +24,7 @@ import yumemi/gen/emit/types.{type File}
 import yumemi/gen/emit/typing
 import yumemi/gen/emit/verb
 import yumemi/gen/gear
+import yumemi/gen/glance_util as g
 import yumemi/gen/model.{type App, type Service}
 import yumemi/gen/naming
 import yumemi/gen/relation
@@ -294,15 +295,28 @@ fn reads_reached(
   path: String,
   seen: List(String),
 ) -> List(String) {
-  let text = case list.find(units, fn(unit) { unit.path == path }) {
+  let found = list.find(units, fn(unit) { unit.path == path })
+  let text = case found {
     Ok(unit) -> unit.text
     Error(_) -> ""
   }
   let seen = [path, ..seen]
   let direct = imported_modules(text, "gen/reads/")
+  // 0.16.1:Service の import は字でなく glance の import で引く ── 置き場を移した Service(`import article/read`)
+  // も `gen/layout` が内の鍵(`service/article_read`)へ写してある
   let reached =
-    imported_modules(text, "service/")
-    |> list.map(fn(name) { "service/" <> name })
+    case found {
+      Ok(unit) ->
+        g.in_order(unit.module).imports
+        |> list.filter_map(fn(definition) {
+          let module = definition.definition.module
+          case string.starts_with(module, "service/") {
+            True -> Ok(module)
+            False -> Error(Nil)
+          }
+        })
+      Error(_) -> []
+    }
     |> list.fold(#([], seen), fn(acc, next) {
       let #(found, seen) = acc
       case list.contains(seen, next) {

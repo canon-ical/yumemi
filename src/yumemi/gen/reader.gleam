@@ -2437,6 +2437,7 @@ pub fn read(units: List(Unit)) -> Result(App, Error) {
     server: server_read.server,
     handwritten_verbs: external_handwritten,
     manual_verbs: external_manual,
+    moved: [],
   ))
 }
 

@@ -46,6 +46,7 @@ import yumemi/gen/face
 import yumemi/gen/gear
 import yumemi/gen/kit
 import yumemi/gen/kit/guide
+import yumemi/gen/layout
 import yumemi/gen/model
 import yumemi/gen/reader
 import yumemi/gen/reader/allow as allow_reader
@@ -213,7 +214,10 @@ fn generate_with_faces(
       }
     }),
   )
+  // 0.16.1:Service と Entity を中身で見分け、置き場を移したものを内の鍵へ写す(旧い並びだけの app は何も替えない)
+  use #(units, placed) <- result.try(layout.classify(units))
   use app <- result.try(reader.read(units) |> result.map_error(read_note))
+  let app = model.App(..app, moved: placed.moved)
   use discovered <- result.try(
     face.discover(app_dir, units)
     |> result.map_error(source_note),
@@ -409,7 +413,15 @@ fn generate_with_faces(
       lambda_faces(app, app_dir, discovered.packages),
     )
   let back_output = back.Output(files: back_files, notes: back_output.notes)
-  let notes = list.flatten([notes, back_output.notes, lambda_notes])
+  // 0.16.1:生成物の中の在処の字だけを、内の鍵から本当の道へ戻す(`_diagnostics.txt` には掛けない)
+  let written = layout.relocate(list.flatten([made, back_output.files]), placed)
+  let notes =
+    list.flatten([
+      notes,
+      back_output.notes,
+      lambda_notes,
+      layout.leftovers(written, placed),
+    ])
   let diagnostics = case notes {
     [] -> []
     _ -> [
@@ -423,7 +435,7 @@ fn generate_with_faces(
     ]
   }
   Ok(#(
-    list.flatten([made, back_output.files, diagnostics]),
+    list.flatten([written, diagnostics]),
     notes,
     list.map(discovered.packages, fn(package) { #(package.name, package.path) }),
   ))

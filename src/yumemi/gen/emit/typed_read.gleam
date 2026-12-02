@@ -40,6 +40,7 @@ import gleam/string
 import yumemi/gen/emit/codec
 import yumemi/gen/emit/manual_verb
 import yumemi/gen/glance_util
+import yumemi/gen/layout
 import yumemi/gen/model.{type App, type Entity}
 import yumemi/gen/source.{type Unit}
 import yumemi/gen/stop.{type Note, Note}
@@ -78,7 +79,7 @@ pub fn returns_of(app: App, read: model.Read) -> Returns {
   // 型の名は `imports` で引く ── Entity と同じ名の app の型(`digest.Note`)は Entity でない(B1b のゲート 2 の P1-2)
   let found = case string.contains(text, "#(") {
     True -> Error(Nil)
-    False -> lookup(Scope(None, read_imports(read)), alias, name)
+    False -> lookup(Scope(None, read_imports(app, read)), alias, name)
   }
   let entity =
     list.find(app.entities, fn(entity) {
@@ -97,15 +98,19 @@ pub fn returns_of(app: App, read: model.Read) -> Returns {
   }
 }
 
-/// 宣言の `imports` の行を glance の import に
-fn read_imports(read: model.Read) -> List(glance.Import) {
+/// 宣言の `imports` の行を glance の import に。置き場を移した Service・Entity の道は内の鍵へ写す(0.16.1、
+/// `gen/layout` が手書きの import に掛けるのと同じ規則)
+fn read_imports(app: App, read: model.Read) -> List(glance.Import) {
   case
     glance.module(string.join(
       list.map(read.imports, fn(line) { "import " <> line }),
       "\n",
     ))
   {
-    Ok(module) -> list.map(module.imports, fn(item) { item.definition })
+    Ok(module) ->
+      list.map(module.imports, fn(item) {
+        layout.key_import(item.definition, app.moved)
+      })
     Error(_) -> []
   }
 }
@@ -501,7 +506,7 @@ pub fn target(
   case parse_type(inner) {
     Error(_) -> Error(Unwritable("型の字が読めない"))
     Ok(parsed) ->
-      case resolve(app, units, Scope(None, read_imports(read)), parsed, 0) {
+      case resolve(app, units, Scope(None, read_imports(app, read)), parsed, 0) {
         Error(problem) -> Error(problem)
         Ok(Value(copy)) ->
           case copy {
@@ -1663,8 +1668,8 @@ pub fn notes(
           label
           <> " の returns の "
           <> written
-          <> " の module が imports に無い ── imports に \"entity/"
-          <> entity.module
+          <> " の module が imports に無い ── imports に \""
+          <> layout.real_of(app.moved, "entity/" <> entity.module)
           <> "\" を書く",
         ),
       ]
