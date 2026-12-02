@@ -17,6 +17,11 @@ const kitModule = await import(pathToFileURL(path.join(gleamBuild, "kit.mjs")).h
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${detail}`}`);
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+// yumemi の版と、その minor 1 つの要求は gleam.toml の版から組む(版を上げても照らしの字を替えずに済む形、0.16.1 N1r2)。
+const yumemiVersion = read(path.join(root, "gleam.toml")).match(/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/m)[1];
+const [vMajor, vMinor] = yumemiVersion.split(".").map(Number);
+const minorRequirement = `>= ${vMajor}.${vMinor}.0 and < ${vMajor}.${vMinor + 1}.0`;
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 fs.rmSync(work, { recursive: true, force: true });
 fs.mkdirSync(work, { recursive: true });
@@ -142,7 +147,7 @@ const lockedCommit = (face, name) => read(path.join(face, "manifest.toml")).matc
   fs.writeFileSync(path.join(home, "manifest.toml"), manifest);
   const download = gleamRetry(["deps", "download"], home, "home-deps");
   check("init: the home package downloads its dependencies", download.status === 0, download.text.slice(-400));
-  check("init: the home lock holds yumemi", /name = "yumemi", version = "0\.16\.0"[^\n]*source = "local"/.test(read(path.join(home, "manifest.toml"))));
+  check("init: the home lock holds yumemi", new RegExp(`name = "yumemi", version = "${escapeRe(yumemiVersion)}"[^\\n]*source = "local"`).test(read(path.join(home, "manifest.toml"))));
   const empty = kit(work, ["list"]);
   check("list: an empty home says there is no kit", empty.status === 0 && empty.text.includes("置き場に kit が無い"), empty.text);
 }
@@ -153,7 +158,7 @@ const kitA = path.join(home, "kits/kit_a");
   const made = kit(work, ["new", "kit_a"]);
   const toml = read(path.join(kitA, "gleam.toml"));
   check("new: exit 0", made.status === 0, made.text);
-  check("new: gleam.toml has the kit mark and the home lock's minor", toml.includes('yumemi = ">= 0.16.0 and < 0.17.0"') && toml.includes("[yumemi]\nkit = true\n") && toml.startsWith('name = "kit_a"\n'), toml);
+  check("new: gleam.toml has the kit mark and the home lock's minor", toml.includes(`yumemi = "${minorRequirement}"`) && toml.includes("[yumemi]\nkit = true\n") && toml.startsWith('name = "kit_a"\n'), toml);
   check("new: src/<name>/, src/escapes/ and a git repo", fs.existsSync(path.join(kitA, "src/kit_a")) && fs.existsSync(path.join(kitA, "src/escapes")) && fs.existsSync(path.join(kitA, ".git")));
   const built = gleamRetry(["build"], kitA, "kit_a-build");
   check("new: the scaffold builds as a Gleam package", built.status === 0, built.text.slice(-400));
@@ -175,7 +180,7 @@ const kitA = path.join(home, "kits/kit_a");
   const passed = kit(work, ["check", "kit_a"]);
   check("check: exit 0 and the kit stage runs in the kit's dir", passed.status === 0 && passed.text.includes(`stub kit gen: ${kitA}`), passed.text);
   const listed = kit(work, ["list"]);
-  check("list: shows the kit, its yumemi requirement and the last check", listed.status === 0 && /kit_a {2}yumemi >= 0\.16\.0 and < 0\.17\.0 {2}check: 通った\(exit 0, [0-9a-f]{7}\)\n/.test(listed.text), listed.text);
+  check("list: shows the kit, its yumemi requirement and the last check", listed.status === 0 && new RegExp(`kit_a {2}yumemi ${escapeRe(minorRequirement)} {2}check: 通った\\(exit 0, [0-9a-f]{7}\\)\\n`).test(listed.text), listed.text);
   const failed = kit(work, ["check", "kit_a"], { fail: "kit_a" });
   check("check: passes the kit stage's exit and output through", failed.status === 4 && failed.text.includes("stub: K1 で止める"), failed.text);
   const relisted = kit(work, ["list"]);
