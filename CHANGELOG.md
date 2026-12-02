@@ -2,9 +2,9 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
-## 0.16.1 (unreleased)
+## 0.17.0 (unreleased)
 
-Services and Entities may live with their domain: `src/article.gleam` (the Entity) beside `src/article/publish.gleam` (a Service), the shape Gleam's own guides use. `src/service/**` and `src/entity/**` keep working exactly as before. See "Service と Entity の置き場(0.16.1)" in the README.
+Services and Entities may live with their domain: `src/article.gleam` (the Entity) beside `src/article/publish.gleam` (a Service), the shape Gleam's own guides use. `src/service/**` and `src/entity/**` keep working exactly as before. See "Service と Entity の置き場(0.17.0)" in the README.
 
 - **The generator tells a Service and an Entity by what they contain**, outside `src/service/` and `src/entity/`: a module whose `pub const service` is typed `Service(…)` is a Service; a module whose `pub fn key` or `pub fn path_key` takes the module's own type first is an Entity. Inside `src/service/` and `src/entity/` the path decides, as in 0.16.0.
 - **Names.** A Service at `src/article/publish.gleam` is named `article_publish` (the path with `/` as `_`), so its routes, MCP tool, `gen/root/article_publish` and registry key are the ones `src/service/article_publish.gleam` had. An Entity outside `src/entity/` sits directly under `src/` and its path is its name (`src/article.gleam` is `article`).

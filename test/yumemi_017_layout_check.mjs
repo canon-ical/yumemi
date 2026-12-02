@@ -1,5 +1,5 @@
-// 0.16.1 ── Service と Entity を中身で見分け、ドメインを先に置く並び(`article.gleam` + `article/publish.gleam`)を受ける。
-// `yumemi_0161_layout_test_ffi.mjs` が `node test/yumemi_0161_layout_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。
+// 0.17.0 ── Service と Entity を中身で見分け、ドメインを先に置く並び(`article.gleam` + `article/publish.gleam`)を受ける。
+// `yumemi_017_layout_test_ffi.mjs` が `node test/yumemi_017_layout_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。
 //
 // 1. same:`gen/fixtures/article`(旧い並び)と `gen/fixtures/article_domain`(同じ app を新しい並びへ移したもの)を `gen.generate`
 //    に掛け、file の道の集合が同じ。各 file で article_domain 側の字を「本当の道 → 鍵」に戻し、`sha256:` の 16 進を伏せると byte で同じ
@@ -27,7 +27,7 @@ registerHooks({
 });
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const work = path.join(root, "build", "0161-layout");
+const work = path.join(root, "build", "017-layout");
 const gleamBuild = path.join(root, "build/dev/javascript/yumemi/yumemi");
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${typeof detail === "string" ? detail : JSON.stringify(detail)}`}`);

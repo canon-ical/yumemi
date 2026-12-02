@@ -41,9 +41,9 @@ For example, in a repository with `api/` and faces beside it, `cd api && gleam r
 
 A face's `priv/static/_yumemi/client.mjs` is bundled with the esbuild the face's lockfile installed (`<face>/node_modules/.bin/esbuild`). When it is missing the generator stops with exit 3 and names the path — add `esbuild` to the face's `devDependencies` and run `npm ci` in the face. It does not fall back to `npx`.
 
-## Service と Entity の置き場(0.16.1)
+## Service と Entity の置き場(0.17.0)
 
-A Service or an Entity may sit in `src/service/` and `src/entity/` (as before 0.16.1) or with its domain, as Gleam's guides put it: the Entity in `src/article.gleam` and its Services in `src/article/publish.gleam`, `src/article/list.gleam`. Both shapes may be mixed in one app.
+A Service or an Entity may sit in `src/service/` and `src/entity/` (as before 0.17.0) or with its domain, as Gleam's guides put it: the Entity in `src/article.gleam` and its Services in `src/article/publish.gleam`, `src/article/list.gleam`. Both shapes may be mixed in one app.
 
 **How the generator tells them.** In `src/service/**` every module is a Service and in `src/entity/**` every module is an Entity, decided by the path as before. Elsewhere it reads the module (its constants and functions, not its text):
 
@@ -154,7 +154,7 @@ A kit is a Gleam package with `[yumemi] kit = true` in its `gleam.toml`, kept in
 
 ```sh
 mkdir -p ~/.yumemi/kits ~/.yumemi/src && cd ~/.yumemi
-printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.16.0 and < 0.17.0"\n' > gleam.toml
+printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.17.0 and < 0.18.0"\n' > gleam.toml
 gleam deps download
 echo 'yumemi() { set -- "$PWD" "$@"; (cd "${YUMEMI_HOME:-$HOME/.yumemi}" && gleam run --no-print-progress -m yumemi/kit -- "$@"); }' >> ~/.bashrc
 ```

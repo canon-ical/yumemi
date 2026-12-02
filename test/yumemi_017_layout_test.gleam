@@ -1,7 +1,7 @@
-//// 0.16.1 ── 生成器が Service と Entity を中身で見分け、ドメインを先に置く並び(`article.gleam` + `article/publish.gleam`)を
+//// 0.17.0 ── 生成器が Service と Entity を中身で見分け、ドメインを先に置く並び(`article.gleam` + `article/publish.gleam`)を
 //// 受ける(`yumemi/gen/layout`)。旧い並びは写しも戻しも空で、生成物は 0.16.0 と byte で同じ(既存の test の期待は 1 行も
 //// 替えていない)。新しい並びの生成物が旧い並びと import の道と hash の他で同じこと・build と JS の import が通ることは
-//// `yumemi_0161_layout_check.mjs`。止めは第 87〜90 条(exit 4)。
+//// `yumemi_017_layout_check.mjs`。止めは第 87〜90 条(exit 4)。
 
 import glance
 import gleam/list
@@ -15,7 +15,7 @@ import yumemi/gen/layout
 import yumemi/gen/source
 import yumemi/gen/stop
 
-@external(javascript, "./yumemi_0161_layout_test_ffi.mjs", "layout_check")
+@external(javascript, "./yumemi_017_layout_test_ffi.mjs", "layout_check")
 fn layout_check() -> String
 
 fn lines_with(prefix: String) -> List(String) {
@@ -33,7 +33,7 @@ fn all_ok(lines: List(String), count: Int) {
   list.length(lines) |> should.equal(count)
 }
 
-// ── yumemi_0161_layout_check.mjs ─────────────────────────────────────────────
+// ── yumemi_017_layout_check.mjs ─────────────────────────────────────────────
 
 /// article と article_domain の生成物が、本当の道を鍵へ戻して hash を伏せると byte で同じ
 pub fn new_layout_generates_the_same_files_but_the_paths_test() {
@@ -170,7 +170,7 @@ pub fn relocate_rewrites_only_the_paths_test() {
 
 // ── 止め(第 87〜90 条) ───────────────────────────────────────────────────
 
-const root = "build/0161-layout-stops"
+const root = "build/017-layout-stops"
 
 const service_mark = "pub type Args {\n  Args\n}\n\npub const service: Service(Args, Nil, Nil) = Service(allow: [], logic: logic)\n"
 

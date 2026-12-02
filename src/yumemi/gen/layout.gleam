@@ -1,4 +1,4 @@
-//// 0.16.1:Service と Entity の置き場。`src/service/**`・`src/entity/**` の外(ドメインの dir、`article.gleam` +
+//// 0.17.0:Service と Entity の置き場。`src/service/**`・`src/entity/**` の外(ドメインの dir、`article.gleam` +
 //// `article/publish.gleam`)に置いた Service と Entity を中身で見分け、読んだ直後に「内の鍵」(`service/<名>`・
 //// `entity/<名>`、旧い並びの道と同じ形)へ写す。生成器の中は鍵で回り、書き出す生成物の中で module の在処を指す
 //// 字だけを出口(`relocate`)で本当の道へ戻す。旧い並びだけの app では写しも戻しも空になる。

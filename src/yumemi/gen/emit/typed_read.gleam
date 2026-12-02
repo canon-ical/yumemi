@@ -98,7 +98,7 @@ pub fn returns_of(app: App, read: model.Read) -> Returns {
   }
 }
 
-/// 宣言の `imports` の行を glance の import に。置き場を移した Service・Entity の道は内の鍵へ写す(0.16.1、
+/// 宣言の `imports` の行を glance の import に。置き場を移した Service・Entity の道は内の鍵へ写す(0.17.0、
 /// `gen/layout` が手書きの import に掛けるのと同じ規則)
 fn read_imports(app: App, read: model.Read) -> List(glance.Import) {
   case

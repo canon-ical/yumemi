@@ -302,7 +302,7 @@ fn reads_reached(
   }
   let seen = [path, ..seen]
   let direct = imported_modules(text, "gen/reads/")
-  // 0.16.1:Service の import は字でなく glance の import で引く ── 置き場を移した Service(`import article/read`)
+  // 0.17.0:Service の import は字でなく glance の import で引く ── 置き場を移した Service(`import article/read`)
   // も `gen/layout` が内の鍵(`service/article_read`)へ写してある
   let reached =
     case found {

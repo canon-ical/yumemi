@@ -19,7 +19,7 @@ const { toList: toGleamList } = await import(pathToFileURL(path.join(root, "buil
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${detail}`}`);
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
-// yumemi の版と、その minor 1 つの要求は gleam.toml の版から組む(版を上げても照らしの字を替えずに済む形、0.16.1 N1r2)。
+// yumemi の版と、その minor 1 つの要求は gleam.toml の版から組む(版を上げても照らしの字を替えずに済む形、0.17.0 N1r2)。
 const yumemiVersion = read(path.join(root, "gleam.toml")).match(/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/m)[1];
 const [vMajor, vMinor] = yumemiVersion.split(".").map(Number);
 const minorRequirement = `>= ${vMajor}.${vMinor}.0 and < ${vMajor}.${vMinor + 1}.0`;

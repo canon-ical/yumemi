@@ -872,7 +872,7 @@ pub type App {
     handwritten_verbs: List(#(String, List(String))),
     /// ER 外 module の `manual_verbs`。header に載せ、警告は出さない。
     manual_verbs: List(#(String, List(String))),
-    /// 0.16.1:置き場を移した Service・Entity の内の鍵 -> 本当の道(`gen/layout`)。旧い並びだけの app は []
+    /// 0.17.0:置き場を移した Service・Entity の内の鍵 -> 本当の道(`gen/layout`)。旧い並びだけの app は []
     moved: List(#(String, String)),
   )
 }
