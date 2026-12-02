@@ -139,10 +139,10 @@ pub fn upload_only_on_faces_with_escapes_test() {
     simplifile.read(
       "gen/fixtures/article/public/priv/static/_yumemi/client.mjs",
     )
-  string.contains(article, "  yumemi: { block, upload },\n") |> should.be_true
+  string.contains(article, "yumemi:{block,upload}") |> should.be_true
   let assert Ok(cms) =
     simplifile.read("gen/fixtures/cms/public/priv/static/_yumemi/client.mjs")
-  string.contains(cms, "yumemi: {") |> should.be_false
+  string.contains(cms, "yumemi:{") |> should.be_false
   // 上げ先の path は runtime の 1 か所(逃げ道の口には出ない)
   let assert Ok(runtime) = simplifile.read("src/yumemi/front/interactive.mjs")
   string.split(runtime, "\"/api/blobs\"") |> list.length |> should.equal(2)

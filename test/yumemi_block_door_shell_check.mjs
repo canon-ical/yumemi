@@ -141,7 +141,7 @@ check("fragment: another page does not answer for Blocks it does not place", sta
 
 // client.mjs:逃げ道に yumemi.block を渡し、`<yumemi-block>` を定める。札・socket の runtime は無い
 const client = fs.readFileSync(path.join(app, "public/priv/static/_yumemi/client.mjs"), "utf8");
-check("client.mjs (bundled): defines yumemi-block and passes yumemi.block to escapes, without the Live runtime", client.includes('customElements.define("yumemi-block"') && client.includes("yumemi: { block") && !client.includes('customElements.define("yumemi-live"') && !client.includes("WebSocket"));
+check("client.mjs (bundled): defines yumemi-block and passes yumemi.block to escapes, without the Live runtime", client.includes('customElements.define("yumemi-block"') && client.includes("yumemi:{block") && !client.includes('customElements.define("yumemi-live"') && !client.includes("WebSocket"));
 
 console.log(out.join("\n"));
 process.exit(0);

@@ -550,6 +550,10 @@ function bundleOne(outDir, appDir, face, output = face, accepted = null) {
         "--format=esm",
         "--log-override:import-is-undefined=error",
         "--preserve-symlinks",
+        // ブラウザに届く物から source の注釈と build の道の印(`// public/build/…`)を落とす(0.17.1)。
+        // `--minify-whitespace` は名を変えず、esbuild が道の印を出さなくなり、残る注釈も出さない。`--legal-comments=none` は `@license` 系も落とす
+        "--minify-whitespace",
+        "--legal-comments=none",
         `--metafile=${metafile}`,
         `--outfile=${bundled}`,
       ],
@@ -575,10 +579,9 @@ function bundleOne(outDir, appDir, face, output = face, accepted = null) {
       fs.rmSync(sourcePath, { force: true });
       return `${face}: client.mjs に束ねる逃げ道の JS の入力が yumemi の側・kit・許しの表・面自身の build の外にある(第 52 条、npm の package と別の面の build は使わない): ${outsiders.slice(0, 8).join(", ")}${outsiders.length > 8 ? ` ほか ${outsiders.length - 8}` : ""}`;
     }
-    const header = source.split("\n", 1)[0];
-    let body = fs.readFileSync(bundled, "utf8");
-    if (body.startsWith(header)) body = body.slice(header.length).replace(/^\n/, "");
-    fs.writeFileSync(sourcePath, `${header}\n${body}`);
+    // 0.17.1:1 行目の `// GENERATED …` も注釈なので書き戻さない(この行を読む生成器・test は無い。上書きの判定は SQL の `-- GENERATED` と
+    // `src/` の `//// GENERATED` だけで、client.mjs は毎回束ね直して書く)
+    fs.writeFileSync(sourcePath, fs.readFileSync(bundled, "utf8"));
     console.log(
       `${face}: client Out decoder build PASS (${outCheck.modules} modules); runtime build and esbuild PASS`,
     );

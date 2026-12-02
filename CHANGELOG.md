@@ -2,6 +2,15 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.17.1 (2026-12-02)
+
+What reaches the browser carries no comments. The generated `priv/static/_yumemi/client.mjs` loses the `// public/build/dev/javascript/…` path marks esbuild put before each bundled module, the comments of the sources (yumemi's runtime and your escapes), and the first line `// GENERATED from … [sha256:…]`.
+
+- **`client.mjs` is bundled with `--minify-whitespace --legal-comments=none`.** Names are not minified (no `--minify-identifiers`), so the runtime, `Function.prototype.name` and the export names the escapes use behave as in 0.17.0. A `@license` comment in an escape is dropped too.
+- **The bytes of a generated `client.mjs` change** (the fixtures' shrink by about a fifth), and so does its ETag. Nothing else is read from the first line: the generator overwrites `client.mjs` on every run and no check looks at its header.
+- **Every other generated file is the same as 0.17.0, byte for byte.** The server-side `src/gen/*.mjs` keep their `// GENERATED` line and their comments (they are bundled into the Worker and never reach the browser), and so do `src/gen/*.gleam`, the SQL and `priv/static/_yumemi/style.css`.
+- **The HTML has no comments to remove.** The renderer has no comment node, text and attribute values are escaped, and an escape's `<!--` is neutralised; the only inline script is the `<script type="module" src="/_yumemi/client.mjs">` tag. The inline `<style>` and `style.css` carry no CSS comments in a page; the `/* GENERATED … */` line of `style.css` stays.
+
 ## 0.17.0 (2026-12-02)
 
 Services and Entities may live with their domain: `src/article.gleam` (the Entity) beside `src/article/publish.gleam` (a Service), the shape Gleam's own guides use. `src/service/**` and `src/entity/**` keep working exactly as before. See "Service と Entity の置き場(0.17.0)" in the README.

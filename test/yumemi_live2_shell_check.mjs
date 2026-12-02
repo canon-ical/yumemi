@@ -148,7 +148,7 @@ check("token: the attribute value is escaped", odd.text.includes('token="a&quot;
 
 // client.mjs:Live の runtime を起こし、逃げ道に yumemi.block を渡す
 const client = fs.readFileSync(path.join(app, "public/priv/static/_yumemi/client.mjs"), "utf8");
-check("client.mjs (bundled): defines yumemi-live, starts it with the socket path and passes yumemi.block to escapes", client.includes('customElements.define("yumemi-live"') && /start\w*\(\{ socket: "\/api\/_yumemi\/live", reload(: \w+)? \}\)/.test(client) && client.includes("yumemi: { block"));
+check("client.mjs (bundled): defines yumemi-live, starts it with the socket path and passes yumemi.block to escapes", client.includes('customElements.define("yumemi-live"') && /start\w*\(\{socket:"\/api\/_yumemi\/live",reload(:\w+)?\}\)/.test(client) && client.includes("yumemi:{block"));
 // admin の面(Live 無し)は今のまま。1 行目の header の入力の hash だけは写しの `article_read` の字(Anyone の句を外した)で
 // 動くので伏せて比べる
 const unhashed = (text) => text.replace(/\[sha256:[0-9a-f]+\]/, "[sha256:…]");
