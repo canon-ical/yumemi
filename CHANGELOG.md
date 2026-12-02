@@ -2,6 +2,30 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.18.0 (2026-12-02)
+
+The removals announced in 0.16.0 are done, and a gear declares its Durable Objects in its own `gleam.toml`. **An app that declares no `InObject` and no `durable_objects` generates the same files as 0.17.1, byte for byte.** See "Gears" in the README.
+
+### Removed
+
+- **`server.InObject`** (the `Storage` constructor). 0.16.0 and 0.17.x stopped the generator on it (exit 4); the stop is gone with the constructor.
+- **`server.DurableObject` and `pub const durable_objects`.** An app no longer declares Durable Objects in `src/server.gleam`, and the shell no longer exports an app's own ★ Durable Object.
+- **Article 60** (a `Lambda` app's `durable_objects`). Its number stays unused; the articles are not renumbered.
+- An app that still writes `InObject`, `DurableObject` or `durable_objects` no longer compiles: `gleam run -m yumemi/gen` stops on Gleam's type error before the generator runs, so the generator does not name the line.
+
+### Added
+
+- **A gear's Durable Objects in its `gleam.toml`.** `[yumemi.targets.workers]` takes `durable_objects = [{ class = "…", adapter = "…", methods = ["…"] }]`. `adapter` is a class the table's Workers `module` exports; the Workers shell of every app that uses the gear on Workers writes `import { <adapter> } from '../../<gear>/<module>.mjs';` and `export const <class>=durableObject(<adapter>,[<methods>]);` — the same text 0.17 wrote for a `DurableObject(module: "<gear>:<module>")`. The Lambda shell and the other generated files do not name it, and an app that declares only `Lambda` gets none.
+- **Article 55 grows** (exit 4, `yumemi gear check` too): `durable_objects` outside `[yumemi.targets.workers]` (in the Lambda table, in `[yumemi]`, or as `[[…]]` tables), an entry with other keys than `class`, `adapter`, `methods` or without one of them, a `class` or `adapter` that is not a JS identifier, empty, repeated or non-identifier `methods` or `constructor` among them, a `class` repeated in the gear or also used as an `adapter`, and an adapter the Workers module does not export by name (`export class`, `export const`, `export { … }`; `export *` is not followed — a text check, like article 56). The `[yumemi.targets.<target>]` tables are now read with the same TOML reader as `[yumemi]`, so inline tables and multi-line arrays are read.
+- **Article 85 grows** (exit 4): a `class` repeated across the app's gears, an adapter name coming from two modules, a `class` equal to another gear's `adapter`, and a `class` or `adapter` named `YumemiLive`, `AppSystem` or the class of a `systems` entry. The old check of an app's `durable_objects` class against `YumemiLive` moved here; article 69's reserved names now take the gears' classes.
+
+### Upgrading from 0.17
+
+- **A gear's Durable Object** (`DurableObject(module: "<gear>:<path>")`): move the line to the gear's `gleam.toml` — `[yumemi.targets.workers]` with `module = "<path>"` and `durable_objects = [{ class, adapter, methods }]` — and delete it from `server.gleam` (with `DurableObject` in the import). Keep the class name, so the Wrangler binding and registration stay as they are. The generated `shell.mjs` loses nothing for it; only its first line's hash changes, because `server.gleam` changed.
+- **An app's own Durable Object** (`module: "<path>"` in the app's `src/`): the framework no longer exports it. Export it from the app's ★ Workers entry (the module wrangler's `main` names), either wrapped with `durableObject(Adapter, ["method", …])` from `yumemi/server/worker.mjs` or as your own class extending `DurableObject`. Or move it into a gear as above. Removing a class that holds data is a Wrangler change (a `deleted_classes` migration, or `"state": "deleted"` in `exports`) that you deploy together with the code.
+- **`InObject`** has stopped the generator since 0.16.0; an app that generates with 0.17 has none.
+- **Bindings and Wrangler stay the app's.** The generator writes no Wrangler config; the binding name a gear's code reads is the gear's to document.
+
 ## 0.17.1 (2026-12-02)
 
 What reaches the browser carries no comments. The generated `priv/static/_yumemi/client.mjs` loses the `// public/build/dev/javascript/…` path marks esbuild put before each bundled module, the comments of the sources (yumemi's runtime and your escapes), and the first line `// GENERATED from … [sha256:…]`.

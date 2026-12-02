@@ -38,8 +38,7 @@ fn with_storage(
     [
       unit(
         "server",
-        "import yumemi/server.{Derived, DurableObject, InSchema, ReadFrom}\n\n"
-          <> "pub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: [])]\n"
+        "import yumemi/server.{Derived, InSchema, ReadFrom}\n\n"
           <> "pub const storage: List(server.Storage) = "
           <> storage
           <> "\n",

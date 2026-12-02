@@ -2,7 +2,7 @@
 // 1 行 1 件の ok / NG を出す。
 //
 // 1. 生成:`gen/fixtures/lambda_target` の写しに ★ `src/front.mjs`(前段 3 つ)・`hooks` の 3 行・`before`・B10 の入口・
-//    `durable_objects` を足して生成する
+//    gear `eg` の DO(0.18.0、gear の `gleam.toml` の `[yumemi.targets.workers]` の `durable_objects`)を足して生成する
 // 2. Workers の殻(偽の `cloudflare:workers` と driver、framework は本物):前段の順、Request の差し替えが dispatch に届く、Response で
 //    閉じれば後の前段と dispatch を呼ばない、`x` は after・secret・vars だけ(after は waitUntil へ)、Request でも Response でもない
 //    返りは投げて dispatch を呼ばない、health と system の口は前段を通らない。export は default・AppSystem・YumemiLive・DO・入口
@@ -122,12 +122,31 @@ pub const systems: List(server.System) = [
     server.SystemMethod(name: "digest", service: "article_digest", fields: ["title"]),
   ]),
 ]
-
-pub const durable_objects: List(server.DurableObject) = [
-  server.DurableObject(class: "EgressDo", module: "egress_do", adapter: "EgressAdapter", methods: ["get"]),
-]
 `);
-fs.writeFileSync(path.join(src, "src/egress_do.mjs"), "export class EgressAdapter { constructor(ctx,env){this.env=env;} get(){return 'egress';} }\n");
+// gear `eg`(Workers の module に DO の adapter、Lambda の module は空)を lock で足す(source は pkgs/eg)。殻は gear の
+// build の '../../eg/<道>.mjs' を引くので、下の木で build の形(work/eg/<道>.mjs)に写す
+const gearDir = path.join(work, "pkgs", "eg");
+fs.mkdirSync(path.join(gearDir, "src"), { recursive: true });
+fs.writeFileSync(path.join(gearDir, "gleam.toml"), `name = "eg"
+version = "0.1.0"
+target = "javascript"
+
+[yumemi]
+gear = true
+
+[yumemi.targets.workers]
+module = "egress_do"
+durable_objects = [
+  { class = "EgressDo", adapter = "EgressAdapter", methods = ["get"] },
+]
+
+[yumemi.targets.lambda]
+module = "egress_direct"
+`);
+fs.writeFileSync(path.join(gearDir, "src/egress_do.mjs"), "export class EgressAdapter { constructor(ctx,env){this.env=env;} get(){return 'egress';} }\n");
+fs.writeFileSync(path.join(gearDir, "src/egress_direct.mjs"), "export const direct = 1;\n");
+const manifestPath = path.join(src, "manifest.toml");
+fs.writeFileSync(manifestPath, fs.readFileSync(manifestPath, "utf8").replace("packages = [\n", `packages = [\n  { name = "eg", version = "0.1.0", build_tools = ["gleam"], requirements = [], source = "local", path = "../pkgs/eg" },\n`));
 const gen = await import(pathToFileURL(path.join(gleamBuild, "gen.mjs")).href);
 const made = gen.generate(src);
 const files = made.isOk() ? made[0][0].toArray() : [];
@@ -142,7 +161,7 @@ fs.mkdirSync(path.join(gendir, "entry"), { recursive: true });
 fs.symlinkSync(path.join(root, "build/dev/javascript/yumemi"), path.join(work, "yumemi"));
 for (const name of ["shell.mjs", "shell.lambda.mjs", "build.mjs"]) fs.writeFileSync(path.join(gendir, name), text(`src/gen/${name}`));
 fs.writeFileSync(path.join(appdir, "front.mjs"), front);
-fs.copyFileSync(path.join(src, "src/egress_do.mjs"), path.join(appdir, "egress_do.mjs"));
+fs.cpSync(path.join(gearDir, "src"), path.join(work, "eg"), { recursive: true });
 // 偽の app の生成物。dispatch は受けた Request を積む
 fs.writeFileSync(path.join(gendir, "entry/http.mjs"), "export async function dispatch(s){globalThis.b7.dispatched.push({url:s.request.url,order:s.request.headers.get('x-order')});return new Response('dispatched');}\n");
 fs.writeFileSync(path.join(gendir, "cron_runtime.mjs"), "export async function listArticle(){}\n");
@@ -187,7 +206,7 @@ const workersFrom = cloudflareFrom.length;
   check("Workers:system の口(署名の無い要求は 401)も前段を通らない", sys.status === 401 && globalThis.b7.calls.length === 0, { status: sys.status, calls: globalThis.b7.calls });
   const names = Object.keys(shell).sort();
   check("Workers の殻の export は default・AppSystem・YumemiLive・DO(EgressDo)・入口(CrmRead)", JSON.stringify(names) === JSON.stringify(["AppSystem", "CrmRead", "EgressDo", "YumemiLive", "default"]), names);
-  check("Workers:DO の export は ★ の adapter の口を出す", (await new shell.EgressDo({}, env).get()) === "egress");
+  check("Workers:DO の export は gear の adapter の口を出す", (await new shell.EgressDo({}, env).get()) === "egress");
 }
 
 // ── 3. Lambda の殻 ──────────────────────────────────────────────────────────────

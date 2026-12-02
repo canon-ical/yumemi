@@ -444,10 +444,14 @@ pub type Cron {
   Cron(schedule: String, jobs: List(CronJob))
 }
 
-pub type DurableObject {
-  DurableObject(
-    class: String,
+/// gear の Durable Object(0.18.0)。gear の `gleam.toml` の `[yumemi.targets.workers]` の `durable_objects` の 1 項で、
+/// Workers の殻(`shell.mjs`)が `durableObject(adapter, methods)` で包み `class` の名で export する。`module` は gear の
+/// `src/` からの Workers の module の道(表の `module`)。
+pub type GearObject {
+  GearObject(
+    gear: String,
     module: String,
+    class: String,
     adapter: String,
     methods: List(String),
   )
@@ -627,7 +631,6 @@ pub type Server {
     routes: List(ServerRoute),
     aliases: List(ServerAlias),
     cron: List(Cron),
-    durable_objects: List(DurableObject),
     hooks: List(Hook),
     connectors: List(Connector),
     storage: List(Storage),
@@ -677,6 +680,9 @@ pub type Server {
     /// 殻が import する gear の指し先ごとの module(G3)。`#(指し先, "<gear>/<道>")`、指し先は "workers"・"lambda"。
     /// `src/server.gleam` の宣言でなく、生成器が app の lock の gear から足す(`counted` と同じ)。gear の無い app は []
     gear_shells: List(#(String, String)),
+    /// gear の Durable Object(0.18.0)。`src/server.gleam` の宣言でなく、生成器が app の lock の gear の `gleam.toml` から
+    /// 足す(`gear_shells` と同じ)。Workers を宣言しない app と、DO を宣言した gear の無い app は []
+    gear_objects: List(GearObject),
   )
 }
 
@@ -756,7 +762,6 @@ pub fn empty_server() -> Server {
     routes: [],
     aliases: [],
     cron: [],
-    durable_objects: [],
     hooks: [],
     connectors: [],
     storage: [],
@@ -783,6 +788,7 @@ pub fn empty_server() -> Server {
     failures: [],
     intake: [],
     gear_shells: [],
+    gear_objects: [],
   )
 }
 

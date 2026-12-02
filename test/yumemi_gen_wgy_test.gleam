@@ -57,7 +57,7 @@ fn file(files: List(#(String, String)), path: String) -> String {
 fn server(text: String) -> source.Unit {
   unit(
     "server",
-    "import yumemi/server.{Alias, Anyone, ApiKey, Attached, AttachedAlias, Cron, Delete, DurableObject, EachDue, Get, Hook, Hooked, Internal, Party, Post, Put, Route, RouteVia, Session}\n\n"
+    "import yumemi/server.{Alias, Anyone, ApiKey, Attached, AttachedAlias, Cron, Delete, EachDue, Get, Hook, Hooked, Internal, Party, Post, Put, Route, RouteVia, Session}\n\n"
       <> text,
   )
 }
@@ -245,13 +245,13 @@ pub fn codec_derives_decoders_and_reexports_hooks_test() {
   |> should.be_true
 }
 
-/// cron の仕事の JS の名と、shell の式ごとの分岐・DO の class は宣言から。hook は名を宣言したものだけを import する。
+/// cron の仕事の JS の名と、shell の式ごとの分岐は宣言から。hook は名を宣言したものだけを import する。DO の class の
+/// export は 0.18.0 で gear の toml の宣言へ移した(`yumemi_018_gear_objects_test`)。
 pub fn cron_and_shell_follow_the_declarations_test() {
   let units =
     units_with(article_fixture, [
       server(
         "pub const cron: List(server.Cron) = [Cron(schedule: \"0 16 * * *\", jobs: [Hooked(service: \"article_list\", hook: \"list_args\"), EachDue(service: \"article_publish\", query: \"due\")])]\n"
-        <> "pub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"AppDo\", module: \"app_do\", adapter: \"AppDoAdapter\", methods: [\"fetch\", \"alarm\"])]\n"
         <> "pub const hooks: List(server.Hook) = [Hook(name: \"list_args\", module: \"hooks\")]\n",
       ),
     ])
@@ -278,13 +278,6 @@ pub fn cron_and_shell_follow_the_declarations_test() {
   )
   |> should.be_true
   string.contains(shell, "execution.waitUntil(sweep(db,env));")
-  |> should.be_true
-  string.contains(
-    shell,
-    "export const AppDo=durableObject(AppDoAdapter,['fetch','alarm']);",
-  )
-  |> should.be_true
-  string.contains(shell, "import { AppDoAdapter } from '../app_do.mjs';")
   |> should.be_true
 }
 
@@ -406,8 +399,7 @@ fn storage_units(storage: String) -> List(source.Unit) {
   units_with(article_fixture, [
     unit(
       "server",
-      "import yumemi/server.{Array, Column, DurableObject, Split, Text}\n\n"
-        <> "pub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: [])]\n"
+      "import yumemi/server.{Array, Column, Split, Text}\n\n"
         <> "pub const storage: List(server.Storage) = "
         <> storage
         <> "\n",

@@ -10,15 +10,18 @@
 //// |---|---|---|
 //// | 第 53 条 | gear の source が hex、app の lock の読めない package | 4 |
 //// | 第 54 条 | gear の module の `pub const service`・`collection`・`allow` | 4 |
-//// | 第 55 条 | gear の指し先(`targets`・指し先ごとの module)が app の宣言した指し先を覆わない、`targets` を書かない gear の Workers の部品、指し先の書き方 | 4(module の file が無いのは 3) |
+//// | 第 55 条 | gear の指し先(`targets`・指し先ごとの module)が app の宣言した指し先を覆わない、`targets` を書かない gear の Workers の部品、指し先の書き方、gear の DO(`[yumemi.targets.workers]` の `durable_objects`、0.18.0)の項の形と adapter の在処 | 4(module の file が無いのは 3) |
 //// | 第 56 条 | gear の JS(と Gleam の `@external`)の import が gear の中・`yumemi/server/target.mjs`・許しの表の外、指し先の外の部品、env の読み(Workers の部品を許す file では env を丸ごと変数に入れる形と `process.env`、契約だけの file では `<式>.env.<名>`・素の `env.<名>`・分割代入・別名・`process.env`)。gear が Gleam で import する gear でない local・git の package にも同じ走査を当てる | 4 |
 //// | 第 57 条 | `x.secret("…")`・`x.vars("…")` の引数が字の literal | 4 |
-//// | 第 85 条 | app の `"<gear>:<道>"` の道が読めない・file が無い(exit 3)、両方の殻が引く `Hook`・`Fetch`・`Pure` が app の指し先の 1 つだけの module を指す、`DurableObject` が Lambda の module を指す(`<gear>` が lock の gear でないのは第 53 条) | 4 |
+//// | 第 85 条 | app の `"<gear>:<道>"` の道が読めない・file が無い(exit 3)、両方の殻が引く `Hook`・`Fetch`・`Pure` が app の指し先の 1 つだけの module を指す(`<gear>` が lock の gear でないのは第 53 条)、gear の DO の class・adapter の名が gear の間で重なる・`YumemiLive`・`AppSystem`・`systems` の入口の class と重なる(0.18.0) | 4 |
 //// | 第 86 条 | 指し先ごとの module の範囲(module の file と、`.gleam` の module ならその `@external` の FFI)の file を、範囲の違う file が import する(Lambda の module → Workers の module、指し先に依らない file → 指し先ごとの module) | 4 |
 ////
-//// 殻への配り(G3):app の `Hook`・`Fetch`・`Pure`・`DurableObject` の `module` に `"<gear>:<道>"` を書くと、生成物は gear の
+//// 殻への配り(G3):app の `Hook`・`Fetch`・`Pure` の `module` に `"<gear>:<道>"` を書くと、生成物は gear の
 //// build(`'../../<gear>/<道>.mjs'`)を import する(`import_path`)。gear の指し先ごとの module は、app の宣言した指し先の殻
 //// だけが import する(`shell_modules` ── Workers の module は `shell.mjs`、Lambda の module は `shell.lambda.mjs`)。
+//// gear の DO(0.18.0)は gear の `gleam.toml` の `[yumemi.targets.workers]` に `durable_objects = [{ class, adapter, methods }]`
+//// で宣言し、Workers を宣言した app の `shell.mjs` だけが adapter を import して `durableObject` で包み、class の名で export
+//// する(`objects`)。app の `server.gleam` からは書かない。binding と wrangler の登録は app が手で書く。
 ////
 //// 走査(`scan`・`workers_parts`)は字を読む検査で、別名に入れて呼ぶ形(`const b = env.X; b.get()`)は抜ける。app の ★ の
 //// 警告(C4b、条でない exit 0 の行)も同じ `workers_parts` を呼ぶ。
@@ -38,6 +41,7 @@ import gleam/result
 import gleam/string
 import yumemi/gen/kit/lock
 import yumemi/gen/model.{type App}
+import yumemi/gen/naming
 import yumemi/gen/source
 import yumemi/gen/stop.{type Note, Note}
 
@@ -62,6 +66,9 @@ fn read_text(file: String) -> #(String, Bool)
 @external(javascript, "./gear_ffi.mjs", "is_file")
 fn is_file(file: String) -> Bool
 
+@external(javascript, "./gear_ffi.mjs", "exported_names")
+fn exported_names(text: String) -> List(String)
+
 type Entry =
   #(
     String,
@@ -75,6 +82,8 @@ type Entry =
     Bool,
     List(String),
     String,
+    List(#(String, String, List(String))),
+    List(String),
   )
 
 @external(javascript, "./gear_ffi.mjs", "gear_entries")
@@ -157,6 +166,11 @@ pub type Package {
     requirements: List(String),
     /// `[yumemi.targets.<指し先>]` の表の読めない理由(第 55 条)
     targets_unreadable: String,
+    /// gear の DO(0.18.0、`[yumemi.targets.workers]` の `durable_objects`):`#(class, adapter, methods)`。項の形の誤りが
+    /// 1 つでもあれば []
+    objects: List(#(String, String, List(String))),
+    /// `durable_objects` の項の形の誤り(第 55 条)
+    object_problems: List(String),
   )
 }
 
@@ -179,6 +193,8 @@ fn package(entry: Entry) -> Package {
     toml_missing,
     requirements,
     targets_unreadable,
+    objects,
+    object_problems,
   ) = entry
   Package(
     name: name,
@@ -194,6 +210,8 @@ fn package(entry: Entry) -> Package {
     toml_missing: toml_missing,
     requirements: requirements,
     targets_unreadable: targets_unreadable,
+    objects: objects,
+    object_problems: object_problems,
   )
 }
 
@@ -252,15 +270,171 @@ pub fn shell_modules(app: App, app_dir: String) -> List(#(String, String)) {
   })
 }
 
-/// 第 53・85 条:app の `Hook`・`Fetch`・`Pure`・`DurableObject` の `module` に書いた `"<gear>:<道>"`。`Hook`・`Fetch`・
-/// `Pure` の module は両方の殻が import する file(`http.mjs`・`runtime.mjs`・`codec.mjs`・`cron_runtime.mjs`・connector)
-/// から引くので、指し先ごとの module を指せるのは app の指し先がその 1 つのときだけ。`DurableObject` は Workers の殻だけが
-/// export するので、Lambda の module を指せない。
+/// Workers の殻が export する gear の DO(0.18.0):app の lock の gear の `[yumemi.targets.workers]` の `durable_objects`。
+/// 並びは gear の名の順、gear の中は宣言の順。Workers を宣言しない app(Lambda だけ)と、DO を宣言した gear の無い app は []。
+/// 項の形の誤り(第 55 条)のある gear の DO は入れない(第 55 条が止める)。
+pub fn objects(app: App, app_dir: String) -> List(model.GearObject) {
+  case list.contains(app_targets(app), "workers") {
+    False -> []
+    True ->
+      gears(app_dir)
+      |> list.sort(fn(left, right) { string.compare(left.name, right.name) })
+      |> list.flat_map(fn(package) {
+        case list.key_find(package.modules, "workers") {
+          Error(_) -> []
+          Ok(module) ->
+            list.map(package.objects, fn(object) {
+              let #(class, adapter, methods) = object
+              model.GearObject(
+                gear: package.name,
+                module: module,
+                class: class,
+                adapter: adapter,
+                methods: methods,
+              )
+            })
+        }
+      })
+  }
+}
+
+/// 第 85 条(0.18.0):gear の DO の名が殻の中で重なる。殻は adapter を import し class を export するので、class が gear の
+/// 間で重なる、adapter の名が別の module から来る、ある gear の class が別の gear の adapter と同じ、class・adapter が
+/// `YumemiLive`・`AppSystem`・`systems` の入口の class(名の PascalCase)と同じ、を止める。同じ gear の中の重なりは第 55 条。
+fn object_conflicts(app: App, app_dir: String) -> List(Note) {
+  case objects(app, app_dir) {
+    [] -> []
+    all -> {
+      let reserved =
+        list.append(
+          [
+            #("AppSystem", "殻の AppSystem(アプリの読みの入口)"),
+            #("YumemiLive", "合図の器 YumemiLive(0.14)"),
+          ],
+          list.map(app.server.systems, fn(system) {
+            #(
+              naming.pascal(system.name),
+              "systems の " <> system.name <> " の入口の class",
+            )
+          }),
+        )
+      let place = fn(object: model.GearObject) {
+        object.gear <> "/gleam.toml: [yumemi.targets.workers] durable_objects"
+      }
+      let fix =
+        "gear の DO の class は殻が export する名なので、app の中で 1 つにする(gear の gleam.toml の class・adapter の名を替え、app の wrangler の class_name も合わせる)"
+      let reserved_notes =
+        list.flat_map(all, fn(object) {
+          list.filter_map(
+            [#("class", object.class), #("adapter", object.adapter)],
+            fn(row) {
+              case list.key_find(reserved, row.1) {
+                Ok(owner) ->
+                  Ok(conflict(
+                    place(object)
+                      <> " の "
+                      <> row.0
+                      <> " \""
+                      <> row.1
+                      <> "\" が "
+                      <> owner
+                      <> " と重なる",
+                    85,
+                    "gear の DO の名",
+                    "殻は " <> owner <> " を同じ名で export する",
+                    fix,
+                  ))
+                Error(_) -> Error(Nil)
+              }
+            },
+          )
+        })
+      let class_notes =
+        all
+        |> list.map(fn(object) { object.class })
+        |> list.unique
+        |> list.filter_map(fn(class) {
+          let owners =
+            list.filter(all, fn(object) { object.class == class })
+            |> list.map(fn(object) { object.gear })
+            |> list.unique
+          case owners {
+            [_, _, ..] ->
+              Ok(conflict(
+                "gear "
+                  <> string.join(owners, "・")
+                  <> " の durable_objects の class \""
+                  <> class
+                  <> "\" が重なる",
+                85,
+                "gear の DO の名",
+                "殻は class の名で export するので、同じ名を 2 度は書けない",
+                fix,
+              ))
+            _ -> Error(Nil)
+          }
+        })
+      let adapter_notes =
+        all
+        |> list.map(fn(object) { object.adapter })
+        |> list.unique
+        |> list.filter_map(fn(adapter) {
+          let sources =
+            list.filter(all, fn(object) { object.adapter == adapter })
+            |> list.map(fn(object) { object.gear <> "/" <> object.module })
+            |> list.unique
+          case sources {
+            [_, _, ..] ->
+              Ok(conflict(
+                "durable_objects の adapter \""
+                  <> adapter
+                  <> "\" が "
+                  <> string.join(sources, "・")
+                  <> " の別の module から来る",
+                85,
+                "gear の DO の名",
+                "殻は adapter を同じ名で import するので、別の module の同じ名は並べられない",
+                "gear の Workers の module が export する adapter の名を替え、gear の gleam.toml の adapter も合わせる",
+              ))
+            _ -> Error(Nil)
+          }
+        })
+      let crossed_notes =
+        list.filter_map(all, fn(object) {
+          case
+            list.find(all, fn(other) {
+              other.gear != object.gear && other.adapter == object.class
+            })
+          {
+            Ok(other) ->
+              Ok(conflict(
+                place(object)
+                  <> " の class \""
+                  <> object.class
+                  <> "\" が gear "
+                  <> other.gear
+                  <> " の adapter と同じ名",
+                85,
+                "gear の DO の名",
+                "殻は adapter を import し class を export するので、同じ名は並べられない",
+                fix,
+              ))
+            Error(_) -> Error(Nil)
+          }
+        })
+      list.flatten([reserved_notes, class_notes, adapter_notes, crossed_notes])
+    }
+  }
+}
+
+/// 第 53・85 条:app の `Hook`・`Fetch`・`Pure` の `module` に書いた `"<gear>:<道>"`。module は両方の殻が import する
+/// file(`http.mjs`・`runtime.mjs`・`codec.mjs`・`cron_runtime.mjs`・connector)から引くので、指し先ごとの module を指せるのは
+/// app の指し先がその 1 つのときだけ。gear の DO は app から指さず、gear の `gleam.toml` で宣言する(0.18.0、`object_notes`)。
 fn reference_notes(app: App, app_dir: String) -> List(Note) {
   let rows =
     list.flatten([
       list.map(app.server.hooks, fn(hook) {
-        #("hooks の Hook(name: \"" <> hook.name <> "\")", hook.module, True)
+        #("hooks の Hook(name: \"" <> hook.name <> "\")", hook.module)
       }),
       list.flat_map(app.server.connectors, fn(connector) {
         list.filter_map(connector.ports, fn(port) {
@@ -273,7 +447,6 @@ fn reference_notes(app: App, app_dir: String) -> List(Note) {
                   <> name
                   <> "\")",
                 module,
-                True,
               ))
             model.PurePort(name: name, module: module, ..) ->
               Ok(#(
@@ -283,18 +456,10 @@ fn reference_notes(app: App, app_dir: String) -> List(Note) {
                   <> name
                   <> "\")",
                 module,
-                True,
               ))
             _ -> Error(Nil)
           }
         })
-      }),
-      list.map(app.server.durable_objects, fn(object) {
-        #(
-          "durable_objects の DurableObject(class: \"" <> object.class <> "\")",
-          object.module,
-          False,
-        )
       }),
     ])
     |> list.filter(fn(row) { result.is_ok(reference(row.1)) })
@@ -304,15 +469,14 @@ fn reference_notes(app: App, app_dir: String) -> List(Note) {
       let all = packages(app_dir).1
       let declared = app_targets(app)
       list.flat_map(rows, fn(row) {
-        let #(slot, module, shared) = row
+        let #(slot, module) = row
         let assert Ok(#(name, path)) = reference(module)
         let place = "server.gleam: " <> slot <> " の module \"" <> module <> "\""
         case list.find(all, fn(package) { package.name == name }) {
           // gear の印はあるが認めない package(Hex・読めない)は package の側の第 53・55 条が止める
           Ok(package) if package.gear ->
             case accepted(package) {
-              True ->
-                module_reference_notes(place, package, path, shared, declared)
+              True -> module_reference_notes(place, package, path, declared)
               False -> []
             }
           _ -> [
@@ -334,7 +498,6 @@ fn module_reference_notes(
   place: String,
   package: Package,
   path: String,
-  shared: Bool,
   declared: List(String),
 ) -> List(Note) {
   let base = package.dir <> "/src/" <> path
@@ -348,10 +511,9 @@ fn module_reference_notes(
   case
     valid_module(path),
     is_file(base <> ".mjs") || is_file(base <> ".gleam"),
-    shared,
     owner
   {
-    False, _, _, _ -> [
+    False, _, _ -> [
       conflict(
         place <> " の道が読めない",
         85,
@@ -360,7 +522,7 @@ fn module_reference_notes(
         "拡張子を付けず、gear の src/ からの道で書く(例 \"" <> package.name <> ":egress\")",
       ),
     ]
-    True, False, _, _ -> [
+    True, False, _ -> [
       Note(
         class: stop.Missing,
         text: place
@@ -371,7 +533,7 @@ fn module_reference_notes(
           <> ".mjs(.gleam も無い)(第 85 条 gear の module の指し方)── gear にその file を置くか、module の道を直す",
       ),
     ]
-    True, True, True, [target] if declared != [target] -> [
+    True, True, [target] if declared != [target] -> [
       conflict(
         place
           <> " は gear "
@@ -394,16 +556,7 @@ fn module_reference_notes(
         "指し先ごとの module は殻が import するので app からは指さない。app は gear の指し先に依らない module を指し、指し先ごとの違いは gear の中で書く(指し先ごとの module が共有の file へ実装を渡す)",
       ),
     ]
-    True, True, False, ["lambda"] -> [
-      conflict(
-        place <> " は gear " <> package.name <> " の Lambda の module",
-        85,
-        "gear の module の指し方",
-        "DurableObject は Workers の殻だけが export する",
-        "DurableObject の module には gear の Workers の module か、指し先に依らない module を指す",
-      ),
-    ]
-    _, _, _, _ -> []
+    _, _, _ -> []
   }
 }
 
@@ -417,13 +570,14 @@ type Cover {
 /// 第 53〜57・85・86 条。`app_dir` の lock の package を読み、gear に条文を当てる。app が `"<gear>:<道>"` で指す module にも
 /// 当てる(第 53・85 条)。gear を使わない app は []。
 pub fn notes(app: App, app_dir: String) -> List(Note) {
-  list.append(
+  list.flatten([
     check_targets(
       app_dir,
       option.map(app.server.targets, fn(_) { app_targets(app) }),
     ),
     reference_notes(app, app_dir),
-  )
+    object_conflicts(app, app_dir),
+  ])
 }
 
 /// 第 53〜57 条を、app の宣言した指し先("workers"・"lambda")に対して当てる。
@@ -620,6 +774,7 @@ fn gear_notes(
           _, _ -> []
         },
         const_notes(package),
+        object_notes(package, modules),
         script_notes(package, supported, ranges),
         // 指し先が 1 つの gear はどの file もその指し先の殻にしか入らないので、辿らない
         case supported {
@@ -636,11 +791,67 @@ fn gear_notes(
         55,
         "gear の指し先",
         "指し先の書き方は [yumemi] targets か [yumemi.targets.<指し先>] module",
-        "[yumemi.targets.<指し先>] の表には module = \"<道>\" の 1 行だけを書く(指し先は workers・lambda)",
+        "[yumemi.targets.<指し先>] の表には module = \"<道>\" の 1 行だけを書く(Workers の表には durable_objects も書ける。指し先は workers・lambda)",
       ),
       ..const_notes(package)
     ]
   }
+}
+
+/// 第 55 条(0.18.0):gear の DO の項の形(`object_problems`)と adapter の在処。adapter は `[yumemi.targets.workers]` の
+/// module(`files` の Workers の file)が名指しで export する(`export class`・`export const`・`export { … }`。`export *` は
+/// 辿らない)。字を読む検査で、迂回を止めるものではない(第 56 条と同じ限り)。module の file が無いときは module の側の
+/// 第 55 条が止めるので、在処は見ない。
+fn object_notes(
+  package: Package,
+  files: List(#(String, String)),
+) -> List(Note) {
+  let toml = package.name <> "/gleam.toml"
+  let form =
+    "durable_objects = [{ class = \"<export する名>\", adapter = \"<Workers の module の class>\", methods = [\"<RPC の method>\"] }]"
+  let shape =
+    list.map(package.object_problems, fn(problem) {
+      conflict(
+        toml <> ": " <> problem,
+        55,
+        "gear の指し先",
+        "gear の DO は [yumemi.targets.workers] に key 3 つ(class・adapter・methods)の項で書く",
+        form <> " の形に直す",
+      )
+    })
+  let place = case package.objects, list.key_find(files, "workers") {
+    [_, ..], Ok(file) -> {
+      let #(text, _) = read_text(package.dir <> "/src/" <> file)
+      let names = exported_names(text)
+      list.filter_map(package.objects, fn(object) {
+        let #(class, adapter, _) = object
+        case list.contains(names, adapter) {
+          True -> Error(Nil)
+          False ->
+            Ok(conflict(
+              toml
+                <> ": [yumemi.targets.workers] durable_objects の class \""
+                <> class
+                <> "\" の adapter \""
+                <> adapter
+                <> "\" を "
+                <> package.name
+                <> "/src/"
+                <> file
+                <> " が名指しで export していない",
+              55,
+              "gear の指し先",
+              "殻は adapter を Workers の module から名で import する",
+              "Workers の module に export class "
+                <> adapter
+                <> " を書く(export * は辿らない。名指しの export を書く)",
+            ))
+        }
+      })
+    }
+    _, _ -> []
+  }
+  list.append(shape, place)
 }
 
 /// 第 55 条の書き方の検査と、gear の指し先(None は「宣言した全指し先」)、指し先ごとの module の file(`src` からの道)。

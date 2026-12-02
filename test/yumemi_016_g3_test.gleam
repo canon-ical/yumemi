@@ -367,12 +367,15 @@ const fixture = "gen/fixtures/lambda_target"
 
 const hooks_anchor = "  Hook(name: \"list_args\", module: \"hooks\"),\n"
 
-/// gear `heaven`:Workers の module(DO の adapter を持つ)・Lambda の module・共有の口と読み
-fn heaven_files() -> List(#(String, String)) {
+/// gear `heaven`:Workers の module(DO の adapter を持つ)・Lambda の module・共有の口と読み。`objects` は
+/// `[yumemi.targets.workers]` の `module` の行の後に足す字(gear の DO の宣言、0.18.0)
+fn heaven_files(objects: String) -> List(#(String, String)) {
   [
     #(
       "gleam.toml",
-      "name = \"heaven\"\nversion = \"0.1.0\"\ntarget = \"javascript\"\n\n[dependencies]\ngleam_stdlib = \">= 0.44.0 and < 2.0.0\"\n\n[yumemi]\ngear = true\n\n[yumemi.targets.workers]\nmodule = \"egress_do\"\n\n[yumemi.targets.lambda]\nmodule = \"egress_direct\"\n",
+      "name = \"heaven\"\nversion = \"0.1.0\"\ntarget = \"javascript\"\n\n[dependencies]\ngleam_stdlib = \">= 0.44.0 and < 2.0.0\"\n\n[yumemi]\ngear = true\n\n[yumemi.targets.workers]\nmodule = \"egress_do\"\n"
+        <> objects
+        <> "\n[yumemi.targets.lambda]\nmodule = \"egress_direct\"\n",
     ),
     #(
       "src/egress.mjs",
@@ -399,11 +402,9 @@ const heaven_row =
 const connectors =
   "\npub const connectors: List(server.Connector) = [\n  server.Connector(name: \"heaven\", ports: [\n    server.Fetch(name: \"read\", module: \"heaven:read\", js: \"heavenRead\", arity: 1),\n  ]),\n]\n"
 
-fn object(module: String) -> String {
-  "\npub const durable_objects: List(server.DurableObject) = [\n  server.DurableObject(class: \"MusearchHeavenEgressDo\", module: \""
-  <> module
-  <> "\", adapter: \"HeavenEgressDoAdapter\", methods: [\"get\"]),\n]\n"
-}
+/// gear heaven の DO の宣言(0.18.0、gear の toml。musearch の heaven と同じ字)
+const heaven_objects =
+  "durable_objects = [\n  { class = \"MusearchHeavenEgressDo\", adapter = \"HeavenEgressDoAdapter\", methods = [\"get\"] },\n]\n"
 
 /// lambda_target の写しに gear `heaven` を lock で足し、`hooks` の行と `server.gleam` の足しを入れて生成した (file, notes)。
 /// `workers_only` は `targets` を消す(Workers と読む)
@@ -412,8 +413,18 @@ fn generated(
   extra: String,
   workers_only: Bool,
 ) -> #(List(#(String, String)), List(String)) {
+  generated_with(hooks, extra, "", workers_only)
+}
+
+/// `generated` に、gear heaven の `[yumemi.targets.workers]` の足し(`objects`)を足した形
+fn generated_with(
+  hooks: String,
+  extra: String,
+  objects: String,
+  workers_only: Bool,
+) -> #(List(#(String, String)), List(String)) {
   let dir = copy_app(fixture)
-  list.each(heaven_files(), fn(file) {
+  list.each(heaven_files(objects), fn(file) {
     put(dir <> "/../pkgs/heaven/" <> file.0, file.1)
   })
   edit(dir, "manifest.toml", "packages = [\n", "packages = [\n" <> heaven_row)
@@ -463,8 +474,7 @@ fn clause(notes: List(String)) -> List(String) {
 /// Workers の殻に Workers の module と DO が出て、Lambda の殻には Lambda の module だけが出る。両方の殻が引く file(connector)は
 /// 指し先に依らない module を gear の build の道で引く
 pub fn target_modules_go_to_their_own_shell_test() {
-  let #(files, notes) =
-    generated("", connectors <> object("heaven:egress_do"), False)
+  let #(files, notes) = generated_with("", connectors, heaven_objects, False)
   clause(notes) |> should.equal([])
   let workers = text_of(files, "src/gen/shell.mjs")
   let lambda = text_of(files, "src/gen/shell.lambda.mjs")
@@ -533,12 +543,13 @@ pub fn hook_module_is_imported_from_the_gear_build_test() {
   |> should.be_true
 }
 
-/// 第 85 条:両方の殻が引く Hook に Workers の module、DO に Lambda の module。第 53 条:lock の gear でない
+/// 第 85 条:両方の殻が引く Hook に Workers の module。第 53 条:lock の gear でない(DO を Lambda の module に置く形は
+/// 0.18.0 で gear の toml の第 55 条 ── `yumemi_018_gear_objects_test`)
 pub fn references_to_target_modules_and_unknown_gears_stop_test() {
   let #(_, notes) =
     generated(
       "  Hook(name: \"h_workers\", module: \"heaven:egress_do\"),\n  Hook(name: \"h_unknown\", module: \"nothere:x\"),\n  Hook(name: \"h_missing\", module: \"heaven:missing\"),\n  Hook(name: \"h_bad\", module: \"heaven:../x\"),\n",
-      object("heaven:egress_direct"),
+      "",
       False,
     )
   let lines = clause(notes)
@@ -555,11 +566,6 @@ pub fn references_to_target_modules_and_unknown_gears_stop_test() {
   ])
   has([
     "[exit 4",
-    "durable_objects の DurableObject(class: \"MusearchHeavenEgressDo\") の module \"heaven:egress_direct\" は gear heaven の Lambda の module",
-    "第 85 条", "Workers の殻だけが export する",
-  ])
-  has([
-    "[exit 4",
     "Hook(name: \"h_unknown\") の module \"nothere:x\" の nothere は app の lock の gear でない",
     "第 53 条 gear の出どころ",
   ])
@@ -573,7 +579,7 @@ pub fn references_to_target_modules_and_unknown_gears_stop_test() {
     "Hook(name: \"h_bad\") の module \"heaven:../x\" の道が読めない",
     "第 85 条",
   ])
-  list.length(lines) |> should.equal(5)
+  list.length(lines) |> should.equal(4)
 }
 
 /// app の指し先が Workers だけなら、両方の殻が引く Hook から Workers の module を指せる(Lambda の殻は出ない)

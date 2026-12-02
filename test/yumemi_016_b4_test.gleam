@@ -1,19 +1,14 @@
-//// 0.16.0 B4 ── `InObject` を exit 4 で閉じる(構成子は 0.18.0 まで残す)、第 60 条(`Lambda` を宣言した app の
-//// `durable_objects`。`"<gear>:<道>"` を指す行は止めない)、gear の中の file の解けない相対の import を第 86 条で止める
-//// (G3 のゲート 2 の P1-2)。宣言しない fixture の生成物が基点と 1 字も変わらないことは便の results(`build/b4-golden-diff.txt`)。
+//// 0.16.0 B4 ── gear の中の file の解けない相対の import を第 86 条で止める(G3 のゲート 2 の P1-2)。`InObject` の止めと
+//// 第 60 条(`durable_objects`)の test は 0.18.0 で語ごと消えた(第 60 条は欠番)。宣言しない fixture の生成物が基点と
+//// 1 字も変わらないことは便の results(`build/b4-golden-diff.txt`)。
 
-import glance
 import gleam/list
 import gleam/string
 import gleeunit/should
 import simplifile
 import yumemi/gen as yumemi_gen
 import yumemi/gen/gear
-import yumemi/gen/reader
-import yumemi/gen/source
 import yumemi/gen/stop.{type Note}
-import yumemi/gen/targets
-import yumemi/server
 
 @external(javascript, "./yumemi_s1_test_ffi.mjs", "copy_app")
 fn copy_app(from: String) -> String
@@ -26,11 +21,9 @@ fn edit(dir: String, path: String, from: String, to: String) -> Bool
 
 const article = "gen/fixtures/article"
 
-const lambda_target = "gen/fixtures/lambda_target"
-
 const anchor = "pub const attached"
 
-// ── InObject ─────────────────────────────────────────────────────────────────
+// ── storage ──────────────────────────────────────────────────────────────────
 
 /// `fixture` の写しの `src/server.gleam` に `decl` を足して生成した返り。
 fn generated_with(
@@ -49,49 +42,7 @@ fn generated_with(
   }
 }
 
-const closed =
-  "[exit 4 宣言の矛盾] server: storage: InObject tag ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres(Durable Object の SQLite は Lambda から読めない)── この行を外し、Entity を Postgres の表に置く(器の行は Postgres へ移してから。構成子は 0.18.0 で消す)"
-
-/// 指し先を宣言しない app でも、`InObject` は reader が exit 4 で名指しして止める
-pub fn in_object_stops_with_exit_4_test() {
-  generated_with(
-    article,
-    "pub const storage: List(server.Storage) = [server.InObject(entity: \"tag\", object: \"TagDo\")]",
-  )
-  |> should.equal(Error(closed))
-}
-
-/// `Lambda` を宣言した app も同じ文言。ほかの storage の行と並べても `InObject` の行で止まる
-pub fn in_object_stops_beside_other_rows_in_a_lambda_app_test() {
-  generated_with(
-    lambda_target,
-    "pub const storage: List(server.Storage) = [server.InSchema(entity: \"article\", schema: \"public\"), server.InObject(entity: \"tag\", object: \"TagDo\")]",
-  )
-  |> should.equal(Error(closed))
-}
-
-/// `entity` が字の literal でない行も `InObject` を名指しする
-pub fn in_object_without_a_literal_entity_is_named_test() {
-  let assert Error(line) =
-    generated_with(
-      article,
-      "pub const storage: List(server.Storage) = [server.InObject(entity: name, object: \"TagDo\")]\n\nconst name = \"tag\"",
-    )
-  string.starts_with(
-    line,
-    "[exit 4 宣言の矛盾] server: storage: InObject ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres",
-  )
-  |> should.be_true
-}
-
-/// 構成子は 0.18.0 まで残る(消すと app の `server.gleam` が型の誤りで落ち、生成器が名指しできない)── この行が型検査を通ること
-pub fn in_object_constructor_remains_test() {
-  let row: server.Storage = server.InObject(entity: "tag", object: "TagDo")
-  row
-  |> should.equal(server.InObject(entity: "tag", object: "TagDo"))
-}
-
-/// `InObject` を書かない app の `storage` は今までどおり読む。`InObject` だった Entity の verb の SQL も出る
+/// `storage` は今までどおり読む。`InSchema` の Entity の verb の SQL も出る
 pub fn storage_without_in_object_still_generates_test() {
   let assert Ok(#(files, notes)) =
     generated_with(
@@ -101,65 +52,6 @@ pub fn storage_without_in_object_still_generates_test() {
   list.filter(notes, fn(line) { string.starts_with(line, "[exit 4") })
   |> should.equal([])
   list.contains(files, "db/queries/verb/create_tag.sql") |> should.be_true
-}
-
-// ── 第 60 条 ─────────────────────────────────────────────────────────────────
-
-fn unit(path: String, text: String) -> source.Unit {
-  let assert Ok(module) = glance.module(text)
-  source.Unit(path: path, text: text, module: module)
-}
-
-const objects =
-  "\npub const durable_objects: List(server.DurableObject) = [\n  server.DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: []),\n  server.DurableObject(class: \"HeavenEgressDo\", module: \"heaven:egress_do\", adapter: \"HeavenEgressDoAdapter\", methods: [\"get\"]),\n]\n"
-
-/// `fixture` の server に `extra` を足して読み、指し先の条を当てた行のうち第 60 条の行だけ。
-fn clause_60(fixture: String, extra: String) -> List(String) {
-  let assert Ok(units) = source.load(fixture)
-  let assert Ok(server_unit) =
-    list.find(units, fn(item) { item.path == "server" })
-  let units =
-    list.append(list.filter(units, fn(item) { item.path != "server" }), [
-      unit("server", server_unit.text <> extra),
-    ])
-  let assert Ok(app) = reader.read(units)
-  targets.notes(app, [], fn(_) { True })
-  |> list.map(stop.line)
-  |> list.filter(fn(line) { string.contains(line, "[第 60 条") })
-}
-
-/// `Lambda` を宣言した app の `durable_objects` は exit 4。`"<gear>:<道>"` を指す行(gear の Workers の module)は止めない
-pub fn lambda_app_durable_objects_stop_except_gear_modules_test() {
-  clause_60(lambda_target, objects)
-  |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 60 条 指し先で動かない宣言] durable_objects の DurableObject(class: \"TagDo\") が app の module \"tag_do\" を指す ── Lambda を宣言した app は durable_objects を書けない(Durable Object は Lambda の殻で動かない。durable_objects は 0.16.0 で FW の語から外れ、構成子は 0.18.0 で消す)。器の行は Postgres の表に移し、Workers だけで動かす DO は gear の Workers の module に置いて module: \"<gear>:<道>\" で指す",
-  ])
-}
-
-/// 指し先を宣言しない app と、Workers だけを宣言した app の `durable_objects` は止めない
-pub fn workers_apps_keep_durable_objects_test() {
-  clause_60(article, objects) |> should.equal([])
-  clause_60(
-    article,
-    objects <> "\npub const targets: List(server.Target) = [server.Workers]\n",
-  )
-  |> should.equal([])
-}
-
-/// 生成の全体でも第 60 条の行が出て、exit 4 で止まる
-pub fn lambda_app_durable_object_stops_the_generation_test() {
-  let assert Ok(#(_, notes)) =
-    generated_with(
-      lambda_target,
-      "pub const durable_objects: List(server.DurableObject) = [server.DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: [])]",
-    )
-  list.filter(notes, fn(line) { string.contains(line, "[第 60 条") })
-  |> list.length
-  |> should.equal(1)
-  list.any(notes, fn(line) {
-    string.starts_with(line, "[exit 4") && string.contains(line, "[第 60 条")
-  })
-  |> should.be_true
 }
 
 // ── 第 86 条:解けない相対の import(G3 のゲート 2 の P1-2)─────────────────────────────

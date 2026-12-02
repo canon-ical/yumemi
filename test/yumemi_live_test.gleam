@@ -3,15 +3,15 @@
 //// 書き、http_runtime がそれを入口へ渡し、shell が合図の器 `YumemiLive` を export する。★ の宣言と型は増えない。
 //// 器・札・socket の口は workerd で回す(`yumemi_live_check.mjs`)。
 
-import glance
 import gleam/list
 import gleam/string
 import gleeunit/should
+import simplifile
 import yumemi/gen/emit/back
 import yumemi/gen/emit/hash
+import yumemi/gen/gear
 import yumemi/gen/model
 import yumemi/gen/reader
-import yumemi/gen/reader/server as server_reader
 import yumemi/gen/source
 import yumemi/gen/stop
 
@@ -79,20 +79,40 @@ pub fn registry_lists_only_live_reads_test() {
   string.contains(registry, "note_list: [") |> should.be_false
 }
 
-/// ★ の器に `YumemiLive` の名は使えない(生成の shell が同じ名を export する)── 宣言の矛盾(exit 4)。
+/// gear の DO の class に `YumemiLive` の名は使えない(生成の shell が同じ名を export する)── 第 85 条(exit 4)。
+/// 0.18.0 で app の `durable_objects` が消え、重なりは gear の toml の `class` で見る。
 pub fn the_class_name_is_reserved_test() {
+  let base = "build/live_reserved"
+  let _ = simplifile.delete(base)
+  let assert Ok(_) = simplifile.create_directory_all(base <> "/app")
+  let assert Ok(_) = simplifile.create_directory_all(base <> "/lv/src")
+  let assert Ok(_) =
+    simplifile.write(
+      base <> "/app/gleam.toml",
+      "name = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nlv = { path = \"../lv\" }\n",
+    )
+  let assert Ok(_) =
+    simplifile.write(
+      base <> "/lv/gleam.toml",
+      "name = \"lv\"\nversion = \"0.1.0\"\n\n[yumemi]\ngear = true\n\n[yumemi.targets.workers]\nmodule = \"live_do\"\ndurable_objects = [{ class = \"YumemiLive\", adapter = \"LiveDo\", methods = [\"get\"] }]\n",
+    )
+  let assert Ok(_) =
+    simplifile.write(
+      base <> "/lv/src/live_do.mjs",
+      "export class LiveDo { get() { return 1; } }\n",
+    )
   let assert Ok(units) = source.load("gen/fixtures/notes")
-  let text =
-    "import yumemi/server.{DurableObject}\n\npub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"YumemiLive\", module: \"live_do\", adapter: \"LiveDo\", methods: [])]\n"
-  let assert Ok(module) = glance.module(text)
-  let units =
-    list.filter(units, fn(unit) { unit.path != "server" })
-    |> list.append([source.Unit(path: "server", text: text, module: module)])
   let assert Ok(app) = reader.read(units)
-  server_reader.notes(app)
+  let notes = gear.notes(app, base <> "/app")
+  let _ = simplifile.delete(base)
+  notes
   |> list.any(fn(note) {
     note.class == stop.Conflict
-    && string.contains(note.text, "class の名 YumemiLive は合図の器の名")
+    && string.contains(
+      note.text,
+      "durable_objects の class \"YumemiLive\" が 合図の器 YumemiLive(0.14) と重なる",
+    )
+    && string.contains(note.text, "第 85 条")
   })
   |> should.be_true
 }

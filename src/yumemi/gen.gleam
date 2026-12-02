@@ -275,6 +275,8 @@ fn generate_placed(
         live_reads: live_reads,
         // 0.16.0 G3:殻が import する gear の指し先ごとの module。gear の無い app は []
         gear_shells: gear.shell_modules(app, app_dir),
+        // 0.18.0:Workers の殻が export する gear の DO(gear の gleam.toml の durable_objects)。宣言の無い app は []
+        gear_objects: gear.objects(app, app_dir),
       ),
     )
   let hashes = hash.of(units)

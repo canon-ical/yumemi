@@ -2,8 +2,9 @@
 // 「gear ── 印と出どころは kit に揃え…」「gear の JS の走査」。
 //
 // - 読み:app の lock の package を `gen_ffi.mjs` の `locked_packages`(lock の無い app は `unlocked_packages`)で受け、
-//   `[yumemi] gear`・`targets` はその返りに乗せる(読み直さない)。返りに無い指し先ごとの module
-//   (`[yumemi.targets.<指し先>] module = "…"`)だけを、gear の `gleam.toml` から狭く読む(読めない形は止める)。
+//   `[yumemi] gear`・`targets` はその返りに乗せる(読み直さない)。返りに無い指し先ごとの表
+//   (`[yumemi.targets.<指し先>]` の `module = "…"` と、Workers の表の `durable_objects`、0.18.0)だけを、gear の
+//   `gleam.toml` から `readTomlTables` で読み直す(読めない形は止める)。
 //   `yumemi gear check` の gear 自身は、1 行の仮の package から `unlocked_packages` を呼んで同じ読みに乗せる(G2)
 // - 走査:注釈と文字列の中身を空白にした字(行は元のまま)で、import の出どころ・Workers の部品・`x.env` と
 //   `process.env` の読み(G2、G1 のゲート 2 の P1-4)・素の `env.<名>` と env を丸ごと変数に入れる形(分割代入・別名、G3、
@@ -15,7 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Error as GleamError, Ok, toList } from "../../gleam.mjs";
-import { locked_packages, package_info, unlocked_packages } from "../gen_ffi.mjs";
+import { locked_packages, package_info, readTomlTables, TomlUnreadable, unlocked_packages } from "../gen_ffi.mjs";
 
 // ── 走査 ───────────────────────────────────────────────────────────────────
 
@@ -352,69 +353,164 @@ export function is_file(file) {
 
 const TARGET_NAMES = ["workers", "lambda"];
 
+const JS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+// 殻の `import { <adapter> }`・`export const <class>=` に書けない語(ES の予約語と strict mode の語)
+const JS_RESERVED = new Set([
+  "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum",
+  "export", "extends", "false", "finally", "for", "function", "if", "implements", "import", "in", "instanceof", "interface",
+  "let", "new", "null", "package", "private", "protected", "public", "return", "static", "super", "switch", "this", "throw",
+  "true", "try", "typeof", "var", "void", "while", "with", "yield", "arguments", "eval", "undefined", "NaN", "Infinity",
+]);
+
+const OBJECT_KEYS = ["class", "adapter", "methods"];
+
+/** 殻の名に書ける JS の識別子か(予約語でない)。 */
+function jsName(value) {
+  return typeof value === "string" && JS_IDENTIFIER.test(value) && !JS_RESERVED.has(value);
+}
+
 /**
- * gear の `gleam.toml` の指し先ごとの module(`[yumemi.targets.<指し先>]` の `module = "…"`)。`gen_ffi.mjs` の
- * `locked_packages` の返りに無いので、この表だけを狭く読む。読める形は「見出し `[yumemi.targets.workers]`・
- * `[yumemi.targets.lambda]` と、その下の `module = "<道>"` の 1 行・空行・注釈」だけで、`yumemi.` で始まる他の見出し・
- * 他の key・2 回の見出しは読めない物として `{ unreadable }` を返す。
+ * `[yumemi.targets.workers]` の `durable_objects`(0.18.0)の項を読む。`{ objects: [[class, adapter, methods]], problems }`。
+ * 項の形の誤り(第 55 条)は 1 つずつ `problems` に入れ、1 つでもあれば `objects` は空(誤りを直すまで殻へ出さない)。
+ */
+function gearObjects(items) {
+  const problems = [];
+  const objects = [];
+  const where = (index) => `[yumemi.targets.workers] durable_objects の ${index + 1} 番目`;
+  items.forEach((item, index) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      problems.push(`${where(index)} が inline table でない(書けるのは { class = "…", adapter = "…", methods = ["…"] })`);
+      return;
+    }
+    const before = problems.length;
+    for (const key of Object.keys(item)) {
+      if (!OBJECT_KEYS.includes(key)) problems.push(`${where(index)} に知らない key ${key} がある(書けるのは class・adapter・methods)`);
+    }
+    for (const key of OBJECT_KEYS) {
+      if (!Object.hasOwn(item, key)) problems.push(`${where(index)} に ${key} が無い(class・adapter・methods の 3 つとも要る)`);
+    }
+    for (const key of ["class", "adapter"]) {
+      if (Object.hasOwn(item, key) && !jsName(item[key])) problems.push(`${where(index)} の ${key} ${JSON.stringify(item[key])} が JS の識別子でない`);
+    }
+    if (Object.hasOwn(item, "methods")) {
+      const methods = item.methods;
+      if (!Array.isArray(methods) || !methods.every((name) => typeof name === "string")) {
+        problems.push(`${where(index)} の methods が文字の並びでない`);
+      } else if (methods.length === 0) {
+        problems.push(`${where(index)} の methods が空(RPC に出す method を 1 つ以上書く)`);
+      } else {
+        for (const name of methods.filter((name) => !JS_IDENTIFIER.test(name))) problems.push(`${where(index)} の methods の ${JSON.stringify(name)} が JS の識別子でない`);
+        if (methods.includes("constructor")) problems.push(`${where(index)} の methods に constructor がある(constructor は RPC に出せない)`);
+        const seen = new Set();
+        for (const name of methods) {
+          if (seen.has(name)) problems.push(`${where(index)} の methods に ${JSON.stringify(name)} が 2 つある`);
+          seen.add(name);
+        }
+      }
+    }
+    if (problems.length === before) objects.push([item.class, item.adapter, item.methods]);
+  });
+  const classes = new Set();
+  for (const [name] of objects) {
+    if (classes.has(name)) problems.push(`[yumemi.targets.workers] durable_objects の class ${JSON.stringify(name)} が 2 つある`);
+    classes.add(name);
+  }
+  for (const [name] of objects) {
+    if (objects.some(([, adapter]) => adapter === name)) problems.push(`[yumemi.targets.workers] durable_objects の ${JSON.stringify(name)} が class と adapter の両方にある(殻は adapter を import し class を export するので、同じ名は書けない)`);
+  }
+  return { objects: problems.length === 0 ? objects : [], problems };
+}
+
+/**
+ * gear の `gleam.toml` の指し先ごとの表(`[yumemi.targets.<指し先>]`)。`gen_ffi.mjs` の `readTomlTables` で読み(複数行の
+ * 配列と inline table を読むため、0.18.0)、読める key は `module = "<道>"`(両方の表)と `durable_objects`(Workers の表
+ * だけ、inline table の配列)。`yumemi.` で始まる他の見出し・`[[yumemi…]]` の表・他の key・`[yumemi]` の
+ * `durable_objects` は読めない物として `{ unreadable }` を返す。`{ modules, objects, problems }`(`objects`・`problems` は
+ * `gearObjects`)。
  */
 function targetModules(tomlFile) {
-  let text;
-  try { text = fs.readFileSync(tomlFile, "utf8"); } catch (_error) { return { modules: [] }; }
-  const modules = [];
-  let current = null; // 読んでいる指し先(yumemi.targets.* の表の中)
-  let inMultiline = null;
-  const lines = text.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (inMultiline !== null) {
-      if (line.includes(inMultiline)) inMultiline = null;
-      continue;
-    }
-    const opened = line.match(/("""|''')/);
-    if (opened && line.split(opened[1]).length === 2) { inMultiline = opened[1]; }
-    const heading = line.match(/^\s*\[\s*([^\]]*?)\s*\]\s*(?:#.*)?$/);
-    if (heading && !line.trimStart().startsWith("[[")) {
-      const name = heading[1].split(".").map((part) => part.trim().replace(/^["']|["']$/g, "")).join(".");
-      if (name.startsWith("yumemi.")) {
-        const target = name.match(/^yumemi\.targets\.([a-z]+)$/)?.[1];
-        if (target === undefined || !TARGET_NAMES.includes(target)) return { unreadable: `[${heading[1]}] は読めない見出し(書けるのは [yumemi.targets.workers]・[yumemi.targets.lambda])` };
-        if (modules.some((row) => row[0] === target)) return { unreadable: `[yumemi.targets.${target}] が 2 回ある` };
-        current = target;
-        modules.push([target, null]);
-      } else {
-        current = null;
-      }
-      continue;
-    }
-    if (current === null) continue;
-    if (/^\s*(?:#.*)?$/.test(line)) continue;
-    const module = line.match(/^\s*module\s*=\s*"([^"\\]*)"\s*(?:#.*)?$/)?.[1];
-    if (module === undefined) return { unreadable: `[yumemi.targets.${current}] の行が読めない(書けるのは module = "<道>" だけ): ${line.trim()}` };
-    const row = modules.find((item) => item[0] === current);
-    if (row[1] !== null) return { unreadable: `[yumemi.targets.${current}] の module が 2 回ある` };
-    row[1] = module;
+  const empty = { modules: [], objects: [], problems: [] };
+  let tables;
+  try {
+    tables = readTomlTables(fs.readFileSync(tomlFile, "utf8"));
+  } catch (error) {
+    if (error instanceof TomlUnreadable) return { unreadable: error.message };
+    return empty;
   }
-  const empty = modules.find((row) => row[1] === null);
-  if (empty) return { unreadable: `[yumemi.targets.${empty[0]}] に module が無い` };
-  return { modules };
+  if (Object.hasOwn(tables.yumemi ?? {}, "durable_objects")) {
+    return { unreadable: "[yumemi] に durable_objects は書けない(書けるのは [yumemi.targets.workers] の中だけ)" };
+  }
+  const modules = [];
+  let objects = { objects: [], problems: [] };
+  for (const [name, table] of Object.entries(tables)) {
+    if (name.startsWith("[[yumemi.") || name === "[[yumemi]]") {
+      return { unreadable: `${name} は読めない見出し(durable_objects は [yumemi.targets.workers] の中に inline table の配列で書く)` };
+    }
+    if (!name.startsWith("yumemi.")) continue;
+    const target = name.match(/^yumemi\.targets\.([a-z]+)$/)?.[1];
+    if (target === undefined || !TARGET_NAMES.includes(target)) return { unreadable: `[${name}] は読めない見出し(書けるのは [yumemi.targets.workers]・[yumemi.targets.lambda])` };
+    for (const key of Object.keys(table)) {
+      if (key === "module") continue;
+      if (key === "durable_objects" && target === "lambda") {
+        return { unreadable: "[yumemi.targets.lambda] に durable_objects は書けない(Durable Object は Workers の殻だけが export する。書けるのは [yumemi.targets.workers] の中だけ)" };
+      }
+      if (key === "durable_objects") continue;
+      return { unreadable: `[yumemi.targets.${target}] の行が読めない(書けるのは module = "<道>" と、Workers の表の durable_objects だけ): ${key}` };
+    }
+    if (!Object.hasOwn(table, "module")) return { unreadable: `[yumemi.targets.${target}] に module が無い` };
+    if (typeof table.module !== "string") return { unreadable: `[yumemi.targets.${target}] の行が読めない(module は "<道>" の字): module` };
+    modules.push([target, table.module]);
+    if (Object.hasOwn(table, "durable_objects")) {
+      if (!Array.isArray(table.durable_objects)) {
+        return { unreadable: "[yumemi.targets.workers] の durable_objects が配列でない(durable_objects = [{ class = \"…\", adapter = \"…\", methods = [\"…\"] }])" };
+      }
+      objects = gearObjects(table.durable_objects);
+    }
+  }
+  return { modules, objects: objects.objects, problems: objects.problems };
+}
+
+/**
+ * JS の字が名指しで export する名(`export class X`・`export const X`・`export { a, b as X }`・`export { X } from '…'`)。
+ * `export *` は辿らない。注釈と文字列の中は読まない(`js_code_view`)。字を読む検査で、迂回を止めるものではない。
+ */
+export function exported_names(source) {
+  const view = js_code_view(source);
+  const found = [];
+  for (const match of view.matchAll(/(?<![\w$.])export\s+(?:class|const)\s+([A-Za-z_$][\w$]*)/g)) found.push(match[1]);
+  for (const match of view.matchAll(/(?<![\w$.])export\s*\{([^}]*)\}/g)) {
+    for (const part of match[1].split(",")) {
+      const names = part.trim().split(/\s+as\s+/);
+      const name = names[names.length - 1].trim();
+      if (name !== "") found.push(name);
+    }
+  }
+  return toList([...new Set(found)]);
 }
 
 /**
  * lock の 1 行を Gleam へ渡す形:`#(name, source, dir, gear, targets を書いた, targets, 指し先ごとの module, unreadable,
  * toml_missing, requirements, 指し先の表の読めない理由)`。指し先ごとの module の表が読めないのは、gear だと分かった後の
- * 書き方の誤りなので `unreadable`(第 53 条)と分けて返す(第 55 条、G1 のゲート 2 の P2-5)。
+ * 書き方の誤りなので `unreadable`(第 53 条)と分けて返す(第 55 条、G1 のゲート 2 の P2-5)。0.18.0 で末尾に gear の DO
+ * (`[class, adapter, methods]` の並び)と、その項の形の誤り(第 55 条)を足した。
  */
 function entryTuple(entry, dir) {
   const packageDir = entry.path ?? path.join(dir, "build/packages", entry.name);
   const gear = entry.yumemi?.gear === true;
   const unreadable = entry.unreadable ?? "";
   let modules = [];
+  let objects = [];
+  let problems = [];
   let targetsUnreadable = "";
   if (gear && unreadable === "") {
     const read = targetModules(path.join(packageDir, "gleam.toml"));
     if (read.unreadable !== undefined) targetsUnreadable = read.unreadable;
-    else modules = read.modules;
+    else {
+      modules = read.modules;
+      objects = read.objects.map(([name, adapter, methods]) => [name, adapter, toList(methods)]);
+      problems = read.problems;
+    }
   }
   const targets = entry.yumemi?.targets;
   return [
@@ -429,6 +525,8 @@ function entryTuple(entry, dir) {
     entry.missingToml === true,
     toList(entry.requirements ?? []),
     targetsUnreadable,
+    toList(objects),
+    toList(problems),
   ];
 }
 

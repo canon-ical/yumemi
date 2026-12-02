@@ -28,8 +28,7 @@ fn storage_units(storage: String) -> List(source.Unit) {
   list.append(list.filter(units, fn(item) { item.path != "server" }), [
     unit(
       "server",
-      "import yumemi/server.{Array, Column, Derived, DurableObject, InSchema, Split, Text}\n\n"
-        <> "pub const durable_objects: List(server.DurableObject) = [DurableObject(class: \"TagDo\", module: \"tag_do\", adapter: \"TagDoAdapter\", methods: [])]\n"
+      "import yumemi/server.{Array, Column, Derived, InSchema, Split, Text}\n\n"
         <> "pub const storage: List(server.Storage) = "
         <> storage
         <> "\n",

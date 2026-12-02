@@ -11,7 +11,7 @@
 //// | `src/gen/<sum>.mjs` | payload を持つ sum の Property(`entity.visit.Source` -> `source.mjs`) |
 //// | `src/gen/queue_runtime.mjs` | Service が `queue.<kind>` で呼ぶ kind と、その Service の Args / root(kind が無ければ空の口) |
 //// | `src/gen/cron_runtime.mjs` | `server.cron` |
-//// | `src/gen/shell.mjs` | `server.cron` / `server.durable_objects`(`server.targets` を宣言した app は `build` と `/_yumemi/health` を足す) |
+//// | `src/gen/shell.mjs` | `server.cron` / gear の `gleam.toml` の `durable_objects`(`server.gear_objects`、0.18.0)(`server.targets` を宣言した app は `build` と `/_yumemi/health` を足す) |
 //// | `src/gen/build.mjs` | `server.targets`(宣言した app だけ。版の印 `{yumemi, input, targets}`) |
 //// | `src/gen/shell.lambda.mjs` | `server.targets` に `Lambda`(`lambda_shell` の字を `emit/lambda` が書く。`targets.json` も同じ) |
 //// | `db/framework/cron_lease.sql` | `server.targets` に `Lambda`(起床の鍵の表、`emit/cron_lease`。SQL の既定 `framework/cron_lease_*` も同じ) |
@@ -1798,7 +1798,7 @@ pub fn lambda_shell(
 }
 
 /// 殻が import する gear の指し先ごとの module(G3)。module の上の段で gear の中の共有の file へ実装を渡すので、名を引かずに
-/// import だけを書く。`DurableObject` の行が同じ file を import していれば足さない。gear の無い app は ""。
+/// import だけを書く。gear の DO(`gear_objects`)の行が同じ file を import していれば足さない。gear の無い app は ""。
 fn gear_imports(app: App, target: String, taken: List(String)) -> String {
   app.server.gear_shells
   |> list.filter_map(fn(row) {
@@ -1811,6 +1811,11 @@ fn gear_imports(app: App, target: String, taken: List(String)) -> String {
   |> string.concat
 }
 
+/// gear の DO の adapter を持つ Workers の module の道(`src/gen/` の殻から。`gear.import_path` と同じ字)。
+fn gear_object_path(object: model.GearObject) -> String {
+  "../../" <> object.gear <> "/" <> object.module <> ".mjs"
+}
+
 fn shell_text(app: App, input: String) -> String {
   let #(health_imports, health_option) = shell_health(app)
   let cron_imports = case jobs(app) {
@@ -1821,12 +1826,12 @@ fn shell_text(app: App, input: String) -> String {
       <> " } from './cron_runtime.mjs';\n"
   }
   let object_imports =
-    list.map(app.server.durable_objects, fn(object) {
+    list.map(app.server.gear_objects, fn(object) {
       "import { "
       <> object.adapter
-      <> " } from '../"
-      <> gear.import_path(object.module)
-      <> ".mjs';\n"
+      <> " } from '"
+      <> gear_object_path(object)
+      <> "';\n"
     })
     |> list.unique
   // 宣言した app(`woken`)は予定の時刻と式を仕事まで渡し、`Lambda` を宣言した app(`leased`)は起床の頭で鍵を取る
@@ -1860,7 +1865,7 @@ fn shell_text(app: App, input: String) -> String {
     _ -> #(", workersTarget", "  const t=workersTarget(env,execution);\n")
   }
   let objects =
-    list.map(app.server.durable_objects, fn(object) {
+    list.map(app.server.gear_objects, fn(object) {
       "export const "
       <> object.class
       <> "=durableObject("
@@ -1913,9 +1918,7 @@ fn shell_text(app: App, input: String) -> String {
   <> gear_imports(
     app,
     "workers",
-    list.map(app.server.durable_objects, fn(object) {
-      "../" <> gear.import_path(object.module) <> ".mjs"
-    }),
+    list.map(app.server.gear_objects, gear_object_path),
   )
   <> system_imports
   <> before_imports

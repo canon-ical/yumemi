@@ -86,7 +86,7 @@ export function systemEntrypoint(methods,system,names) {
  return Entry;
 }
 
-/** Durable Object の class。実装は ★ の adapter が持ち、`methods` の名だけを RPC として外へ出す。 */
+/** Durable Object の class。実装は gear の adapter(gear の `gleam.toml` の `durable_objects`、0.18.0)が持ち、`methods` の名だけを RPC として外へ出す。 */
 const adapterOf=Symbol('adapter');
 export function durableObject(Adapter, methods) {
  class Object_ extends DurableObject {

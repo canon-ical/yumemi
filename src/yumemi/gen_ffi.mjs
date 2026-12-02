@@ -666,7 +666,7 @@ export function relative_dir(from, to) {
 // ── 版の照合(0.12 段 C、51 v6 第 41 条)と lock の読み(0.16.0 K1・K2)──────────────────────
 
 /** TOML の読みの失敗。読めない物は黙って落とさず、この例外で呼び手へ理由を返す(K1 が止める)。 */
-class TomlUnreadable extends Error {}
+export class TomlUnreadable extends Error {}
 
 /** `#` から行末までと空白(改行を含む)を飛ばした位置。 */
 function skipBlank(text, index, newlines = true) {
@@ -783,7 +783,7 @@ function restIsBlank(text, index) {
  * `{ "<table>": { key: value } }`(見出しの前は "")。見出しの名は key の quote と `.` の前後の空白を外して `.` でつなぐ
  * (`[dependencies."x"]`・`[dependencies . x]` は `dependencies.x`)。`[[x]]` の表は `"[[x]]"` の名で最後の 1 つ。読めなければ `TomlUnreadable`。
  */
-function readTomlTables(text) {
+export function readTomlTables(text) {
   const tables = { "": {} };
   let current = tables[""];
   let i = 0;

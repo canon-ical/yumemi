@@ -29,7 +29,6 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
       use aliases <- result.try(items(module, "aliases", alias_of))
       use attached <- result.try(items(module, "attached", attached_of))
       use cron <- result.try(items(module, "cron", cron_of))
-      use objects <- result.try(items(module, "durable_objects", object_of))
       use hooks <- result.try(items(module, "hooks", hook_of))
       use connectors <- result.try(items(module, "connectors", connector_of))
       use storage <- result.try(items(module, "storage", storage_of))
@@ -80,7 +79,6 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
           routes: routes,
           aliases: aliases,
           cron: cron,
-          durable_objects: objects,
           hooks: hooks,
           connectors: connectors,
           storage: storage,
@@ -107,6 +105,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
           failures: failures,
           intake: intake,
           gear_shells: [],
+          gear_objects: [],
         ),
         attached: attached,
       ))
@@ -517,26 +516,6 @@ fn window_of(expression: glance.Expression) -> Result(model.Window, String) {
   }
 }
 
-fn object_of(
-  expression: glance.Expression,
-) -> Result(model.DurableObject, String) {
-  case g.ctor_name(expression) {
-    Some("DurableObject") -> {
-      use class <- result.try(text(expression, "class"))
-      use module <- result.try(text(expression, "module"))
-      use adapter <- result.try(text(expression, "adapter"))
-      use methods <- result.try(texts(expression, "methods"))
-      Ok(model.DurableObject(
-        class: class,
-        module: module,
-        adapter: adapter,
-        methods: methods,
-      ))
-    }
-    _ -> Error("DurableObject でない項")
-  }
-}
-
 fn hook_of(expression: glance.Expression) -> Result(model.Hook, String) {
   case g.ctor_name(expression) {
     Some("Hook") -> {
@@ -610,19 +589,6 @@ fn port_of(
 
 fn storage_of(expression: glance.Expression) -> Result(model.Storage, String) {
   case g.ctor_name(expression) {
-    // 0.16.0 B4:Entity の正本は Postgres だけ(Lambda から DO の SQLite は読めない)。構成子は 0.18.0 で消す ── 消すと
-    // app の `server.gleam` が型の誤りで落ち、生成器が名指しできない
-    Some("InObject") -> {
-      let entity = case text(expression, "entity") {
-        Ok(entity) -> " " <> entity
-        Error(_) -> ""
-      }
-      Error(
-        "InObject"
-        <> entity
-        <> " ── InObject は 0.16.0 で閉じた。Entity の正本は Postgres(Durable Object の SQLite は Lambda から読めない)── この行を外し、Entity を Postgres の表に置く(器の行は Postgres へ移してから。構成子は 0.18.0 で消す)",
-      )
-    }
     Some("InSchema") -> {
       use entity <- result.try(text(expression, "entity"))
       use schema <- result.try(text(expression, "schema"))
@@ -1224,8 +1190,6 @@ pub fn notes(app: model.App) -> List(stop.Note) {
         }
       })
     })
-  let classes =
-    list.map(app.server.durable_objects, fn(object) { object.class })
   let unknown_storage =
     list.filter_map(app.server.storage, fn(row) {
       let #(entity, property) = storage_target(row)
@@ -1288,16 +1252,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
         False -> Ok("subject_free の Service が無い: " <> name)
       }
     })
-  // 合図の器(0.14)の class の名は生成の shell.mjs が export するので、★ の器には使えない
-  let reserved_objects =
-    list.filter_map(classes, fn(class) {
-      case class == "YumemiLive" {
-        True -> Ok("durable_objects の class の名 YumemiLive は合図の器の名(0.14)")
-        False -> Error(Nil)
-      }
-    })
   list.flatten([
-    reserved_objects,
     unknown_subject_free,
     unknown_roles,
     unknown_roots,
@@ -1385,7 +1340,7 @@ pub fn pending_note(where: String, flight: String) -> stop.Note {
 ///   Lifecycle の相・verb の宣言(`Update` の欄、`DeleteWhere` の欄)で書く Property
 /// - `ReadFrom`(0.14.6):relation の名が SQL の素の識別子でない・同じ Entity に 2 つ
 ///
-/// `InObject` の Entity との重ねは 0.16.0 B4 で外した(`InObject` は reader が止める)。
+/// `InObject` は 0.18.0 で消えた(0.16.0 B4 から reader が止めていた)。
 fn storage_notes(app: model.App) -> List(String) {
   let rows = app.server.storage
   list.flat_map(app.entities, fn(entity) {

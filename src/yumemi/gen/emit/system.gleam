@@ -21,7 +21,7 @@
 ////
 //// 第 69 条 アプリの間の読みの入口(exit 4):入口の名・口の名が `[a-z][a-z0-9_]*` でない、入口の名が `app`(`AppSystem` の
 //// HTTP の名)、同じ入口の名・同じ入口の中の同じ口の名が 2 つ以上、入口の class の名(名の PascalCase)が `AppSystem`・
-//// `YumemiLive`・`durable_objects` の class・ほかの入口の class と重なる、口の名が `WorkerEntrypoint` の予約の名、口の無い入口、
+//// `YumemiLive`・gear の DO の class(`gear_objects`、0.18.0)・ほかの入口の class と重なる、口の名が `WorkerEntrypoint` の予約の名、口の無い入口、
 //// 口の Service が無い・読みの Service でない・allow が `System` の句だけでない、返す欄が無い・重なる・Service の `Out` の欄に
 //// 無い(`Out` が欄を持つ 1 構成子の record でない)。`SystemCall` の `system`・`method` が `[a-z][a-z0-9_]*` でない・`system` が
 //// `app`・`method` が `WorkerEntrypoint` の予約の名(r3)。入口と `SystemCall` の名から作る env と binding の名(`<NAME>`・
@@ -369,7 +369,7 @@ pub fn notes(
   let reserved =
     list.append(
       ["AppSystem", "YumemiLive"],
-      list.map(app.server.durable_objects, fn(object) { object.class }),
+      list.map(app.server.gear_objects, fn(object) { object.class }),
     )
   let names = list.map(systems, fn(system) { system.name })
   // 名から作る env と binding の名の持ち主(重なりと framework の名を見る)
