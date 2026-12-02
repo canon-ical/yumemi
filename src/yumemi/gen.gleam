@@ -217,7 +217,7 @@ fn generate_with_faces(
   // 0.16.1:Service と Entity を中身で見分け、置き場を移したものを内の鍵へ写す(旧い並びだけの app は何も替えない)
   use #(units, placed) <- result.try(layout.classify(units))
   use app <- result.try(reader.read(units) |> result.map_error(read_note))
-  let app = model.App(..app, moved: placed.moved)
+  let app = model.App(..app, moved: placed.moved) |> layout.key_reads
   use discovered <- result.try(
     face.discover(app_dir, units)
     |> result.map_error(source_note),

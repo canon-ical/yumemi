@@ -1,0 +1,2 @@
+[exit 0 警告] public: 逃げ道 ── escape 1 種 2 か所(うち interactive Component の中 1)、生の CSS 2 file 4 規則、数える口の送り先 ToService 0
+停止コード: 0

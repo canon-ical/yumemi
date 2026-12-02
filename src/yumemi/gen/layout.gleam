@@ -26,6 +26,7 @@ import gleam/result
 import gleam/string
 import yumemi/gen/emit/types
 import yumemi/gen/glance_util as g
+import yumemi/gen/model
 import yumemi/gen/source.{type Unit, Unit}
 import yumemi/gen/stop.{type Note, Note}
 
@@ -135,6 +136,57 @@ pub fn key_import(
       }
       glance.Import(..item, module: key, alias: alias)
     }
+  }
+}
+
+/// `server.gleam` の `Read`・`ManualRead` の `imports`(手書きの import の字)も鍵へ写す。生成器は宣言の import と自分の
+/// import を module の字で束ねる(`emit/reads` の `merge`)ので、本当の道のまま残すと同じ module を 2 度入れる
+pub fn key_reads(app: model.App) -> model.App {
+  case app.moved {
+    [] -> app
+    moved ->
+      model.App(
+        ..app,
+        server: model.Server(
+          ..app.server,
+          reads: list.map(app.server.reads, fn(read) {
+            model.ManualRead(
+              ..read,
+              imports: list.map(read.imports, key_import_text(_, moved)),
+            )
+          }),
+          generated_reads: list.map(app.server.generated_reads, fn(read) {
+            model.Read(
+              ..read,
+              imports: list.map(read.imports, key_import_text(_, moved)),
+            )
+          }),
+        ),
+      )
+  }
+}
+
+/// import の字(`import` の後、`note`・`note.{type Note}`・`article/read as r`)の module を鍵へ。規則は `key_import` と同じ
+pub fn key_import_text(line: String, moved: List(#(String, String))) -> String {
+  let #(module, rest) = split_module(string.to_graphemes(line), "")
+  case list.find(moved, fn(pair) { pair.1 == module }) {
+    Error(_) -> line
+    Ok(#(key, path)) ->
+      case last(key) == last(path) || string.contains(rest, " as ") {
+        True -> key <> rest
+        False -> key <> rest <> " as " <> last(path)
+      }
+  }
+}
+
+fn split_module(chars: List(String), acc: String) -> #(String, String) {
+  case chars {
+    [] -> #(acc, "")
+    [char, ..rest] ->
+      case char == "." || char == " " || char == "\t" {
+        True -> #(acc, string.concat(chars))
+        False -> split_module(rest, acc <> char)
+      }
   }
 }
 

@@ -1,0 +1,21 @@
+//// GENERATED from entity declarations [sha256:d811f45ec635] — 手で編集しない
+
+import article
+import category
+import gen/types/category_name.{type CategoryName}
+import gen/types/slug.{type Slug}
+import gen/types/tag_name.{type TagName}
+import tag
+import yumemi/er.{type Key}
+
+pub fn article(id: Slug) -> Key(article.Article) {
+  er.key(slug.to_string(id))
+}
+
+pub fn category(id: CategoryName) -> Key(category.Category) {
+  er.key(category_name.to_string(id))
+}
+
+pub fn tag(id: TagName) -> Key(tag.Tag) {
+  er.key(tag_name.to_string(id))
+}
