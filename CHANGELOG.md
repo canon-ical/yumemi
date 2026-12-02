@@ -2,7 +2,7 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
-## 0.17.0 (unreleased)
+## 0.17.0 (2026-12-02)
 
 Services and Entities may live with their domain: `src/article.gleam` (the Entity) beside `src/article/publish.gleam` (a Service), the shape Gleam's own guides use. `src/service/**` and `src/entity/**` keep working exactly as before. See "Service と Entity の置き場(0.17.0)" in the README.
 
