@@ -365,6 +365,9 @@ const JS_RESERVED = new Set([
 
 const OBJECT_KEYS = ["class", "adapter", "methods"];
 
+// 殻の頂の名(`handlers`・`appSystem`・`durableObject`・`database`・`run` など)は全部小文字始まり。class・adapter を大文字始まりに限れば重ならない
+const OBJECT_NAME = /^[A-Z][A-Za-z0-9_$]*$/;
+
 /** 殻の名に書ける JS の識別子か(予約語でない)。 */
 function jsName(value) {
   return typeof value === "string" && JS_IDENTIFIER.test(value) && !JS_RESERVED.has(value);
@@ -391,7 +394,9 @@ function gearObjects(items) {
       if (!Object.hasOwn(item, key)) problems.push(`${where(index)} に ${key} が無い(class・adapter・methods の 3 つとも要る)`);
     }
     for (const key of ["class", "adapter"]) {
-      if (Object.hasOwn(item, key) && !jsName(item[key])) problems.push(`${where(index)} の ${key} ${JSON.stringify(item[key])} が JS の識別子でない`);
+      if (!Object.hasOwn(item, key)) continue;
+      if (!jsName(item[key])) problems.push(`${where(index)} の ${key} ${JSON.stringify(item[key])} が JS の識別子でない`);
+      else if (!OBJECT_NAME.test(item[key])) problems.push(`${where(index)} の ${key} ${JSON.stringify(item[key])} が大文字で始まらない(殻が自分で使う名と重ならないよう、class・adapter は大文字で始まる名に限る)`);
     }
     if (Object.hasOwn(item, "methods")) {
       const methods = item.methods;

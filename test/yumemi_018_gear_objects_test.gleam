@@ -374,6 +374,28 @@ pub fn article_55_stops_names_that_are_not_identifiers_test() {
   expect(notes, ["durable_objects の 4 番目 の methods が文字の並びでない", "第 55 条"])
 }
 
+pub fn article_55_stops_names_that_do_not_start_with_a_capital_test() {
+  let notes =
+    checked(
+      "a55_lower",
+      "durable_objects = [\n  { class = \"egressDo\", adapter = \"EgressAdapter\", methods = [\"get\"] },\n  { class = \"Ok\", adapter = \"database\", methods = [\"get\"] },\n  { class = \"_Ok2\", adapter = \"EgressAdapter\", methods = [\"get\"] },\n]\n",
+      adapter_js,
+    )
+  expect(notes, [
+    "durable_objects の 1 番目 の class \"egressDo\" が大文字で始まらない",
+    "第 55 条",
+  ])
+  expect(notes, [
+    "durable_objects の 2 番目 の adapter \"database\" が大文字で始まらない",
+    "第 55 条",
+  ])
+  expect(notes, [
+    "durable_objects の 3 番目 の class \"_Ok2\" が大文字で始まらない",
+    "第 55 条",
+  ])
+  stop.worst(notes) |> should.equal(4)
+}
+
 pub fn article_55_stops_empty_constructor_and_repeated_methods_test() {
   let notes =
     checked(
