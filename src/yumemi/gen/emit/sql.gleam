@@ -80,7 +80,7 @@ fn build_arrows(app: App, hashes: hash.Hashes) -> #(List(File), List(Skipped)) {
                 <> arrow.name
                 <> " [sha256:"
                 <> hash.service(hashes, service.module)
-                <> "] — 手で編集しない\n"
+                <> "] — do not edit\n"
                 <> text,
             ),
             ..files
@@ -159,7 +159,7 @@ fn query_file(
             <> query.name
             <> " [sha256:"
             <> hash.service(hashes, service.module)
-            <> "] — 手で編集しない\n"
+            <> "] — do not edit\n"
             <> text,
         ),
         ..files

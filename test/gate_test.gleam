@@ -370,17 +370,17 @@ pub fn client_registers_every_app_component_and_flags_missing_app_test() {
   let texts = list.map(notes, fn(note) { note.text })
   list.any(texts, fn(text) {
     string.contains(text, "components/copy_link")
-    && string.contains(text, "第 9 条")
+    && string.contains(text, "(article 9)")
   })
   |> should.be_true
   list.any(texts, fn(text) {
     string.contains(text, "components/copy_link")
-    && string.contains(text, "第 1 条")
+    && string.contains(text, "(article 1)")
   })
   |> should.be_true
   list.any(texts, fn(text) {
     string.contains(text, "components/no_app")
-    && string.contains(text, "第 11 条")
+    && string.contains(text, "(article 11)")
   })
   |> should.be_true
   // 第 11 条で止まる Component は置く関数も表も出さない

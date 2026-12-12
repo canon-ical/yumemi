@@ -283,7 +283,7 @@ pub fn article_1_lustre_import_stops_outside_legacy_components_test() {
         "import lustre/attribute\nimport sketch/lustre/element/html\npub type In = Nil\n",
       ),
     ])
-  let found = conflicts_with(notes, "第 1 条")
+  let found = conflicts_with(notes, "(article 1)")
   list.length(found) |> should.equal(2)
   stop.worst(found) |> should.equal(4)
   // 0.12 段 C:第 1・2 条の例外(0.11 の lustre の interactive Component)は無くなった。fixture の Component は
@@ -296,7 +296,7 @@ pub fn article_1_lustre_import_stops_outside_legacy_components_test() {
 pub fn article_3_internal_calls_stop_test() {
   let notes =
     notes_with([block("  html.div_([el.attribute(\"onclick\", \"x\")], [])")])
-  let assert [note] = conflicts_with(notes, "第 3 条")
+  let assert [note] = conflicts_with(notes, "(article 3)")
   string.contains(note.text, "el.attribute") |> should.be_true
   stop.code(note.class) |> should.equal(4)
 }
@@ -304,10 +304,10 @@ pub fn article_3_internal_calls_stop_test() {
 pub fn article_7_literal_data_name_stops_test() {
   let notes =
     notes_with([block("  html.div_([attr.data(\"Bad_Name\", \"x\")], [])")])
-  let assert [note] = conflicts_with(notes, "第 7 条")
+  let assert [note] = conflicts_with(notes, "(article 7)")
   stop.code(note.class) |> should.equal(4)
   notes_with([block("  html.div_([attr.data(\"good-name\", \"x\")], [])")])
-  |> conflicts_with("第 7 条")
+  |> conflicts_with("(article 7)")
   |> should.equal([])
 }
 
@@ -318,14 +318,14 @@ pub fn article_8_static_duplicate_attribute_stops_test() {
         "  html.div_([attr.id(\"a\"), attr.data(\"k\", \"1\"), attr.id(\"b\"), attr.data(\"k\", \"2\")], [])",
       ),
     ])
-  let assert [note] = conflicts_with(notes, "第 8 条")
+  let assert [note] = conflicts_with(notes, "(article 8)")
   string.contains(note.text, "id") |> should.be_true
   string.contains(note.text, "data-k") |> should.be_true
   stop.code(note.class) |> should.equal(4)
   notes_with([
     block("  html.div_([attr.data(\"a\", \"1\"), attr.data(\"b\", \"2\")], [])"),
   ])
-  |> conflicts_with("第 8 条")
+  |> conflicts_with("(article 8)")
   |> should.equal([])
 }
 
@@ -341,10 +341,13 @@ pub fn article_23_to_25_css_literals_stop_test() {
           <> "const d = [css.Color(css.Hex(\"#a1b2c3\")), css.Color(css.Token(\"ma-color-1\")), css.Color(css.Mix(css.Transparent, css.CurrentColor, 100))]\n",
       ),
     ])
-  list.length(conflicts_with(notes, "第 23 条")) |> should.equal(1)
-  list.length(conflicts_with(notes, "第 24 条")) |> should.equal(1)
-  list.length(conflicts_with(notes, "第 25 条")) |> should.equal(1)
-  stop.worst(conflicts_with(notes, "第 2")) |> should.equal(4)
+  list.length(conflicts_with(notes, "(article 23)")) |> should.equal(1)
+  list.length(conflicts_with(notes, "(article 24)")) |> should.equal(1)
+  list.length(conflicts_with(notes, "(article 25)")) |> should.equal(1)
+  ["(article 23)", "(article 24)", "(article 25)"]
+  |> list.flat_map(conflicts_with(notes, _))
+  |> stop.worst
+  |> should.equal(4)
 }
 
 pub fn article_31_static_sheet_path_must_be_literal_test() {
@@ -356,7 +359,7 @@ pub fn article_31_static_sheet_path_must_be_literal_test() {
           <> "pub fn view(it: In) -> el.Element { el.stylesheet(el.static_sheet(it)) }\n",
       ),
     ])
-  let assert [note] = conflicts_with(notes, "第 31 条")
+  let assert [note] = conflicts_with(notes, "(article 31)")
   stop.code(note.class) |> should.equal(4)
 }
 
@@ -456,7 +459,7 @@ pub fn raw_css_rules_are_counted_by_top_level_block_test() {
 /// 依存に持たず、gleam.toml に足せば止まる。期待を「例外のある面では止めない」から替えた。
 pub fn article_2_lustre_dependency_stops_without_legacy_components_test() {
   surface_notes_with("article-2-clean", fn(_) { Nil }, [])
-  |> conflicts_with("第 2 条")
+  |> conflicts_with("(article 2)")
   |> should.equal([])
   let notes =
     surface_notes_with(
@@ -476,7 +479,7 @@ pub fn article_2_lustre_dependency_stops_without_legacy_components_test() {
       },
       [],
     )
-  let assert [note] = conflicts_with(notes, "第 2 条")
+  let assert [note] = conflicts_with(notes, "(article 2)")
   string.contains(note.text, "lustre") |> should.be_true
   stop.code(note.class) |> should.equal(4)
 }
@@ -489,11 +492,11 @@ pub fn article_26_shell_theme_literals_test() {
         "background: \"red\", text: \"#3D2419\", accent: \"#A93632\", background_image: Some(\"bg/missing.png\")",
       ),
     ])
-  let assert [color_note] = conflicts_with(notes, "第 26 条")
+  let assert [color_note] = conflicts_with(notes, "(article 26)")
   string.contains(color_note.text, "theme.background \"red\"") |> should.be_true
   let assert [image_note] =
     list.filter(notes, fn(note) {
-      note.class == stop.Missing && string.contains(note.text, "第 26 条")
+      note.class == stop.Missing && string.contains(note.text, "(article 26)")
     })
   stop.code(image_note.class) |> should.equal(3)
   // 在る path なら止めない
@@ -507,7 +510,7 @@ pub fn article_26_shell_theme_literals_test() {
       ),
     ],
   )
-  |> list.filter(fn(note) { string.contains(note.text, "第 26 条") })
+  |> list.filter(fn(note) { string.contains(note.text, "(article 26)") })
   |> should.equal([])
 }
 
@@ -545,7 +548,7 @@ pub fn article_27_page_theme_must_be_the_framework_type_test() {
       ),
       model,
     )
-  let assert [note] = conflicts_with(notes, "第 27 条")
+  let assert [note] = conflicts_with(notes, "(article 27)")
   string.contains(note.text, "pages/article/arg_slug/page") |> should.be_true
   stop.code(note.class) |> should.equal(4)
 }
@@ -572,11 +575,11 @@ pub fn article_28_to_30_raw_css_files_test() {
       ],
     )
   let assert [missing] =
-    list.filter(notes, fn(note) { string.contains(note.text, "第 28 条") })
+    list.filter(notes, fn(note) { string.contains(note.text, "(article 28)") })
   stop.code(missing.class) |> should.equal(3)
   string.contains(missing.text, "/missing.css") |> should.be_true
-  list.length(conflicts_with(notes, "第 29 条")) |> should.equal(3)
-  list.length(conflicts_with(notes, "第 30 条")) |> should.equal(1)
+  list.length(conflicts_with(notes, "(article 29)")) |> should.equal(3)
+  list.length(conflicts_with(notes, "(article 30)")) |> should.equal(1)
   // 島のタグ名と :state()、custom property の値は名指してよい
   conflicts_with(notes, "fan-edit-name") |> should.equal([])
   stop.worst(notes) |> should.equal(4)

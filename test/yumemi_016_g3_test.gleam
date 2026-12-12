@@ -133,10 +133,11 @@ pub fn workers_only_gear_passes_member_reads_and_stops_whole_env_test() {
     ])
   let notes = gear.gear_check(dir)
   expect(notes, [
-    "g/src/g/seal.mjs:4: x.env を丸ごと変数に入れている(分割代入・別名)", "第 56 条", "口まで 1 続きで呼ぶ",
+    "g/src/g/seal.mjs:4: x.env を丸ごと変数に入れている(分割代入・別名)", "(article 56)",
+    "口まで 1 続きで呼ぶ",
   ])
   expect(notes, [
-    "g/src/g/seal.mjs:5: process.env は env の読み", "第 56 条",
+    "g/src/g/seal.mjs:5: process.env は env の読み", "(article 56)",
     "x.secret(name)・x.vars(name) で読み",
   ])
   list.length(notes) |> should.equal(2)
@@ -185,7 +186,7 @@ pub fn workers_module_passes_binding_reads_and_shared_file_stops_test() {
     ])
   let notes = gear.gear_check(dir)
   expect(notes, [
-    "g/src/shared.mjs:1: x.env.EGRESS は env の読み", "第 56 条",
+    "g/src/shared.mjs:1: x.env.EGRESS は env の読み", "(article 56)",
     "x.secret(name)・x.vars(name) で読み",
   ])
   list.length(notes) |> should.equal(1)
@@ -208,7 +209,7 @@ pub fn lambda_module_importing_workers_module_stops_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/l.mjs:1: Lambda の module が Workers の module の w.mjs を import している",
-    "第 86 条 指し先ごとの module の import",
+    "(article 86)",
     "Lambda の殻に Workers の部品が入る",
   ])
   list.length(notes) |> should.equal(1)
@@ -225,7 +226,7 @@ pub fn shared_file_importing_a_target_module_stops_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/helper.mjs:1: w.mjs を import している。w.mjs は Workers の module",
-    "第 86 条",
+    "(article 86)",
     "共有の file を import して実装を渡す",
   ])
   list.length(notes) |> should.equal(1)
@@ -288,7 +289,7 @@ pub fn gleam_module_ffi_is_inside_the_module_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/egress_direct.gleam:1: Lambda の module が Workers の module の egress_do.gleam を import している",
-    "第 86 条",
+    "(article 86)",
   ])
   list.length(notes) |> should.equal(1)
 }
@@ -316,7 +317,7 @@ pub fn ffi_shared_with_a_plain_file_stops_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/read.mjs:1: egress_do_ffi.mjs を import している。egress_do_ffi.mjs は Workers の module",
-    "第 86 条",
+    "(article 86)",
   ])
   list.length(notes) |> should.equal(1)
 }
@@ -465,7 +466,15 @@ fn text_of(files: List(#(String, String)), path: String) -> String {
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) {
     list.any(
-      ["第 53 条", "第 54 条", "第 55 条", "第 56 条", "第 57 条", "第 85 条", "第 86 条"],
+      [
+        "(article 53)",
+        "(article 54)",
+        "(article 55)",
+        "(article 56)",
+        "(article 57)",
+        "(article 85)",
+        "(article 86)",
+      ],
       fn(number) { string.contains(line, number) },
     )
   })
@@ -562,22 +571,22 @@ pub fn references_to_target_modules_and_unknown_gears_stop_test() {
   has([
     "[exit 4",
     "hooks の Hook(name: \"h_workers\") の module \"heaven:egress_do\" は gear heaven の Workers の module",
-    "第 85 条 gear の module の指し方", "Lambda の殻に Workers の部品が入る",
+    "(article 85)", "Lambda の殻に Workers の部品が入る",
   ])
   has([
     "[exit 4",
     "Hook(name: \"h_unknown\") の module \"nothere:x\" の nothere は app の lock の gear でない",
-    "第 53 条 gear の出どころ",
+    "(article 53)",
   ])
   has([
     "[exit 3",
     "Hook(name: \"h_missing\") の module \"heaven:missing\" の file が無い:heaven/src/missing.mjs",
-    "第 85 条",
+    "(article 85)",
   ])
   has([
     "[exit 4",
     "Hook(name: \"h_bad\") の module \"heaven:../x\" の道が読めない",
-    "第 85 条",
+    "(article 85)",
   ])
   list.length(lines) |> should.equal(4)
 }

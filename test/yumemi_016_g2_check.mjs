@@ -217,10 +217,10 @@ const gearA = path.join(home, "gears/gear_a");
   check(
     "check: stops with exit 4 on Workers parts in an untargeted gear and on an env read",
     failed.status === 4 &&
-      failed.text.includes("gear_a/src/gear_a/media.mjs:1: env.MEDIA.get( は Workers の部品(第 55 条") &&
+      failed.text.includes("gear_a/src/gear_a/media.mjs:1: env.MEDIA.get( は Workers の部品(article 55)") &&
       failed.text.includes('targets = ["workers"] を書く') &&
-      failed.text.includes("gear_a/src/gear_a/media.mjs:2: x.env.HOST は env の読み(第 56 条") &&
-      failed.text.includes("停止コード: 4"),
+      failed.text.includes("gear_a/src/gear_a/media.mjs:2: x.env.HOST は env の読み(article 56)") &&
+      failed.text.includes("Exit code: 4"),
     failed.text,
   );
   const relisted = gear(work, ["list"]);
@@ -238,7 +238,7 @@ const gearA = path.join(home, "gears/gear_a");
   check(
     "check: stops on Workers parts in a non-gear local package the gear imports",
     helped.status === 4 &&
-      helped.text.includes('kv_helper/src/kv_helper_ffi.mjs:1: gear gear_a が import する package の import "cloudflare:workers" は Workers の部品(第 56 条') &&
+      helped.text.includes('kv_helper/src/kv_helper_ffi.mjs:1: gear gear_a が import する package の import "cloudflare:workers" は Workers の部品(article 56)') &&
       helped.text.includes("kv_helper/src/kv_helper_ffi.mjs:2: gear gear_a が import する package の env.KV.get( は Workers の部品"),
     helped.text,
   );
@@ -283,7 +283,7 @@ const original = read(appToml);
   const wrapped = run("bash", ["-c", `${shell}\ncd ${JSON.stringify(app)} && yumemi gear add gear_a`], app, "wrapper-add", { ...gitEnv, YUMEMI_HOME: home });
   const after = read(appToml);
   const line = `gear_a = { path = ${JSON.stringify(gearA)} }`;
-  check("add: through the wrapper, exit 0", wrapped.status === 0 && wrapped.text.includes("gear の第 53〜57 条はアプリの生成が当てる"), wrapped.text.slice(-600));
+  check("add: through the wrapper, exit 0", wrapped.status === 0 && wrapped.text.includes("gear の articles 53–57 はアプリの生成が当てる"), wrapped.text.slice(-600));
   const expected = original.replace('sketch = ">= 4.2.1 and < 5.0.0"\n', `sketch = ">= 4.2.1 and < 5.0.0"\n${line}\n`);
   check("add: one line added at the end of [dependencies], nothing else changed", after === expected, after);
   const built = gleamRetry(["build"], app, "app-build-path");
@@ -320,7 +320,7 @@ const originA = path.join(work, "origin/gear_a.git");
   const failing = gear(work, ["publish", "gear_a"]);
   check(
     "publish: a gear that fails check is not pushed (exit 4 from the real stage)",
-    failing.status === 4 && failing.text.includes('secret("HEAVEN_KEY") の名が字の literal(第 57 条') && remoteMain(originA).status !== 0,
+    failing.status === 4 && failing.text.includes('secret("HEAVEN_KEY") の名が字の literal(article 57)') && remoteMain(originA).status !== 0,
     failing.text,
   );
   write(path.join(gearA, "src/gear_a/keys.mjs"), "export const key = (x, name) => x.secret(name);\n");

@@ -113,7 +113,7 @@ pub fn main() {
       case stop.worst(notes) {
         0 -> Nil
         code -> {
-          io.println_error("停止コード: " <> int.to_string(code))
+          io.println_error("Exit code: " <> int.to_string(code))
           halt(code)
         }
       }
@@ -530,7 +530,7 @@ fn module_reference_notes(
           <> package.name
           <> "/src/"
           <> path
-          <> ".mjs(.gleam も無い)(第 85 条 gear の module の指し方)── gear にその file を置くか、module の道を直す",
+          <> ".mjs(.gleam も無い)(article 85)── gear にその file を置くか、module の道を直す",
       ),
     ]
     True, True, [target] if declared != [target] -> [
@@ -967,7 +967,7 @@ fn module_notes(
                   <> package.name
                   <> "/src/"
                   <> module
-                  <> ".mjs(.gleam も無い)(第 55 条 gear の指し先)── その file を置くか、表を消す",
+                  <> ".mjs(.gleam も無い)(article 55)── その file を置くか、表を消す",
               )),
               target,
             )
@@ -1705,18 +1705,16 @@ fn resolve(
 fn conflict(
   fact: String,
   number: Int,
-  title: String,
+  _title: String,
   why: String,
   fix: String,
 ) -> Note {
   Note(
     class: stop.Conflict,
     text: fact
-      <> "(第 "
+      <> "(article "
       <> string.inspect(number)
-      <> " 条 "
-      <> title
-      <> "、"
+      <> ")("
       <> why
       <> ")── "
       <> fix,

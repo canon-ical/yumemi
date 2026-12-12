@@ -67,7 +67,7 @@ pub fn emit(app: model.App, hashes: hash.Hashes) -> List(File) {
       text: string.concat([
         "//// GENERATED from entity declarations [sha256:",
         hashes.entities,
-        "] — 手で編集しない\n",
+        "] — do not edit\n",
         header,
         "\n",
         imports,
@@ -963,7 +963,7 @@ fn sql_file(
       <> entity.module
       <> " [sha256:"
       <> hash.entity(hashes, entity.module)
-      <> "] — 手で編集しない\n"
+      <> "] — do not edit\n"
       <> body,
   )
 }

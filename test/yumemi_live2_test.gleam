@@ -360,7 +360,7 @@ pub fn live_on_a_public_read_stops_test() {
   list.filter(notes, fn(note) { note.class == stop.Conflict })
   |> texts
   |> should.equal([
-    "[exit 4 宣言の矛盾] public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow に Anyone がある(公開の読みの札では、ログインしていない人も同じ root の非公開の書きの時刻を聞ける。Live の Block は root の当事者だけが通る読みにする)",
+    "[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow に Anyone がある(公開の読みの札では、ログインしていない人も同じ root の非公開の書きの時刻を聞ける。Live の Block は root の当事者だけが通る読みにする)",
   ])
   // 札の表にも載らない(止まるので生成物は書かれないが、表の側でも外す)
   live_reads_of(back_units, [live_page("Bottom")]) |> should.equal([])
@@ -407,7 +407,7 @@ pub fn live_on_any_party_read_stops_test() {
   list.filter(notes, fn(note) { note.class == stop.Conflict })
   |> texts
   |> should.equal([
-    "[exit 4 宣言の矛盾] public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow の句 Party(owner: NoOwner)は session があれば誰でも root のどの行も通す(ログインした第三者が同じ root の書きの時刻を聞ける。owner を Self か Via<Entity>Party にする)",
+    "[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow の句 Party(owner: NoOwner)は session があれば誰でも root のどの行も通す(ログインした第三者が同じ root の書きの時刻を聞ける。owner を Self か Via<Entity>Party にする)",
   ])
   live_reads_of(units, [live_page("Bottom")]) |> should.equal([])
 }
@@ -487,11 +487,11 @@ pub fn live_allow_of_parties_passes_test() {
 /// `Party` × `NoOwner` は略記・`Clause` の形・相で絞っても止まる。`Anyone` は従来どおり(小文字の略記も揃える)。
 pub fn live_allow_of_anyone_in_the_session_stops_test() {
   let party =
-    "[exit 4 宣言の矛盾] "
+    "[exit 4 contradiction] "
     <> at
     <> " の句 Party(owner: NoOwner)は session があれば誰でも root のどの行も通す(ログインした第三者が同じ root の書きの時刻を聞ける。owner を Self か Via<Entity>Party にする)"
   let anyone =
-    "[exit 4 宣言の矛盾] "
+    "[exit 4 contradiction] "
     <> at
     <> " に Anyone がある(公開の読みの札では、ログインしていない人も同じ root の非公開の書きの時刻を聞ける。Live の Block は root の当事者だけが通る読みにする)"
   allow_notes("[allow.Party]") |> should.equal(#([party], [], []))
@@ -511,7 +511,7 @@ pub fn live_allow_of_anyone_in_the_session_stops_test() {
 /// 中身を読めない句(定数の参照・spread・List でない allow)は、root の当事者に絞るか判定できないので止まる。
 pub fn live_allow_unread_stops_test() {
   let unread = fn(text) {
-    "[exit 4 宣言の矛盾] "
+    "[exit 4 contradiction] "
     <> at
     <> " の句が読めない: "
     <> text
@@ -531,7 +531,7 @@ pub fn live_allow_unread_stops_test() {
 /// 誰でも登録できる役かは生成器には分からない。fixture の略記 `allow.staff`(`gen/allow` の句)も同じ。
 pub fn live_allow_warns_test() {
   let warned = fn(who) {
-    "[exit 0 警告] "
+    "[exit 0 warning] "
     <> at
     <> " の句 "
     <> who

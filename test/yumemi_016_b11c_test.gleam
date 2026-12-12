@@ -108,7 +108,7 @@ pub fn edge_is_generated_test() {
   |> should.equal([])
   lines_with(lines, "server.gleam: edge ── Lambda では")
   |> should.equal([
-    "[exit 0 警告] server.gleam: edge ── Lambda では 媒体の変換(Images)── 変換済みの variant(置き場の <key>/<name>)だけを配り、無ければ原本を配る、関数の中の縁のキャッシュ(Cache API)── 公開の媒体は応答の s-maxage で CloudFront に持たせ、purge は CreateInvalidation(env MEDIA_CACHE_DISTRIBUTION、無ければ縁に置かない) を落とす(health の dropped にも出る)",
+    "[exit 0 warning] server.gleam: edge ── Lambda では 媒体の変換(Images)── 変換済みの variant(置き場の <key>/<name>)だけを配り、無ければ原本を配る、関数の中の縁のキャッシュ(Cache API)── 公開の媒体は応答の s-maxage で CloudFront に持たせ、purge は CreateInvalidation(env MEDIA_CACHE_DISTRIBUTION、無ければ縁に置かない) を落とす(health の dropped にも出る)",
   ])
   // 殻と SQL は入力の hash の行の外は変わらない(health の dropped は runtime が宣言の表から出す)
   let #(_, _, plain) = generated(fixture, [])
@@ -180,12 +180,12 @@ pub fn clause_86_test() {
   let note = fn(declaration, extra) {
     let #(code, lines, _) =
       generated(fixture, list.append(with_edge(declaration), extra))
-    #(code, lines_with(lines, "第 83 条"))
+    #(code, lines_with(lines, "(article 83)"))
   }
   let decl = fn(images, cache) { "import gleam/option.{None, Some}
 
 pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> cache <> ")" }
-  let prefix = "server.gleam: [第 83 条 媒体の変換と縁のキャッシュ] edge の "
+  let prefix = "server.gleam: (article 83) edge の "
   note(
     decl(
       "Some(\"images\")",
@@ -195,8 +195,12 @@ pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> 
   )
   |> should.equal(
     #(4, [
-      "[exit 4 宣言の矛盾] " <> prefix <> "images \"images\" が [A-Z][A-Z0-9_]* でない",
-      "[exit 4 宣言の矛盾] " <> prefix <> "cache の seconds が 60〜2592000(30 日)の外",
+      "[exit 4 contradiction] "
+        <> prefix
+        <> "images \"images\" が [A-Z][A-Z0-9_]* でない",
+      "[exit 4 contradiction] "
+        <> prefix
+        <> "cache の seconds が 60〜2592000(30 日)の外",
     ]),
   )
   note(
@@ -205,8 +209,12 @@ pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> 
   )
   |> should.equal(
     #(4, [
-      "[exit 4 宣言の矛盾] " <> prefix <> "cache の env \"9X\" が [A-Z][A-Z0-9_]* でない",
-      "[exit 4 宣言の矛盾] " <> prefix <> "cache の seconds が 60〜2592000(30 日)の外",
+      "[exit 4 contradiction] "
+        <> prefix
+        <> "cache の env \"9X\" が [A-Z][A-Z0-9_]* でない",
+      "[exit 4 contradiction] "
+        <> prefix
+        <> "cache の seconds が 60〜2592000(30 日)の外",
     ]),
   )
   // `media` の無い app の `images`、`blobs` の無い app の `edge`(`blobs` の宣言を名を替えて外す)

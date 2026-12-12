@@ -22,21 +22,21 @@ pub fn queries() -> List(#(String, String)) {
   [
     #(
       "framework/counter_give",
-      "-- GENERATED from framework.counter_give — 手で編集しない\n"
+      "-- GENERATED from framework.counter_give — do not edit\n"
         <> "UPDATE "
         <> f
         <> ".counter SET n=n-1 WHERE name=$1 AND key=$2 AND window_start=$3::timestamptz AND n>0;\n",
     ),
     #(
       "framework/counter_sweep",
-      "-- GENERATED from framework.counter_sweep — 手で編集しない\n"
+      "-- GENERATED from framework.counter_sweep — do not edit\n"
         <> "DELETE FROM "
         <> f
         <> ".counter WHERE window_start<$1::timestamptz;\n",
     ),
     #(
       "framework/counter_take",
-      "-- GENERATED from framework.counter_take — 手で編集しない\n"
+      "-- GENERATED from framework.counter_take — do not edit\n"
         <> "INSERT INTO "
         <> f
         <> ".counter(name,key,window_start,n) VALUES($1,$2,$3::timestamptz,1)\n"
@@ -52,18 +52,23 @@ pub fn ddl() -> String {
   let body = ddl_body()
   "-- GENERATED from yumemi framework.counter [sha256:"
   <> digest.short(body)
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> body
 }
 
 fn ddl_body() -> String {
   let f = schema.framework
-  "-- ▲ app の DB に当てるのは DDL の便。数えの窓ごとに 1 行(名, 鍵, 窓の始まり)。
+  "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- 数えの窓ごとに 1 行(名, 鍵, 窓の始まり)。
 -- 回数の天井(`server.quotas`、名は quota:<名>、暦日の窓)と Lambda の流量の制限(名は limit:<名>、1 分の窓)が
 -- `framework/counter_take` の 1 文で足す。`quotas` を宣言した app・`Lambda` を宣言した殻を deploy する前に当てる。
-CREATE SCHEMA IF NOT EXISTS " <> f <> ";
+CREATE SCHEMA IF NOT EXISTS "
+  <> f
+  <> ";
 
-CREATE TABLE IF NOT EXISTS " <> f <> ".counter (
+CREATE TABLE IF NOT EXISTS "
+  <> f
+  <> ".counter (
   name text NOT NULL,
   key text NOT NULL,
   window_start timestamptz NOT NULL,
@@ -71,6 +76,8 @@ CREATE TABLE IF NOT EXISTS " <> f <> ".counter (
   CONSTRAINT counter_pkey PRIMARY KEY (name, key, window_start)
 );
 -- 窓の始まりの 2 日より前の行を cron が消す(`framework/counter_sweep`)
-CREATE INDEX IF NOT EXISTS counter_window_start ON " <> f <> ".counter (window_start);
+CREATE INDEX IF NOT EXISTS counter_window_start ON "
+  <> f
+  <> ".counter (window_start);
 "
 }

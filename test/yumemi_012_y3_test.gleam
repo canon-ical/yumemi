@@ -143,7 +143,7 @@ pub fn article_9_pub_fn_app_stops_test() {
       publish_calls <> publish_after <> publish_view <> "pub fn app() { Nil }\n",
     ),
   ])
-  |> stops("第 9 条", 4)
+  |> stops("(article 9)", 4)
 }
 
 pub fn article_10_calls_literal_and_unique_test() {
@@ -155,14 +155,14 @@ pub fn article_10_calls_literal_and_unique_test() {
         <> "pub fn view(_p: publish.Args, _q: publish.Args) -> el.Element { publish.send(css.class([]), []) }\n",
     ),
   ])
-  |> stops("第 10 条", 4)
+  |> stops("(article 10)", 4)
   notes_with([
     component(
       "probe_one",
       "pub const calls: List(service.Service) = []\n" <> publish_view,
     ),
   ])
-  |> stops("第 10 条", 4)
+  |> stops("(article 10)", 4)
 }
 
 pub fn article_11_view_takes_calls_args_in_order_test() {
@@ -174,7 +174,7 @@ pub fn article_11_view_takes_calls_args_in_order_test() {
         <> "pub fn view(_c: create.Args) -> el.Element { el.none() }\n",
     ),
   ])
-  |> stops("第 11 条", 4)
+  |> stops("(article 11)", 4)
   // 末尾の with は `With` の型で、名は with
   notes_with([
     component(
@@ -185,13 +185,13 @@ pub fn article_11_view_takes_calls_args_in_order_test() {
         <> "pub fn view(_p: publish.Args, other: With) -> el.Element { publish.send(css.class([]), [el.text(other.label)]) }\n",
     ),
   ])
-  |> stops("第 11 条", 4)
+  |> stops("(article 11)", 4)
 }
 
 pub fn article_12_after_send_rows_test() {
   // 書きの Service の組が無い(3)
   notes_with([component("probe_one", publish_calls <> publish_view)])
-  |> stops("第 12 条", 3)
+  |> stops("(article 12)", 3)
   // 読みの Service の組(4)
   notes_with([
     component(
@@ -201,7 +201,7 @@ pub fn article_12_after_send_rows_test() {
         <> "pub fn view(_p: publish.Args, _t: title.Args) -> el.Element { el.fragment([publish.send(css.class([]), []), title.send(css.class([]), [])]) }\n",
     ),
   ])
-  |> stops("第 12 条", 4)
+  |> stops("(article 12)", 4)
 }
 
 pub fn article_13_bind_literal_and_one_per_element_test() {
@@ -213,7 +213,7 @@ pub fn article_13_bind_literal_and_one_per_element_test() {
         <> "pub fn view(p: publish.Args) -> el.Element { html.input_([publish.bind(publish.Slug, p.slug), publish.bind(publish.Slug, p.slug)]) |> fn(x) { el.fragment([x, publish.send(css.class([]), [])]) } }\n",
     ),
   ])
-  |> stops("第 13 条", 4)
+  |> stops("(article 13)", 4)
   notes_with([
     component(
       "probe_one",
@@ -222,7 +222,7 @@ pub fn article_13_bind_literal_and_one_per_element_test() {
         <> "pub fn view(p: publish.Args) -> el.Element { let f = publish.Slug\n el.fragment([html.input_([publish.bind(f, p.slug)]), publish.send(css.class([]), [])]) }\n",
     ),
   ])
-  |> stops("第 13 条", 4)
+  |> stops("(article 13)", 4)
 }
 
 pub fn article_14_non_list_field_bound_twice_test() {
@@ -234,7 +234,7 @@ pub fn article_14_non_list_field_bound_twice_test() {
         <> "pub fn view(p: publish.Args) -> el.Element { el.fragment([html.input_([publish.bind(publish.Slug, p.slug)]), html.input_([publish.bind(publish.Slug, p.slug)]), publish.send(css.class([]), [])]) }\n",
     ),
   ])
-  |> stops("第 14 条", 4)
+  |> stops("(article 14)", 4)
 }
 
 pub fn article_15_goto_holes_come_from_out_test() {
@@ -247,7 +247,7 @@ pub fn article_15_goto_holes_come_from_out_test() {
         <> "pub fn view(_s: save.Args) -> el.Element { save.send(css.class([]), []) }\n",
     ),
   ])
-  |> stops("第 15 条", 4)
+  |> stops("(article 15)", 4)
   // article_publish の Out(Article)には slug がある
   notes_with([
     component(
@@ -257,7 +257,7 @@ pub fn article_15_goto_holes_come_from_out_test() {
         <> publish_view,
     ),
   ])
-  |> with("第 15 条")
+  |> with("(article 15)")
   |> should.equal([])
 }
 
@@ -269,7 +269,7 @@ pub fn article_16_notice_needs_el_notice_in_layout_test() {
         <> "pub fn view(_it: In) -> el.Element { html.header(css.class([]), [], [el.text(\"x\")]) }\n",
     ),
   ])
-  |> stops("第 16 条", 3)
+  |> stops("(article 16)", 3)
 }
 
 pub fn article_17_reloads_test() {
@@ -283,7 +283,7 @@ pub fn article_17_reloads_test() {
         <> publish_view,
     ),
   ])
-  |> stops("第 17 条", 4)
+  |> stops("(article 17)", 4)
   // read が書きの Service
   notes_with([
     component(
@@ -294,7 +294,7 @@ pub fn article_17_reloads_test() {
         <> publish_view,
     ),
   ])
-  |> stops("第 17 条", 4)
+  |> stops("(article 17)", 4)
   // on が空
   notes_with([
     component(
@@ -304,7 +304,7 @@ pub fn article_17_reloads_test() {
         <> "pub fn view(_t: title.Args) -> el.Element { el.none() }\n",
     ),
   ])
-  |> stops("第 17 条", 4)
+  |> stops("(article 17)", 4)
 }
 
 pub fn article_17_list_reloads_need_the_query_var_test() {
@@ -319,11 +319,11 @@ pub fn article_17_list_reloads_need_the_query_var_test() {
         string.replace(text, "on: [widget.Widget]", "on: [widget.Slug]"),
       ),
     ])
-  stops(notes, "第 17 条", 4)
+  stops(notes, "(article 17)", 4)
   { with(notes, "Var(\"slug\", Query(\"slug\")) が無い") != [] }
   |> should.be_true
   // fixture のまま(Page に Var("widget", Query("widget")))は止まらない
-  notes_with([]) |> with("第 17 条") |> should.equal([])
+  notes_with([]) |> with("(article 17)") |> should.equal([])
 }
 
 pub fn article_18_tag_name_and_collision_test() {
@@ -331,7 +331,7 @@ pub fn article_18_tag_name_and_collision_test() {
   notes_with([
     component("probe", publish_calls <> publish_after <> publish_view),
   ])
-  |> stops("第 18 条", 4)
+  |> stops("(article 18)", 4)
 }
 
 // ── 連鎖の検査(第 19〜22 条)────────────────────────────────────────────────
@@ -346,7 +346,7 @@ pub fn article_19_live_of_a_service_not_in_calls_test() {
         <> "pub fn view(p: publish.Args) -> el.Element { el.fragment([html.input_([create.bind(create.Slug, p.slug)]), publish.send(css.class([]), [])]) }\n",
     ),
   ])
-  |> stops("第 19 条", 4)
+  |> stops("(article 19)", 4)
 }
 
 pub fn article_20_every_call_is_sendable_test() {
@@ -359,7 +359,7 @@ pub fn article_20_every_call_is_sendable_test() {
         <> "pub fn view(_p: publish.Args) -> el.Element { el.none() }\n",
     ),
   ])
-  |> stops("第 20 条", 3)
+  |> stops("(article 20)", 3)
   // 一覧の読み(article_read の Out に List)に send(4)
   notes_with([
     component(
@@ -368,7 +368,7 @@ pub fn article_20_every_call_is_sendable_test() {
         <> "pub fn view(_r: read.Args) -> el.Element { read.send(css.class([]), []) }\n",
     ),
   ])
-  |> stops("第 20 条", 4)
+  |> stops("(article 20)", 4)
 }
 
 pub fn article_21_out_inside_a_form_control_test() {
@@ -380,7 +380,7 @@ pub fn article_21_out_inside_a_form_control_test() {
         <> "pub fn view(_p: publish.Args) -> el.Element { el.fragment([html.textarea_([], [publish.out(publish.OutSlug)]), publish.send(css.class([]), [])]) }\n",
     ),
   ])
-  |> stops("第 21 条", 4)
+  |> stops("(article 21)", 4)
 }
 
 pub fn article_22_with_cannot_carry_elements_or_live_types_test() {
@@ -393,7 +393,7 @@ pub fn article_22_with_cannot_carry_elements_or_live_types_test() {
         <> "pub fn view(_p: publish.Args, with: With) -> el.Element { el.fragment([with.inner, publish.send(css.class([]), [])]) }\n",
     ),
   ])
-  |> stops("第 22 条", 4)
+  |> stops("(article 22)", 4)
   notes_with([
     component(
       "probe_one",
@@ -403,7 +403,7 @@ pub fn article_22_with_cannot_carry_elements_or_live_types_test() {
         <> "pub fn view(_p: publish.Args, with: With) -> el.Element { let _ = with\n publish.send(css.class([]), []) }\n",
     ),
   ])
-  |> stops("第 22 条", 4)
+  |> stops("(article 22)", 4)
 }
 
 // ── 記述面(第 4〜6 条)と src/gen の手置き ──────────────────────────────────
@@ -415,7 +415,7 @@ pub fn article_4_external_stops_test() {
       "pub type In = Nil\n@external(javascript, \"./x.mjs\", \"y\")\nfn y() -> Nil\n",
     ),
   ])
-  |> stops("第 4 条", 4)
+  |> stops("(article 4)", 4)
 }
 
 /// fixture の public を写した dir(逃げ道の JS と src の .mjs を足せる)。
@@ -454,8 +454,8 @@ pub fn article_5_and_6_escape_files_test() {
       Nil
     })
   let notes = notes_at(dir, [])
-  stops(notes, "第 5 条", 4)
-  let sixth = with(notes, "第 6 条")
+  stops(notes, "(article 5)", 4)
+  let sixth = with(notes, "(article 6)")
   with(sixth, "Bad-Name.mjs") |> stop.worst |> should.equal(4)
   with(sixth, "no_mount.mjs") |> stop.worst |> should.equal(3)
 }
@@ -472,11 +472,11 @@ pub fn hand_placed_file_in_src_gen_is_checked_as_star_test() {
   let assert Ok(_) =
     simplifile.write(
       dir <> "/src/gen/made.gleam",
-      "//// GENERATED from x [sha256:0] — 手で編集しない\nimport lustre/element\n",
+      "//// GENERATED from x [sha256:0] — do not edit\nimport lustre/element\n",
     )
   let assert Ok(units) = source.load(dir)
   list.map(units, fn(item) { item.path }) |> should.equal(["gen/hand"])
-  notes_with(units) |> stops("gen/hand: ★ が lustre を import している(第 1 条", 4)
+  notes_with(units) |> stops("gen/hand: ★ が lustre を import している(article 1)", 4)
 }
 
 /// 別名の unqualified import(`el.{raw_text as rt}`)で呼んでも第 3 条で止まる(柏木 ゲート 2、名の照合が
@@ -491,7 +491,7 @@ pub fn article_3_aliased_unqualified_import_stops_test() {
           <> "pub fn view(_it: In) -> el.Element {\n  html.div_([at(\"onclick\", \"x\")], [rt(\"script\", [], \"x\")])\n}\n",
       ),
     ])
-  let found = with(notes, "第 3 条")
+  let found = with(notes, "(article 3)")
   list.length(found) |> should.equal(2)
   with(found, "el.raw_text") |> list.length |> should.equal(1)
   with(found, "el.attribute") |> list.length |> should.equal(1)
@@ -510,7 +510,7 @@ pub fn article_26_non_literal_shell_color_is_exit_four_test() {
         <> "pub const theme: theme.Defaults = theme.Defaults(background: red, text: \"#3D2419\", accent: \"#A93632\", background_image: None)\n",
     ),
   ])
-  |> stops("第 26 条", 4)
+  |> stops("(article 26)", 4)
 }
 
 pub fn article_29_four_ways_to_name_generated_things_test() {
@@ -550,18 +550,18 @@ pub fn article_31_pipe_and_function_reference_static_sheet_test() {
   let assert Ok(model) = front.read("public", replace(units, [probe]), [])
   list.contains(model.static_sheets, #("blocks/probe", "fixture.css"))
   |> should.be_true
-  notes_with([probe]) |> with("第 31 条") |> should.equal([])
+  notes_with([probe]) |> with("(article 31)") |> should.equal([])
   // pipe で変数・関数参照は literal でない
   notes_with([
     block("let path = \"x.css\"\npath |> el.static_sheet |> el.stylesheet"),
   ])
-  |> stops("第 31 条", 4)
+  |> stops("(article 31)", 4)
   notes_with([
     block(
       "el.fragment(list.map(list.map([\"a.css\"], el.static_sheet), el.stylesheet))",
     ),
   ])
-  |> stops("第 31 条", 4)
+  |> stops("(article 31)", 4)
 }
 
 pub fn same_sheet_read_twice_counts_once_test() {
@@ -600,11 +600,11 @@ pub fn article_43_static_src_test() {
       "let p = \"a.png\"\nel.img(css.class([]), el.static_src(p), \"a\", [])",
     ),
   ])
-  |> stops("第 43 条", 4)
+  |> stops("(article 43)", 4)
   notes_with([
     block("el.img(css.class([]), el.static_src(\"missing.png\"), \"a\", [])"),
   ])
-  |> stops("第 43 条", 3)
+  |> stops("(article 43)", 3)
 }
 
 // ── 第 41 条(lock の照合)と queue の consumer の基 ─────────────────────────
@@ -633,7 +633,7 @@ pub fn article_41_lock_mismatch_stops_test() {
     ])
   let assert [note] = notes
   string.contains(note.text, dir <> "/www/manifest.toml") |> should.be_true
-  string.contains(note.text, "第 41 条") |> should.be_true
+  string.contains(note.text, "(article 41)") |> should.be_true
   stop.worst(notes) |> should.equal(4)
   // 照合の外の package(生成器が渡さない auth の類)は見ない
   yumemi_gen.lock_notes("0.11.15", [dir <> "/www"]) |> should.equal([])
@@ -761,7 +761,7 @@ pub fn article_21_out_through_pipe_variable_and_function_test() {
   ]
   |> list.each(fn(view) {
     notes_with([component("probe_one", publish_calls <> publish_after <> view)])
-    |> stops("第 21 条", 4)
+    |> stops("(article 21)", 4)
   })
   // control の外の out と、out を持たない変数を option に入れるのは止まらない
   notes_with([
@@ -772,7 +772,7 @@ pub fn article_21_out_through_pipe_variable_and_function_test() {
         <> "pub fn view(_p: publish.Args) -> el.Element { let o = publish.out(publish.OutSlug)\n let label = el.text(\"x\")\n el.fragment([o, html.select_([], [html.option_([], [label])]), publish.send(css.class([]), [])]) }\n",
     ),
   ])
-  |> with("第 21 条")
+  |> with("(article 21)")
   |> should.equal([])
 }
 
@@ -794,7 +794,7 @@ pub fn article_22_unqualified_record_and_alias_test() {
           <> "pub fn view(_p: publish.Args, with: With) -> el.Element { let _ = with\n publish.send(css.class([]), []) }\n",
       ),
     ])
-    |> stops("第 22 条", 4)
+    |> stops("(article 22)", 4)
   })
   // 字と字の List・同じ module の字だけの record は止まらない
   notes_with([
@@ -806,7 +806,7 @@ pub fn article_22_unqualified_record_and_alias_test() {
         <> "pub fn view(_p: publish.Args, with: With) -> el.Element { let _ = with\n publish.send(css.class([]), []) }\n",
     ),
   ])
-  |> with("第 22 条")
+  |> with("(article 22)")
   |> should.equal([])
 }
 
@@ -820,7 +820,7 @@ pub fn article_15_error_goto_needs_a_route_without_holes_test() {
         <> publish_view,
     ),
   ])
-  |> stops("第 15 条", 4)
+  |> stops("(article 15)", 4)
   notes_with([
     component(
       "probe_one",
@@ -829,7 +829,7 @@ pub fn article_15_error_goto_needs_a_route_without_holes_test() {
         <> publish_view,
     ),
   ])
-  |> with("第 15 条")
+  |> with("(article 15)")
   |> should.equal([])
 }
 
@@ -838,7 +838,7 @@ pub fn article_18_yumemi_prefixed_tag_stops_test() {
   notes_with([
     component("yumemi_escape", publish_calls <> publish_after <> publish_view),
   ])
-  |> stops("第 18 条", 4)
+  |> stops("(article 18)", 4)
 }
 
 /// P1-3:live の Args は Service の Args の欄の型(List・Option)で、Block は初期値を型で書く。字への写しは

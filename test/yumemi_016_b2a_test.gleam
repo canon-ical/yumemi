@@ -96,13 +96,11 @@ fn row(service: String, name: String, query: String, args: String) -> String {
 
 fn clause(notes: List(Note), number: String) -> List(String) {
   notes
-  |> list.filter(fn(note) {
-    string.contains(note.text, "[第 " <> number <> " 条")
-  })
+  |> list.filter(fn(note) { string.contains(note.text, article(number)) })
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c63 = "[exit 4 宣言の矛盾] server.gleam: [第 63 条 手書きの verb の口] "
+const c63 = "[exit 4 contradiction] server.gleam: (article 63) "
 
 pub fn fixture_passes_test() {
   let notes = generate("pass", [])
@@ -172,7 +170,7 @@ pub fn sql_file_missing_test() {
     generate("sql", [verbs([row("note_edit", "touch", "nowhere", "")])])
   clause(notes, "63")
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 63 条 手書きの verb の口] verbs の ManualVerb(service: \"note_edit\", name: \"touch\") の SQL が無い: db/queries/note_edit/nowhere.sql ── $1 から args の並びの順に穴を書いて置く",
+    "[exit 3 missing declaration] server.gleam: (article 63) verbs の ManualVerb(service: \"note_edit\", name: \"touch\") の SQL が無い: db/queries/note_edit/nowhere.sql ── $1 から args の並びの順に穴を書いて置く",
   ])
   stop.worst(notes) |> should.equal(3)
 }
@@ -246,7 +244,7 @@ fn entity(module: String, type_name: String) -> #(String, String) {
   )
 }
 
-const c64 = "[exit 4 宣言の矛盾] src/gen/key.gleam: [第 64 条 生成の key.gleam の名] "
+const c64 = "[exit 4 contradiction] src/gen/key.gleam: (article 64) "
 
 pub fn key_function_new_x_collides_test() {
   let notes = generate("new_x", [entity("new_note", "NewNote")])
@@ -264,4 +262,8 @@ pub fn key_import_er_and_io_collide_test() {
     c64 <> "import の名 er が重なる(entity/er・yumemi/er)── Entity の module の名を替える",
     c64 <> "import の名 io が重なる(entity/io・yumemi/io)── Entity の module の名を替える",
   ])
+}
+
+fn article(n: String) -> String {
+  "(article " <> n <> ")"
 }

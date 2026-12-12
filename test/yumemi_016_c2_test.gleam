@@ -74,9 +74,9 @@ fn has(files: List(#(String, String)), path: String) -> Bool {
 /// 第 58〜62 条の行と、`targets` の生成器の不足(exit 1)の行だけ(article の他の止まり ── esbuild ほか ── を除く)
 fn clauses(lines: List(String)) -> List(String) {
   list.filter(lines, fn(line) {
-    string.contains(line, "[第 58 条")
-    || string.contains(line, "[第 61 条")
-    || string.contains(line, "[第 62 条")
+    string.contains(line, "(article 58)")
+    || string.contains(line, "(article 61)")
+    || string.contains(line, "(article 62)")
     || string.contains(line, "server.gleam: targets")
   })
 }
@@ -115,7 +115,7 @@ pub fn workers_writes_build_and_health_test() {
   |> should.equal(
     "//// GENERATED from server.targets [sha256:"
     <> input
-    <> "] — 手で編集しない\nexport const build={yumemi:'0.16.0',input:'"
+    <> "] — do not edit\nexport const build={yumemi:'0.16.0',input:'"
     <> input
     <> "',targets:['workers']};\n",
   )
@@ -173,7 +173,7 @@ fn clause_lines(
   let assert Ok(app) = reader.read(units)
   targets.notes(app, faces, exists)
   |> list.map(stop.line)
-  |> list.filter(fn(line) { string.contains(line, "[第 " <> clause <> " 条") })
+  |> list.filter(fn(line) { string.contains(line, article_mark(clause)) })
 }
 
 fn declared(targets: String) -> String {
@@ -197,18 +197,18 @@ pub fn clause_58_empty_and_twice_test() {
   let none = fn(_) { False }
   article("[]", none)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets が空 ── 指し先を 1 つ以上書く(Workers だけなら [server.Workers]。const を消すと 0.15.0 の生成物に戻り、build.mjs と health も消える)",
+    "[exit 4 contradiction] server.gleam: (article 58) targets が空 ── 指し先を 1 つ以上書く(Workers だけなら [server.Workers]。const を消すと 0.15.0 の生成物に戻り、build.mjs と health も消える)",
   ])
   article("[server.Workers, server.Workers]", none)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets に Workers が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
+    "[exit 4 contradiction] server.gleam: (article 58) targets に Workers が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
   ])
   article(
     "[server.Lambda(faces: []), server.Workers, server.Lambda(faces: [])]",
     none,
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets に Lambda が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
+    "[exit 4 contradiction] server.gleam: (article 58) targets に Lambda が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
   ])
   article("[server.Workers, server.Lambda(faces: [])]", none)
   |> should.equal([])
@@ -226,7 +226,7 @@ pub fn clause_58_face_entry_test() {
   // 面が入口に無い(exit 4)
   article(face_entry("www", "worker/entry"), fn(_) { True })
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"www\", module: \"worker/entry\") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く",
+    "[exit 4 contradiction] server.gleam: (article 58) targets の FaceEntry(face: \"www\", module: \"worker/entry\") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く",
   ])
   // module の file が無い(exit 3)。探すのは面の package の dir の下の .mjs(yumemi-016-c8 で面の src/ から面の dir へ)
   let asked = fn(path) { path == "/app/public/worker/entry.mjs" }
@@ -236,11 +236,11 @@ pub fn clause_58_face_entry_test() {
     path == "/app/admin/edge.gleam" || path == "/app/admin/src/edge.mjs"
   })
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"edge\") の file が無い: admin/edge.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"edge\") の file が無い: admin/edge.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
   ])
   article(face_entry("admin", "worker/entry"), asked)
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
   ])
   // 入口はあるが面の package が無い(exit 3)
   clause_lines(
@@ -251,14 +251,14 @@ pub fn clause_58_face_entry_test() {
     "58",
   )
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"edge\") の面 admin の package が無い ── module を探す admin/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
+    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"edge\") の面 admin の package が無い ── module を探す admin/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
   ])
 }
 
 /// 生成を通しても同じ(gen が見つけた面の package と file の有無を条へ渡す)。file を置けば止まらない。
 pub fn clause_58_through_the_generator_test() {
   let only_58 = fn(lines) {
-    list.filter(lines, fn(line) { string.contains(line, "[第 58 条") })
+    list.filter(lines, fn(line) { string.contains(line, "(article 58)") })
   }
   let #(lines, _) =
     generated(face_entry("public", "worker/entry"), [], [
@@ -266,7 +266,7 @@ pub fn clause_58_through_the_generator_test() {
     ])
   only_58(lines)
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"public\", module: \"worker/entry\") の file が無い: public/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"public\", module: \"worker/entry\") の file が無い: public/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
   ])
 }
 
@@ -288,8 +288,8 @@ pub fn clause_61_framework_paths_test() {
   }
   lines("[server.Workers]", "/api/admin/_yumemi/system/crm/note")
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 61 条 FW の口] routes の note_list の path /api/_yumemi/live が入口 public の /api/_yumemi/ の下にある ── /api/_yumemi/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
-    "[exit 4 宣言の矛盾] server.gleam: [第 61 条 FW の口] attached の fixture_browser の path /api/admin/_yumemi/system/crm/note が入口 admin の /api/admin/_yumemi/ の下にある ── /api/admin/_yumemi/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
+    "[exit 4 contradiction] server.gleam: (article 61) routes の note_list の path /api/_yumemi/live が入口 public の /api/_yumemi/ の下にある ── /api/_yumemi/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
+    "[exit 4 contradiction] server.gleam: (article 61) attached の fixture_browser の path /api/admin/_yumemi/system/crm/note が入口 admin の /api/admin/_yumemi/ の下にある ── /api/admin/_yumemi/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
   ])
   lines("[server.Workers]", "/api/_yumemi/health")
   |> list.length
@@ -321,7 +321,7 @@ fn browser_server(targets: String, key: String) -> String {
 pub fn clause_62_env_names_test() {
   env_lines(browser_server("[server.Workers]", "browser-key"))
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 62 条 env の名] browser の key_binding の env の名 browser-key が [A-Z][A-Z0-9_]* でない ── 英大文字で始め、英大文字・数字・_ だけで書き直す(どの指し先でも同じ名で読む)",
+    "[exit 4 contradiction] server.gleam: (article 62) browser の key_binding の env の名 browser-key が [A-Z][A-Z0-9_]* でない ── 英大文字で始め、英大文字・数字・_ だけで書き直す(どの指し先でも同じ名で読む)",
   ])
   // Lambda の名は Lambda を宣言した app だけで止める
   env_lines(browser_server("[server.Workers]", "AWS_BROWSER_KEY"))
@@ -331,7 +331,7 @@ pub fn clause_62_env_names_test() {
     "AWS_BROWSER_KEY",
   ))
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 62 条 env の名] browser の key_binding の env の名 AWS_BROWSER_KEY が Lambda の定める名(AWS_ で始まる名・_HANDLER・_X_AMZN_TRACE_ID・LAMBDA_TASK_ROOT・LAMBDA_RUNTIME_DIR・LANG・PATH・LD_LIBRARY_PATH・NODE_PATH・NODE_OPTIONS・PYTHONPATH・GEM_PATH・TZ)と重なる ── 別の名に書き直す(Lambda では値を置けないか、runtime の値に替わる)",
+    "[exit 4 contradiction] server.gleam: (article 62) browser の key_binding の env の名 AWS_BROWSER_KEY が Lambda の定める名(AWS_ で始まる名・_HANDLER・_X_AMZN_TRACE_ID・LAMBDA_TASK_ROOT・LAMBDA_RUNTIME_DIR・LANG・PATH・LD_LIBRARY_PATH・NODE_PATH・NODE_OPTIONS・PYTHONPATH・GEM_PATH・TZ)と重なる ── 別の名に書き直す(Lambda では値を置けないか、runtime の値に替わる)",
   ])
   env_lines(browser_server("[server.Lambda(faces: [])]", "TZ"))
   |> list.length
@@ -399,4 +399,8 @@ pub fn health_and_shell_test() {
   string.split(out, "\n")
   |> list.length
   |> should.equal(12)
+}
+
+fn article_mark(n: String) -> String {
+  "(article " <> n <> ")"
 }

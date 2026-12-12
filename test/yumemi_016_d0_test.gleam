@@ -43,7 +43,7 @@ fn pending(units: List(source.Unit)) -> List(String) {
 }
 
 fn line(word: String, flight: String) -> String {
-  "[exit 1 生成器の不足] server.gleam: "
+  "[exit 1 cannot write yet] server.gleam: "
   <> word
   <> " を宣言した ── 生成器の不足:0.16.0 の便 "
   <> flight
@@ -389,6 +389,6 @@ pub fn challenged_requirement_needs_a_challenge_test() {
   |> list.map(stop.line)
   |> list.filter(fn(text) { string.contains(text, "Challenged") })
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(第 70 条)",
+    "[exit 4 contradiction] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(article 70)",
   ])
 }

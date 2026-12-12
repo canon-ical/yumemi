@@ -160,7 +160,7 @@ pub fn dependency_notes(where: String, lock: Lock) -> List(Note) {
           <> name_or_entry(locked)
           <> " が読めない("
           <> locked.unreadable
-          <> ")。読めない package は分けられないので止める(第 46 条、"
+          <> ")。読めない package は分けられないので止める(article 46)("
           <> case locked.toml_missing {
             // kit・git の package の `gleam.toml` は `build/packages` に取ってくるまで無い
             True -> "manifest.toml のある dir で gleam deps download してから生成し直す"
@@ -172,7 +172,7 @@ pub fn dependency_notes(where: String, lock: Lock) -> List(Note) {
         Ok(conflict(
           file
           <> locked.name
-          <> " は [yumemi] の表を持つが Hex から取っている(第 47 条、kit は Hex から取らない。clone して自分の置き場に置き、path か自分の git で足す ── yumemi kit add <url>)",
+          <> " は [yumemi] の表を持つが Hex から取っている(article 47)(kit は Hex から取らない。clone して自分の置き場に置き、path か自分の git で足す ── yumemi kit add <url>)",
         ))
       _, _, True, _ -> Error(Nil)
       _, _, _, "yumemi" ->
@@ -209,7 +209,7 @@ fn outside(file: String, locked: Locked, why: String) -> Note {
       "" -> ""
       _ -> "、" <> why
     }
-    <> ")は yumemi の側・kit・許しの表のどれでもない(第 46 条)。kit にするなら置き場に取り込んで kit の条文を通す(yumemi kit add <url>)。一般の package を使いたいなら yumemi へ上げる(許しの表 "
+    <> ")は yumemi の側・kit・許しの表のどれでもない(article 46)。kit にするなら置き場に取り込んで kit の条文を通す(yumemi kit add <url>)。一般の package を使いたいなら yumemi へ上げる(許しの表 "
     <> string.join(lock.allowed, "・")
     <> ")。"
     <> guide.steps(),
@@ -307,7 +307,7 @@ pub fn import_notes(
           <> module
           <> " を import している("
           <> why
-          <> "、第 48 条)。直接の依存に書いた kit か許しの表の package だけを import する。"
+          <> ")(article 48)。直接の依存に書いた kit か許しの表の package だけを import する。"
           <> guide.steps(),
         ))
       }
@@ -439,7 +439,7 @@ fn form_notes(name: String, dir: String, units: List(Unit)) -> List(Note) {
         name
         <> "/"
         <> path
-        <> ": kit が面の形を持っている(第 49 条、Page・Layout・Block・Component・shell・門はアプリの面に置き、kit は値を受けて el.Element を返す部品の関数・Style・逃げ道を持つ)",
+        <> ": kit が面の形を持っている(article 49)(Page・Layout・Block・Component・shell・門はアプリの面に置き、kit は値を受けて el.Element を返す部品の関数・Style・逃げ道を持つ)",
       )
     })
   // 置き場は units でなく src の全部の module で見る(`source.load` は `src/gen/` の生成の印のある file を読まずに外すので、
@@ -457,7 +457,7 @@ fn form_notes(name: String, dir: String, units: List(Unit)) -> List(Note) {
         <> module
         <> ".gleam: kit の module が src/"
         <> name
-        <> "/ の外にある(第 49 条、Gleam の module の名は package をまたいで 1 つの空間なので、kit の module は src/<kit の名>/… に置く)",
+        <> "/ の外にある(article 49)(Gleam の module の名は package をまたいで 1 つの空間なので、kit の module は src/<kit の名>/… に置く)",
       )
     })
   let uses =
@@ -470,7 +470,7 @@ fn form_notes(name: String, dir: String, units: List(Unit)) -> List(Note) {
           <> unit.path
           <> ": kit が "
           <> found
-          <> " を書いている(第 49 条、priv/static と CSS の変数の名は面の物。画像は el.Src、色は css.Paint を引数で受ける)",
+          <> " を書いている(article 49)(priv/static と CSS の変数の名は面の物。画像は el.Src、色は css.Paint を引数で受ける)",
         )
       })
     })
@@ -509,7 +509,7 @@ fn generated_notes(
           <> name
           <> "/gen/escapes.gleam: "
           <> text
-          <> "(第 50 条、kit で yumemi kit check を回して生成し直す)",
+          <> "(article 50)(kit で yumemi kit check を回して生成し直す)",
       ),
     ]
   }
@@ -535,7 +535,7 @@ fn version_notes(name: String, requirement: String) -> List(Note) {
             name
             <> "/gleam.toml: yumemi の要求 \""
             <> requirement
-            <> "\" が 1 つの minor に収まらない(第 51 条、kit の yumemi の要求は \">= 0.16.0 and < 0.17.0\" の形。上げるときは kit で yumemi kit check を新しい版で回す)",
+            <> "\" が 1 つの minor に収まらない(article 51)(kit の yumemi の要求は \">= 0.16.0 and < 0.17.0\" の形。上げるときは kit で yumemi kit check を新しい版で回す)",
           ),
         ]
       }
@@ -635,7 +635,7 @@ pub fn script_notes(
                 where
                 <> ": kit の逃げ道が path の literal \""
                 <> literal
-                <> "\" を持っている(第 52 条、kit はアプリの route を知らない。path は置く側から data-* で渡す)",
+                <> "\" を持っている(article 52)(kit はアプリの route を知らない。path は置く側から data-* で渡す)",
               )
             })
         }
@@ -650,7 +650,7 @@ fn script_note(where: String, why: String) -> Note {
     where
     <> ": 逃げ道の JS の import "
     <> why
-    <> "(第 52 条、逃げ道が読めるのは自分の package と yumemi の側・kit・許しの表の build だけ。npm の package は使わない)",
+    <> "(article 52)(逃げ道が読めるのは自分の package と yumemi の側・kit・許しの表の build だけ。npm の package は使わない)",
   )
 }
 
@@ -730,7 +730,7 @@ pub fn run_kit(dir: String) -> Result(KitRun, Note) {
     why, _ ->
       Error(Note(
         class: stop.Conflict,
-        text: dir <> "/gleam.toml が読めない(" <> why <> "、第 46 条)",
+        text: dir <> "/gleam.toml が読めない(" <> why <> ")(article 46)",
       ))
   })
   let name = kit_info.name

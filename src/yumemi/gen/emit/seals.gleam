@@ -106,7 +106,7 @@ fn ddl(seal: model.Seal) -> String {
   let body = ddl_body(seal)
   "-- GENERATED from yumemi framework.seal_key [sha256:"
   <> digest.short(body)
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> body
 }
 
@@ -115,7 +115,8 @@ fn ddl_body(seal: model.Seal) -> String {
   let model.PerOwner(entity: owner) = seal.dek
   let table = seal.name <> "_key"
   let column = owner_column(seal)
-  "-- ▲ app の DB に当てるのは DDL の便。封じ `" <> seal.name <> "` の持ち主(Entity `" <> owner <> "`)1 行に DEK 1 行。
+  "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- 封じ `" <> seal.name <> "` の持ち主(Entity `" <> owner <> "`)1 行に DEK 1 行。
 -- DEK は 32 byte の乱数を KEK(`" <> seal.kek <> "`)の AES-GCM で包んだ bytes(版 1 byte・nonce 12 byte・暗号文と tag)、AAD は
 -- `" <> seal.name <> "_key` と持ち主の鍵。key_id は包んだ KEK の `sha256:` 指紋。行は最初に封じるとき runtime が作る(書きの
 -- transaction の外)ので、持ち主の表への外部 key は張らない(持ち主と封じる値を同じ要求で作れるように)。
@@ -157,7 +158,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
     list.append([
       #(
         "framework/seal_" <> seal.name <> "_get",
-        "-- GENERATED from framework.seal_get — 手で編集しない\n"
+        "-- GENERATED from framework.seal_get — do not edit\n"
           <> "SELECT encode(dek,'hex') AS dek, key_id FROM "
           <> table
           <> " WHERE "
@@ -167,7 +168,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
       // 同時の 2 本は 1 本だけ入る。負けた側(0 行)は get で入った行を読み直す
       #(
         "framework/seal_" <> seal.name <> "_put",
-        "-- GENERATED from framework.seal_put — 手で編集しない\n"
+        "-- GENERATED from framework.seal_put — do not edit\n"
           <> "INSERT INTO "
           <> table
           <> "("
@@ -194,7 +195,7 @@ fn rekey_queries(
   [
     #(
       key <> "page",
-      "-- GENERATED from framework.seal_rekey_page — 手で編集しない\n"
+      "-- GENERATED from framework.seal_rekey_page — do not edit\n"
         <> "SELECT "
         <> column
         <> "::text AS owner, encode(dek,'hex') AS dek, key_id FROM "
@@ -205,7 +206,7 @@ fn rekey_queries(
     ),
     #(
       key <> "swap",
-      "-- GENERATED from framework.seal_rekey_swap — 手で編集しない\n"
+      "-- GENERATED from framework.seal_rekey_swap — do not edit\n"
         <> "UPDATE "
         <> table
         <> " SET dek=decode($2,'hex'), key_id=$3 WHERE "
@@ -216,7 +217,7 @@ fn rekey_queries(
     ),
     #(
       key <> "count",
-      "-- GENERATED from framework.seal_rekey_count — 手で編集しない\n"
+      "-- GENERATED from framework.seal_rekey_count — do not edit\n"
         <> "SELECT count(*) FILTER (WHERE key_id<>$1)::integer AS remaining, "
         <> "count(*) FILTER (WHERE key_id<>$1 AND ($2::text IS NULL OR key_id<>$2))::integer AS unknown FROM "
         <> table
@@ -358,7 +359,7 @@ fn rekey_notes(app: App) -> List(Note) {
     result.map(found, fn(text) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: [第 84 条 鍵の替えの宣言] Rekey(seal: \""
+        text: "server.gleam: (article 84) Rekey(seal: \""
           <> name
           <> "\") の "
           <> text,
@@ -405,7 +406,7 @@ fn seal_notes(app: App) -> List(Note) {
     |> list.map(fn(text) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: [第 76 条 封じの宣言] seals の " <> text,
+        text: "server.gleam: (article 76) seals の " <> text,
       )
     })
   let fields =
@@ -444,7 +445,7 @@ fn seal_notes(app: App) -> List(Note) {
               class: stop.Conflict,
               text: "entity/"
                 <> entity.module
-                <> ".gleam: [第 77 条 持ち主ごとの欄] "
+                <> ".gleam: (article 77) "
                 <> text,
             )
           })

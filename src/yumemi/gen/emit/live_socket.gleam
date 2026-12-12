@@ -22,21 +22,21 @@ pub fn queries() -> List(#(String, String)) {
   [
     #(
       "framework/live_socket_drop",
-      "-- GENERATED from framework.live_socket_drop — 手で編集しない\n"
+      "-- GENERATED from framework.live_socket_drop — do not edit\n"
         <> "DELETE FROM "
         <> f
         <> ".live_socket WHERE connection_id=ANY($1::text[]);\n",
     ),
     #(
       "framework/live_socket_expired",
-      "-- GENERATED from framework.live_socket_expired — 手で編集しない\n"
+      "-- GENERATED from framework.live_socket_expired — do not edit\n"
         <> "SELECT connection_id FROM "
         <> f
         <> ".live_socket WHERE exp<=$1::bigint ORDER BY exp LIMIT $2::integer;\n",
     ),
     #(
       "framework/live_socket_put",
-      "-- GENERATED from framework.live_socket_put — 手で編集しない\n"
+      "-- GENERATED from framework.live_socket_put — do not edit\n"
         <> "INSERT INTO "
         <> f
         <> ".live_socket(connection_id,\"to\",party,exp) VALUES($1,$2,$3,$4::bigint)\n"
@@ -44,7 +44,7 @@ pub fn queries() -> List(#(String, String)) {
     ),
     #(
       "framework/live_socket_to",
-      "-- GENERATED from framework.live_socket_to — 手で編集しない\n"
+      "-- GENERATED from framework.live_socket_to — do not edit\n"
         <> "SELECT connection_id,exp FROM "
         <> f
         <> ".live_socket WHERE \"to\"=$1;\n",
@@ -57,13 +57,14 @@ pub fn ddl() -> String {
   let body = ddl_body()
   "-- GENERATED from yumemi framework.live_socket [sha256:"
   <> digest.short(body)
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> body
 }
 
 fn ddl_body() -> String {
   let f = schema.framework
-  "-- ▲ app の DB に当てるのは DDL の便。Lambda の合図の接続ごとに 1 行(API Gateway の接続の id, 宛先, party, 札の期限の秒)。
+  "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- Lambda の合図の接続ごとに 1 行(API Gateway の接続の id, 宛先, party, 札の期限の秒)。
 -- `$connect` で札を確かめた接続を入れ(`framework/live_socket_put`)、合図は宛先で引く(`framework/live_socket_to`)。
 -- `Lambda` を宣言した殻を deploy する前に当てる(当てる前の `$connect` は開かず、合図は落ちて log に 1 行)。
 CREATE SCHEMA IF NOT EXISTS "

@@ -116,10 +116,10 @@ fn calls(system: String, method: String) -> String {
 const good =
   "  server.System(name: \"crm_read\", methods: [server.SystemMethod(name: \"digest\", service: \"article_digest\", fields: [\"title\"])]),\n"
 
-const c69 = "[exit 4 宣言の矛盾] server.gleam: [第 69 条 アプリの間の読みの入口] "
+const c69 = "[exit 4 contradiction] server.gleam: (article 69) "
 
 fn clause(notes: List(String)) -> List(String) {
-  list.filter(notes, fn(line) { string.contains(line, "第 69 条") })
+  list.filter(notes, fn(line) { string.contains(line, "(article 69)") })
 }
 
 /// 署名・両方の殻・呼ぶ側・Queue・sweep・cron の道の計 80 件が全部 ok(r2 で 18 件、r3 で 4 件、C10 r2 で署名の host の 1 件を足した)。

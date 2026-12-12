@@ -531,7 +531,7 @@ fn failure_notes(front: Front) -> List(stop.Note) {
   let note = fn(context, detail, class) {
     stop.Note(
       class: class,
-      text: front.face <> "/" <> context <> ": [第 45 条 失敗の頁] " <> detail,
+      text: front.face <> "/" <> context <> ": (article 45) " <> detail,
     )
   }
   let unreadable = case front.failure_unreadable {
@@ -1891,18 +1891,18 @@ fn component_shape_notes(
 ) -> List(String) {
   let app = case has_app {
     True -> [
-      "4|`pub fn app` がある(第 9 条、0.12 の interactive Component は update も lustre の app も書かない)",
+      "4|`pub fn app` がある(article 9)(0.12 の interactive Component は update も lustre の app も書かない)",
     ]
     False -> []
   }
   let services = list.map(calls, call_target_name)
   let calls_note = case calls_literal, duplicated(services) {
     False, _ -> [
-      "4|`pub const calls` が Service の構成子の literal を 1 つ以上並べた const の List でない(第 10 条)",
+      "4|`pub const calls` が Service の構成子の literal を 1 つ以上並べた const の List でない(article 10)",
     ]
     True, [] -> []
     True, found -> [
-      "4|`calls` に同じ Service が 2 回ある(第 10 条): " <> string.join(found, ", "),
+      "4|`calls` に同じ Service が 2 回ある(article 10): " <> string.join(found, ", "),
     ]
   }
   // 第 13 条:1 つの要素の属性の列に bind が 2 つ
@@ -1928,7 +1928,7 @@ fn component_shape_notes(
             })
             > 1
           {
-            True -> Ok("4|1 つの要素の属性の列に bind が 2 つある(第 13 条)")
+            True -> Ok("4|1 つの要素の属性の列に bind が 2 つある(article 13)")
             False -> Error(Nil)
           }
         _ -> Error(Nil)
@@ -1940,7 +1940,7 @@ fn component_shape_notes(
   let out_in_control = out_in_control(module)
   let out_note = case out_in_control {
     True -> [
-      "4|`out` を textarea / select / option の中に置いている(第 21 条、Out の値が送りの Args に入る抜け道)",
+      "4|`out` を textarea / select / option の中に置いている(article 21)(Out の値が送りの Args に入る抜け道)",
     ]
     False -> []
   }
@@ -2013,7 +2013,7 @@ fn component_in_form_notes(face: String, units: List(Unit)) -> List(stop.Note) {
           text: face
             <> "/"
             <> path
-            <> ": ★ の html.form の中に interactive Component を置いている(第 44 条、HTML は form の中の form を捨てるので、Component の欄が ★ の form の method で送られる ── GET なら本文が URL に載る。Component は form の外に置く)",
+            <> ": ★ の html.form の中に interactive Component を置いている(article 44)(HTML は form の中の form を捨てるので、Component の欄が ★ の form の method で送られる ── GET なら本文が URL に載る。Component は form の外に置く)",
         ))
       False -> Error(Nil)
     }
@@ -4689,7 +4689,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
     })
     |> list.map(fn(definition) {
       conflict(
-        "★ が lustre を import している(第 1 条、0.12 の ★ は yumemi/front の el・html・attr で書く): "
+        "★ が lustre を import している(article 1)(0.12 の ★ は yumemi/front の el・html・attr で書く): "
         <> definition.definition.module,
       )
     })
@@ -4715,11 +4715,11 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
     )
     |> list.map(fn(name) {
       conflict(
-        "★ が `@external` を書いている(第 4 条、FFI は src/escapes/<name>.mjs の逃げ道で置く): "
+        "★ が `@external` を書いている(article 4)(FFI は src/escapes/<name>.mjs の逃げ道で置く): "
         <> name
         <> "。"
         <> guide.steps()
-        <> "。依存先の package に書いても第 46・48 条で止まる",
+        <> "。依存先の package に書いても (article 46) (article 48) で止まる",
       )
     })
   // 第 3 条:yumemi の @internal を呼ばない
@@ -4729,7 +4729,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
     |> list.filter(fn(found) { is_internal_reference(found.0, found.1) })
     |> list.map(fn(found) {
       conflict(
-        "yumemi の @internal の口を呼んでいる(第 3 条): "
+        "yumemi の @internal の口を呼んでいる(article 3): "
         <> last_segment(found.0)
         <> "."
         <> found.1
@@ -4755,7 +4755,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                       conflict(
                         "attr.data の名 \""
                         <> literal
-                        <> "\" が yumemi で始まる(第 7 条、data-yumemi-* は framework の印)",
+                        <> "\" が yumemi で始まる(article 7)(data-yumemi-* は framework の印)",
                       ),
                     ]
                     False -> []
@@ -4767,7 +4767,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                     <> call.name
                     <> " の名 \""
                     <> literal
-                    <> "\" が [a-z][a-z0-9-]* でない(第 7 条)",
+                    <> "\" が [a-z][a-z0-9-]* でない(article 7)",
                   ),
                 ]
               }
@@ -4781,11 +4781,13 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                 True -> []
                 False -> [
                   conflict(
-                    "css.Hex の値 \"" <> literal <> "\" が # と 16 進 6 桁でない(第 23 条)",
+                    "css.Hex の値 \""
+                    <> literal
+                    <> "\" が # と 16 進 6 桁でない(article 23)",
                   ),
                 ]
               }
-            None -> [conflict("css.Hex の値が文字列の literal でない(第 23 条)")]
+            None -> [conflict("css.Hex の値が文字列の literal でない(article 23)")]
           }
         // 第 24 条
         "yumemi/front/css", "Token", [value] ->
@@ -4797,7 +4799,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                   conflict(
                     "css.Token の名 \""
                     <> literal
-                    <> "\" が [a-z0-9-]+ でない(第 24 条)",
+                    <> "\" が [a-z0-9-]+ でない(article 24)",
                   ),
                 ]
               }
@@ -4810,7 +4812,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
               conflict(
                 "css.Mix の percent "
                 <> int.to_string(value)
-                <> " が 0〜100 の外(第 25 条)",
+                <> " が 0〜100 の外(article 25)",
               ),
             ]
             _ -> []
@@ -4833,7 +4835,8 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
             [] -> Error(Nil)
             found ->
               Ok(conflict(
-                "1 つの要素の属性の列に同じ名の属性が 2 つある(第 8 条): " <> string.join(found, ", "),
+                "1 つの要素の属性の列に同じ名の属性が 2 つある(article 8): "
+                <> string.join(found, ", "),
               ))
           }
         }
@@ -4843,7 +4846,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
   // 第 31・43 条:pipe・関数参照の static_sheet / static_src は literal の path として読めない
   let refs = references(module)
   let reference_notes =
-    [#("static_sheet", "第 31 条"), #("static_src", "第 43 条")]
+    [#("static_sheet", "(article 31)"), #("static_src", "(article 43)")]
     |> list.filter_map(fn(pair) {
       let referenced =
         list.count(refs, fn(found) {
@@ -4863,9 +4866,8 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
           Ok(conflict(
             "el."
             <> pair.0
-            <> " の path が文字列の literal でない(pipe・関数参照・変数を含む、"
-            <> pair.1
-            <> ")",
+            <> " の path が文字列の literal でない(pipe・関数参照・変数を含む)"
+            <> pair.1,
           ))
         False -> Error(Nil)
       }
@@ -5025,7 +5027,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
       let view = case view_ok || component.calls == [] {
         True -> []
         False -> [
-          "4|view が `pub fn view(<calls の順に各 Service の live の Args>) -> Element`(末尾に任意の `with: With`)でない(第 11 条): calls = "
+          "4|view が `pub fn view(<calls の順に各 Service の live の Args>) -> Element`(末尾に任意の `with: With`)でない(article 11): calls = "
           <> string.join(lives, ", "),
         ]
       }
@@ -5036,7 +5038,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
         |> list.map(fn(live) {
           "4|calls に無い Service の gen/live/"
           <> live
-          <> " を import している(第 19 条、client での連鎖の口)"
+          <> " を import している(article 19)(client での連鎖の口)"
         })
       // 第 13・14 条:bind の Field は構成子の literal、List でない Field の 2 回目は emit が見る
       let non_literal =
@@ -5050,7 +5052,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
           <> call.live
           <> "."
           <> call.function
-          <> " の Field が構成子の literal でない(第 13 条)"
+          <> " の Field が構成子の literal でない(article 13)"
         })
         |> list.unique
       // 第 22 条:With の欄に live の型・el.Element・el.Attribute・関数を入れない
@@ -5063,7 +5065,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
           |> list.map(fn(field) {
             "4|With の欄 "
             <> field.0
-            <> " の型に live の型・el.Element・el.Attribute・関数がある(第 22 条)"
+            <> " の型に live の型・el.Element・el.Attribute・関数がある(article 22)"
           })
         None -> []
       }
@@ -5075,13 +5077,13 @@ fn component_notes(front: Front) -> List(stop.Note) {
         True, True -> [
           "4|タグ名 "
           <> tag
-          <> " が yumemi- で始まる(第 18 条、yumemi- は runtime の custom element(yumemi-escape ほか)の名に取ってある)",
+          <> " が yumemi- で始まる(article 18)(yumemi- は runtime の custom element(yumemi-escape ほか)の名に取ってある)",
         ]
         True, False -> []
         False, _ -> [
           "4|タグ名 "
           <> tag
-          <> " が custom element の名の形でない(第 18 条、module 名に _ を含める)",
+          <> " が custom element の名の形でない(article 18)(module 名に _ を含める)",
         ]
       }
       let nested = case component.nested_island {
@@ -5092,13 +5094,13 @@ fn component_notes(front: Front) -> List(stop.Note) {
       }
       let reloads = case component.reloads_unreadable {
         True -> [
-          "4|`reloads` が live.Reloads(read: <calls の読みの Service>, on: [<read の live の Field の literal>, ..]) でない(第 17 条)",
+          "4|`reloads` が live.Reloads(read: <calls の読みの Service>, on: [<read の live の Field の literal>, ..]) でない(article 17)",
         ]
         False -> []
       }
       let after = case component.after_send_unreadable {
         True -> [
-          "4|`after_send` の組が #(service.X, live.After(ok: <Then>, error: <Then>)) の literal でない(第 12 条)",
+          "4|`after_send` の組が #(service.X, live.After(ok: <Then>, error: <Then>)) の literal でない(article 12)",
         ]
         False -> []
       }
@@ -5123,7 +5125,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
       stop.Note(
         class: stop.Conflict,
         text: front.face
-          <> ": 2 つの interactive Component のタグ名が重なる(第 18 条): "
+          <> ": 2 つの interactive Component のタグ名が重なる(article 18): "
           <> tag,
       )
     })
@@ -5153,7 +5155,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
       stop.Note(
         class: stop.Missing,
         text: front.face
-          <> ": notice を書いた interactive Component があるのに、Layout の Block に el.notice が無い(第 16 条)",
+          <> ": notice を書いた interactive Component があるのに、Layout の Block に el.notice が無い(article 16)",
       ),
     ]
     False -> []

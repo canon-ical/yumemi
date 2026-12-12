@@ -220,7 +220,7 @@ pub fn unreadable_blob_places_stop_generation_test() {
       needle,
       stop.worst(found),
       list.any(texts, fn(text) {
-        string.contains(text, "[第 78 条 媒体の戻し]") && string.contains(text, needle)
+        string.contains(text, "(article 78)") && string.contains(text, needle)
       }),
     )
     |> should.equal(#(needle, 4, True))

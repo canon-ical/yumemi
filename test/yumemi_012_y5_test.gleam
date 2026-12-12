@@ -104,7 +104,7 @@ pub fn declared_without_browser_is_exit_four_test() {
   // 申告が門・要件・役にあるのに browser の宣言が無い(第 32 条 exit 4)、器 Store の印も焼けない(第 37 条 exit 3)
   code |> should.equal(4)
   names(lines, "に src/server.gleam の `browser` の宣言が無い") |> should.be_true
-  names(lines, "[exit 3 宣言の不足] public/gate: pageview の Store に")
+  names(lines, "[exit 3 missing declaration] public/gate: pageview の Store に")
   |> should.be_true
 }
 
@@ -227,7 +227,7 @@ pub fn to_service_is_counted_as_escape_with_warning_test() {
   lines
   |> should.equal([
     // 0.12 段 C:ToService の数は面ごとの逃げ道の 1 行に入った(期待を別の警告の行から替えた)
-    "[exit 0 警告] public: 逃げ道 ── escape 0 種 0 か所(うち interactive Component の中 0)、生の CSS 0 file 0 規則、数える口の送り先 ToService 1",
+    "[exit 0 warning] public: 逃げ道 ── escape 0 種 0 か所(うち interactive Component の中 0)、生の CSS 0 file 0 規則、数える口の送り先 ToService 1",
   ])
   // 載らないことがある欄(source_key)を Option で受けなければ止まる
   let #(code, lines) =

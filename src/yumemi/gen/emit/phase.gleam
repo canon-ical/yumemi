@@ -27,7 +27,7 @@ fn text(entities: List(Entity), input_hash: String) -> String {
   string.concat([
     "//// GENERATED from entity declarations / edges [sha256:",
     input_hash,
-    "] — 手で編集しない\n\n",
+    "] — do not edit\n\n",
     imports,
     "\n\n",
     entities

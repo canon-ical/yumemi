@@ -77,8 +77,8 @@ fn text_of(files: List(#(String, String)), path: String) -> String {
 /// 第 81・82 条と B14 の待ちの行だけ
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) {
-    string.contains(line, "第 81 条")
-    || string.contains(line, "第 82 条")
+    string.contains(line, "(article 81)")
+    || string.contains(line, "(article 82)")
     || string.contains(line, "B14")
   })
 }
@@ -123,7 +123,7 @@ pub fn windowed_emits_the_job_test() {
 /// 第 81 条(exit 4):Args の欄と窓が 1 対 1 でない・型が合わない・`months`/`hours` が 1 より小さい・同じ Service を Hooked と重ねた。
 pub fn windowed_fields_clause_test() {
   let head =
-    "[exit 4 宣言の矛盾] server.gleam: [第 81 条 cron の Args の窓] Windowed(service: \"article_title\") "
+    "[exit 4 contradiction] server.gleam: (article 81) Windowed(service: \"article_title\") "
   // 欄の無い窓・同じ欄に 2 つ・窓の無い欄
   let #(_, notes) =
     generated(
@@ -180,7 +180,7 @@ pub fn windowed_zone_clause_test() {
       ),
     )
   let head =
-    "[exit 4 宣言の矛盾] server.gleam: [第 82 条 窓の時刻帯] Windowed(service: \"article_title\") の欄 "
+    "[exit 4 contradiction] server.gleam: (article 82) Windowed(service: \"article_title\") の欄 "
   let not_iana = "は IANA の時刻帯の名でない(\"Asia/Tokyo\" のように書く。時差の字・略号は使えない)"
   clause(notes)
   |> should.equal([

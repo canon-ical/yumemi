@@ -112,7 +112,7 @@ pub fn the_class_name_is_reserved_test() {
       note.text,
       "durable_objects の class \"YumemiLive\" が 合図の器 YumemiLive(0.14) と重なる",
     )
-    && string.contains(note.text, "第 85 条")
+    && string.contains(note.text, "(article 85)")
   })
   |> should.be_true
 }

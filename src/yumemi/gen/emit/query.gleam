@@ -44,7 +44,7 @@ pub fn emit(app: App, input_hash: String) -> List(File) {
 fn header(input_hash: String) -> String {
   "//// GENERATED from entity declarations / named Select values [sha256:"
   <> input_hash
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
 }
 
 fn entities_in_order(app: App) -> List(model.Entity) {

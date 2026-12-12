@@ -644,7 +644,7 @@ pub fn generated_type_wraps_the_spec_test() {
   let found = text("src/gen/types/slug.gleam")
   string.starts_with(found, "//// GENERATED from types.slug [sha256:")
   |> should.be_true
-  string.contains(found, "] — 手で編集しない\n") |> should.be_true
+  string.contains(found, "] — do not edit\n") |> should.be_true
   string.contains(found, "pub opaque type Slug {") |> should.be_true
   string.contains(found, "spec.validate(raw, types.slug)") |> should.be_true
 }
@@ -3894,11 +3894,11 @@ pub fn client_bundle_failures_remain_per_face_notes_test() {
   www.class |> should.equal(stop.NotImplemented)
   muses.class |> should.equal(stop.NotImplemented)
   source.class |> should.equal(stop.ValueSource)
-  string.contains(stop.report(notes), "[exit 1 生成器の不足] www:")
+  string.contains(stop.report(notes), "[exit 1 cannot write yet] www:")
   |> should.be_true
-  string.contains(stop.report(notes), "[exit 1 生成器の不足] muses:")
+  string.contains(stop.report(notes), "[exit 1 cannot write yet] muses:")
   |> should.be_true
-  string.contains(stop.report(notes), "[exit 1 値の出所] www:")
+  string.contains(stop.report(notes), "[exit 1 no value source] www:")
   |> should.be_true
 }
 
@@ -4241,9 +4241,9 @@ pub fn direct_attribute_class_is_exit_four_test() {
   // 0.12:`attribute.class` の直呼びは第 1 条(lustre の import)に吸収した。0.12 段 C:components/ の module は
   // interactive Component の条文(第 10・11 条ほか)にも掛かるので、第 1 条の 1 つを選んで見る
   assert_one_note(
-    list.filter(notes, fn(note) { string.contains(note.text, "第 1 条") }),
+    list.filter(notes, fn(note) { string.contains(note.text, "(article 1)") }),
     stop.Conflict,
-    "第 1 条",
+    "(article 1)",
   )
   stop.worst(notes) |> should.equal(4)
 }
@@ -4259,9 +4259,9 @@ pub fn lustre_internal_import_is_exit_four_test() {
     )
   // 0.12:`lustre/internals` の import は第 1 条(lustre の import)に吸収した(段 C:第 1 条の 1 つを選んで見る)
   assert_one_note(
-    list.filter(notes, fn(note) { string.contains(note.text, "第 1 条") }),
+    list.filter(notes, fn(note) { string.contains(note.text, "(article 1)") }),
     stop.Conflict,
-    "第 1 条",
+    "(article 1)",
   )
   stop.worst(notes) |> should.equal(4)
 }
@@ -4748,7 +4748,7 @@ fn assert_overlay_exit_four(notes: List(stop.Note), expected: String) -> Nil {
   list.length(conflicts) |> should.equal(1)
   let assert [note] = conflicts
   stop.code(note.class) |> should.equal(4)
-  string.contains(stop.line(note), "[exit 4 宣言の矛盾]") |> should.be_true
+  string.contains(stop.line(note), "[exit 4 contradiction]") |> should.be_true
   string.contains(note.text, expected) |> should.be_true
 }
 

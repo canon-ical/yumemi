@@ -99,7 +99,7 @@ const like = "interactive.like_button(article_publish.Args(slug: it.article.slug
 
 fn stops_on_component_in_form(lines: List(String)) -> Bool {
   list.any(lines, fn(line) {
-    string.contains(line, "[exit 4") && string.contains(line, "第 44 条")
+    string.contains(line, "[exit 4") && string.contains(line, "(article 44)")
   })
 }
 

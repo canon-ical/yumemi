@@ -113,7 +113,7 @@ pub fn lambda_target_writes_the_shell_and_the_table_test() {
   // 止まらない。★ の警告の 1 行だけ(hooks.mjs の env.MEDIA.get と caches.default)
   lines
   |> should.equal([
-    "[exit 0 警告] lambda_target: ★ が Workers の部品に触れている ── env.MEDIA.get(hooks.mjs:10)ほか 1 か所。Lambda では動かない",
+    "[exit 0 warning] lambda_target: ★ が Workers の部品に触れている ── env.MEDIA.get(hooks.mjs:10)ほか 1 か所。Lambda では動かない",
   ])
   let shell = text_of(files, "src/gen/shell.lambda.mjs")
   string.ends_with(
@@ -395,21 +395,21 @@ fn with_cron(schedule: String) -> #(String, String, String) {
 /// 第 59 条は Lambda を宣言した app だけ(exit 4)。写せない式は殻と表から外す。
 pub fn clause_59_through_the_generator_test() {
   let #(lines, files) = generated(fixture, [with_cron("0 0 1 * MON")])
-  lines_with(lines, "[第 59 条")
+  lines_with(lines, "(article 59)")
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 59 条 cron の式] server.cron の式 \"0 0 1 * MON\" は日と曜日の両方が * でない ── Scheduler は日と曜日の片方を ? にするので写せない。日だけなら cron(0 0 1 * ? *)、曜日だけなら cron(0 0 ? * MON *) に写る(Workers の式もそのどちらかに書き直す)",
+    "[exit 4 contradiction] server.gleam: (article 59) server.cron の式 \"0 0 1 * MON\" は日と曜日の両方が * でない ── Scheduler は日と曜日の片方を ? にするので写せない。日だけなら cron(0 0 1 * ? *)、曜日だけなら cron(0 0 ? * MON *) に写る(Workers の式もそのどちらかに書き直す)",
   ])
   string.contains(text_of(files, "src/gen/targets.json"), "0 0 1 * MON")
   |> should.be_false
   let #(spelled, _) = generated(fixture, [with_cron("0 0 * * 0")])
-  lines_with(spelled, "[第 59 条")
+  lines_with(spelled, "(article 59)")
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 59 条 cron の式] server.cron の式 \"0 0 * * 0\" の曜日の欄の 0 は指し先の間で同じ意味に写せない綴り ── 曜日の欄は SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない) で書く。写した先の式: 無し",
+    "[exit 4 contradiction] server.gleam: (article 59) server.cron の式 \"0 0 * * 0\" の曜日の欄の 0 は指し先の間で同じ意味に写せない綴り ── 曜日の欄は SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない) で書く。写した先の式: 無し",
   ])
   let #(short, _) = generated(fixture, [with_cron("0 0 * *")])
-  lines_with(short, "[第 59 条")
+  lines_with(short, "(article 59)")
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 59 条 cron の式] server.cron の式 \"0 0 * *\" が 5 欄でない(4 欄)── Workers の 5 欄(分 時 日 月 曜日、UTC)で書く。写した先の式: 無し(Scheduler は cron(分 時 日 月 曜日 年) の 6 欄)",
+    "[exit 4 contradiction] server.gleam: (article 59) server.cron の式 \"0 0 * *\" が 5 欄でない(4 欄)── Workers の 5 欄(分 時 日 月 曜日、UTC)で書く。写した先の式: 無し(Scheduler は cron(分 時 日 月 曜日 年) の 6 欄)",
   ])
   // Workers だけの app は止めない
   let #(workers, _) =
@@ -421,7 +421,7 @@ pub fn clause_59_through_the_generator_test() {
       ),
       with_cron("0 0 1 * MON"),
     ])
-  lines_with(workers, "[第 59 条") |> should.equal([])
+  lines_with(workers, "(article 59)") |> should.equal([])
 }
 
 // ── 8:★ の警告 ───────────────────────────────────────────────────────────────
@@ -442,7 +442,7 @@ pub fn star_warning_counts_the_places_test() {
   )
   |> list.map(stop.line)
   |> should.equal([
-    "[exit 0 警告] api: ★ が Workers の部品に触れている ── env.MEDIA.get(media_runtime.mjs:2)。Lambda では動かない",
+    "[exit 0 warning] api: ★ が Workers の部品に触れている ── env.MEDIA.get(media_runtime.mjs:2)。Lambda では動かない",
   ])
   lambda_emit.star_notes([#("src/a.mjs", "export const x = 1;\n")], "api")
   |> should.equal([])

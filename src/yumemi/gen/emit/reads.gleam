@@ -320,7 +320,7 @@ fn one(app: model.App, service: model.Service, input_hash: String) -> File {
 }
 
 fn header(service: model.Service, input_hash: String) -> String {
-  let stamp = " [sha256:" <> input_hash <> "] — 手で編集しない\n"
+  let stamp = " [sha256:" <> input_hash <> "] — do not edit\n"
   case service.queries {
     [single] ->
       "//// GENERATED from service."

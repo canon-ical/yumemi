@@ -76,7 +76,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
     |> list.map(fn(wake) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: [第 79 条 行ごとの時刻の起床] wakes に "
+        text: "server.gleam: (article 79) wakes に "
           <> label(wake)
           <> " を 2 度並べた(1 つの読みは 1 度だけ回す)",
       )
@@ -88,7 +88,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
         False -> [
           Note(
             class: stop.Conflict,
-            text: "server.gleam: [第 79 条 行ごとの時刻の起床] wakes の "
+            text: "server.gleam: (article 79) wakes の "
               <> label(wake)
               <> " の Service が無い: "
               <> wake.service,
@@ -105,7 +105,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
             False -> [
               Note(
                 class: stop.Missing,
-                text: "server.gleam: [第 80 条 行ごとの時刻の起床の読み] wakes の "
+                text: "server.gleam: (article 80) wakes の "
                   <> label(wake)
                   <> " の SQL が無い: db/queries/"
                   <> wake.service
@@ -134,7 +134,7 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
               True ->
                 Ok(Note(
                   class: stop.Warning,
-                  text: "server.gleam: [第 79 条 行ごとの時刻の起床] cron の \""
+                  text: "server.gleam: (article 79) cron の \""
                     <> row.schedule
                     <> "\" の EachDue(service: \""
                     <> service

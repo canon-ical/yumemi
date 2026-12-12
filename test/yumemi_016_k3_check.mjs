@@ -306,7 +306,7 @@ const generate = (dir, log) => {
   const result = spawnSync(process.execPath, [genMain, dir, dir], { cwd: root, encoding: "utf8", timeout: 300000 });
   const text = `${result.stdout ?? ""}${result.stderr ?? ""}`;
   fs.writeFileSync(path.join(work, log), text);
-  return { status: result.status, lines: text.split("\n").filter((line) => /^\[exit|逃げ道|生の CSS|停止コード|第 \d+ 条/.test(line)).map((line) => line.trim()) };
+  return { status: result.status, lines: text.split("\n").filter((line) => /^\[exit|逃げ道|生の CSS|Exit code|\(article \d+\)/.test(line)).map((line) => line.trim()) };
 };
 const plainRun = generate(plain, "plain.txt");
 const wordedRun = generate(worded, "worded.txt");

@@ -21,28 +21,28 @@ pub fn queries() -> List(#(String, String)) {
   [
     #(
       "framework/idempotency_find",
-      "-- GENERATED from framework.idempotency_find — 手で編集しない\n"
+      "-- GENERATED from framework.idempotency_find — do not edit\n"
         <> "SELECT request_hash,result FROM "
         <> f
         <> ".idempotency WHERE party=$1 AND key=$2;\n",
     ),
     #(
       "framework/idempotency_record",
-      "-- GENERATED from framework.idempotency_record — 手で編集しない\n"
+      "-- GENERATED from framework.idempotency_record — do not edit\n"
         <> "INSERT INTO "
         <> f
         <> ".idempotency(party,key,request_hash,result,created_at) VALUES($1,$2,$3,$4::jsonb,$5::timestamptz);\n",
     ),
     #(
       "framework/idempotency_repair",
-      "-- GENERATED from framework.idempotency_repair — 手で編集しない\n"
+      "-- GENERATED from framework.idempotency_repair — do not edit\n"
         <> "UPDATE "
         <> f
         <> ".idempotency SET result=$3::jsonb WHERE party=$1 AND key=$2;\n",
     ),
     #(
       "framework/idempotency_sweep",
-      "-- GENERATED from framework.idempotency_sweep — 手で編集しない\n"
+      "-- GENERATED from framework.idempotency_sweep — do not edit\n"
         <> "DELETE FROM "
         <> f
         <> ".idempotency WHERE created_at<$1::timestamptz;\n",
@@ -55,18 +55,23 @@ pub fn ddl() -> String {
   let body = ddl_body()
   "-- GENERATED from yumemi framework.idempotency [sha256:"
   <> digest.short(body)
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> body
 }
 
 fn ddl_body() -> String {
   let f = schema.framework
-  "-- ▲ app の DB に当てるのは DDL の便。書きの要求の `Idempotency-Key` ごとに、結果の応答を 1 行。
+  "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- 書きの要求の `Idempotency-Key` ごとに、結果の応答を 1 行。
 -- party は session・API key の party、無ければ browser の印(`browser:<id>`)か `anonymous`。
 -- request_hash は Service の名と欄の SHA-256(同じキーで違う本文は 409)。result は応答の status・型・本文。
-CREATE SCHEMA IF NOT EXISTS " <> f <> ";
+CREATE SCHEMA IF NOT EXISTS "
+  <> f
+  <> ";
 
-CREATE TABLE IF NOT EXISTS " <> f <> ".idempotency (
+CREATE TABLE IF NOT EXISTS "
+  <> f
+  <> ".idempotency (
   party text NOT NULL,
   key text NOT NULL,
   request_hash text NOT NULL,
@@ -75,6 +80,8 @@ CREATE TABLE IF NOT EXISTS " <> f <> ".idempotency (
   CONSTRAINT idempotency_pkey PRIMARY KEY (party, key)
 );
 -- 保持期間を過ぎた行を cron が消す(`framework/idempotency_sweep`)
-CREATE INDEX IF NOT EXISTS idempotency_created_at ON " <> f <> ".idempotency (created_at);
+CREATE INDEX IF NOT EXISTS idempotency_created_at ON "
+  <> f
+  <> ".idempotency (created_at);
 "
 }

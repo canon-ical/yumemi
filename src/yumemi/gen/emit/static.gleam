@@ -98,7 +98,7 @@ pub fn external_text(
   <> app_name
   <> "/src/external_hosts.mjs [sha256:"
   <> input_hash
-  <> "] — 手で編集しない\n\n"
+  <> "] — do not edit\n\n"
   <> "pub type Side {\n  Browser\n  Server\n}\n\n"
   <> "pub type Host {\n"
   <> "  Host(\n"
@@ -127,7 +127,7 @@ pub fn api_v1_text(source: String, input_hash: String) -> String {
   }
   "//// GENERATED from docs/api-v1.md [sha256:"
   <> input_hash
-  <> "] — 手で編集しない\n\n"
+  <> "] — do not edit\n\n"
   <> "import yumemi/front/css\n"
   <> "import yumemi/front/el\n"
   <> "import yumemi/front/html\n"

@@ -181,7 +181,7 @@ pub fn session_named_browser_cookie_stops_test() {
   stop.worst([found]) |> should.equal(4)
   stop.line(found)
   |> string.contains(
-    "browser: cookie の名 \"session\" は session の cookie と同じ名(第 72 条)",
+    "browser: cookie の名 \"session\" は session の cookie と同じ名(article 72)",
   )
   |> should.be_true
 }

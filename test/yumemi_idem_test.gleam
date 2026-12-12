@@ -57,10 +57,10 @@ pub fn generator_adds_the_idempotency_sql_ddl_and_purge_test() {
   let sql = text_of(files, "src/gen/sql.mjs")
   list.each(
     [
-      "\"framework/idempotency_find\": \"-- GENERATED from framework.idempotency_find — 手で編集しない\\nSELECT request_hash,result FROM framework.idempotency WHERE party=$1 AND key=$2;\\n\"",
-      "\"framework/idempotency_record\": \"-- GENERATED from framework.idempotency_record — 手で編集しない\\nINSERT INTO framework.idempotency(party,key,request_hash,result,created_at) VALUES($1,$2,$3,$4::jsonb,$5::timestamptz);\\n\"",
+      "\"framework/idempotency_find\": \"-- GENERATED from framework.idempotency_find — do not edit\\nSELECT request_hash,result FROM framework.idempotency WHERE party=$1 AND key=$2;\\n\"",
+      "\"framework/idempotency_record\": \"-- GENERATED from framework.idempotency_record — do not edit\\nINSERT INTO framework.idempotency(party,key,request_hash,result,created_at) VALUES($1,$2,$3,$4::jsonb,$5::timestamptz);\\n\"",
       "\"framework/idempotency_repair\":",
-      "\"framework/idempotency_sweep\": \"-- GENERATED from framework.idempotency_sweep — 手で編集しない\\nDELETE FROM framework.idempotency WHERE created_at<$1::timestamptz;\\n\"",
+      "\"framework/idempotency_sweep\": \"-- GENERATED from framework.idempotency_sweep — do not edit\\nDELETE FROM framework.idempotency WHERE created_at<$1::timestamptz;\\n\"",
     ],
     fn(needle) { string.contains(sql, needle) |> should.be_true },
   )

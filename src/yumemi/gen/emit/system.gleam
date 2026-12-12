@@ -525,10 +525,7 @@ pub fn notes(
       }),
   ])
   |> list.map(fn(text) {
-    Note(
-      class: stop.Conflict,
-      text: "server.gleam: [第 69 条 アプリの間の読みの入口] " <> text,
-    )
+    Note(class: stop.Conflict, text: "server.gleam: (article 69) " <> text)
   })
 }
 

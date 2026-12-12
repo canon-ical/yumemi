@@ -577,7 +577,7 @@ function bundleOne(outDir, appDir, face, output = face, accepted = null) {
     const outsiders = bundleOutsiders(metafile, tempRoot, entry, buildRoot, [name, ...(accepted ?? []), ...yumemiClosure(tempFace)]);
     if (outsiders.length > 0) {
       fs.rmSync(sourcePath, { force: true });
-      return `${face}: client.mjs に束ねる逃げ道の JS の入力が yumemi の側・kit・許しの表・面自身の build の外にある(第 52 条、npm の package と別の面の build は使わない): ${outsiders.slice(0, 8).join(", ")}${outsiders.length > 8 ? ` ほか ${outsiders.length - 8}` : ""}`;
+      return `${face}: client.mjs に束ねる逃げ道の JS の入力が yumemi の側・kit・許しの表・面自身の build の外にある(article 52)(npm の package と別の面の build は使わない): ${outsiders.slice(0, 8).join(", ")}${outsiders.length > 8 ? ` ほか ${outsiders.length - 8}` : ""}`;
     }
     // 0.17.1:1 行目の `// GENERATED …` も注釈なので書き戻さない(この行を読む生成器・test は無い。上書きの判定は SQL の `-- GENERATED` と
     // `src/` の `//// GENERATED` だけで、client.mjs は毎回束ね直して書く)

@@ -333,7 +333,7 @@ pub fn sent_ok_through_live_module_does_not_stop_test() {
       ),
     ])
   with(notes, "probe_fold") |> should.equal([])
-  with(notes, "第 3 条") |> should.equal([])
+  with(notes, "(article 3)") |> should.equal([])
 }
 
 /// ★ の probe の第 3 条の停止(1 件で、`css.SentOk` を名指し、probe の path が付く)を見る。
@@ -348,7 +348,7 @@ fn star_stops_once(imports_css: String, body: String) -> Nil {
           <> "  html.div_([], [html.p(folded, [], [el.text(\"x\")]), publish.send(css.class([]), [el.text(\"a\")]), create.send(css.class([]), [el.text(\"b\")])])\n}\n",
       ),
     ])
-  let found = with(notes, "第 3 条")
+  let found = with(notes, "(article 3)")
   found |> list.length |> should.equal(1)
   with(found, "css.SentOk") |> list.length |> should.equal(1)
   with(found, "probe_fold") |> list.length |> should.equal(1)
@@ -393,7 +393,7 @@ pub fn sent_ok_in_kit_stops_test() {
           <> "pub const folded: css.Style = css.State(css.SentOk(\"article_publish\"), [css.Hide])\n",
       ),
     )
-  let found = with(notes, "第 3 条")
+  let found = with(notes, "(article 3)")
   found |> list.length |> should.equal(1)
   with(found, "css.SentOk") |> list.length |> should.equal(1)
   stop.worst(found) |> should.equal(4)
@@ -411,7 +411,7 @@ pub fn sent_ok_record_update_in_kit_stops_test() {
   ]
   |> list.each(fn(text) {
     let found =
-      with(front.kit_unit_notes("kit_k3", unit("fold", text)), "第 3 条")
+      with(front.kit_unit_notes("kit_k3", unit("fold", text)), "(article 3)")
     found |> list.length |> should.equal(1)
     with(found, "css.SentOk") |> list.length |> should.equal(1)
     stop.worst(found) |> should.equal(4)

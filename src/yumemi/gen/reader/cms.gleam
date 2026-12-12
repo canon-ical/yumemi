@@ -196,7 +196,7 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
             stop.Conflict,
             "server.gleam: challenge の field \""
               <> challenge.field
-              <> "\" が [a-z_][a-z0-9_]* の名でない(第 70 条)",
+              <> "\" が [a-z_][a-z0-9_]* の名でない(article 70)",
           ),
         ]
       }
@@ -254,7 +254,7 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
           _ -> []
         },
       ])
-      |> list.map(fn(text) { Note(stop.Conflict, text <> "(第 70 条)") })
+      |> list.map(fn(text) { Note(stop.Conflict, text <> "(article 70)") })
     })
   list.append(field_notes, requirement_notes)
 }
@@ -314,7 +314,7 @@ fn quota_notes(app: model.App) -> List(Note) {
       },
     ])
     |> list.unique
-    |> list.map(fn(text) { Note(stop.Conflict, text <> "(第 71 条)") })
+    |> list.map(fn(text) { Note(stop.Conflict, text <> "(article 71)") })
   })
 }
 

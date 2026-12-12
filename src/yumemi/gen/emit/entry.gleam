@@ -132,7 +132,7 @@ fn face_text(entries: List(Entry), input_hash: String) -> String {
     |> string.join("\n")
   "//// GENERATED from entry.gleam [sha256:"
   <> input_hash
-  <> "] — 手で編集しない\n\n"
+  <> "] — do not edit\n\n"
   <> "pub type Face {\n"
   <> variants
   <> "\n}\n"
@@ -149,7 +149,7 @@ fn http_text(
     |> string.join("\n")
   "//// GENERATED from entry.gleam / service declarations [sha256:"
   <> input_hash
-  <> "] — 手で編集しない\n\n"
+  <> "] — do not edit\n\n"
   <> case dispatch {
     True ->
       "import entry\nimport yumemi/entry.{type Entry} as entry_types\nimport yumemi/io.{type Promise}\n\n"

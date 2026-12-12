@@ -111,7 +111,15 @@ fn clean(notes: List(Note)) -> Nil {
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) {
     list.any(
-      ["第 53 条", "第 54 条", "第 55 条", "第 56 条", "第 57 条", "第 85 条", "第 86 条"],
+      [
+        "(article 53)",
+        "(article 54)",
+        "(article 55)",
+        "(article 56)",
+        "(article 57)",
+        "(article 85)",
+        "(article 86)",
+      ],
       fn(number) { string.contains(line, number) },
     )
   })
@@ -308,7 +316,7 @@ pub fn article_55_stops_durable_objects_outside_the_workers_table_test() {
     |> gear.gear_check
   expect(lambda, [
     "g/gleam.toml: [yumemi.targets.lambda] に durable_objects は書けない",
-    "Workers の殻だけが export する", "第 55 条 gear の指し先",
+    "Workers の殻だけが export する", "(article 55)",
   ])
   stop.worst(lambda) |> should.equal(4)
   let top =
@@ -318,9 +326,7 @@ pub fn article_55_stops_durable_objects_outside_the_workers_table_test() {
       [#("src/w.mjs", adapter_js)],
     )
     |> gear.gear_check
-  expect(top, [
-    "g/gleam.toml: [yumemi] に durable_objects は書けない", "第 55 条 gear の指し先",
-  ])
+  expect(top, ["g/gleam.toml: [yumemi] に durable_objects は書けない", "(article 55)"])
   let array_table =
     lone_gear(
       "a55_array_table",
@@ -330,10 +336,13 @@ pub fn article_55_stops_durable_objects_outside_the_workers_table_test() {
     |> gear.gear_check
   expect(array_table, [
     "[[yumemi.targets.workers.durable_objects]] は読めない見出し", "inline table の配列で書く",
-    "第 55 条",
+    "(article 55)",
   ])
   checked("a55_not_array", "durable_objects = \"EgressDo\"\n", adapter_js)
-  |> expect(["[yumemi.targets.workers] の durable_objects が配列でない", "第 55 条"])
+  |> expect([
+    "[yumemi.targets.workers] の durable_objects が配列でない",
+    "(article 55)",
+  ])
 }
 
 pub fn article_55_stops_wrong_keys_test() {
@@ -345,10 +354,10 @@ pub fn article_55_stops_wrong_keys_test() {
     )
   expect(notes, [
     "g/gleam.toml: [yumemi.targets.workers] durable_objects の 1 番目 に知らない key binding がある",
-    "第 55 条 gear の指し先", "durable_objects = [{ class = ",
+    "(article 55)", "durable_objects = [{ class = ",
   ])
-  expect(notes, ["durable_objects の 2 番目 に adapter が無い", "第 55 条"])
-  expect(notes, ["durable_objects の 3 番目 が inline table でない", "第 55 条"])
+  expect(notes, ["durable_objects の 2 番目 に adapter が無い", "(article 55)"])
+  expect(notes, ["durable_objects の 3 番目 が inline table でない", "(article 55)"])
   stop.worst(notes) |> should.equal(4)
 }
 
@@ -361,17 +370,17 @@ pub fn article_55_stops_names_that_are_not_identifiers_test() {
     )
   expect(notes, [
     "durable_objects の 1 番目 の class \"9Do\" が JS の識別子でない",
-    "第 55 条",
+    "(article 55)",
   ])
   expect(notes, [
     "durable_objects の 2 番目 の adapter \"class\" が JS の識別子でない",
-    "第 55 条",
+    "(article 55)",
   ])
   expect(notes, [
     "durable_objects の 3 番目 の methods の \"get-x\" が JS の識別子でない",
-    "第 55 条",
+    "(article 55)",
   ])
-  expect(notes, ["durable_objects の 4 番目 の methods が文字の並びでない", "第 55 条"])
+  expect(notes, ["durable_objects の 4 番目 の methods が文字の並びでない", "(article 55)"])
 }
 
 pub fn article_55_stops_names_that_do_not_start_with_a_capital_test() {
@@ -383,15 +392,15 @@ pub fn article_55_stops_names_that_do_not_start_with_a_capital_test() {
     )
   expect(notes, [
     "durable_objects の 1 番目 の class \"egressDo\" が大文字で始まらない",
-    "第 55 条",
+    "(article 55)",
   ])
   expect(notes, [
     "durable_objects の 2 番目 の adapter \"database\" が大文字で始まらない",
-    "第 55 条",
+    "(article 55)",
   ])
   expect(notes, [
     "durable_objects の 3 番目 の class \"_Ok2\" が大文字で始まらない",
-    "第 55 条",
+    "(article 55)",
   ])
   stop.worst(notes) |> should.equal(4)
 }
@@ -403,9 +412,15 @@ pub fn article_55_stops_empty_constructor_and_repeated_methods_test() {
       "durable_objects = [\n  { class = \"A\", adapter = \"EgressAdapter\", methods = [] },\n  { class = \"B\", adapter = \"EgressAdapter\", methods = [\"get\", \"constructor\"] },\n  { class = \"C\", adapter = \"EgressAdapter\", methods = [\"get\", \"get\"] },\n]\n",
       adapter_js,
     )
-  expect(notes, ["durable_objects の 1 番目 の methods が空", "第 55 条"])
-  expect(notes, ["durable_objects の 2 番目 の methods に constructor がある", "第 55 条"])
-  expect(notes, ["durable_objects の 3 番目 の methods に \"get\" が 2 つある", "第 55 条"])
+  expect(notes, ["durable_objects の 1 番目 の methods が空", "(article 55)"])
+  expect(notes, [
+    "durable_objects の 2 番目 の methods に constructor がある",
+    "(article 55)",
+  ])
+  expect(notes, [
+    "durable_objects の 3 番目 の methods に \"get\" が 2 つある",
+    "(article 55)",
+  ])
 }
 
 pub fn article_55_stops_repeated_names_in_one_gear_test() {
@@ -416,7 +431,7 @@ pub fn article_55_stops_repeated_names_in_one_gear_test() {
   )
   |> expect([
     "[yumemi.targets.workers] durable_objects の class \"EgressDo\" が 2 つある",
-    "第 55 条",
+    "(article 55)",
   ])
   checked(
     "a55_crossed",
@@ -425,7 +440,7 @@ pub fn article_55_stops_repeated_names_in_one_gear_test() {
   )
   |> expect([
     "durable_objects の \"EgressAdapter\" が class と adapter の両方にある",
-    "第 55 条",
+    "(article 55)",
   ])
 }
 
@@ -435,7 +450,7 @@ pub fn article_55_stops_an_adapter_the_module_does_not_export_test() {
     checked(case_, one_object, js)
     |> expect([
       "g/gleam.toml: [yumemi.targets.workers] durable_objects の class \"EgressDo\" の adapter \"EgressAdapter\" を g/src/w.mjs が名指しで export していない",
-      "第 55 条 gear の指し先", "export * は辿らない",
+      "(article 55)", "export * は辿らない",
     ])
   }
   missing("a55_absent", "export class Other {}\n")
@@ -463,7 +478,7 @@ pub fn article_55_also_stops_the_app_generation_test() {
   let notes = gear.check(dir, ["workers"])
   expect(notes, [
     "g/gleam.toml: [yumemi.targets.workers] durable_objects の 1 番目 の methods が空",
-    "第 55 条",
+    "(article 55)",
   ])
   // 誤りのある gear の DO は殻へ出さない
   gear.objects(notes_app(), dir) |> should.equal([])
@@ -491,7 +506,7 @@ pub fn article_85_stops_a_class_shared_by_two_gears_test() {
   let notes = gear.notes(notes_app(), dir)
   expect(notes, [
     "gear a・b の durable_objects の class \"EgressDo\" が重なる",
-    "第 85 条 gear の DO の名",
+    "(article 85)",
   ])
   stop.worst(notes) |> should.equal(4)
 }
@@ -514,11 +529,11 @@ pub fn article_85_stops_an_adapter_from_two_modules_and_crossed_names_test() {
   let notes = gear.notes(notes_app(), dir)
   expect(notes, [
     "durable_objects の adapter \"EgressAdapter\" が a/w・b/w の別の module から来る",
-    "第 85 条 gear の DO の名",
+    "(article 85)",
   ])
   expect(notes, [
     "c/gleam.toml: [yumemi.targets.workers] durable_objects の class \"Second\" が gear b の adapter と同じ名",
-    "第 85 条 gear の DO の名",
+    "(article 85)",
   ])
 }
 
@@ -542,15 +557,15 @@ pub fn article_85_stops_names_of_the_shell_entrypoints_test() {
   let notes = gear.notes(app, dir)
   expect(notes, [
     "g/gleam.toml: [yumemi.targets.workers] durable_objects の class \"YumemiLive\" が 合図の器 YumemiLive(0.14) と重なる",
-    "第 85 条 gear の DO の名",
+    "(article 85)",
   ])
   expect(notes, [
     "durable_objects の class \"AppSystem\" が 殻の AppSystem(アプリの読みの入口) と重なる",
-    "第 85 条",
+    "(article 85)",
   ])
   expect(notes, [
     "durable_objects の class \"CrmRead\" が systems の crm_read の入口の class と重なる",
-    "第 85 条",
+    "(article 85)",
   ])
   // adapter の名も殻の名と重ねられない
   let adapter_dir =
@@ -564,7 +579,7 @@ pub fn article_85_stops_names_of_the_shell_entrypoints_test() {
   gear.notes(notes_app(), adapter_dir)
   |> expect([
     "durable_objects の adapter \"YumemiLive\" が 合図の器 YumemiLive(0.14) と重なる",
-    "第 85 条",
+    "(article 85)",
   ])
 }
 
@@ -587,7 +602,7 @@ pub fn article_85_does_not_apply_to_a_lambda_only_app_test() {
   gear.objects(app, dir) |> should.equal([])
   gear.notes(app, dir)
   |> texts
-  |> list.filter(fn(line) { string.contains(line, "第 85 条") })
+  |> list.filter(fn(line) { string.contains(line, "(article 85)") })
   |> should.equal([])
 }
 

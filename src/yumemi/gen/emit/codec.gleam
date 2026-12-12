@@ -108,7 +108,7 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
     )
   "//// GENERATED from entity / types declarations [sha256:"
   <> input
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> case skipped {
     [] -> ""
     _ -> "// 宣言から導けない decoder(hook も無い): " <> string.join(skipped, ", ") <> "\n"

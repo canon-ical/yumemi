@@ -134,7 +134,7 @@ pub fn article_53_stops_a_gear_from_hex_test() {
       #("app/build/packages/hexgear/gleam.toml", gear_toml("hexgear", "")),
     ])
   expect(gear.check(dir, ["workers"]), [
-    "manifest.toml: gear hexgear を hex から取っている", "第 53 条 gear の出どころ",
+    "manifest.toml: gear hexgear を hex から取っている", "(article 53)",
     "path か自分の git で足す",
   ])
 }
@@ -149,7 +149,7 @@ pub fn article_53_stops_an_unreadable_lock_row_test() {
       [],
     )
   expect(gear.check(dir, ["workers"]), [
-    "manifest.toml: weird が読めない", "source が未知の字", "第 53 条",
+    "manifest.toml: weird が読めない", "source が未知の字", "(article 53)",
   ])
 }
 
@@ -157,7 +157,7 @@ pub fn article_53_stops_a_local_package_without_gleam_toml_test() {
   // local の package の gleam.toml が無いと gear か見分けられない(Hex の package とは違い、名で分けない)
   let dir = app_at("a53_missing", [local_row("ghost")], [])
   expect(gear.check(dir, ["workers"]), [
-    "manifest.toml: ghost が読めない", "第 53 条", "gleam deps download",
+    "manifest.toml: ghost が読めない", "(article 53)", "gleam deps download",
   ])
 }
 
@@ -172,7 +172,7 @@ pub fn article_55_stops_an_unreadable_target_table_test() {
       ],
     )
   expect(gear.check(dir, ["workers"]), [
-    "g/gleam.toml: [yumemi.targets.workers] の行が読めない", "第 55 条 gear の指し先",
+    "g/gleam.toml: [yumemi.targets.workers] の行が読めない", "(article 55)",
   ])
 }
 
@@ -196,8 +196,8 @@ pub fn article_54_stops_service_collection_allow_in_a_gear_test() {
     ])
   let notes = gear.check(dir, ["workers"])
   expect(notes, [
-    "g/src/g/decl.gleam:3: gear が pub const service を持っている",
-    "第 54 条 gear が持てないもの", "アプリの src/ へ移し",
+    "g/src/g/decl.gleam:3: gear が pub const service を持っている", "(article 54)",
+    "アプリの src/ へ移し",
   ])
   expect(notes, ["g/src/g/decl.gleam:5: gear が pub const collection"])
   expect(notes, ["g/src/g/decl.gleam:8: gear が pub const allow"])
@@ -220,7 +220,7 @@ pub fn article_55_stops_a_workers_gear_in_a_lambda_app_test() {
   let dir = one_gear("a55_cover", "targets = [\"workers\"]\n", [])
   expect(gear.check(dir, ["workers", "lambda"]), [
     "g/gleam.toml: gear g の指し先は Workers だけで、app は Workers・Lambda を宣言している",
-    "第 55 条 gear の指し先", "gear の [yumemi] targets に \"lambda\" を足す",
+    "(article 55)", "gear の [yumemi] targets に \"lambda\" を足す",
     "app の server.gleam の targets から Lambda を外す",
   ])
 }
@@ -247,7 +247,7 @@ pub fn article_55_stops_workers_parts_in_an_untargeted_gear_test() {
     ])
   let notes = gear.check(dir, ["workers"])
   expect(notes, [
-    "g/src/g_ffi.mjs:3: env.MEDIA.get( は Workers の部品", "第 55 条 gear の指し先",
+    "g/src/g_ffi.mjs:3: env.MEDIA.get( は Workers の部品", "(article 55)",
     "targets = [\"workers\"] を書く",
   ])
   should.equal(list.length(notes), 1)
@@ -292,10 +292,10 @@ pub fn article_55_stops_a_missing_target_module_and_bad_names_test() {
   )
   let dir = one_gear("a55_names", "targets = [\"workers\", \"azure\"]\n", [])
   expect(gear.check(dir, ["workers"]), [
-    "[yumemi] targets の \"azure\" は知らない指し先", "第 55 条",
+    "[yumemi] targets の \"azure\" は知らない指し先", "(article 55)",
   ])
   let dir = one_gear("a55_empty", "targets = []\n", [])
-  expect(gear.check(dir, ["workers"]), ["[yumemi] targets が空", "第 55 条"])
+  expect(gear.check(dir, ["workers"]), ["[yumemi] targets が空", "(article 55)"])
 }
 
 // ── 第 56 条 ───────────────────────────────────────────────────────────────
@@ -315,19 +315,25 @@ pub fn article_56_stops_imports_outside_the_contract_test() {
   let notes = gear.check(dir, ["workers"])
   expect(notes, [
     "g/src/g/io.mjs:1: import \"node:fs\" は Lambda の部品で、この file は Lambda の module でない",
-    "第 56 条 gear の JS は契約だけを触る",
+    "(article 56)",
   ])
-  expect(notes, ["g/src/g/io.mjs:2: import \"left-pad\" は bare な名", "第 56 条"])
+  expect(notes, [
+    "g/src/g/io.mjs:2: import \"left-pad\" は bare な名",
+    "(article 56)",
+  ])
   expect(notes, [
     "g/src/g/io.mjs:3: import \"../../other/x.mjs\" は other の build を指す",
-    "第 56 条",
+    "(article 56)",
   ])
-  expect(notes, ["g/src/g/io.mjs:4: import \"(字の literal でない)\"", "第 56 条"])
-  expect(notes, ["g/src/g/io.mjs:5:", "yumemi の build を指す", "第 56 条"])
+  expect(notes, [
+    "g/src/g/io.mjs:4: import \"(字の literal でない)\"",
+    "(article 56)",
+  ])
+  expect(notes, ["g/src/g/io.mjs:5:", "yumemi の build を指す", "(article 56)"])
   // Gleam の @external も import として見る(targets を書かない gear の cloudflare:* は第 55 条)
   expect(notes, [
     "g/src/g/door.gleam:1: import \"cloudflare:workers\" は Workers の部品",
-    "第 55 条",
+    "(article 55)",
   ])
 }
 
@@ -341,7 +347,7 @@ pub fn article_56_stops_workers_parts_outside_the_workers_module_test() {
     ])
   expect(gear.check(dir, ["workers", "lambda"]), [
     "g/src/g/kv.mjs:1: env.KV.put( は Workers の部品で、この file は Workers の module でない",
-    "第 56 条",
+    "(article 56)",
   ])
 }
 
@@ -373,11 +379,11 @@ pub fn article_57_stops_literal_names_test() {
     ])
   let notes = gear.check(dir, ["workers"])
   expect(notes, [
-    "g/src/g/keys.mjs:2: secret(\"HEAVEN_KEY\") の名が字の literal",
-    "第 57 条 gear はアプリの名を知らない", "x.secret(name) と書く",
+    "g/src/g/keys.mjs:2: secret(\"HEAVEN_KEY\") の名が字の literal", "(article 57)",
+    "x.secret(name) と書く",
   ])
   expect(notes, ["g/src/g/keys.mjs:3: vars(`REGION`)", "x.vars(name) と書く"])
-  expect(notes, ["g/src/g/keys.mjs:3: vars('HOST')", "第 57 条"])
+  expect(notes, ["g/src/g/keys.mjs:3: vars('HOST')", "(article 57)"])
   should.equal(list.length(notes), 3)
 }
 
@@ -435,9 +441,16 @@ pub fn fixtures_have_no_gear_notes_test() {
       Ok(#(_, notes)) ->
         notes
         |> list.filter(fn(note) {
-          list.any(["第 53 条", "第 54 条", "第 55 条", "第 56 条", "第 57 条"], fn(part) {
-            string.contains(note.text, part)
-          })
+          list.any(
+            [
+              "(article 53)",
+              "(article 54)",
+              "(article 55)",
+              "(article 56)",
+              "(article 57)",
+            ],
+            fn(part) { string.contains(note.text, part) },
+          )
         })
         |> texts
         |> should.equal([])
@@ -463,10 +476,10 @@ pub fn generate_reports_gear_notes_test() {
     "export const k = (x) => x.secret(\"API_KEY\");\n",
   )
   let assert Ok(#(_, notes)) = yumemi_gen.generate(dir <> "/app")
-  expect(notes, ["g/src/g_ffi.mjs:1: secret(\"API_KEY\")", "第 57 条"])
+  expect(notes, ["g/src/g_ffi.mjs:1: secret(\"API_KEY\")", "(article 57)"])
   should.equal(
     list.any(notes, fn(note) {
-      note.class == stop.Conflict && string.contains(note.text, "第 57 条")
+      note.class == stop.Conflict && string.contains(note.text, "(article 57)")
     }),
     True,
   )

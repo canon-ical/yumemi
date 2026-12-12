@@ -352,7 +352,7 @@ fn one(
       <> service
       <> ") [sha256:"
       <> verbs_hash(input_hash, verbs)
-      <> "] — 手で編集しない\n\n"
+      <> "] — do not edit\n\n"
       <> string.concat(import_lines)
       <> "\n@external(javascript, \"../operations_ffi.mjs\", \"stage\")\n"
       <> "fn stage(ctx: Context, name: String, input: a) -> Promise(b)\n"
@@ -861,5 +861,5 @@ fn conflict(text: String) -> Note {
 }
 
 fn clause() -> String {
-  "server.gleam: [第 63 条 手書きの verb の口] "
+  "server.gleam: (article 63) "
 }

@@ -71,7 +71,7 @@ pub fn queries(app: App, units: List(Unit)) -> List(#(String, String)) {
         // 最初のまま。`record_party` でなければ持ち主を確かめられないので、付いた key は今のまま断る
         #(
           "framework/blob_attach",
-          "-- GENERATED from framework.blob_attach — 手で編集しない\n"
+          "-- GENERATED from framework.blob_attach — do not edit\n"
             <> "WITH held AS (SELECT key FROM "
             <> f
             <> case blobs.record_party {
@@ -96,7 +96,7 @@ pub fn queries(app: App, units: List(Unit)) -> List(#(String, String)) {
         // 上げた party $3 と同じ)
         #(
           "framework/blob_pending",
-          "-- GENERATED from framework.blob_pending — 手で編集しない\n"
+          "-- GENERATED from framework.blob_pending — do not edit\n"
             <> "SELECT key FROM "
             <> f
             <> ".blob WHERE key=$1 AND attached_at IS NULL AND created_at>$2::timestamptz"
@@ -108,7 +108,7 @@ pub fn queries(app: App, units: List(Unit)) -> List(#(String, String)) {
         ),
         #(
           "framework/blob_record",
-          "-- GENERATED from framework.blob_record — 手で編集しない\n"
+          "-- GENERATED from framework.blob_record — do not edit\n"
             <> "INSERT INTO "
             <> f
             <> ".blob(key,party,created_at) VALUES($1,$2,$3::timestamptz);\n",
@@ -117,7 +117,7 @@ pub fn queries(app: App, units: List(Unit)) -> List(#(String, String)) {
         // Entity に `Blob` の欄があれば(B11b)、どこかの行に key の在る行は消さない
         #(
           "framework/blob_sweep",
-          "-- GENERATED from framework.blob_sweep — 手で編集しない\n"
+          "-- GENERATED from framework.blob_sweep — do not edit\n"
             <> "DELETE FROM "
             <> f
             <> ".blob WHERE key IN (SELECT key FROM "
@@ -141,7 +141,7 @@ pub fn queries(app: App, units: List(Unit)) -> List(#(String, String)) {
         Some(referenced) -> [
           #(
             "framework/blob_detach",
-            "-- GENERATED from framework.blob_detach — 手で編集しない\n"
+            "-- GENERATED from framework.blob_detach — do not edit\n"
               <> "UPDATE "
               <> f
               <> ".blob SET attached_at=NULL, created_at=$1::timestamptz WHERE key IN (SELECT key FROM "
@@ -545,18 +545,23 @@ pub fn ddl() -> String {
   let body = ddl_body()
   "-- GENERATED from yumemi framework.blob [sha256:"
   <> digest.short(body)
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> body
 }
 
 fn ddl_body() -> String {
   let f = schema.framework
-  "-- ▲ app の DB に当てるのは DDL の便。上げた媒体 1 つに 1 行(key・上げた party・上げた時刻・付いた時刻)。
+  "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- 上げた媒体 1 つに 1 行(key・上げた party・上げた時刻・付いた時刻)。
 -- ★ の口の `x.blobs.put` が置き場より先に書き、`Blob` の Args を持つ書きの Service が付いた印を立て、cron が付かないまま
 -- `orphan_hours` を過ぎた行と媒体を消す。`blobs` を宣言した app を deploy する前に当てる。
-CREATE SCHEMA IF NOT EXISTS " <> f <> ";
+CREATE SCHEMA IF NOT EXISTS "
+  <> f
+  <> ";
 
-CREATE TABLE IF NOT EXISTS " <> f <> ".blob (
+CREATE TABLE IF NOT EXISTS "
+  <> f
+  <> ".blob (
   key text NOT NULL,
   party text,
   created_at timestamptz NOT NULL,
@@ -564,7 +569,9 @@ CREATE TABLE IF NOT EXISTS " <> f <> ".blob (
   CONSTRAINT blob_pkey PRIMARY KEY (key)
 );
 -- 付かない行を古い順に引く(`framework/blob_sweep`)
-CREATE INDEX IF NOT EXISTS blob_unattached ON " <> f <> ".blob (created_at) WHERE attached_at IS NULL;
+CREATE INDEX IF NOT EXISTS blob_unattached ON "
+  <> f
+  <> ".blob (created_at) WHERE attached_at IS NULL;
 "
 }
 
@@ -756,7 +763,7 @@ fn edge_notes(app: App) -> List(Note) {
         |> list.map(fn(text) {
           Note(
             class: stop.Conflict,
-            text: "server.gleam: [第 83 条 媒体の変換と縁のキャッシュ] edge の " <> text,
+            text: "server.gleam: (article 83) edge の " <> text,
           )
         })
       let lambda =
@@ -836,14 +843,14 @@ fn store_notes(app: App, units: List(Unit)) -> List(Note) {
       |> list.map(fn(text) {
         Note(
           class: stop.Conflict,
-          text: "server.gleam: [第 73 条 媒体の置き場] blobs の " <> text,
+          text: "server.gleam: (article 73) blobs の " <> text,
         )
       })
       |> list.append(
         list.map(list.unique(reclaim), fn(text) {
           Note(
             class: stop.Conflict,
-            text: "server.gleam: [第 78 条 媒体の戻し] blobs の reclaim: "
+            text: "server.gleam: (article 78) blobs の reclaim: "
               <> text
               <> " ── 外れた媒体の述語が見られないので、付いた媒体を戻して消してしまう(型を record・List・Option・alias に"
               <> "直すか、reclaim: False)",
