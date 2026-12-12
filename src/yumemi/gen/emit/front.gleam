@@ -2743,7 +2743,7 @@ fn page_view_text(
   <> page_children
   <> "}\n\n"
   <> styled_area_text()
-  <> case has_plain_page_area(page_areas) {
+  <> case uses_plain_area(page, layout_areas, page_areas) {
     True -> plain_area_text()
     False -> ""
   }
@@ -2756,6 +2756,24 @@ fn page_view_text(
 
 fn has_plain_page_area(areas: List(reader_front.Area)) -> Bool {
   list.any(areas, fn(area) { area.name != "page" && area.style == [] })
+}
+
+/// `plain_area` の定義を出すか。`style: []` の Area は `area_element_text` が `plain_area` で描く(Overlay を除く)。
+/// 0.18 までは Page の `page` 以外の Area(`has_plain_page_area`)しか見ず、Layout の Area(`page` を含む)と、格子を
+/// 明示した Page の `page` の Area が `style: []` だと、呼ぶのに定義が無く面の `gleam build` が止まった(0.19.0、D0 の
+/// T4)。今までの条件はそのまま残す ── 今 build の通る面の生成物は 1 字も替わらない。
+fn uses_plain_area(
+  page: reader_front.Page,
+  layout_areas: List(reader_front.Area),
+  page_areas: List(reader_front.Area),
+) -> Bool {
+  let plain = fn(area: reader_front.Area) {
+    area.pin != "Overlay" && area.style == []
+  }
+  has_plain_page_area(page_areas)
+  || list.any(layout_areas, plain)
+  || page_has_explicit_grid(page)
+  && list.any(page_areas, plain)
 }
 
 fn has_overlay_area(areas: List(reader_front.Area)) -> Bool {
@@ -4675,7 +4693,7 @@ fn gate_file(
     )
   File(
     path: package.name <> "/src/gen/gate.mjs",
-    text: gate_emit.text_cookies(
+    text: gate_emit.text_with(
       js_header(
         package.name
           <> "/src/{gate.gleam,pages/**} and src/{entry,server}.gleam",
@@ -4684,7 +4702,11 @@ fn gate_file(
       gate,
       front_route_paths(front),
       front_has_door(front),
-      option.is_some(front.failure),
+      // 0.19.0:失敗の頁を書かない面は標準の失敗のページ
+      case front.failure {
+        Some(_) -> gate_emit.FailurePage
+        None -> gate_emit.StandardFailure
+      },
       cookie,
     ),
   )
@@ -4897,7 +4919,10 @@ fn shell_imports(
       "import * as failureDefinition from \"../failure.mjs\";",
       "import * as failureLoader from \"./load/failure.mjs\";",
     ]
-    None -> []
+    // 0.19.0:失敗の頁を書かない面は yumemi の標準の失敗のページ(殻だけが import する。client.mjs には入らない)
+    None -> [
+      "import * as standardFailure from \"../../yumemi/yumemi/front/standard_failure.mjs\";",
+    ]
   }
   list.append(base, list.append(outs, list.append(pages, failure)))
   |> list.unique
@@ -5985,17 +6010,11 @@ fn shell_runtime_text(
       <> "  return root[definition.theme[0]] ?? Option$None$const;\n"
       <> "}\n\n"
   }
-  <> case include_failure {
-    // 0.14.3:平文は門の `plain`(頁を求める要求なら失敗の頁に替わる印を門と共に持つ)
-    True ->
-      "function failure(status, body) {\n"
-      <> "  return gate.plain(status, body);\n"
-      <> "}\n\n"
-    False ->
-      "function failure(status, body) {\n"
-      <> "  return new Response(body, {status, headers: {\"content-type\": \"text/plain; charset=utf-8\"}});\n"
-      <> "}\n\n"
-  }
+  // 0.14.3:平文は門の `plain`(頁を求める要求なら失敗の頁に替わる印を門と共に持つ)。0.19.0 から失敗の頁の無い面も
+  // 同じ字(標準の失敗のページに替わる)
+  <> "function failure(status, body) {\n"
+  <> "  return gate.plain(status, body);\n"
+  <> "}\n\n"
   <> "async function renderPage(request, env, matched, gateSession) {\n"
   <> shell_vars_text(include_route)
   <> "  const values = [vars];\n"
@@ -6074,7 +6093,7 @@ fn shell_runtime_text(
   }
   <> case include_failure {
     True -> shell_failure_text()
-    False -> ""
+    False -> shell_standard_text()
   }
   <> "function addGivenAttributes(html, givens) {\n"
   <> "  let output = html;\n"
@@ -6128,15 +6147,12 @@ fn shell_runtime_text(
   <> case include_failure {
     True ->
       "    return failurePage(request, env, failure(404, \"not found\"));\n"
-    False -> "    return failure(404, \"not found\");\n"
+    False -> "    return standardPage(request, failure(404, \"not found\"));\n"
   }
   <> "  }\n"
+  // 0.19.0:失敗の頁の無い面も断片の口を `guarded` で包む(描画の例外は字の 500 unavailable)
   <> case include_door, include_failure {
-    True, False ->
-      "  // 0.14:Block の断片の口(0.14.1 から `Fixed` の Block も)。門は頁と同じ道を通った後(数える印は差さない)\n"
-      <> "  const block = request.headers.get(\"x-yumemi-block\");\n"
-      <> "  if (block !== null) return renderBlock(request, env, matched, before.session, block);\n"
-    True, True ->
+    True, _ ->
       "  // 0.14:Block の断片の口(0.14.1 から `Fixed` の Block も)。門は頁と同じ道を通った後(数える印は差さない)\n"
       <> "  // 断片の口は頁を求める要求でないので、失敗は平文のまま(0.14.3)\n"
       <> "  const block = request.headers.get(\"x-yumemi-block\");\n"
@@ -6150,8 +6166,42 @@ fn shell_runtime_text(
       <> "// 0.14.3:面の入口が自分の平文の代わりに呼ぶ口(`failure(request, env, status)`)\n"
       <> "export {failureFor as failure};\n"
     False ->
-      "  return renderPage(request, env, matched, before.session);\n" <> "});\n"
+      "  return standardPage(request, await guarded(() => renderPage(request, env, matched, before.session)));\n"
+      <> "}, standardGateFailure);\n\n"
+      <> "// 0.19.0:面の入口が自分の字の失敗の代わりに呼ぶ口(`failure(request, env, status)`、0.14.3 の失敗の頁と同じ名と引数)\n"
+      <> "export {failureFor as failure};\n"
   }
+}
+
+/// 標準の失敗のページ(0.19.0、`src/failure.gleam` の無い面)の runtime。字の失敗(`gate.plain`)を、ページを求める要求
+/// (`gate.wantsPage`)なら yumemi の標準のページ(`yumemi/front/standard_failure.mjs`)で返す。status は元のまま。
+/// 門で止めた失敗も、門を通った後の失敗も同じ 1 枚(Layout も API も使わない)。`x-yumemi-failure` は付けない ── client
+/// 遷移(`navigate.mjs`)は 200 でない応答としてページを読み直し、標準のページが出る。描画の例外は失敗の頁の面と同じ
+/// `guarded` で 500 にする。
+fn shell_standard_text() -> String {
+  "// 0.19.0:字の失敗を、ページを求める要求なら yumemi の標準の失敗のページに替える(status は元のまま)\n"
+  <> "async function standardPage(request, response) {\n"
+  <> "  if (!gate.isPlain(response) || !gate.wantsPage(request)) return response;\n"
+  <> "  await response.body?.cancel();\n"
+  <> "  return standardFailure.standardFailurePage(response.status);\n"
+  <> "}\n\n"
+  <> "// 門で止めた失敗(`gate.serve` の 2 つ目の引数)も同じ 1 枚\n"
+  <> "function standardGateFailure(request, env, response) {\n"
+  <> "  return standardPage(request, response);\n"
+  <> "}\n\n"
+  <> "async function failureFor(request, env, status) {\n"
+  <> "  const body = status === 401 || status === 403 ? \"forbidden\" : status >= 500 ? \"unavailable\" : \"not found\";\n"
+  <> "  return standardPage(request, failure(status, body));\n"
+  <> "}\n\n"
+  <> "// 描画の例外(読みの decode・givens・render)は log に出して 500 の unavailable(Cloudflare の例外の頁を出さない)\n"
+  <> "async function guarded(render) {\n"
+  <> "  try {\n"
+  <> "    return await render();\n"
+  <> "  } catch (error) {\n"
+  <> "    console.error(\"yumemi shell: render error\", error);\n"
+  <> "    return failure(500, \"unavailable\");\n"
+  <> "  }\n"
+  <> "}\n\n"
 }
 
 /// 失敗の頁(0.14.3)の runtime。平文の失敗(`gate.plain`)を、頁を求める要求(`gate.wantsPage`)なら面の失敗の頁で

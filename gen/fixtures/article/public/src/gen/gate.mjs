@@ -51,8 +51,29 @@ function anyCovers(matches, path) {
   return matches.some((match) => covers(match, path));
 }
 
+// 0.19.0:門と生成の shell の字の失敗。ページを求める要求なら、`serve` の 2 つ目の引数(標準の失敗のページ)に替わる
+const plainFailures = new WeakSet();
+
 function text(status, body) {
-  return new Response(body, {status, headers: {"content-type": "text/plain; charset=utf-8"}});
+  const response = new Response(body, {status, headers: {"content-type": "text/plain; charset=utf-8"}});
+  plainFailures.add(response);
+  return response;
+}
+
+export {text as plain};
+
+export function isPlain(response) {
+  return plainFailures.has(response);
+}
+
+// ページを求める要求:GET か HEAD で、断片の口(`x-yumemi-block`)でなく、`sec-fetch-dest: document` か `accept` に
+// `text/html` があるか client 遷移の fetch(`x-yumemi-navigate`)。それ以外(asset・島や test の fetch)は字のまま
+export function wantsPage(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  if (request.headers.has("x-yumemi-block")) return false;
+  if (request.headers.has("x-yumemi-navigate")) return true;
+  if (request.headers.get("sec-fetch-dest") === "document") return true;
+  return (request.headers.get("accept") ?? "").includes("text/html");
 }
 
 function redirectTo(status, location) {
@@ -213,11 +234,15 @@ export async function after_response(request, env, response) {
   });
 }
 
-export function serve(dispatch) {
+export function serve(dispatch, failure = null) {
   return {
     async fetch(request, env) {
       const before = await before_route(request, env);
-      if (before.response) return before.response;
+      if (before.response) {
+        // 0.19.0:門で止めた字の失敗は、ページを求める要求なら標準の失敗のページ(Layout も API も使わない同じ 1 枚)
+        if (failure === null || !plainFailures.has(before.response)) return before.response;
+        return failure(request, env, before.response);
+      }
       const response = await dispatch(before.request, env, before);
       return after_response(before.request, env, response);
     },

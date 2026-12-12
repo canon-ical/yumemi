@@ -129,8 +129,11 @@ pub fn consent_app_gate_passes_the_browser_cookie_test() {
   gate
   |> string.contains("    browserCookieLines.set(routed, heldFor(request));\n")
   |> should.be_true
-  // 外の口は 1 つ(包んだ `serve`)、中身は `serveBare`
-  gate |> string.contains("function serveBare(dispatch) {\n") |> should.be_true
+  // 外の口は 1 つ(包んだ `serve`)、中身は `serveBare`。0.19.0 から失敗の頁の無い面の門も 2 つ目の引数(標準の失敗の
+  // ページ)を受ける
+  gate
+  |> string.contains("function serveBare(dispatch, failure = null) {\n")
+  |> should.be_true
   // 行を足した応答は cache に載せない(r2、ゲート 2 の P1-1)
   gate
   |> string.contains(

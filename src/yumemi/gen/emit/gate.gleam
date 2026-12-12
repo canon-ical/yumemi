@@ -115,13 +115,41 @@ pub fn text_failure(
 /// `browser_cookie`(016-f2、app が `ConsentDeclaration` を宣言した browser の cookie の名):session の読み(門と shell)の
 /// 応答の `Set-Cookie` のうちその名の行だけを、その要求の応答(頁・門の redirect と失敗・失敗の頁)へ `serve` が足す。
 /// 他の名(session の cookie など)は通さない。行を足した応答の `cache-control` は `private, no-store`。None の出力は
-/// `text_failure` と同じ字。
+/// `text_failure` と同じ字。`failure` の True は `FailurePage`、False は `PlainFailure`(0.18 の字)。
 pub fn text_cookies(
   header: String,
   gate: Gate,
   route_paths: List(String),
   live: Bool,
   failure: Bool,
+  browser_cookie: option.Option(String),
+) -> String {
+  text_with(header, gate, route_paths, live, case failure {
+    True -> FailurePage
+    False -> PlainFailure
+  }, browser_cookie)
+}
+
+/// 門の失敗の扱い(0.19.0)。
+pub type Failure {
+  /// 0.18 の字:門の失敗はいつも字(`text/plain`)。生成器はもう作らない(`text`・`text_live`・`text_failure` の False と
+  /// test の照らしだけ)
+  PlainFailure
+  /// 0.19.0 の標準の失敗のページ(`src/failure.gleam` の無い面):門の字の失敗(403・404・503・`Deny`)を、`serve` の
+  /// 2 つ目の引数(生成の shell の標準のページ)へ渡す。shell と共に使う `plain`・`isPlain`・`wantsPage` を export する。
+  /// route に当たらない path には規則を掛けない(0.18 のまま)、CSP も付け直さない(標準のページが自分の CSP を持つ)
+  StandardFailure
+  /// 0.14.3 の失敗の頁(`src/failure.gleam` を宣言した面)。字は 0.18 と同じ
+  FailurePage
+}
+
+/// `text_cookies` の失敗の扱いを 3 つの値で選ぶ形(0.19.0)。生成器は `FailurePage` か `StandardFailure` を渡す。
+pub fn text_with(
+  header: String,
+  gate: Gate,
+  route_paths: List(String),
+  live: Bool,
+  failure: Failure,
   browser_cookie: option.Option(String),
 ) -> String {
   let reads_session = reads_session(gate)
@@ -199,8 +227,10 @@ pub fn text_cookies(
 fn with_cookies(
   runtime: String,
   browser_cookie: option.Option(String),
-  failure: Bool,
+  failure: Failure,
 ) -> String {
+  // `serve` が 2 つ目の引数(失敗の頁・標準のページ)を受けるか
+  let failure = failure != PlainFailure
   case browser_cookie {
     None -> runtime
     Some(_) ->
@@ -305,7 +335,7 @@ fn when_js(when: model.GateWhen) -> String {
 }
 
 /// 0.11.5 の語(`RedirectBack` / `FixedKeep`)を使う門だけ runtime に足す。使わない門の `gate.mjs` は 0.11.4 と同じ字。
-fn runtime_for(gate: Gate, failure: Bool) -> String {
+fn runtime_for(gate: Gate, failure: Failure) -> String {
   let back =
     list.any(gate.rules, fn(rule) {
       list.any(rule.checks, fn(check) {
@@ -340,8 +370,12 @@ fn runtime_for(gate: Gate, failure: Bool) -> String {
     True -> string.replace(with_back, fixed_location, fixed_keep_location)
   }
   case failure {
-    False -> with_keep
-    True ->
+    PlainFailure -> with_keep
+    StandardFailure ->
+      with_keep
+      |> string.replace(plain_text, standard_text)
+      |> string.replace(plain_serve, standard_serve)
+    FailurePage ->
       with_keep
       |> string.replace(plain_text, failure_text)
       |> string.replace(unmatched, failure_unmatched)
@@ -349,6 +383,45 @@ fn runtime_for(gate: Gate, failure: Bool) -> String {
       |> string.replace(plain_dispatch, failure_dispatch)
   }
 }
+
+const standard_text =
+  "// 0.19.0:門と生成の shell の字の失敗。ページを求める要求なら、`serve` の 2 つ目の引数(標準の失敗のページ)に替わる
+const plainFailures = new WeakSet();
+
+function text(status, body) {
+  const response = new Response(body, {status, headers: {\"content-type\": \"text/plain; charset=utf-8\"}});
+  plainFailures.add(response);
+  return response;
+}
+
+export {text as plain};
+
+export function isPlain(response) {
+  return plainFailures.has(response);
+}
+
+// ページを求める要求:GET か HEAD で、断片の口(`x-yumemi-block`)でなく、`sec-fetch-dest: document` か `accept` に
+// `text/html` があるか client 遷移の fetch(`x-yumemi-navigate`)。それ以外(asset・島や test の fetch)は字のまま
+export function wantsPage(request) {
+  if (request.method !== \"GET\" && request.method !== \"HEAD\") return false;
+  if (request.headers.has(\"x-yumemi-block\")) return false;
+  if (request.headers.has(\"x-yumemi-navigate\")) return true;
+  if (request.headers.get(\"sec-fetch-dest\") === \"document\") return true;
+  return (request.headers.get(\"accept\") ?? \"\").includes(\"text/html\");
+}
+"
+
+const standard_serve =
+  "export function serve(dispatch, failure = null) {
+  return {
+    async fetch(request, env) {
+      const before = await before_route(request, env);
+      if (before.response) {
+        // 0.19.0:門で止めた字の失敗は、ページを求める要求なら標準の失敗のページ(Layout も API も使わない同じ 1 枚)
+        if (failure === null || !plainFailures.has(before.response)) return before.response;
+        return failure(request, env, before.response);
+      }
+"
 
 const plain_text =
   "function text(status, body) {

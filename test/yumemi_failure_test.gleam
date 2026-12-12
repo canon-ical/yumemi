@@ -1,8 +1,7 @@
 //// failure-page(0.14.3)── 面の失敗の頁。面が `src/failure.gleam` に `pub const page: Page(..)` を宣言すると、
 //// 生成の shell と門が、頁を求める要求の失敗(403・404・5xx・例外)をその頁で、元の状態コードのまま返す。
-//// 宣言の無い面の生成物は 0.14.2 と同じ字。生成した shell・門・navigate は Chromium と node で回す
-//// (`yumemi_failure_check.mjs`)、宣言の無い fixture を生成し直して commit した字と比べる
-//// (`yumemi_failure_unchanged_check.mjs`)。
+//// 生成した shell・門・navigate は Chromium と node で回す(`yumemi_failure_check.mjs`)。宣言の無い面は 0.19.0 から
+//// 標準の失敗のページ(`yumemi_standard_failure_test.gleam`)。
 
 import glance
 import gleam/list
@@ -20,9 +19,6 @@ import yumemi/gen/stop
 
 @external(javascript, "./yumemi_failure_test_ffi.mjs", "failure_check")
 fn failure_check() -> String
-
-@external(javascript, "./yumemi_failure_test_ffi.mjs", "unchanged_check")
-fn unchanged_check() -> String
 
 const article_fixture = "gen/fixtures/article"
 
@@ -155,38 +151,6 @@ fn stops_with(extra: List(source.Unit), part: String) -> Nil {
       Nil
     }
   }
-}
-
-/// 宣言の無い面:失敗の頁の道具を 1 つも出さず、shell と門は commit した fixture(0.14.2 の字)と同じ。
-pub fn faces_without_a_failure_page_are_unchanged_test() {
-  let #(files, notes, front) = model([])
-  front.failure |> should.equal(None)
-  failure_lines(notes) |> should.equal([])
-  let shell = text_of(files, "public/src/gen/shell.mjs")
-  string.contains(shell, "failurePage") |> should.be_false
-  string.contains(shell, "failureSpec") |> should.be_false
-  string.contains(shell, "gate.plain") |> should.be_false
-  string.contains(shell, "guarded") |> should.be_false
-  let gate = text_of(files, "public/src/gen/gate.mjs")
-  string.contains(gate, "wantsPage") |> should.be_false
-  string.contains(gate, "plainFailures") |> should.be_false
-  has(
-    gate,
-    "  if (!matched) return {request, route: null, session: undefined};\n",
-  )
-  has(gate, "export function serve(dispatch) {\n")
-  list.any(files, fn(file) { string.contains(file.0, "load/failure") })
-  |> should.be_false
-  let assert Ok(fixture_shell) =
-    simplifile.read(article_fixture <> "/public/src/gen/shell.mjs")
-  shell |> should.equal(fixture_shell)
-  let assert Ok(fixture_gate) =
-    simplifile.read(article_fixture <> "/public/src/gen/gate.mjs")
-  gate |> should.equal(fixture_gate)
-  let assert Ok(fixture_style) =
-    simplifile.read(article_fixture <> "/public/priv/static/_yumemi/style.css")
-  text_of(files, "public/priv/static/_yumemi/style.css")
-  |> should.equal(fixture_style)
 }
 
 /// 宣言のある面:loader `gen/load/failure.gleam`(断片の口の関数は持たない)、shell の `failureSpec`・失敗の頁の
@@ -381,16 +345,4 @@ pub fn generated_failure_page_serves_test() {
   |> list.filter(fn(line) { string.starts_with(line, "ok ") })
   |> list.length
   |> should.equal(63)
-}
-
-/// 宣言の無い fixture(article・cms)を生成器で生成し直すと、commit した fixture と 1 字も違わない。
-pub fn regenerated_fixtures_without_a_failure_page_match_test() {
-  let out = unchanged_check()
-  string.split(out, "\n")
-  |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
-  |> should.equal([])
-  string.split(out, "\n")
-  |> list.filter(fn(line) { string.starts_with(line, "ok ") })
-  |> list.length
-  |> should.equal(4)
 }
