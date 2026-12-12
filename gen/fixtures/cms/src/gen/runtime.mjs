@@ -65,7 +65,7 @@ function rootKey(root) {
  return c.text(first?.id);
 }
 const relationDecoders={article:c.decodeArticle,category:c.decodeCategory,staff:c.decodeStaff,tag:c.decodeTag};
-const phaseModules={article:c.article,category:c.category,staff:c.staff,tag:c.tag};
+const phaseModules={article:c.article,category:c.category,staff:c.staff,tag:c.module_tag};
 const drafts={article:draft_article,category:draft_category,staff:draft_staff,tag:draft_tag};
 const subjects=[];
 const encoders={};
