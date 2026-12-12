@@ -77,36 +77,50 @@ fn usage_of(kind: Kind) -> String {
 
 fn verbs(kind: Kind) -> String {
   let w = word(kind)
-  let h = host(kind)
+  let a = a_host(kind)
   let line = fn(left, right) {
     "  " <> string.pad_end(w <> " " <> left, 28, " ") <> right <> "\n"
   }
-  "使い方: yumemi "
+  "Usage: yumemi "
   <> w
   <> " <new|publish|add|update|remove|list|check> …\n"
-  <> line("new <name>", "置き場に " <> w <> " の雛形を作る")
-  <> line("publish <name>", w <> " を check してから自分の git(origin)へ出す")
+  <> line("new <name>", case kind {
+    Kit -> "scaffold a kit in your place"
+    Gear ->
+      "scaffold a gear in your place (no targets: it must run on every target)"
+  })
+  <> line("check [<name>]", case kind {
+    Kit -> "run yumemi's kit checks on it"
+    Gear -> "run yumemi's gear checks on it (articles 54–57, without an app)"
+  })
+  <> line("publish <name>", "check, then push to your own git (origin)")
   <> line(
-    "add <name|url> [--git]",
-    "今いる" <> h <> "の gleam.toml に " <> w <> " を足す(url は置き場に取り込んでから)",
+    "add <name> [--git]",
+    "in "
+      <> a
+      <> ": add the "
+      <> w
+      <> " (absolute path, or your origin pinned to a commit sha)",
+  )
+  <> line(
+    "add <url>",
+    "take someone's published "
+      <> w
+      <> " into your place, check it, then add it",
   )
   <> line(
     "update <name>",
-    "今いる" <> h <> "の " <> w <> " を置き場の " <> w <> " の今の版に上げる",
+    "in " <> a <> ": move a git " <> w <> " to the " <> w <> "'s current commit",
   )
   <> line(
     "remove <name>",
-    "今いる" <> h <> "の依存から " <> w <> " を外す(置き場の " <> w <> " は消さない)",
+    "in " <> a <> ": drop the " <> w <> " (your place keeps it)",
   )
-  <> line("list", "置き場の " <> w <> " と、yumemi の要求、最後の check")
-  <> line("check [<name>]", case kind {
-    Kit -> "kit に生成器の kit の段を当てる"
-    Gear -> "gear に gear の条文(アプリに依らない条)を当てる"
-  })
+  <> line("list", "your " <> w <> "s, their yumemi requirement, the last check")
 }
 
 fn wrapper_usage() -> String {
-  "包み(最初の 1 回、shell の rc に):\n  " <> wrapper()
+  "The yumemi command (first time only, in your shell's rc):\n  " <> wrapper()
 }
 
 /// `args` は `kit`・`gear` の後の語。`cwd` は面(gear ならアプリ)の dir(包みが渡した `$PWD`)の絶対 path。
@@ -142,8 +156,16 @@ pub fn word(kind: Kind) -> String {
 /// 足す先の呼び名。
 fn host(kind: Kind) -> String {
   case kind {
-    Kit -> "面"
-    Gear -> "アプリ"
+    Kit -> "face"
+    Gear -> "app"
+  }
+}
+
+/// 足す先の呼び名に不定冠詞を付けたもの。
+fn a_host(kind: Kind) -> String {
+  case kind {
+    Kit -> "a face"
+    Gear -> "an app"
   }
 }
 
@@ -174,7 +196,7 @@ fn new(kind: Kind, home: String, name: String) -> Int {
   let dir = kit_dir(kind, home, name)
   case valid_name(name), simplifile.is_directory(dir), home_requirement(home) {
     False, _, _ -> stop(bad_name(kind, name))
-    _, Ok(True), _ -> stop(dir <> " は既にある")
+    _, Ok(True), _ -> stop(dir <> " already exists")
     _, _, Error(text) -> stop(text)
     True, _, Ok(requirement) -> {
       let files = [
@@ -194,20 +216,22 @@ fn new(kind: Kind, home: String, name: String) -> Int {
         })
       case written, git(dir, ["init", "-q", "-b", "main"]) {
         Error(error), _ ->
-          stop(dir <> " に書けない: " <> simplifile.describe_error(error))
-        _, Error(text) -> stop(dir <> " で git init が通らない: " <> text)
+          stop(
+            "cannot write " <> dir <> ": " <> simplifile.describe_error(error),
+          )
+        _, Error(text) -> stop("git init failed in " <> dir <> ": " <> text)
         Ok(_), Ok(_) -> {
-          io.println("作った: " <> dir <> "(yumemi " <> requirement <> ")")
+          io.println("Created " <> dir <> " (yumemi " <> requirement <> ")")
           io.println(case kind {
             Kit ->
-              "次: src/"
+              "Next: write Gleam in src/"
               <> name
-              <> "/ に Gleam、src/escapes/ に逃げ道を書き、yumemi kit check "
+              <> "/ and escapes in src/escapes/, then run yumemi kit check "
               <> name
             Gear ->
-              "次: src/"
+              "Next: write Gleam in src/"
               <> name
-              <> "/ に Gleam(JS は指し先の契約の口だけ)を書き、yumemi gear check "
+              <> "/ (JS only through the target contract), then run yumemi gear check "
               <> name
           })
           0
@@ -223,9 +247,9 @@ fn publish(kind: Kind, home: String, name: String) -> Int {
     Error(_) ->
       stop(
         name
-        <> " に origin が無い。自分の git のリポを作って足してから出す:\n  git -C "
+        <> " has no origin. Make a repo on your own git and add it before you publish:\n  git -C "
         <> dir
-        <> " remote add origin <自分の git の URL>",
+        <> " remote add origin <your git URL>",
       )
     Ok(origin) ->
       case
@@ -233,9 +257,17 @@ fn publish(kind: Kind, home: String, name: String) -> Int {
         git(dir, ["symbolic-ref", "-q", "--short", "HEAD"])
       {
         Error(_), _ ->
-          stop(name <> " に commit が無い。git -C " <> dir <> " で commit してから出す")
+          stop(
+            name
+            <> " has no commit. Commit in git -C "
+            <> dir
+            <> " before you publish",
+          )
         _, Error(_) ->
-          stop(name <> " の HEAD が branch に無い(detached)。branch に戻してから出す")
+          stop(
+            name
+            <> "'s HEAD is not on a branch (detached). Go back to a branch before you publish",
+          )
         Ok(_), Ok(branch) ->
           case check_kit(kind, home, name, dir) {
             0 ->
@@ -246,30 +278,33 @@ fn publish(kind: Kind, home: String, name: String) -> Int {
                   case run_shown("git", ["push", "-u", "origin", branch], dir) {
                     0 -> {
                       io.println(
-                        "出した: " <> name <> " -> " <> origin <> " " <> branch,
+                        "Published: "
+                        <> name
+                        <> " -> "
+                        <> origin
+                        <> " "
+                        <> branch,
                       )
                       0
                     }
                     code ->
-                      stop(
-                        "git push が exit " <> int.to_string(code) <> " で止まった",
-                      )
+                      stop("git push stopped with exit " <> int.to_string(code))
                   }
                 Ok(changes) ->
                   stop(
                     name
-                    <> " に commit していない変更がある(check の書き直しを含む)。commit してから出す:\n"
+                    <> " has uncommitted changes (including what check rewrote). Commit them before you publish:\n"
                     <> changes,
                   )
                 Error(text) -> stop(text)
               }
             code -> {
               io.println_error(
-                "止める: "
+                "Stopped: "
                 <> name
-                <> " は check を通らない(exit "
+                <> " does not pass check (exit "
                 <> int.to_string(code)
-                <> ")。出さない",
+                <> "); not published",
               )
               code
             }
@@ -309,9 +344,9 @@ fn add(
 
 fn already(kind: Kind, name: String) -> String {
   name
-  <> " は"
+  <> " is already in the "
   <> host(kind)
-  <> "の gleam.toml に既にある。上げるなら yumemi "
+  <> "'s gleam.toml. To move it, run yumemi "
   <> word(kind)
   <> " update "
   <> name
@@ -337,7 +372,7 @@ fn add_url(
   }
   let shown = strip_credentials(url)
   case git(place, ["clone", "-q", "--", url, incoming]) {
-    Error(text) -> stop(shown <> " を clone できない: " <> text)
+    Error(text) -> stop("cannot clone " <> shown <> ": " <> text)
     Ok(_) -> {
       let toml = simplifile.read(incoming <> "/gleam.toml") |> result.unwrap("")
       let name = package_name(toml)
@@ -351,17 +386,17 @@ fn add_url(
           drop_incoming(
             incoming,
             shown
-              <> " は "
+              <> " is not a "
               <> w
-              <> " でない(gleam.toml に [yumemi] "
+              <> " (its gleam.toml has no [yumemi] "
               <> w
-              <> " = true が無い)",
+              <> " = true)",
           )
         _, False, _ -> drop_incoming(incoming, bad_name(kind, name))
         _, _, Ok(True) ->
           drop_incoming(
             incoming,
-            "置き場に " <> name <> " が既にある(" <> dir <> ")。取り込まない",
+            name <> " is already in your place (" <> dir <> "); not taken",
           )
         True, True, _ -> {
           let commit = git(incoming, ["rev-parse", "HEAD"]) |> result.unwrap("")
@@ -386,13 +421,18 @@ fn add_url(
             ])
             |> result.is_ok
           case taken, committed {
-            False, _ -> drop_incoming(incoming, dir <> " に置けない")
-            _, False -> stop(dir <> " の from を commit できない(git の名と mail を確かめる)")
+            False, _ -> drop_incoming(incoming, "cannot put it at " <> dir)
+            _, False ->
+              stop(
+                "cannot commit the from of "
+                <> dir
+                <> " (check your git name and email)",
+              )
             True, True -> {
               io.println(
-                "置き場に取り込んだ: "
+                "Took into your place: "
                 <> dir
-                <> "(from "
+                <> " (from "
                 <> shown
                 <> "@"
                 <> commit
@@ -418,15 +458,15 @@ fn add_url(
                 }
                 code -> {
                   io.println_error(
-                    "止める: "
+                    "Stopped: "
                     <> name
-                    <> " は check を通らない(exit "
+                    <> " does not pass check (exit "
                     <> int.to_string(code)
-                    <> ")。"
+                    <> "); not written to the "
                     <> host(kind)
-                    <> "には書かない。置き場の "
+                    <> ". Fix the "
                     <> w
-                    <> " を直して yumemi "
+                    <> " in your place, then run yumemi "
                     <> w
                     <> " add "
                     <> name,
@@ -448,9 +488,9 @@ fn update(kind: Kind, cwd: String, home: String, name: String) -> Int {
     Error(_) ->
       stop(
         name
-        <> " は"
+        <> " is not in the [dependencies] of the "
         <> host(kind)
-        <> "の gleam.toml の [dependencies] に無い。足すなら yumemi "
+        <> "'s gleam.toml. To add it, run yumemi "
         <> word(kind)
         <> " add "
         <> name,
@@ -461,7 +501,10 @@ fn update(kind: Kind, cwd: String, home: String, name: String) -> Int {
         Path ->
           case inline_string(old, "path") == Ok(dir) {
             True -> {
-              io.println(name <> " は path 依存で、置き場の作業木をそのまま見る。書き換えは無い")
+              io.println(
+                name
+                <> " is a path dependency and reads the working tree in your place; nothing to rewrite",
+              )
               0
             }
             False -> stop(not_home_kit(kind, name, old))
@@ -473,7 +516,12 @@ fn update(kind: Kind, cwd: String, home: String, name: String) -> Int {
             inline_string(old, "git") == inline_string(line, "git")
           {
             True, _ -> {
-              io.println(name <> " は既に置き場の " <> word(kind) <> " の今の commit")
+              io.println(
+                name
+                <> " is already at the current commit of the "
+                <> word(kind)
+                <> " in your place",
+              )
               0
             }
             False, False -> stop(not_home_kit(kind, name, old))
@@ -489,12 +537,13 @@ fn update(kind: Kind, cwd: String, home: String, name: String) -> Int {
         }
         Other ->
           stop(
-            name
-            <> " の行は path でも git でもない("
+            "the line of "
+            <> name
+            <> " is neither path nor git ("
             <> string.trim(old)
-            <> ")。"
+            <> "); a "
             <> word(kind)
-            <> " は Hex から取らない",
+            <> " never comes from Hex",
           )
       }
     }
@@ -505,7 +554,12 @@ fn remove(kind: Kind, cwd: String, home: String, name: String) -> Int {
   use face <- with_face(kind, cwd, home)
   case dependency_line(face.1, name) {
     Error(_) ->
-      stop(name <> " は" <> host(kind) <> "の gleam.toml の [dependencies] に無い")
+      stop(
+        name
+        <> " is not in the [dependencies] of the "
+        <> host(kind)
+        <> "'s gleam.toml",
+      )
     Ok(line) ->
       case dependency_source(line) {
         Path ->
@@ -525,12 +579,17 @@ fn remove_line(kind: Kind, face: #(String, String), name: String) -> Int {
     Ok(toml) ->
       case simplifile.write(face.0 <> "/gleam.toml", toml) {
         Ok(_) -> {
-          io.println("外した: " <> name <> "(置き場の " <> word(kind) <> " は残す)")
+          io.println(
+            "Removed " <> name <> " (your place keeps the " <> word(kind) <> ")",
+          )
           0
         }
         Error(error) ->
           stop(
-            face.0 <> "/gleam.toml に書けない: " <> simplifile.describe_error(error),
+            "cannot write "
+            <> face.0
+            <> "/gleam.toml: "
+            <> simplifile.describe_error(error),
           )
       }
   }
@@ -541,11 +600,11 @@ fn list_kits(kind: Kind, home: String) -> Int {
   case child_dirs(place) {
     [] -> {
       io.println(
-        "置き場に "
+        "No "
         <> word(kind)
-        <> " が無い("
+        <> "s in your place ("
         <> place
-        <> ")。作るなら yumemi "
+        <> "). To make one, run yumemi "
         <> word(kind)
         <> " new <name>",
       )
@@ -557,7 +616,7 @@ fn list_kits(kind: Kind, home: String) -> Int {
         let toml = simplifile.read(dir <> "/gleam.toml") |> result.unwrap("")
         let requirement = case dependency_line(toml, "yumemi") {
           Ok(line) -> dependency_value(line) |> unquote
-          Error(_) -> "(yumemi の要求が無い)"
+          Error(_) -> "(no yumemi requirement)"
         }
         io.println(
           name
@@ -580,7 +639,10 @@ fn check_here_or_all(kind: Kind, cwd: String, home: String) -> Int {
       case child_dirs(home <> "/" <> folder(kind)) {
         [] ->
           stop(
-            "置き場に " <> word(kind) <> " が無く、今いる dir も " <> word(kind) <> " でない",
+            "no "
+            <> word(kind)
+            <> "s in your place, and the current dir is not a "
+            <> word(kind),
           )
         names ->
           list.fold(names, 0, fn(worst, name) {
@@ -600,7 +662,7 @@ fn check_named(kind: Kind, home: String, name: String) -> Int {
 
 /// kit・gear の dir で check の段を走らせ、出力をそのまま流して exit を返す。置き場の物なら結果を残す。
 fn check_kit(kind: Kind, home: String, name: String, dir: String) -> Int {
-  io.println("check: " <> name <> "(" <> dir <> ")")
+  io.println("check: " <> name <> " (" <> dir <> ")")
   let code = run_shown("gleam", stage(kind), dir)
   case dir == kit_dir(kind, home, name) {
     True -> {
@@ -620,7 +682,7 @@ fn check_kit(kind: Kind, home: String, name: String, dir: String) -> Int {
 
 fn last_check(kind: Kind, home: String, name: String, dir: String) -> String {
   case simplifile.read(home <> "/" <> checks_dir(kind) <> "/" <> name) {
-    Error(_) -> "未"
+    Error(_) -> "none"
     Ok(text) -> {
       let fields =
         string.split(text, "\n")
@@ -629,18 +691,18 @@ fn last_check(kind: Kind, home: String, name: String, dir: String) -> String {
       let commit = list.key_find(fields, "commit") |> result.unwrap("")
       let now = git(dir, ["rev-parse", "HEAD"]) |> result.unwrap("")
       let said = case code {
-        "0" -> "通った"
-        _ -> "止まった"
+        "0" -> "passed"
+        _ -> "stopped"
       }
       said
-      <> "(exit "
+      <> " (exit "
       <> code
       <> ", "
       <> short(commit)
       <> ")"
       <> case commit == now {
         True -> ""
-        False -> " の後に commit が進んだ"
+        False -> ", with newer commits since"
       }
     }
   }
@@ -668,12 +730,12 @@ fn with_line(
         Error(_), _ ->
           stop(
             name
-            <> " に origin が無い。--git で書くには origin を足して yumemi "
+            <> " has no origin. To write it with --git, add an origin and run yumemi "
             <> word(kind)
             <> " publish "
             <> name,
           )
-        _, Error(_) -> stop(name <> " に commit が無い")
+        _, Error(_) -> stop(name <> " has no commit")
         Ok(origin), Ok(commit) ->
           case
             origin == strip_credentials(origin),
@@ -688,17 +750,19 @@ fn with_line(
           {
             False, _ ->
               stop(
-                name
-                <> " の origin の URL に認証情報がある。"
+                "the origin URL of "
+                <> name
+                <> " holds credentials; not written to the "
                 <> host(kind)
-                <> "の gleam.toml には書かない(認証は git の credential に置く)",
+                <> "'s gleam.toml (keep credentials in git's credential helper)",
               )
             _, Ok("") | _, Error(_) ->
               stop(
-                name
-                <> " の今の commit "
+                "the current commit "
                 <> short(commit)
-                <> " が origin に無い。先に yumemi "
+                <> " of "
+                <> name
+                <> " is not on origin. First run yumemi "
                 <> word(kind)
                 <> " publish "
                 <> name,
@@ -729,22 +793,23 @@ fn write_face(
     Ok(toml) ->
       case simplifile.write(face.0 <> "/gleam.toml", toml) {
         Ok(_) -> {
-          io.println("書いた: " <> line)
+          io.println("Wrote: " <> line)
           io.println(case kind {
             Kit ->
-              "次: 面で gleam build(生成は今までどおり面の lock の生成器)。"
+              "Next: run gleam build in the face (the generator in the face's lock generates as before), and import "
               <> name
-              <> " を import して使う"
             Gear ->
-              "次: アプリで gleam build と生成(gear の articles 53–57 はアプリの生成が当てる)。"
+              "Next: run gleam build and the generator in the app (the app's generator applies the gear's articles 53–57), and import "
               <> name
-              <> " を import して使う"
           })
           0
         }
         Error(error) ->
           stop(
-            face.0 <> "/gleam.toml に書けない: " <> simplifile.describe_error(error),
+            "cannot write "
+            <> face.0
+            <> "/gleam.toml: "
+            <> simplifile.describe_error(error),
           )
       }
   }
@@ -773,7 +838,7 @@ pub fn dependency_add(
   line: String,
 ) -> Result(String, String) {
   case dependency_line(toml, name) {
-    Ok(_) -> Error(name <> " は [dependencies] に既にある")
+    Ok(_) -> Error(name <> " is already in [dependencies]")
     Error(_) -> Ok(table_set(toml, "dependencies", name, line))
   }
 }
@@ -785,7 +850,7 @@ pub fn dependency_replace(
   line: String,
 ) -> Result(String, String) {
   case dependency_line(toml, name) {
-    Error(_) -> Error(name <> " は [dependencies] に無い")
+    Error(_) -> Error(name <> " is not in [dependencies]")
     Ok(_) -> Ok(table_set(toml, "dependencies", name, line))
   }
 }
@@ -798,7 +863,8 @@ pub fn dependency_remove(toml: String, name: String) -> Result(String, String) {
     find_key(lines, start, end, name)
   }
   case found {
-    Error(_) -> Error(name <> " は面の gleam.toml の [dependencies] に無い")
+    Error(_) ->
+      Error(name <> " is not in the [dependencies] of the face's gleam.toml")
     Ok(index) ->
       Ok(
         list.append(list.take(lines, index), list.drop(lines, index + 1))
@@ -978,12 +1044,12 @@ fn home_requirement(home: String) -> Result(String, String) {
     "" ->
       Error(
         home
-        <> "/manifest.toml に yumemi の lock が無い。置き場で gleam deps download を先に(最初の 1 回の手順)",
+        <> "/manifest.toml has no locked yumemi. Run gleam deps download in your yumemi home first (the one-time setup)",
       )
     version ->
       minor_requirement(version)
       |> result.replace_error(
-        home <> " の yumemi の lock " <> version <> " が読めない",
+        "cannot read the yumemi version " <> version <> " locked in " <> home,
       )
   }
 }
@@ -1033,22 +1099,36 @@ fn with_face(
   next: fn(#(String, String)) -> Int,
 ) -> Int {
   let h = host(kind)
+  let a = a_host(kind)
   case real(cwd) == real(home), simplifile.read(cwd <> "/gleam.toml") {
-    True, _ -> stop(cwd <> " は置き場で、" <> h <> "でない。" <> h <> "の dir で打つ")
+    True, _ ->
+      stop(
+        cwd
+        <> " is your yumemi home, not "
+        <> a
+        <> ". Run it in the "
+        <> h
+        <> "'s dir",
+      )
     _, Error(_) ->
-      stop(cwd <> " に gleam.toml が無い。" <> h <> "(Gleam の package)の dir で打つ")
+      stop(
+        cwd
+        <> " has no gleam.toml. Run it in the dir of "
+        <> a
+        <> " (a Gleam package)",
+      )
     _, Ok(toml) ->
       case is_marked(kind, toml) {
         True ->
           stop(
             cwd
-            <> " は "
+            <> " is a "
             <> word(kind)
-            <> " で、"
+            <> ", not "
+            <> a
+            <> ". Run it in the "
             <> h
-            <> "でない。"
-            <> h
-            <> "の dir で打つ",
+            <> "'s dir",
           )
         False -> next(#(cwd, toml))
       }
@@ -1070,40 +1150,42 @@ fn with_kit(
     _, Error(_) ->
       stop(
         name
-        <> " は置き場("
+        <> " is not in your place ("
         <> place
-        <> ")に無い。置き場の "
+        <> "). The "
         <> w
-        <> ": "
+        <> "s in your place: "
         <> case child_dirs(place) {
-          [] -> "(無し)"
+          [] -> "(none)"
           names -> string.join(names, ", ")
         },
       )
     True, Ok(toml) ->
       case is_marked(kind, toml), git(dir, ["rev-parse", "--show-toplevel"]) {
-        False, _ -> stop(dir <> "/gleam.toml に [yumemi] " <> w <> " = true が無い")
+        False, _ ->
+          stop(dir <> "/gleam.toml has no [yumemi] " <> w <> " = true")
         True, Ok(top) if top == dir -> next(dir)
         True, _ ->
           stop(
             dir
-            <> " は自分の git リポでない(.git が無い。外側のリポに git を掛けないよう止める)。git -C "
+            <> " is not its own git repo (no .git; stopped so that git does not touch the repo outside it). Run git -C "
             <> dir
-            <> " init してから",
+            <> " init first",
           )
       }
   }
 }
 
 fn not_home_kit(kind: Kind, name: String, line: String) -> String {
-  name
-  <> " の行は置き場の "
+  "the line of "
+  <> name
+  <> " does not point at the "
   <> word(kind)
-  <> " を指していない("
+  <> " in your place ("
   <> string.trim(line)
-  <> ")。"
+  <> "); the "
   <> host(kind)
-  <> "の共有や他の依存には触らない"
+  <> "'s shared and other dependencies are left alone"
 }
 
 /// 行の中の `key = "…"` の字(`{ path = "/k" }` の `/k`)。
@@ -1162,7 +1244,7 @@ fn git(dir: String, args: List(String)) -> Result(String, String) {
 }
 
 fn stop(text: String) -> Int {
-  io.println_error("止める: " <> text)
+  io.println_error("Stopped: " <> text)
   1
 }
 
@@ -1176,7 +1258,11 @@ pub fn valid_name(name: String) -> Bool {
 }
 
 fn bad_name(kind: Kind, name: String) -> String {
-  "「" <> name <> "」は " <> word(kind) <> " の名にならない(英小文字で始め、英小文字・数字・_)"
+  "\""
+  <> name
+  <> "\" cannot name a "
+  <> word(kind)
+  <> " (start with a lower-case letter; use lower-case letters, digits and _)"
 }
 
 /// 名でなく取り込み元の URL か(`://`、`git@…:`、`.git` の終わり、path)。

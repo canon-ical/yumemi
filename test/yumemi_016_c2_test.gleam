@@ -197,18 +197,18 @@ pub fn clause_58_empty_and_twice_test() {
   let none = fn(_) { False }
   article("[]", none)
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 58) targets が空 ── 指し先を 1 つ以上書く(Workers だけなら [server.Workers]。const を消すと 0.15.0 の生成物に戻り、build.mjs と health も消える)",
+    "[exit 4 contradiction] server.gleam: targets is empty (article 58) — write at least one target ([server.Workers] for Workers only; deleting the const goes back to the 0.15.0 generated files, without build.mjs and health)",
   ])
   article("[server.Workers, server.Workers]", none)
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 58) targets に Workers が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
+    "[exit 4 contradiction] server.gleam: targets lists Workers more than once (article 58) — write each target once (put the Lambda faces in one Lambda(faces: [..]))",
   ])
   article(
     "[server.Lambda(faces: []), server.Workers, server.Lambda(faces: [])]",
     none,
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 58) targets に Lambda が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
+    "[exit 4 contradiction] server.gleam: targets lists Lambda more than once (article 58) — write each target once (put the Lambda faces in one Lambda(faces: [..]))",
   ])
   article("[server.Workers, server.Lambda(faces: [])]", none)
   |> should.equal([])
@@ -226,7 +226,7 @@ pub fn clause_58_face_entry_test() {
   // 面が入口に無い(exit 4)
   article(face_entry("www", "worker/entry"), fn(_) { True })
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 58) targets の FaceEntry(face: \"www\", module: \"worker/entry\") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く",
+    "[exit 4 contradiction] server.gleam: the face www of FaceEntry(face: \"www\", module: \"worker/entry\") in targets is not an entry (article 58) — write face as an entry name of src/entry.gleam (public, admin)",
   ])
   // module の file が無い(exit 3)。探すのは面の package の dir の下の .mjs(yumemi-016-c8 で面の src/ から面の dir へ)
   let asked = fn(path) { path == "/app/public/worker/entry.mjs" }
@@ -236,11 +236,11 @@ pub fn clause_58_face_entry_test() {
     path == "/app/admin/edge.gleam" || path == "/app/admin/src/edge.mjs"
   })
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"edge\") の file が無い: admin/edge.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: FaceEntry(face: \"admin\", module: \"edge\") has no file admin/edge.mjs (article 58) — write module as a path from the face's dir (without an extension, outside src/) and put the file there",
   ])
   article(face_entry("admin", "worker/entry"), asked)
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: FaceEntry(face: \"admin\", module: \"worker/entry\") has no file admin/worker/entry.mjs (article 58) — write module as a path from the face's dir (without an extension, outside src/) and put the file there",
   ])
   // 入口はあるが面の package が無い(exit 3)
   clause_lines(
@@ -251,7 +251,7 @@ pub fn clause_58_face_entry_test() {
     "58",
   )
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"edge\") の面 admin の package が無い ── module を探す admin/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
+    "[exit 3 missing declaration] server.gleam: the face admin of FaceEntry(face: \"admin\", module: \"edge\") has no package: admin/, where the module is looked for, is not there (article 58) — put the face's package there, or delete the FaceEntry (the generated shell.mjs becomes the entrance)",
   ])
 }
 
@@ -266,7 +266,7 @@ pub fn clause_58_through_the_generator_test() {
     ])
   only_58(lines)
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"public\", module: \"worker/entry\") の file が無い: public/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: FaceEntry(face: \"public\", module: \"worker/entry\") has no file public/worker/entry.mjs (article 58) — write module as a path from the face's dir (without an extension, outside src/) and put the file there",
   ])
 }
 
@@ -288,8 +288,8 @@ pub fn clause_61_framework_paths_test() {
   }
   lines("[server.Workers]", "/api/admin/_yumemi/system/crm/note")
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 61) routes の note_list の path /api/_yumemi/live が入口 public の /api/_yumemi/ の下にある ── /api/_yumemi/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
-    "[exit 4 contradiction] server.gleam: (article 61) attached の fixture_browser の path /api/admin/_yumemi/system/crm/note が入口 admin の /api/admin/_yumemi/ の下にある ── /api/admin/_yumemi/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
+    "[exit 4 contradiction] server.gleam: the path /api/_yumemi/live of note_list in routes is under /api/_yumemi/ of the entry public (article 61) — move the path out of it; /api/_yumemi/ (health, live, mcp, system/… and others) belongs to the framework",
+    "[exit 4 contradiction] server.gleam: the path /api/admin/_yumemi/system/crm/note of fixture_browser in attached is under /api/admin/_yumemi/ of the entry admin (article 61) — move the path out of it; /api/admin/_yumemi/ (health, live, mcp, system/… and others) belongs to the framework",
   ])
   lines("[server.Workers]", "/api/_yumemi/health")
   |> list.length
@@ -321,7 +321,7 @@ fn browser_server(targets: String, key: String) -> String {
 pub fn clause_62_env_names_test() {
   env_lines(browser_server("[server.Workers]", "browser-key"))
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 62) browser の key_binding の env の名 browser-key が [A-Z][A-Z0-9_]* でない ── 英大文字で始め、英大文字・数字・_ だけで書き直す(どの指し先でも同じ名で読む)",
+    "[exit 4 contradiction] server.gleam: the env name browser-key of key_binding of browser is not [A-Z][A-Z0-9_]* (article 62) — rewrite it to start with an upper-case letter and use only upper-case letters, digits and _ (every target reads it by the same name)",
   ])
   // Lambda の名は Lambda を宣言した app だけで止める
   env_lines(browser_server("[server.Workers]", "AWS_BROWSER_KEY"))
@@ -331,7 +331,7 @@ pub fn clause_62_env_names_test() {
     "AWS_BROWSER_KEY",
   ))
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 62) browser の key_binding の env の名 AWS_BROWSER_KEY が Lambda の定める名(AWS_ で始まる名・_HANDLER・_X_AMZN_TRACE_ID・LAMBDA_TASK_ROOT・LAMBDA_RUNTIME_DIR・LANG・PATH・LD_LIBRARY_PATH・NODE_PATH・NODE_OPTIONS・PYTHONPATH・GEM_PATH・TZ)と重なる ── 別の名に書き直す(Lambda では値を置けないか、runtime の値に替わる)",
+    "[exit 4 contradiction] server.gleam: the env name AWS_BROWSER_KEY of key_binding of browser collides with a name Lambda defines (names starting with AWS_, _HANDLER, _X_AMZN_TRACE_ID, LAMBDA_TASK_ROOT, LAMBDA_RUNTIME_DIR, LANG, PATH, LD_LIBRARY_PATH, NODE_PATH, NODE_OPTIONS, PYTHONPATH, GEM_PATH, TZ) (article 62) — rewrite it to another name (on Lambda its value cannot be set, or the runtime's value replaces it)",
   ])
   env_lines(browser_server("[server.Lambda(faces: [])]", "TZ"))
   |> list.length

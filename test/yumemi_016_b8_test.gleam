@@ -91,7 +91,7 @@ pub fn challenge_is_generated_test() {
   // 試験用の秘密を認める印(r2)。本番に置かないことを表に書く
   string.contains(
     table,
-    "\"name\": \"YUMEMI_CHALLENGE_TEST\",\n      \"kind\": \"vars\",\n      \"by\": \"app\",\n      \"source\": \"challenge の試験の印(任意、1 のときだけ業者の公開の試験用の秘密を認める。本番に置かない)\"",
+    "\"name\": \"YUMEMI_CHALLENGE_TEST\",\n      \"kind\": \"vars\",\n      \"by\": \"app\",\n      \"source\": \"the challenge test flag (optional; only 1 accepts the provider's public test secret; do not set it in production)\"",
   )
   |> should.be_true
   string.contains(
@@ -154,7 +154,7 @@ pub fn challenged_needs_a_challenge_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 contradiction] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(article 70)",
+    "[exit 4 contradiction] service.note_create requires Challenged: no provider is declared (article 70) — write pub const challenge: server.Challenge in src/server.gleam",
   ])
 }
 
@@ -167,7 +167,7 @@ pub fn challenged_action_shape_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 contradiction] service.note_create requires の Challenged の action \"note create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(article 70)",
+    "[exit 4 contradiction] service.note_create requires Challenged: the action \"note create\" is not a name of up to 32 letters, digits and _ (it would not fit both the Turnstile and the reCAPTCHA widget) (article 70)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -176,7 +176,7 @@ pub fn challenged_action_shape_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 contradiction] service.note_create requires の Challenged の action \"note-create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(article 70)",
+    "[exit 4 contradiction] service.note_create requires Challenged: the action \"note-create\" is not a name of up to 32 letters, digits and _ (it would not fit both the Turnstile and the reCAPTCHA widget) (article 70)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -189,7 +189,7 @@ pub fn challenged_action_shape_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 contradiction] service.note_create requires の Challenged の action は文字列の literal で書く(article 70)",
+    "[exit 4 contradiction] service.note_create requires Challenged: write the action as a string literal (article 70)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -226,7 +226,7 @@ pub fn challenged_read_service_stops_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 contradiction] service.note_list requires の Challenged が読みの Service にある ── token は本文で運ぶので、書きの Service だけに置く(article 70)",
+    "[exit 4 contradiction] service.note_list requires Challenged: it is on a read Service (article 70) — the token travels in the body, so put it only on a write Service",
   ])
 }
 
@@ -239,7 +239,7 @@ pub fn challenge_field_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 contradiction] service.note_create requires の Challenged の Service の Args に challenge の field \"title\" と同じ名の欄がある(token は本文のその欄から外す)(article 70)",
+    "[exit 4 contradiction] service.note_create requires Challenged: the Service's Args has a field named like the challenge field \"title\" (article 70) — take the token out of that field of the body",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -248,7 +248,7 @@ pub fn challenge_field_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: challenge の field \"cf-turnstile-response\" が [a-z_][a-z0-9_]* の名でない(article 70)",
+    "[exit 4 contradiction] server.gleam: the challenge field \"cf-turnstile-response\" is not a [a-z_][a-z0-9_]* name (article 70)",
   ])
 }
 

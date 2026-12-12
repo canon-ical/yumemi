@@ -124,10 +124,17 @@ pub fn text_cookies(
   failure: Bool,
   browser_cookie: option.Option(String),
 ) -> String {
-  text_with(header, gate, route_paths, live, case failure {
-    True -> FailurePage
-    False -> PlainFailure
-  }, browser_cookie)
+  text_with(
+    header,
+    gate,
+    route_paths,
+    live,
+    case failure {
+      True -> FailurePage
+      False -> PlainFailure
+    },
+    browser_cookie,
+  )
 }
 
 /// 門の失敗の扱い(0.19.0)。
@@ -267,10 +274,10 @@ const routed_line = "    routed = new Request(target, request);\n"
 const routed_held = "    browserCookieLines.set(routed, heldFor(request));\n"
 
 const cookie_lines =
-  "// 016-f2:session の読みの応答の `Set-Cookie` のうち browser の cookie(`browserCookie` の名)の行だけを要求ごとに預け、
-// `serve` がその要求の応答(頁・門の redirect と失敗・失敗の頁)へ足す。他の名(session の cookie など)は通さない。
-// 預けるのは読みが 2xx で本文が JSON として読めたときだけ。shell が自分で session を読んだときも同じ口(`holdBrowserCookies`)で預ける。
-// 行を足した応答は人ごとの署名入りの cookie を持つので、`cache-control` を `private, no-store` に上書きする(元が `public` でも)
+  "// 016-f2: of the `Set-Cookie` lines in the session read's response, only the browser cookie's lines (named `browserCookie`) are held per request,
+// and `serve` adds them to that request's response (a page, a gate redirect or failure, a failure page). Other names (such as the session cookie) do not pass.
+// They are held only when the read is 2xx and its body reads as JSON. When the shell reads the session itself, it holds them the same way (`holdBrowserCookies`).
+// A response with these lines carries a signed per-person cookie, so `cache-control` is overwritten with `private, no-store` (even if it was `public`).
 const browserCookieLines = new WeakMap();
 
 function heldFor(request) {
@@ -302,7 +309,7 @@ function withBrowserCookies(request, response) {
 
 const cookie_serve =
   "
-// 016-f2:応答に、その要求の session の読みが返した browser の cookie の行を足す
+// 016-f2: add to the response the browser cookie lines that the request's session read returned.
 export function serve(dispatch) {
   const bare = serveBare(dispatch);
   return {
@@ -315,7 +322,7 @@ export function serve(dispatch) {
 
 const cookie_serve_failure =
   "
-// 016-f2:応答に、その要求の session の読みが返した browser の cookie の行を足す(失敗の頁に替えた後にも)
+// 016-f2: add to the response the browser cookie lines that the request's session read returned (also after it is replaced by the failure page).
 export function serve(dispatch, failure = null) {
   const bare = serveBare(dispatch, failure);
   return {
@@ -385,7 +392,7 @@ fn runtime_for(gate: Gate, failure: Failure) -> String {
 }
 
 const standard_text =
-  "// 0.19.0:門と生成の shell の字の失敗。ページを求める要求なら、`serve` の 2 つ目の引数(標準の失敗のページ)に替わる
+  "// 0.19.0: plain-text failures of the gate and the generated shell. For a request that asks for a page, the second argument of `serve` (the standard failure page) replaces them.
 const plainFailures = new WeakSet();
 
 function text(status, body) {
@@ -400,8 +407,8 @@ export function isPlain(response) {
   return plainFailures.has(response);
 }
 
-// ページを求める要求:GET か HEAD で、断片の口(`x-yumemi-block`)でなく、`sec-fetch-dest: document` か `accept` に
-// `text/html` があるか client 遷移の fetch(`x-yumemi-navigate`)。それ以外(asset・島や test の fetch)は字のまま
+// A request that asks for a page: GET or HEAD, not a fragment request (`x-yumemi-block`), and `sec-fetch-dest: document`, `text/html` in
+// `accept`, or a client navigation fetch (`x-yumemi-navigate`). Anything else (assets, island or test fetches) stays plain text.
 export function wantsPage(request) {
   if (request.method !== \"GET\" && request.method !== \"HEAD\") return false;
   if (request.headers.has(\"x-yumemi-block\")) return false;
@@ -417,7 +424,7 @@ const standard_serve =
     async fetch(request, env) {
       const before = await before_route(request, env);
       if (before.response) {
-        // 0.19.0:門で止めた字の失敗は、ページを求める要求なら標準の失敗のページ(Layout も API も使わない同じ 1 枚)
+        // 0.19.0: a plain-text failure the gate stopped becomes the standard failure page for a request that asks for a page (the same single page, using neither Layout nor an API).
         if (failure === null || !plainFailures.has(before.response)) return before.response;
         return failure(request, env, before.response);
       }
@@ -430,7 +437,7 @@ const plain_text =
 "
 
 const failure_text =
-  "// 0.14.3:門と生成の shell の平文の失敗。頁を求める要求なら、`serve` の 2 つ目の引数(失敗の頁)に替わる
+  "// 0.14.3: plain-text failures of the gate and the generated shell. For a request that asks for a page, the second argument of `serve` (the failure page) replaces them.
 const plainFailures = new WeakSet();
 
 function text(status, body) {
@@ -445,8 +452,8 @@ export function isPlain(response) {
   return plainFailures.has(response);
 }
 
-// 頁を求める要求:GET か HEAD で、断片の口(`x-yumemi-block`)でなく、`sec-fetch-dest: document` か `accept` に
-// `text/html` があるか client 遷移の fetch(`x-yumemi-navigate`)。それ以外(asset・島や test の fetch)は平文のまま
+// A request that asks for a page: GET or HEAD, not a fragment request (`x-yumemi-block`), and `sec-fetch-dest: document`, `text/html` in
+// `accept`, or a client navigation fetch (`x-yumemi-navigate`). Anything else (assets, island or test fetches) stays plain text.
 export function wantsPage(request) {
   if (request.method !== \"GET\" && request.method !== \"HEAD\") return false;
   if (request.headers.has(\"x-yumemi-block\")) return false;
@@ -466,8 +473,8 @@ const unmatched =
 
 const failure_unmatched =
   "  if (!matched) {
-    // 0.14.3:route に当たらない path の頁を求める要求にも `Every` の規則を掛ける(外枠つきの 404 を、その面を
-    // 使える人にだけ出す)。`except` と `Exact`・`Prefix` は route の綴りに掛かるので見ない
+    // 0.14.3: a request for a page at a path that matches no route also gets the `Every` rules (the 404 with the layout is shown only to
+    // people who may use the face). `except`, `Exact` and `Prefix` apply to route spellings, so they are not checked.
     if (readsSession && wantsPage(request) && rules.some(coversEvery)) {
       const read = await readSession(request, env);
       for (const rule of rules) {
@@ -497,7 +504,7 @@ const plain_dispatch =
 
 const failure_dispatch =
   "      const response = await dispatch(before.request, env, before);
-      // route に当たらない path の失敗の頁にも `Every` の CSP を付ける(after_response が付けるのは route の CSP だけ)
+      // The failure page at a path that matches no route also gets the `Every` CSP (after_response adds only the route's CSP).
       if (before.route === null && response.headers.has(\"x-yumemi-failure\")) return withPolicy(before.request, response);
       return after_response(before.request, env, response);
 "
@@ -507,9 +514,12 @@ fn failure_serve(gate: Gate) -> String {
     Some(value) -> quoted(value)
     None -> "null"
   }
-  "// 門で止めた失敗の頁にも、その route の CSP を付ける(client 遷移が照合する値と同じ)。route に当たらない path は
-// `Every` の CSP(0.14.3 r2)
-const cspUnmatched = " <> csp <> ";\n" <> failure_serve_tail
+  "// The failure page the gate stopped also gets the route's CSP (the same value client navigation checks). A path that matches no route gets
+// the `Every` CSP (0.14.3 r2).
+const cspUnmatched = "
+  <> csp
+  <> ";\n"
+  <> failure_serve_tail
 }
 
 const failure_serve_tail =
@@ -540,7 +550,7 @@ const redirect_back_branch =
 const redirect_for_head = "function redirectFor(redirect, session, url) {\n"
 
 const redirect_back_fn =
-  "// 面の中の location へ、要求の path + search を param に付けて返す。面の中の path でなければ付けない(safeParam の判定)
+  "// Send back to the location inside the face with the request's path + search in the param. A path outside the face is not added (the safeParam check).
 function redirectBack(fail, request) {
   const url = new URL(request.url);
   const back = safeParam(url.pathname + url.search, null);
@@ -745,7 +755,7 @@ async function readSession(request, env) {
   try {
     const response = await env.APP.fetch(new Request(new URL(sessionPath, request.url), request));
     if (!response.ok) return {status: response.status, ok: false, session: null, cause: \"session read returned \" + response.status};
-    // 本文が JSON でないのも読めなかった方(匿名に畳まない)
+    // A body that is not JSON also counts as a failed read (not folded into anonymous).
     const session = await response.json();
     return {status: response.status, ok: true, session};
   } catch (error) {
@@ -776,8 +786,8 @@ function checkFailure(check, read, request, env) {
   return text(403, \"forbidden\");
 }
 
-// 門が自分で返す本文は 403 の forbidden・404 の not found・503 の unavailable の 3 つ(0.12)。
-// 読みの 5xx(APP binding の例外・session の path が無いときを含む)は権限の拒否に畳まず、元の status と原因を log に出す
+// The gate returns only 3 bodies itself: forbidden for 403, not found for 404 and unavailable for 503 (0.12).
+// A 5xx from the read (including an APP binding exception or a missing session path) is not folded into a permission denial; the original status and cause go to the log.
 function readFailure(read) {
   if (read.status === 404) return text(404, \"not found\");
   if (read.status >= 500) {
@@ -787,7 +797,7 @@ function readFailure(read) {
   return text(403, \"forbidden\");
 }
 
-// 門の条件(`WhenDeclared(kind)` / `WhenSignedIn`)
+// The gate's conditions (`WhenDeclared(kind)` / `WhenSignedIn`).
 function passes(when, session) {
   if (when.type === \"declared\") return session?.declared?.[when.kind] === true;
   return Boolean(session) && !session.anonymous;
@@ -828,8 +838,8 @@ export async function before_route(request, env) {
   let session = undefined;
   if (readsSession) {
     const read = await readSession(request, env);
-    // 読みの 5xx は「読めなかった」で匿名(null)ではない。shell へは読んでいない(undefined)として渡し、
-    // session を要る頁では shell が読み直して 503 にする(0.12)
+    // A 5xx from the read means the read failed, not that the person is anonymous (null). It reaches the shell as not read (undefined),
+    // and on a page that needs the session the shell reads again and answers 503 (0.12).
     const unreadable = !read.ok && read.status >= 500;
     session = unreadable ? undefined : read.session;
     for (const rule of rules) {
@@ -871,7 +881,7 @@ export async function after_response(request, env, response) {
     output = new Response(output.body, {status: output.status, statusText: output.statusText, headers});
   }
   if (!tracksPageview(context) || output.status !== 200 || !isHtml(output)) return output;
-  // 数える印は頁の読み込みでも client 遷移の fetch でも同じ meta だけ。送るのは client.mjs の送り手 1 つ
+  // The counting mark is the same meta alone for a page load and a client navigation fetch. Only the sender in client.mjs sends it.
   const html = await output.text();
   const offset = html.indexOf(\"</head>\");
   if (offset < 0) throw new Error(\"SSR head is missing\");

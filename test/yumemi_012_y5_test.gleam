@@ -66,7 +66,7 @@ pub fn declared_kind_outside_browser_declarations_is_exit_four_test() {
   code |> should.equal(4)
   names(
     lines,
-    "public/gate の申告 \"teen\" が src/server.gleam の browser.declarations に無い",
+    "public/gate: the browser declaration \"teen\" is not in browser.declarations of src/server.gleam",
   )
   |> should.be_true
   let #(code, lines) =
@@ -78,7 +78,11 @@ pub fn declared_kind_outside_browser_declarations_is_exit_four_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "service.article_read requires の申告 \"aldut\"") |> should.be_true
+  names(
+    lines,
+    "service.article_read requires: the browser declaration \"aldut\"",
+  )
+  |> should.be_true
   let #(code, lines) =
     broken([
       #(
@@ -88,7 +92,10 @@ pub fn declared_kind_outside_browser_declarations_is_exit_four_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "attached_roles の fixture_declare の申告 \"adlt\"")
+  names(
+    lines,
+    "attached_roles fixture_declare: the browser declaration \"adlt\"",
+  )
   |> should.be_true
 }
 
@@ -103,8 +110,12 @@ pub fn declared_without_browser_is_exit_four_test() {
     ])
   // 申告が門・要件・役にあるのに browser の宣言が無い(第 32 条 exit 4)、器 Store の印も焼けない(第 37 条 exit 3)
   code |> should.equal(4)
-  names(lines, "に src/server.gleam の `browser` の宣言が無い") |> should.be_true
-  names(lines, "[exit 3 missing declaration] public/gate: pageview の Store に")
+  names(lines, "has no `browser` declaration in src/server.gleam")
+  |> should.be_true
+  names(
+    lines,
+    "[exit 3 missing declaration] public/gate: pageview: Store: src/server.gleam has no `browser` declaration",
+  )
   |> should.be_true
 }
 
@@ -120,16 +131,25 @@ pub fn declaration_duplicate_spelling_and_period_are_exit_four_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "申告の kind \"adult\" が 2 つある") |> should.be_true
-  names(lines, "申告の claim \"adult_declared_at\" が 2 つある") |> should.be_true
+  names(lines, "the browser declaration kind \"adult\" appears twice")
+  |> should.be_true
+  names(
+    lines,
+    "the browser declaration claim \"adult_declared_at\" appears twice",
+  )
+  |> should.be_true
   let #(code, lines) =
     broken([#(server, "kind: \"region\"", "kind: \"Region\"")])
   code |> should.equal(4)
-  names(lines, "申告の kind \"Region\" が [a-z][a-z0-9_]* でない") |> should.be_true
+  names(lines, "the browser declaration kind \"Region\" is not [a-z][a-z0-9_]*")
+  |> should.be_true
   let #(code, lines) =
     broken([#(server, "max_age_days: 395", "max_age_days: 401")])
   code |> should.equal(4)
-  names(lines, "max_age_days 401 が 1〜cookie の max_age_days(400)の外")
+  names(
+    lines,
+    "the max_age_days 401 of \"adult\" is outside 1 to the cookie's max_age_days (400)",
+  )
   |> should.be_true
 }
 
@@ -145,7 +165,10 @@ pub fn pageview_page_outside_routes_is_exit_four_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "public/gate: Exact(\"/nope\") の Page が面の route に無い")
+  names(
+    lines,
+    "public/gate: Exact(\"/nope\"): the Page is not a route of the face",
+  )
   |> should.be_true
 }
 
@@ -159,17 +182,19 @@ pub fn pageview_fields_overlap_and_spelling_are_exit_four_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "pageview の欄 `path` が 2 つある") |> should.be_true
+  names(lines, "pageview: the field `path` appears twice") |> should.be_true
   let #(code, lines) =
     broken([#(gate, "name: \"source_key\"", "name: \"path\"")])
   code |> should.equal(4)
-  names(lines, "pageview の欄 `path` が 2 つある") |> should.be_true
+  names(lines, "pageview: the field `path` appears twice") |> should.be_true
   let #(code, lines) = broken([#(gate, "param: \"r\"", "param: \"r-x\"")])
   code |> should.equal(4)
-  names(lines, "FromQuery の param `r-x` が [A-Za-z0-9_]+ でない") |> should.be_true
+  names(lines, "the param `r-x` of FromQuery is not [A-Za-z0-9_]+")
+  |> should.be_true
   let #(code, lines) = broken([#(gate, "Slug(max: 16)", "Slug(max: 65)")])
   code |> should.equal(4)
-  names(lines, "Slug(max: 65) が 1〜64 の外") |> should.be_true
+  names(lines, "the Slug(max: 65) of FromQuery is outside 1–64")
+  |> should.be_true
 }
 
 /// 欄は閉じた語彙 ── 正規表現の文字列を受ける口は無く、`FromQuery` の `pattern` に文字列を書けば止まる。
@@ -177,12 +202,13 @@ pub fn pageview_field_with_regex_string_is_exit_four_test() {
   let #(code, lines) =
     broken([#(gate, "pattern: Slug(max: 16)", "pattern: \"[a-z]+\"")])
   code |> should.equal(4)
-  names(lines, "FromQuery の `pattern` は Slug(max:)") |> should.be_true
+  names(lines, "the `pattern` of FromQuery is Slug(max:)") |> should.be_true
 }
 
 // ── 第 36 条:ToService の Service と Args ─────────────────────────────────
 
-const store_sink = "sink: Store(
+const store_sink =
+  "sink: Store(
       resolve: Some(\"page_resolve\"),
       rollup_by: [\"section\"],
       exclude_when: [\"own\"],
@@ -195,7 +221,8 @@ pub fn to_service_missing_or_args_mismatch_is_exit_four_test() {
       #(gate, "Slug, Store,", "Slug, ToService,"),
     ])
   code |> should.equal(4)
-  names(lines, "ToService(\"ghost\") の Service が無い") |> should.be_true
+  names(lines, "the Service of ToService(\"ghost\") is not there")
+  |> should.be_true
   // article_read の Args(slug) は fields から組めない
   let #(code, lines) =
     broken([
@@ -203,7 +230,11 @@ pub fn to_service_missing_or_args_mismatch_is_exit_four_test() {
       #(gate, "Slug, Store,", "Slug, ToService,"),
     ])
   code |> should.equal(4)
-  names(lines, "Args の欄 `slug` が fields から組む欄に無い") |> should.be_true
+  names(
+    lines,
+    "the Args field `slug` is not among the fields built from fields",
+  )
+  |> should.be_true
 }
 
 /// `ToService` は名前付きの逃げ道 ── 通れば停止コード 0 の警告で面ごとに数える。
@@ -241,7 +272,10 @@ pub fn to_service_is_counted_as_escape_with_warning_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "Args の欄 `source_key` は載らないことがあるので Option で受ける")
+  names(
+    lines,
+    "the Args field `source_key` may be absent, so take it as an Option",
+  )
   |> should.be_true
 }
 
@@ -251,16 +285,20 @@ pub fn store_resolve_and_columns_are_checked_test() {
   let #(code, lines) =
     broken([#(gate, "Some(\"page_resolve\")", "Some(\"ghost\")")])
   code |> should.equal(4)
-  names(lines, "Store の resolve の Service が無い: ghost") |> should.be_true
+  names(lines, "Store: the resolve Service is not there: ghost")
+  |> should.be_true
   let #(code, lines) =
     broken([#(gate, "rollup_by: [\"section\"]", "rollup_by: [\"shop\"]")])
   code |> should.equal(4)
-  names(lines, "Store の rollup_by `shop` が service.page_resolve の Out に無い")
+  names(
+    lines,
+    "Store: rollup_by `shop` is not in the Out of service.page_resolve",
+  )
   |> should.be_true
   let #(code, lines) =
     broken([#(gate, "exclude_when: [\"own\"]", "exclude_when: [\"section\"]")])
   code |> should.equal(4)
-  names(lines, "Store の exclude_when `section` が Bool でない") |> should.be_true
+  names(lines, "Store: exclude_when `section` is not a Bool") |> should.be_true
 }
 
 // ── 第 38 条:CSP の Page と host ──────────────────────────────────────────
@@ -275,7 +313,8 @@ pub fn csp_page_and_host_spelling_are_exit_four_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "Exact(\"/gone\") の Page が面の route に無い") |> should.be_true
+  names(lines, "Exact(\"/gone\"): the Page is not a route of the face")
+  |> should.be_true
   let #(code, lines) =
     broken([
       #(
@@ -285,7 +324,10 @@ pub fn csp_page_and_host_spelling_are_exit_four_test() {
       ),
     ])
   code |> should.equal(4)
-  names(lines, "csp の host \"https://img.example/x\" が host の綴りでない")
+  names(
+    lines,
+    "the csp host \"https://img.example/x\" is not spelled as a host",
+  )
   |> should.be_true
 }
 
@@ -294,16 +336,18 @@ pub fn csp_page_and_host_spelling_are_exit_four_test() {
 pub fn media_variant_names_and_background_are_exit_four_test() {
   let #(code, lines) = broken([#(server, "name: \"w800\"", "name: \"thumb\"")])
   code |> should.equal(4)
-  names(lines, "variant の名 \"thumb\" が 2 つある") |> should.be_true
+  names(lines, "the variant name \"thumb\" appears twice") |> should.be_true
   let #(code, lines) =
     broken([
       #(server, "theme_background: \"w1600\"", "theme_background: \"w2400\""),
     ])
   code |> should.equal(4)
-  names(lines, "theme_background \"w2400\" が variants に無い") |> should.be_true
+  names(lines, "theme_background \"w2400\" is not in variants")
+  |> should.be_true
   let #(code, lines) = broken([#(server, "name: \"w800\"", "name: \"W800\"")])
   code |> should.equal(4)
-  names(lines, "variant の名 \"W800\" が [a-z][a-z0-9_]* でない") |> should.be_true
+  names(lines, "the variant name \"W800\" is not [a-z][a-z0-9_]*")
+  |> should.be_true
 }
 
 pub fn media_module_builds_url_per_segment_test() {
@@ -333,20 +377,23 @@ pub fn consent_kind_outside_consents_is_exit_four_test() {
   code |> should.equal(4)
   names(
     lines,
-    "service.article_publish requires の同意 \"terms\" が src/server.gleam の `consents` に無い",
+    "service.article_publish requires: the consent \"terms\" is not in `consents` of src/server.gleam",
   )
   |> should.be_true
   let #(code, lines) =
     broken([#(gate, "Consented(kind: \"use\"", "Consented(kind: \"tos\"")])
   code |> should.equal(4)
-  names(lines, "public/gate の同意 \"tos\"") |> should.be_true
+  names(lines, "public/gate: the consent \"tos\"") |> should.be_true
   // 0.11 の要件の名は読めない
   let #(code, lines) =
     broken([
       #("src/service/article_publish.gleam", "Consented(\"use\"), ", "Use, "),
     ])
   code |> should.equal(4)
-  names(lines, "の項 `Use` は Declared / Consented / ConsentedFor でない")
+  names(
+    lines,
+    ": the item `Use` is none of Declared, Consented and ConsentedFor",
+  )
   |> should.be_true
 }
 

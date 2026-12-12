@@ -88,7 +88,7 @@ fn lines(notes: List(Note)) -> List(String) {
 }
 
 const unresolved_tail =
-  "が gear の中の file に解けない(? や # の付いた道、拡張子の無い道、在らない file)(article 86)(解けない import は辿れず、指し先ごとの module の範囲を越えていないか見分けられない)── import は gear の中に在る file の道を拡張子まで書き、? と # を付けない(Gleam の module は <道>.mjs)"
+  "does not resolve to a file in the gear (a path with ? or #, a path without an extension, or a file that is not there) (article 86) — an import that does not resolve cannot be traced, so it cannot be told whether it leaves the per-target module; import a file in the gear by its path with the extension and without ? or # (a Gleam module is <path>.mjs)"
 
 /// `?`・`#` の付いた道、拡張子の無い道、在らない file は、どれも第 86 条で止まる(node は `./w.mjs?v=1` を w.mjs と読む)
 pub fn unresolvable_relative_imports_stop_test() {
