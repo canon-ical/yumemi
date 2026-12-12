@@ -96,7 +96,7 @@ pub fn notes(app: App, app_dir: String) -> List(Note) {
     |> list.map(fn(hook) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: [第 74 条 入口の前段] before に \""
+        text: "server.gleam: (article 74) before に \""
           <> hook
           <> "\" を 2 度並べた(1 つの前段は 1 度だけ呼ぶ)",
       )
@@ -108,7 +108,7 @@ pub fn notes(app: App, app_dir: String) -> List(Note) {
         Error(_) -> [
           Note(
             class: stop.Conflict,
-            text: "server.gleam: [第 74 条 入口の前段] before の \""
+            text: "server.gleam: (article 74) before の \""
               <> hook
               <> "\" が hooks に無い(★ の関数の置き場は hooks に Hook(name:, module:) で書く)",
           ),
@@ -144,7 +144,7 @@ fn exported_notes(
     #(False, _, _) -> [
       Note(
         class: stop.Missing,
-        text: "server.gleam: [第 75 条 入口の前段の ★] before の \""
+        text: "server.gleam: (article 75) before の \""
           <> hook
           <> "\" の module の file "
           <> file
@@ -157,7 +157,7 @@ fn exported_notes(
         False, False -> [
           Note(
             class: stop.Conflict,
-            text: "server.gleam: [第 75 条 入口の前段の ★] before の \""
+            text: "server.gleam: (article 75) before の \""
               <> hook
               <> "\" の関数 "
               <> name

@@ -54,7 +54,7 @@ fn has(files: List(#(String, String)), path: String) -> Bool {
 }
 
 fn clause_71(lines: List(String)) -> List(String) {
-  list.filter(lines, fn(line) { string.contains(line, "第 71 条") })
+  list.filter(lines, fn(line) { string.contains(line, "(article 71)") })
 }
 
 /// 子の node の出力が 1 件以上の ok を持ち、NG を持たない。
@@ -206,33 +206,33 @@ fn stops(text: String) -> #(Int, List(String)) {
   #(code, clause_71(lines))
 }
 
-const head = "[exit 4 宣言の矛盾] server.gleam: quotas の \""
+const head = "[exit 4 contradiction] server.gleam: quotas の \""
 
 /// 名・services・上限の形。
 pub fn quota_shape_test() {
   stops(search_with("Search", "[\"note_list\"]", "3", "Asia/Tokyo"))
   |> should.equal(
     #(4, [
-      head <> "Search\" の name が [a-z_][a-z0-9_]* の名でない(第 71 条)",
+      head <> "Search\" の name が [a-z_][a-z0-9_]* の名でない(article 71)",
     ]),
   )
   stops(search_with("post", "[\"note_list\"]", "3", "Asia/Tokyo"))
   |> should.equal(
     #(4, [
-      head <> "post\" の name が quotas の中で 2 回以上ある(第 71 条)",
-      head <> "post\" の name が quotas の中で 2 回以上ある(第 71 条)",
+      head <> "post\" の name が quotas の中で 2 回以上ある(article 71)",
+      head <> "post\" の name が quotas の中で 2 回以上ある(article 71)",
     ]),
   )
   stops(search_with("search", "[]", "3", "Asia/Tokyo"))
-  |> should.equal(#(4, [head <> "search\" の services が空(第 71 条)"]))
+  |> should.equal(#(4, [head <> "search\" の services が空(article 71)"]))
   stops(search_with("search", "[\"note_find\"]", "3", "Asia/Tokyo"))
   |> should.equal(
     #(4, [
-      head <> "search\" の services の \"note_find\" が Service に無い(第 71 条)",
+      head <> "search\" の services の \"note_find\" が Service に無い(article 71)",
     ]),
   )
   stops(search_with("search", "[\"note_list\"]", "-1", "Asia/Tokyo"))
-  |> should.equal(#(4, [head <> "search\" の上限(party・browser)が負(第 71 条)"]))
+  |> should.equal(#(4, [head <> "search\" の上限(party・browser)が負(article 71)"]))
 }
 
 /// `zone` は IANA の時刻帯の名だけ(ずれの字・略称・知らない名・大文字小文字の違う綴りは exit 4)。`UTC` と
@@ -255,7 +255,7 @@ pub fn quota_zone_test() {
           head
           <> "search\" の zone \""
           <> zone
-          <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC、大文字小文字も正しい綴り)でない(第 71 条)",
+          <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC、大文字小文字も正しい綴り)でない(article 71)",
         ]),
       )
     },
@@ -283,7 +283,7 @@ pub fn quota_browser_needs_cookie_test() {
   |> should.equal(
     #(4, [
       head
-      <> "search\" の browser が 0 より大きいのに browser の印(BrowserCookie)の宣言が無い ── 匿名の要求はいつも 429(browser を 0 にするか、browser を宣言する)(第 71 条)",
+      <> "search\" の browser が 0 より大きいのに browser の印(BrowserCookie)の宣言が無い ── 匿名の要求はいつも 429(browser を 0 にするか、browser を宣言する)(article 71)",
     ]),
   )
   let #(code, lines, _) =

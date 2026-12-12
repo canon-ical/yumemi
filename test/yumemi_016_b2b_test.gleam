@@ -125,13 +125,11 @@ fn row(
 
 fn clause(notes: List(Note), number: String) -> List(String) {
   notes
-  |> list.filter(fn(note) {
-    string.contains(note.text, "[第 " <> number <> " 条")
-  })
+  |> list.filter(fn(note) { string.contains(note.text, article(number)) })
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c63 = "[exit 4 宣言の矛盾] server.gleam: [第 63 条 手書きの verb の口] "
+const c63 = "[exit 4 contradiction] server.gleam: (article 63) "
 
 fn label(name: String) -> String {
   "verbs の ManualVerb(service: \"note_edit\", name: \"" <> name <> "\")"
@@ -176,7 +174,7 @@ pub fn check_sql_missing_test() {
     ])
   clause(notes, "63")
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 63 条 手書きの verb の口] "
+    "[exit 3 missing declaration] server.gleam: (article 63) "
     <> label("hold")
     <> " の checks の SQL が無い: db/queries/note_edit/nowhere.sql ── 口と同じ $1… を先頭から使い、確かめる行を返す文を置く",
   ])
@@ -259,7 +257,7 @@ pub fn query_on_root_or_generated_sql_test() {
       ]),
       #(
         "db/queries/note_edit/made.sql",
-        "-- GENERATED from entity.note [sha256:000000000000] — 手で編集しない\nSELECT 1 WHERE $1::uuid IS NOT NULL;\n",
+        "-- GENERATED from entity.note [sha256:000000000000] — do not edit\nSELECT 1 WHERE $1::uuid IS NOT NULL;\n",
       ),
     ])
   clause(notes, "63")
@@ -342,7 +340,7 @@ pub fn unqualified_names_overlap_test() {
   stop.worst(notes) |> should.equal(4)
 }
 
-const c64 = "[exit 4 宣言の矛盾] src/gen/key.gleam: [第 64 条 生成の key.gleam の名] "
+const c64 = "[exit 4 contradiction] src/gen/key.gleam: (article 64) "
 
 /// key の値型の型名が `yumemi/er` の `Key`・`yumemi/io` の `Context`(Uuid の key があるとき)と重なる
 pub fn key_type_names_overlap_test() {
@@ -417,4 +415,8 @@ fn entity(
       |> string.replace("TYPE", type_name)
       |> string.replace("COLLECTION", module <> "s"),
   )
+}
+
+fn article(n: String) -> String {
+  "(article " <> n <> ")"
 }

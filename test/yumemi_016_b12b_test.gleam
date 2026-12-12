@@ -75,7 +75,7 @@ pub fn rekey_is_generated_test() {
   let #(code, lines, files) = generated([with_rekey("chat")])
   code |> should.equal(0)
   list.filter(lines, fn(line) {
-    string.contains(line, "B12b") || string.contains(line, "第 84 条")
+    string.contains(line, "B12b") || string.contains(line, "(article 84)")
   })
   |> should.equal([])
   let sql = text_of(files, "src/gen/sql.mjs")
@@ -163,7 +163,7 @@ pub fn without_rekey_nothing_is_added_test() {
 fn clause_88(edits: List(#(String, String, String))) -> List(String) {
   let #(code, lines, _) = generated(edits)
   code |> should.equal(4)
-  list.filter(lines, fn(line) { string.contains(line, "第 84 条") })
+  list.filter(lines, fn(line) { string.contains(line, "(article 84)") })
 }
 
 /// `Rekey` の `seal` が `seals` に無い・その封じが `previous` を持たない。どちらも exit 4 の第 84 条。
@@ -172,7 +172,7 @@ pub fn clause_88_test() {
   |> list.any(fn(line) {
     string.contains(
       line,
-      "server.gleam: [第 84 条 鍵の替えの宣言] Rekey(seal: \"room\") の seals に name \"room\" が無い",
+      "server.gleam: (article 84) Rekey(seal: \"room\") の seals に name \"room\" が無い",
     )
   })
   |> should.be_true

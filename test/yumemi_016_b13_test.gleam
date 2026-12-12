@@ -60,7 +60,7 @@ fn failures(text: String) -> List(#(String, String, String)) {
 }
 
 fn quiet(lines: List(String)) -> List(String) {
-  list.filter(lines, fn(line) { !string.contains(line, "警告") })
+  list.filter(lines, fn(line) { !string.contains(line, "[exit 0 warning]") })
 }
 
 fn says(lines: List(String), text: String) -> Bool {
@@ -112,25 +112,25 @@ pub fn failure_conflicts_stop_test() {
       ),
     )
   code |> should.equal(4)
-  says(lines, "Status(code: \"moved\")の status 302 が 400〜599 の外(第 65 条)")
+  says(lines, "Status(code: \"moved\")の status 302 が 400〜599 の外(article 65)")
   |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"note_edit\", code: \"big\")の status 600 が 400〜599 の外(第 65 条)",
+    "ServiceStatus(service: \"note_edit\", code: \"big\")の status 600 が 400〜599 の外(article 65)",
   )
   |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"no_such\", code: \"x\")の Service が無い(第 65 条)",
+    "ServiceStatus(service: \"no_such\", code: \"x\")の Service が無い(article 65)",
   )
   |> should.be_true
-  says(lines, "Status(code: \"dup\")が 2 つ以上ある(第 65 条)") |> should.be_true
+  says(lines, "Status(code: \"dup\")が 2 つ以上ある(article 65)") |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"note_edit\", code: \"twice\")が 2 つ以上ある(第 65 条)",
+    "ServiceStatus(service: \"note_edit\", code: \"twice\")が 2 つ以上ある(article 65)",
   )
   |> should.be_true
-  says(lines, "Constraint(name: \"note_key\")が 2 つ以上ある(第 65 条)")
+  says(lines, "Constraint(name: \"note_key\")が 2 つ以上ある(article 65)")
   |> should.be_true
   says(
     lines,
@@ -140,7 +140,7 @@ pub fn failure_conflicts_stop_test() {
   says(lines, "Constraint(name: \"Note-Key\")の制約名が SQL の素の識別子でない")
   |> should.be_true
   // PostgreSQL は識別子を 63 byte で切る ── 64 byte は止まり、63 byte は通る
-  says(lines, "の制約名が 63 byte を超える(第 65 条") |> should.be_true
+  says(lines, "の制約名が 63 byte を超える(article 65)") |> should.be_true
   says(
     lines,
     "Constraint(name: \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\")の制約名が 63 byte を超える",
@@ -247,7 +247,7 @@ fn with_server(text: String) -> List(#(String, String, String)) {
 pub fn counted_service_has_no_route_test() {
   let #(code, lines, _) = generated(cms, to_service())
   code |> should.equal(0)
-  says(lines, "第 66 条") |> should.be_false
+  says(lines, "(article 66)") |> should.be_false
   let #(code, lines, _) =
     generated(
       cms,
@@ -258,7 +258,7 @@ pub fn counted_service_has_no_route_test() {
   code |> should.equal(4)
   says(
     lines,
-    "routes の POST /api/pv が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)",
+    "routes の POST /api/pv が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(article 66)",
   )
   |> should.be_true
   let #(code, lines, _) =
@@ -271,7 +271,7 @@ pub fn counted_service_has_no_route_test() {
   code |> should.equal(4)
   says(
     lines,
-    "aliases の pv_alt が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)",
+    "aliases の pv_alt が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(article 66)",
   )
   |> should.be_true
   let #(code, lines, _) =
@@ -281,7 +281,7 @@ pub fn counted_service_has_no_route_test() {
         "pub const routes: List(server.Route) = [server.Internal(service: \"page_resolve\")]",
       ),
     )
-  says(lines, "第 66 条") |> should.be_false
+  says(lines, "(article 66)") |> should.be_false
   code |> should.equal(0)
 }
 

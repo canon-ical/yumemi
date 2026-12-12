@@ -44,7 +44,7 @@ fn one(entity: model.Entity, app: model.App, hashes: hash.Hashes) -> File {
       entity.module,
       " [sha256:",
       hash.entity(hashes, entity.module),
-      "] — 手で編集しない\n\n",
+      "] — do not edit\n\n",
       imports,
       case imports {
         "" -> "\n"

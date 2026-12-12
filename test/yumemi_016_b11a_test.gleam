@@ -55,7 +55,7 @@ fn has(files: List(#(String, String)), path: String) -> Bool {
 }
 
 fn clause_73(lines: List(String)) -> List(String) {
-  list.filter(lines, fn(line) { string.contains(line, "第 73 条") })
+  list.filter(lines, fn(line) { string.contains(line, "(article 73)") })
 }
 
 /// 子の node の出力が 1 件以上の ok を持ち、NG を持たない。
@@ -203,46 +203,46 @@ pub fn clause_73_test() {
     "server.BlobAccess(kind: \"Article\", service: \"article_media\", fields: [\"images\"]),",
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"Article\" の kind が [a-z][a-z0-9_]* でない",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"Article\" の kind が [a-z][a-z0-9_]* でない",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\"]), server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\"]),",
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の kind が 2 つ以上ある",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の kind が 2 つ以上ある",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"nope\", fields: [\"images\"]),",
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の Service nope が無い",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の Service nope が無い",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_blob_save\", fields: [\"saved\"]),",
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の Service article_blob_save が読みの Service でない",
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 saved の型が Blob・List(Blob)・Option(Blob) でない(Service article_blob_save の Out)",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の Service article_blob_save が読みの Service でない",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 saved の型が Blob・List(Blob)・Option(Blob) でない(Service article_blob_save の Out)",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\", \"photos\", \"images\"]),",
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 images が 2 つ以上ある",
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 photos が Service article_media の Out に無い",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 images が 2 つ以上ある",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 photos が Service article_media の Out に無い",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: []),",
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の fields が空",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の fields が空",
   ])
   // 欄の型(B11a r2 ── ゲート 2 の P1-5):字の欄は key の照らしにならない
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\", \"slug\"]),",
   )
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 slug の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
+    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 slug の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -251,7 +251,7 @@ pub fn clause_73_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の orphan_hours が 1 未満(付かない媒体を消すまでの時間は 1 時間以上)",
+      "[exit 4 contradiction] server.gleam: (article 73) blobs の orphan_hours が 1 未満(付かない媒体を消すまでの時間は 1 時間以上)",
     ]),
   )
 }
@@ -270,7 +270,7 @@ pub fn clause_73_routes_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"article\" の Service article_media がどの入口にも口を持たない(媒体の口は入口の口の Service を引く)",
+      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"article\" の Service article_media がどの入口にも口を持たない(媒体の口は入口の口の Service を引く)",
     ]),
   )
   let #(code, lines, _) =
@@ -284,7 +284,7 @@ pub fn clause_73_routes_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"article\" の Service article_media の allow が System だけ(媒体の口は閲覧者として呼ぶ)",
+      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"article\" の Service article_media の allow が System だけ(媒体の口は閲覧者として呼ぶ)",
     ]),
   )
 }
@@ -310,8 +310,8 @@ pub fn clause_73_field_types_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 nested の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
-      "[exit 4 宣言の矛盾] server.gleam: [第 73 条 媒体の置き場] blobs の access の \"a\" の欄 caption の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
+      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 nested の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
+      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 caption の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
     ]),
   )
 }

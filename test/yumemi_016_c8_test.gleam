@@ -174,7 +174,7 @@ pub fn face_entry_names_the_star_module_test() {
 /// 第 58 条:面が入口に無い(exit 4)、module の file が無い(exit 3)。
 pub fn clause_58_test() {
   let only_58 = fn(lines) {
-    list.filter(lines, fn(line) { string.contains(line, "[第 58 条") })
+    list.filter(lines, fn(line) { string.contains(line, "(article 58)") })
   }
   let #(lines, _) =
     generated(
@@ -183,7 +183,7 @@ pub fn clause_58_test() {
     )
   only_58(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"www\", module: \"worker/entry\") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く",
+    "[exit 4 contradiction] server.gleam: (article 58) targets の FaceEntry(face: \"www\", module: \"worker/entry\") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く",
   ])
   let #(lines, _) =
     generated(
@@ -192,7 +192,7 @@ pub fn clause_58_test() {
     )
   only_58(lines)
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 58 条 指し先の宣言] targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
   ])
 }
 

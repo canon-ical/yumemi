@@ -66,24 +66,28 @@ pub fn main() {
       // 面は app の隣の dir から探すので、`cd api && gleam run -m yumemi/gen -- . ..` の相対 path は先に絶対 path にする
       case run(absolute(app_dir), absolute(out_dir)) {
         Ok(#(count, [])) ->
-          io.println("書いた: " <> int.to_string(count) <> " ファイル -> " <> out_dir)
+          io.println(
+            "Wrote " <> int.to_string(count) <> " files -> " <> out_dir,
+          )
         Ok(#(count, notes)) -> {
-          io.println("書いた: " <> int.to_string(count) <> " ファイル -> " <> out_dir)
+          io.println(
+            "Wrote " <> int.to_string(count) <> " files -> " <> out_dir,
+          )
           io.println_error(stop.report(notes))
           let code = stop.worst(notes)
-          io.println_error("停止コード: " <> int.to_string(code))
+          io.println_error("Exit code: " <> int.to_string(code))
           halt(code)
         }
         Error(note) -> {
           io.println_error(stop.line(note))
           let code = stop.code(note.class)
-          io.println_error("停止コード: " <> int.to_string(code))
+          io.println_error("Exit code: " <> int.to_string(code))
           halt(code)
         }
       }
     _ -> {
       io.println_error(
-        "使い方: gleam run -m yumemi/gen -- <app dir> <out dir>\n      gleam run -m yumemi/gen -- --kit <kit dir>",
+        "Usage: gleam run -m yumemi/gen -- <app dir> <out dir>\n      gleam run -m yumemi/gen -- --kit <kit dir>",
       )
       halt(2)
     }
@@ -102,9 +106,9 @@ fn run_kit(kit_dir: String) -> Nil {
         }
       }
       io.println(
-        "書いた: "
+        "Wrote "
         <> int.to_string(list.length(done.written))
-        <> " ファイル -> "
+        <> " files -> "
         <> kit_dir
         <> case done.removed {
           True -> "(逃げ道が無いので src/" <> done.name <> "/gen/escapes.gleam を消した)"
@@ -116,7 +120,7 @@ fn run_kit(kit_dir: String) -> Nil {
       case code {
         0 -> Nil
         _ -> {
-          io.println_error("停止コード: " <> int.to_string(code))
+          io.println_error("Exit code: " <> int.to_string(code))
           halt(code)
         }
       }
@@ -124,7 +128,7 @@ fn run_kit(kit_dir: String) -> Nil {
     Error(note) -> {
       io.println_error(stop.line(note))
       let code = stop.code(note.class)
-      io.println_error("停止コード: " <> int.to_string(code))
+      io.println_error("Exit code: " <> int.to_string(code))
       halt(code)
     }
   }
@@ -156,7 +160,7 @@ pub fn lock_notes(running: String, packages: List(String)) -> List(Note) {
                 <> locked
                 <> " が走っている生成器の版 "
                 <> running
-                <> " と違う(第 41 条、版は app の lock 1 つで揃える。その package で gleam update yumemi)",
+                <> " と違う(article 41)(版は app の lock 1 つで揃える。その package で gleam update yumemi)",
             ))
         }
       })
@@ -444,7 +448,7 @@ fn generate_placed(
       types.File(
         path: "_diagnostics.txt",
         text: stop.report(notes)
-          <> "\n停止コード: "
+          <> "\nExit code: "
           <> int.to_string(stop.worst(notes))
           <> "\n",
       ),
@@ -621,7 +625,7 @@ fn run(app_dir: String, out_dir: String) -> Result(#(Int, List(Note)), Note) {
       simplifile.write(
         out_dir <> "/_diagnostics.txt",
         stop.report(all_notes)
-          <> "\n停止コード: "
+          <> "\nExit code: "
           <> int.to_string(stop.worst(all_notes))
           <> "\n",
       )
@@ -635,7 +639,7 @@ pub fn bundle_notes(errors: List(String)) -> List(Note) {
     let class = case
       value_source_bundle_error(error),
       string.contains(error, "面の node_modules に esbuild が無い"),
-      string.contains(error, "(第 52 条")
+      string.contains(error, "(article 52)")
     {
       True, _, _ -> stop.ValueSource
       _, True, _ -> stop.Missing

@@ -259,7 +259,7 @@ fn text(app: App, service: Service, input_hash: String) -> String {
     service.module,
     " [sha256:",
     input_hash,
-    "] — 手で編集しない\n\n",
+    "] — do not edit\n\n",
     list.map(imports, fn(path) { "import " <> path })
       |> string.join("\n"),
     "\n\n",

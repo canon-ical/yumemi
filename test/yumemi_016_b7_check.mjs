@@ -152,7 +152,7 @@ const made = gen.generate(src);
 const files = made.isOk() ? made[0][0].toArray() : [];
 const notes = made.isOk() ? made[0][1].toArray() : [];
 const text = (p) => files.find((f) => f.path === p)?.text ?? "";
-check("generate:前段・入口・DO を足した写しが止まらず shell.mjs・shell.lambda.mjs を書く", made.isOk() && notes.every((n) => !/第 7[45] 条|B7/.test(JSON.stringify(n))) && text("src/gen/shell.mjs") !== "" && text("src/gen/shell.lambda.mjs") !== "", made.isOk() ? notes.map((n) => JSON.stringify(n)) : JSON.stringify(made[0]).slice(0, 500));
+check("generate:前段・入口・DO を足した写しが止まらず shell.mjs・shell.lambda.mjs を書く", made.isOk() && notes.every((n) => !/\(article 7[45]\)|B7/.test(JSON.stringify(n))) && text("src/gen/shell.mjs") !== "" && text("src/gen/shell.lambda.mjs") !== "", made.isOk() ? notes.map((n) => JSON.stringify(n)) : JSON.stringify(made[0]).slice(0, 500));
 
 // ── 木 ─────────────────────────────────────────────────────────────────────────
 const appdir = path.join(work, "app");

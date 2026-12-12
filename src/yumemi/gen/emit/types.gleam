@@ -26,7 +26,7 @@ fn header(value: ValueType, input_hash: String) -> String {
   <> value.name
   <> " [sha256:"
   <> input_hash
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
 }
 
 fn string_module(value: ValueType, input_hash: String) -> String {

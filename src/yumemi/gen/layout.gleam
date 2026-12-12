@@ -295,14 +295,14 @@ fn mark_problems(unit: Unit) -> List(String) {
           <> path
           <> ".gleam: 予約の道の module が "
           <> string.join(marks, "と")
-          <> "を持つ(第 87 条 見分けの矛盾)── Service・Entity は予約の道(types・server・entry・layout・style・failure・shell・gate、gen/・pages/・blocks/・components/ の下)の外に置く",
+          <> "を持つ(article 87)── Service・Entity は予約の道(types・server・entry・layout・style・failure・shell・gate、gen/・pages/・blocks/・components/ の下)の外に置く",
         ]
         False, [_, _] -> [
           "src/"
           <> path
           <> ".gleam: 1 つの module が "
           <> string.join(marks, "と")
-          <> "の両方を持つ(第 87 条 見分けの矛盾)── Service と Entity は module を分ける",
+          <> "の両方を持つ(article 87)── Service と Entity は module を分ける",
         ]
         False, [_] ->
           case entity_mark(module) && string.contains(path, "/") {
@@ -311,7 +311,7 @@ fn mark_problems(unit: Unit) -> List(String) {
               <> path
               <> ".gleam: "
               <> string.join(marks, "")
-              <> "を持つが src 直下に無い(第 88 条 Entity の置き場)── Entity は src 直下か src/entity/ に置く",
+              <> "を持つが src 直下に無い(article 88)── Entity は src 直下か src/entity/ に置く",
             ]
             False -> []
           }
@@ -363,7 +363,7 @@ fn clashes(named: List(#(String, Seen)), what: String) -> List(String) {
             list.map(same, fn(item) { "src/" <> item.path <> ".gleam" }),
             "・",
           )
-          <> "(第 89 条 名の重なり)── どちらかの module の道を替える",
+          <> "(article 89)── どちらかの module の道を替える",
         )
       _, _ -> Error(Nil)
     }
@@ -404,7 +404,7 @@ fn outer_problems(unit: Unit, seen: List(Seen)) -> List(String) {
           <> path
           <> ".gleam: Entity でも Service でもない module が pub const "
           <> string.join(found, "・")
-          <> " を持つが src 直下に無い(第 90 条 ER の外の置き場)── src 直下に置く",
+          <> " を持つが src 直下に無い(article 90)── src 直下に置く",
         ]
       }
     }

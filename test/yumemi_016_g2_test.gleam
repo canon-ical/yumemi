@@ -227,14 +227,17 @@ pub fn gear_check_applies_articles_54_to_57_without_an_app_test() {
   let notes = gear.gear_check(dir)
   expect(notes, [
     "g/src/g/decl.gleam:1: gear が pub const service を持っている",
-    "第 54 条",
+    "(article 54)",
   ])
   expect(notes, [
-    "g/src/g/io.mjs:2: env.MEDIA.get( は Workers の部品", "第 55 条",
+    "g/src/g/io.mjs:2: env.MEDIA.get( は Workers の部品", "(article 55)",
     "targets = [\"workers\"] を書く",
   ])
-  expect(notes, ["g/src/g/io.mjs:1: import \"node:fs\" は Lambda の部品", "第 56 条"])
-  expect(notes, ["secret(\"API_KEY\") の名が字の literal", "第 57 条"])
+  expect(notes, [
+    "g/src/g/io.mjs:1: import \"node:fs\" は Lambda の部品",
+    "(article 56)",
+  ])
+  expect(notes, ["secret(\"API_KEY\") の名が字の literal", "(article 57)"])
   list.length(notes) |> should.equal(4)
   stop.worst(notes) |> should.equal(4)
 }
@@ -280,8 +283,8 @@ pub fn gear_check_reads_the_gears_own_lock_test() {
       #("g/build/packages/hexgear/gleam.toml", gear_toml("hexgear", "", "")),
     ])
   let notes = gear.gear_check(dir <> "/g")
-  expect(notes, ["manifest.toml: gear hexgear を hex から取っている", "第 53 条"])
-  expect(notes, ["manifest.toml: ghost が読めない", "第 53 条"])
+  expect(notes, ["manifest.toml: gear hexgear を hex から取っている", "(article 53)"])
+  expect(notes, ["manifest.toml: ghost が読めない", "(article 53)"])
 }
 
 // ── P1-3 gear が Gleam で import する gear でない package ─────────────────────────────
@@ -328,15 +331,15 @@ pub fn p1_3_scans_local_packages_a_gear_imports_in_the_app_test() {
   let notes = gear.check(dir, ["workers", "lambda"])
   expect(notes, [
     "helper/src/helper_ffi.mjs:1: gear g が import する package の import \"cloudflare:workers\" は Workers の部品",
-    "第 56 条",
+    "(article 56)",
   ])
   expect(notes, [
     "helper/src/helper_ffi.mjs:2: gear g が import する package の process.env は env の読み",
-    "第 56 条",
+    "(article 56)",
   ])
   expect(notes, [
     "deep/src/deep.mjs:1: gear g が import する package の env.R2.head( は Workers の部品",
-    "第 56 条",
+    "(article 56)",
   ])
   list.length(notes) |> should.equal(3)
 }
@@ -388,7 +391,7 @@ pub fn p1_3_scans_imports_in_gear_check_too_test() {
     ])
   expect(gear.gear_check(dir <> "/g"), [
     "helper/src/helper/io.gleam:1: gear g が import する package の import \"node:fs\" は Lambda の部品",
-    "第 56 条",
+    "(article 56)",
   ])
 }
 
@@ -478,7 +481,7 @@ pub fn p2_6_a_template_name_is_shown_as_written_test() {
       #("src/g/k.mjs", "export const k = (x, p) => x.secret(`${p}_KEY`);\n"),
     ])
   expect(gear.gear_check(dir), [
-    "g/src/g/k.mjs:1: secret(`${p}_KEY`) の名が字の literal", "第 57 条",
+    "g/src/g/k.mjs:1: secret(`${p}_KEY`) の名が字の literal", "(article 57)",
   ])
 }
 
@@ -506,7 +509,7 @@ pub fn p2_3_both_forms_give_one_consistent_fix_test() {
   // 走査の直し方は module の側に揃う(「targets を書く」は出ない)
   expect(notes, [
     "g/src/other.mjs:1: env.KV.put( は Workers の部品で、この file は Workers の module でない",
-    "第 56 条",
+    "(article 56)",
   ])
   list.any(notes, fn(note) {
     string.contains(note.text, "targets = [\"workers\"] を書く")
@@ -561,9 +564,9 @@ pub fn p2_5_unreadable_target_table_is_article_55_at_the_gear_test() {
     )
   let notes = gear.gear_check(dir)
   expect(notes, [
-    "g/gleam.toml: [yumemi.targets.lambda] の行が読めない", "第 55 条 gear の指し先",
+    "g/gleam.toml: [yumemi.targets.lambda] の行が読めない", "(article 55)",
     "module = \"<道>\" の 1 行だけを書く",
   ])
-  list.any(notes, fn(note) { string.contains(note.text, "第 53 条") })
+  list.any(notes, fn(note) { string.contains(note.text, "(article 53)") })
   |> should.be_false
 }

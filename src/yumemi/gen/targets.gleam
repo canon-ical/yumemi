@@ -608,6 +608,6 @@ fn missing(text: String) -> Note {
   Note(class: stop.Missing, text: clause(58, "指し先の宣言") <> "targets の " <> text)
 }
 
-fn clause(number: Int, title: String) -> String {
-  "server.gleam: [第 " <> string.inspect(number) <> " 条 " <> title <> "] "
+fn clause(number: Int, _title: String) -> String {
+  "server.gleam: (article " <> string.inspect(number) <> ") "
 }

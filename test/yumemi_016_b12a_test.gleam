@@ -55,7 +55,7 @@ fn has(files: List(#(String, String)), path: String) -> Bool {
 
 fn clauses(lines: List(String)) -> List(String) {
   list.filter(lines, fn(line) {
-    string.contains(line, "第 76 条") || string.contains(line, "第 77 条")
+    string.contains(line, "(article 76)") || string.contains(line, "(article 77)")
   })
 }
 
@@ -76,7 +76,7 @@ pub fn seals_are_generated_test() {
   let #(code, lines, files) = generated(fixture, [])
   code |> should.equal(0)
   list.filter(lines, fn(line) {
-    string.contains(line, "B12a") || string.contains(line, "第 7")
+    string.contains(line, "B12a") || string.contains(line, "(article 7")
   })
   |> should.equal([])
   let ddl = text_of(files, "db/framework/seal_chat.sql")
@@ -214,7 +214,7 @@ pub fn clause_76_test() {
     "    name: \"Chat\",\n    kek: \"KEK_A\",\n    previous: Some(\"KEK_A_PREV\"),\n    dek: server.PerOwner(entity: \"chat\"),",
   )
   |> list.any(fn(line) {
-    string.contains(line, "[第 76 条 封じの宣言] seals の name \"Chat\" が")
+    string.contains(line, "(article 76) seals の name \"Chat\" が")
   })
   |> should.be_true
   with_declaration(
@@ -236,7 +236,7 @@ pub fn clause_76_test() {
   // 持ち主が無くなれば Message の欄も当たる封じを持たない(第 77 条)
   missing
   |> list.any(fn(line) {
-    string.contains(line, "entity/message.gleam: [第 77 条 持ち主ごとの欄] 当たる seals が 1 つでない")
+    string.contains(line, "entity/message.gleam: (article 77) 当たる seals が 1 つでない")
   })
   |> should.be_true
   let twice =
@@ -283,7 +283,7 @@ pub fn clause_77_test() {
   code |> should.equal(4)
   clauses(lines)
   |> list.any(fn(line) {
-    string.contains(line, "entity/message.gleam: [第 77 条 持ち主ごとの欄] 当たる seals が 1 つでない")
+    string.contains(line, "entity/message.gleam: (article 77) 当たる seals が 1 つでない")
   })
   |> should.be_true
   // `seals` を宣言しない app の持ち主ごとの欄

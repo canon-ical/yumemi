@@ -114,9 +114,7 @@ fn sql(query: String, text: String) -> #(String, String) {
 
 fn clause(notes: List(Note), number: String) -> List(String) {
   notes
-  |> list.filter(fn(note) {
-    string.contains(note.text, "[第 " <> number <> " 条")
-  })
+  |> list.filter(fn(note) { string.contains(note.text, article(number)) })
   |> list.map(fn(note) { stop.line(note) })
 }
 
@@ -126,7 +124,7 @@ fn waiting(notes: List(Note)) -> List(String) {
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c68 = "[exit 4 宣言の矛盾] server.gleam: [第 68 条 型から写す読み] "
+const c68 = "[exit 4 contradiction] server.gleam: (article 68) "
 
 fn label(query: String) -> String {
   "reads の Read(service: \"note_stats\", query: \"" <> query <> "\")"
@@ -372,4 +370,8 @@ pub fn merge_imports_keeps_other_aliases_test() {
     "entity/note.{type Note}", "entity/note as n",
     "gleam/option.{type Option, None, Some}",
   ])
+}
+
+fn article(n: String) -> String {
+  "(article " <> n <> ")"
 }

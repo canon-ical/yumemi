@@ -33,7 +33,7 @@ fn text(media: model.Media, hashes: hash.Hashes) -> String {
     })
   "//// GENERATED from src/server.gleam (media) [sha256:"
   <> digest.short(hash.entry(hashes) <> string.inspect(media))
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> "//// 画像の variant と URL(`"
   <> media.path
   <> "/<key>?v=<name>`)。頁の色の地の画像は `"

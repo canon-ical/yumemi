@@ -87,7 +87,7 @@ fn intake(text: String) -> List(#(String, String, String)) {
 pub fn record_arg_is_written_into_args_table_test() {
   let #(code, found, files) = generated(list.append(with_option, record_args))
   list.map(found, stop.line)
-  |> list.filter(fn(line) { !string.contains(line, "警告") })
+  |> list.filter(fn(line) { !string.contains(line, "[exit 0 warning]") })
   |> should.equal([])
   code |> should.equal(0)
   let line = args_line(files)
@@ -180,7 +180,7 @@ pub fn empty_is_none_is_generated_test() {
   let #(code, found, files) =
     generated(intake("server.EmptyIsNone(service: \"note_create\")"))
   list.map(found, stop.line)
-  |> list.filter(fn(line) { !string.contains(line, "警告") })
+  |> list.filter(fn(line) { !string.contains(line, "[exit 0 warning]") })
   |> should.equal([])
   code |> should.equal(0)
   let http = text_of(files, "src/gen/http_runtime.mjs")

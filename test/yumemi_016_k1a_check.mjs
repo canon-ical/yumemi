@@ -109,7 +109,7 @@ function writeKit(dir, name, { table = "kit = true", source = null, escapes = {}
   const bad = path.join(work, "kits/kit_bad");
   writeKit(bad, "kit_bad", { source: '@external(javascript, "./x.mjs", "f")\npub fn f() -> String\n' });
   const badRun = run(process.execPath, [runner, "--kit", bad], root, "kit-bad.txt");
-  check("--kit: a kit with @external exits 4 (第 4 条)", badRun.status === 4 && badRun.text.includes("第 4 条"), `exit ${badRun.status}: ${badRun.text.slice(-400)}`);
+  check("--kit: a kit with @external exits 4 (第 4 条)", badRun.status === 4 && badRun.text.includes("(article 4)"), `exit ${badRun.status}: ${badRun.text.slice(-400)}`);
 
   const plain = path.join(work, "kits/not_kit");
   writeKit(plain, "not_kit", { table: "" });
@@ -120,7 +120,7 @@ function writeKit(dir, name, { table = "kit = true", source = null, escapes = {}
   writeKit(vocab, "kit_hexdep");
   write(path.join(vocab, "manifest.toml"), ["packages = [", hex("houdini"), "]"].join("\n"));
   const vocabRun = run(process.execPath, [runner, "--kit", vocab], root, "kit-hexdep.txt");
-  check("--kit: a kit whose lock holds a package outside the three exits 4 (第 46 条)", vocabRun.status === 4 && vocabRun.text.includes("第 46 条") && vocabRun.text.includes("houdini"), `exit ${vocabRun.status}: ${vocabRun.text.slice(-400)}`);
+  check("--kit: a kit whose lock holds a package outside the three exits 4 (第 46 条)", vocabRun.status === 4 && vocabRun.text.includes("(article 46)") && vocabRun.text.includes("houdini"), `exit ${vocabRun.status}: ${vocabRun.text.slice(-400)}`);
 }
 
 // ── 束ねの metafile(第 52 条):build の外の入力を止める ──────────────────────────────
@@ -145,7 +145,7 @@ function bundleFace(name, entryText) {
   const outside = path.join(work, "bundle/outside.mjs");
   write(outside, 'export const npm = "NPM_LIKE";\n');
   const stopped = bundleFace("stop", `import { marker } from "__YUMEMI_BUILD__/__YUMEMI_FACE__/gen/marker.mjs";\nimport { npm } from ${JSON.stringify(outside)};\nconsole.log(marker, npm);`);
-  check("第 52 条 metafile: an input outside the build stops the bundle and leaves no client.mjs", stopped.errors.length === 1 && stopped.errors[0].includes("第 52 条") && stopped.errors[0].includes("outside.mjs") && !fs.existsSync(stopped.client), stopped.errors.join(" | "));
+  check("第 52 条 metafile: an input outside the build stops the bundle and leaves no client.mjs", stopped.errors.length === 1 && stopped.errors[0].includes("(article 52)") && stopped.errors[0].includes("outside.mjs") && !fs.existsSync(stopped.client), stopped.errors.join(" | "));
   const passed = bundleFace("pass", 'import { marker } from "__YUMEMI_BUILD__/__YUMEMI_FACE__/gen/marker.mjs";\nconsole.log(marker);');
   check("第 52 条 metafile: the face's own build and the prelude pass", passed.errors.length === 0 && fs.existsSync(passed.client), passed.errors.join(" | "));
 }

@@ -129,7 +129,7 @@ for (const [index, [name, from, to]] of plainRows.entries()) {
   const buildLog = `${build.stdout ?? ""}${build.stderr ?? ""}`;
   fs.writeFileSync(path.join(work, `plain-area-${index}.txt`), genLog + buildLog);
   const loader = fs.readFileSync(path.join(app, "public/src/gen/load/status/page.gleam"), "utf8");
-  check(`T4 plain_area: ${name} with style: [] generates (stop code 0), defines plain_area and the face builds`, text !== text.replaceAll(from, to) && gen.status === 0 && genLog.includes("停止コード: 0") && loader.includes("fn plain_area(") && build.status === 0, `${genLog.slice(-300)} ${buildLog.slice(-500)}`);
+  check(`T4 plain_area: ${name} with style: [] generates (stop code 0), defines plain_area and the face builds`, text !== text.replaceAll(from, to) && gen.status === 0 && genLog.includes("Exit code: 0") && loader.includes("fn plain_area(") && build.status === 0, `${genLog.slice(-300)} ${buildLog.slice(-500)}`);
 }
 
 console.log(out.join("\n"));

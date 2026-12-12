@@ -88,7 +88,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
   let f = schema.framework
   let audit = #(
     "framework/audit_entry",
-    "-- GENERATED from framework.audit_entry — 手で編集しない\n"
+    "-- GENERATED from framework.audit_entry — do not edit\n"
       <> "INSERT INTO "
       <> f
       <> ".audit(request_id,stage,service,party,result,at,entry,medium,client) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9);\n",
@@ -99,7 +99,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
       audit,
       #(
         "framework/grant_issue",
-        "-- GENERATED from framework.grant_issue — 手で編集しない\n"
+        "-- GENERATED from framework.grant_issue — do not edit\n"
           <> "WITH f AS (\n INSERT INTO "
           <> f
           <> ".credential_floor(party,version) VALUES($2,0)\n ON CONFLICT(party) DO UPDATE SET version=credential_floor.version RETURNING version\n)\n"
@@ -112,7 +112,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
       // 回した refresh の像は `grant_refresh_used` に残す(再利用の検知、`grant_refresh_reuse`)
       #(
         "framework/grant_refresh",
-        "-- GENERATED from framework.grant_refresh — 手で編集しない\n"
+        "-- GENERATED from framework.grant_refresh — do not edit\n"
           <> "WITH g AS (\n UPDATE "
           <> f
           <> ".\"grant\" g SET access_hash=$2,access_expires_at=$3::timestamptz,refresh_hash=$4,expires_at=$5::timestamptz,used_at=$6::timestamptz\n"
@@ -128,7 +128,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
       // 使い済みの refresh がもう一度来た:その grant を取り消す(OAuth 2.1 の再利用の検知)
       #(
         "framework/grant_refresh_reuse",
-        "-- GENERATED from framework.grant_refresh_reuse — 手で編集しない\n"
+        "-- GENERATED from framework.grant_refresh_reuse — do not edit\n"
           <> "UPDATE "
           <> f
           <> ".\"grant\" g SET revoked_at=$2::timestamptz FROM "
@@ -139,7 +139,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
       ),
       #(
         "framework/grant_revoke",
-        "-- GENERATED from framework.grant_revoke — 手で編集しない\n"
+        "-- GENERATED from framework.grant_revoke — do not edit\n"
           <> "UPDATE "
           <> f
           <> ".\"grant\" SET revoked_at=$2::timestamptz\n"
@@ -157,7 +157,7 @@ fn generated(name: String, body: String) -> String {
   <> name
   <> " [sha256:"
   <> digest.short(body)
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> body
 }
 
@@ -165,12 +165,17 @@ pub fn grant_ddl() -> String {
   let f = schema.framework
   generated(
     "grant",
-    "-- ▲ app の DB に当てるのは DDL の便。MCP の口の OAuth の grant を 1 行(0.15.0)。
+    "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- MCP の口の OAuth の grant を 1 行(0.15.0)。
 -- token は平文を持たず HMAC の像(`SECRET_HMAC`)。主体(party・subject)は同意の画面で選んだ 1 つで動かない。
 -- 効くのは revoked_at が NULL、期限(access・grant)の内、credential_version が credential_floor 以上の行だけ。
-CREATE SCHEMA IF NOT EXISTS " <> f <> ";
+CREATE SCHEMA IF NOT EXISTS "
+      <> f
+      <> ";
 
-CREATE TABLE IF NOT EXISTS " <> f <> ".\"grant\" (
+CREATE TABLE IF NOT EXISTS "
+      <> f
+      <> ".\"grant\" (
   id uuid NOT NULL,
   party text NOT NULL,
   entry text NOT NULL,
@@ -190,17 +195,25 @@ CREATE TABLE IF NOT EXISTS " <> f <> ".\"grant\" (
   CONSTRAINT grant_refresh_hash_key UNIQUE (refresh_hash)
 );
 -- party ごとの一覧・取り消し
-CREATE INDEX IF NOT EXISTS grant_party ON " <> f <> ".\"grant\" (party);
+CREATE INDEX IF NOT EXISTS grant_party ON "
+      <> f
+      <> ".\"grant\" (party);
 
 -- 回した(使い済みの)refresh token の像。もう一度出されたら grant を取り消す(OAuth 2.1 の再利用の検知)。grant と一緒に消える
-CREATE TABLE IF NOT EXISTS " <> f <> ".grant_refresh_used (
+CREATE TABLE IF NOT EXISTS "
+      <> f
+      <> ".grant_refresh_used (
   refresh_hash text NOT NULL,
   grant_id uuid NOT NULL,
   used_at timestamptz NOT NULL,
   CONSTRAINT grant_refresh_used_pkey PRIMARY KEY (refresh_hash),
-  CONSTRAINT grant_refresh_used_grant_fkey FOREIGN KEY (grant_id) REFERENCES " <> f <> ".\"grant\" (id) ON DELETE CASCADE
+  CONSTRAINT grant_refresh_used_grant_fkey FOREIGN KEY (grant_id) REFERENCES "
+      <> f
+      <> ".\"grant\" (id) ON DELETE CASCADE
 );
-CREATE INDEX IF NOT EXISTS grant_refresh_used_grant ON " <> f <> ".grant_refresh_used (grant_id);
+CREATE INDEX IF NOT EXISTS grant_refresh_used_grant ON "
+      <> f
+      <> ".grant_refresh_used (grant_id);
 ",
   )
 }
@@ -209,12 +222,19 @@ pub fn audit_ddl() -> String {
   let f = schema.framework
   generated(
     "audit_entry",
-    "-- ▲ app の DB に当てるのは DDL の便。audit の段の行に入口・媒体・client の列(0.15.0)。
+    "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- audit の段の行に入口・媒体・client の列(0.15.0)。
 -- medium は session・api_key・mcp、client は MCP の client の id(ほかは NULL)。queue の consumer の行は 3 列とも NULL。
 -- 0.15.0 の Worker を deploy する前に当てる(生成の `framework/audit_entry` がこの列に書く)。
-ALTER TABLE " <> f <> ".audit ADD COLUMN IF NOT EXISTS entry text;
-ALTER TABLE " <> f <> ".audit ADD COLUMN IF NOT EXISTS medium text;
-ALTER TABLE " <> f <> ".audit ADD COLUMN IF NOT EXISTS client text;
+ALTER TABLE "
+      <> f
+      <> ".audit ADD COLUMN IF NOT EXISTS entry text;
+ALTER TABLE "
+      <> f
+      <> ".audit ADD COLUMN IF NOT EXISTS medium text;
+ALTER TABLE "
+      <> f
+      <> ".audit ADD COLUMN IF NOT EXISTS client text;
 ",
   )
 }
@@ -638,6 +658,6 @@ fn tools_module(app: App, tools: List(Tool)) -> String {
     <> "};\n"
   "//// GENERATED from entry.entries / service declarations (MCP tools) [sha256:"
   <> digest.short(body)
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
   <> body
 }

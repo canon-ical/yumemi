@@ -69,7 +69,8 @@ const front =
 /// 第 74・75 条の行だけ
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) {
-    string.contains(line, "第 74 条") || string.contains(line, "第 75 条")
+    string.contains(line, "(article 74)")
+    || string.contains(line, "(article 75)")
   })
 }
 
@@ -128,7 +129,7 @@ pub fn hook_not_in_hooks_stops_test() {
     generated([#("src/front.mjs", front)], "", before(["guard_turnstile"]))
   clause(notes)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 74 条 入口の前段] before の \"guard_turnstile\" が hooks に無い(★ の関数の置き場は hooks に Hook(name:, module:) で書く)",
+    "[exit 4 contradiction] server.gleam: (article 74) before の \"guard_turnstile\" が hooks に無い(★ の関数の置き場は hooks に Hook(name:, module:) で書く)",
   ])
 }
 
@@ -141,7 +142,7 @@ pub fn doubled_hook_stops_test() {
     )
   clause(notes)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 74 条 入口の前段] before に \"guard_turnstile\" を 2 度並べた(1 つの前段は 1 度だけ呼ぶ)",
+    "[exit 4 contradiction] server.gleam: (article 74) before に \"guard_turnstile\" を 2 度並べた(1 つの前段は 1 度だけ呼ぶ)",
   ])
 }
 
@@ -154,7 +155,7 @@ pub fn missing_module_stops_test() {
   let lines = clause(notes)
   lines
   |> should.equal([
-    "[exit 3 宣言の不足] server.gleam: [第 75 条 入口の前段の ★] before の \"guard_turnstile\" の module の file src/front.mjs が無い",
+    "[exit 3 missing declaration] server.gleam: (article 75) before の \"guard_turnstile\" の module の file src/front.mjs が無い",
   ])
 }
 
@@ -173,7 +174,7 @@ pub fn unexported_name_stops_test() {
     )
   clause(notes)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 75 条 入口の前段の ★] before の \"guard_turnstile\" の関数 guardTurnstile を src/front.mjs が export しない(export する名: guard_turnstile, other)",
+    "[exit 4 contradiction] server.gleam: (article 75) before の \"guard_turnstile\" の関数 guardTurnstile を src/front.mjs が export しない(export する名: guard_turnstile, other)",
   ])
 }
 

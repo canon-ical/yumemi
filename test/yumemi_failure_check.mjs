@@ -121,7 +121,7 @@ const runner = path.join(work, "gen-run.mjs");
 fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(path.join(root, "build/dev/javascript/yumemi/yumemi/gen.mjs")).href)};\nmain();\n`);
 const genStatus = run(process.execPath, [runner, app, app], root, "gen.txt");
 const genLog = fs.readFileSync(path.join(work, "gen.txt"), "utf8");
-check("generator: the face with a failure page generates with stop code 0", genStatus === 0 && genLog.includes("停止コード: 0"), genLog.slice(-600));
+check("generator: the face with a failure page generates with stop code 0", genStatus === 0 && genLog.includes("Exit code: 0"), genLog.slice(-600));
 primeFingerprint(path.join(app, "public"));
 const buildStatus = run("gleam", ["build", "--target", "javascript"], path.join(app, "public"), "build.txt");
 check("face: the generated Gleam (gen/load/failure.gleam) compiles", buildStatus === 0, fs.readFileSync(path.join(work, "build.txt"), "utf8").slice(-800));

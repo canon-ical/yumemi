@@ -113,13 +113,11 @@ fn sql(query: String, text: String) -> #(String, String) {
 
 fn clause(notes: List(Note), number: String) -> List(String) {
   notes
-  |> list.filter(fn(note) {
-    string.contains(note.text, "[第 " <> number <> " 条")
-  })
+  |> list.filter(fn(note) { string.contains(note.text, article(number)) })
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c68 = "[exit 4 宣言の矛盾] server.gleam: [第 68 条 型から写す読み] "
+const c68 = "[exit 4 contradiction] server.gleam: (article 68) "
 
 const recent = "reads の Read(service: \"note_list\", query: \"recent\")"
 
@@ -282,7 +280,7 @@ pub fn declaration_mistakes_test() {
     c68
       <> read("note_list", "query")
       <> " の returns の note.Note の module が imports に無い ── imports に \"entity/note\" を書く",
-    "[exit 3 宣言の不足] server.gleam: [第 68 条 型から写す読み] "
+    "[exit 3 missing declaration] server.gleam: (article 68) "
       <> read("note_list", "absent")
       <> " の SQL が無い: db/queries/note_list/absent.sql ── $1 から args の並びの順に穴を書き、Entity の欄の列を SELECT する文を置く",
     c68
@@ -293,4 +291,8 @@ pub fn declaration_mistakes_test() {
       <> " の db/queries/note_list/recent.sql が $1 を使う ── 読みの穴は args の並び(0 個)の順",
   ])
   stop.worst(notes) |> should.equal(4)
+}
+
+fn article(n: String) -> String {
+  "(article " <> n <> ")"
 }

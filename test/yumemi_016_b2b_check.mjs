@@ -61,7 +61,7 @@ check("generate: the imports are entity/<module> and yumemi/er for Key, the elem
   edit.includes("import entity/note.{type Note}\nimport gen/types/note_id.{type NoteId}\nimport gleam/option.{type Option}\nimport yumemi/er.{type Key}\nimport yumemi/io.{type Context, type Promise}\nimport yumemi/verb.{type Verb}\n"), edit);
 const header = edit.split("\n")[0];
 check("generate: the header names the Service and server.verbs as its input",
-  /^\/\/\/\/ GENERATED from service\.note_edit \+ server\.verbs\(note_edit\) \[sha256:[0-9a-f]{12}\] — 手で編集しない$/.test(header), header);
+  /^\/\/\/\/ GENERATED from service\.note_edit \+ server\.verbs\(note_edit\) \[sha256:[0-9a-f]{12}\] — do not edit$/.test(header), header);
 const runtimeText = fs.readFileSync(path.join(app, "src/gen/runtime.mjs"), "utf8");
 check("generate: the table row has the Key hole as text, List holes as ['ja',i] (['ja',i,'<value type>'] for value types), lock:true and checks [[key, code, holes]]",
   runtimeText.includes(" 'note_edit/tag':{key:'note_edit/tag',tuple:true,params:[['a',0,null],['ja',1],['ja',2,'note_id'],['at']],checks:[['note_edit/tag_missing','tag_missing',2]]},\n")

@@ -2159,5 +2159,5 @@ fn conflict(text: String) -> Note {
 }
 
 fn clause() -> String {
-  "server.gleam: [第 68 条 型から写す読み] "
+  "server.gleam: (article 68) "
 }

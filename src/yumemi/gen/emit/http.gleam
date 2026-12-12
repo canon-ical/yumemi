@@ -654,7 +654,7 @@ fn failure_notes(app: App) -> List(String) {
             declared
             <> "の status "
             <> int.to_string(status)
-            <> " が 400〜599 の外(第 65 条)",
+            <> " が 400〜599 の外(article 65)",
           ]
           _ -> []
         },
@@ -664,14 +664,14 @@ fn failure_notes(app: App) -> List(String) {
             declared
             <> "の符号 \""
             <> code
-            <> "\" が [a-z][a-z0-9_]* でない(第 65 条、業務の失敗の綴り)",
+            <> "\" が [a-z][a-z0-9_]* でない(article 65)(業務の失敗の綴り)",
           ]
         },
         case row {
           model.ServiceStatusFailure(service: service, ..) ->
             case list.contains(services, service) {
               True -> []
-              False -> [declared <> "の Service が無い(第 65 条)"]
+              False -> [declared <> "の Service が無い(article 65)"]
             }
           model.ConstraintFailure(name: name, ..) ->
             case
@@ -679,12 +679,12 @@ fn failure_notes(app: App) -> List(String) {
               string.byte_size(name) > 63
             {
               False, _ -> [
-                declared <> "の制約名が SQL の素の識別子でない(第 65 条)",
+                declared <> "の制約名が SQL の素の識別子でない(article 65)",
               ]
               // PostgreSQL は識別子を 63 byte で切る。`error.constraint` が切った名で来て宣言の名と一致しない
               True, True -> [
                 declared
-                <> "の制約名が 63 byte を超える(第 65 条、PostgreSQL は識別子を 63 byte で切る)",
+                <> "の制約名が 63 byte を超える(article 65)(PostgreSQL は識別子を 63 byte で切る)",
               ]
               True, False -> []
             }
@@ -695,17 +695,19 @@ fn failure_notes(app: App) -> List(String) {
   list.flatten([
     each,
     list.map(twice(status_codes), fn(code) {
-      "http: failures の Status(code: \"" <> code <> "\")が 2 つ以上ある(第 65 条)"
+      "http: failures の Status(code: \"" <> code <> "\")が 2 つ以上ある(article 65)"
     }),
     list.map(twice(service_codes), fn(pair) {
       "http: failures の ServiceStatus(service: \""
       <> pair.0
       <> "\", code: \""
       <> pair.1
-      <> "\")が 2 つ以上ある(第 65 条)"
+      <> "\")が 2 つ以上ある(article 65)"
     }),
     list.map(twice(constraint_names), fn(name) {
-      "http: failures の Constraint(name: \"" <> name <> "\")が 2 つ以上ある(第 65 条)"
+      "http: failures の Constraint(name: \""
+      <> name
+      <> "\")が 2 つ以上ある(article 65)"
     }),
   ])
 }
@@ -741,7 +743,7 @@ fn counted_route_notes(app: App) -> List(String) {
       <> face
       <> ")の数える口の Service "
       <> service
-      <> " を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(第 66 条)"
+      <> " を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(article 66)"
     list.append(
       list.filter_map(app.server.routes, fn(route) {
         case route {

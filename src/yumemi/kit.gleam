@@ -736,7 +736,7 @@ fn write_face(
               <> name
               <> " を import して使う"
             Gear ->
-              "次: アプリで gleam build と生成(gear の第 53〜57 条はアプリの生成が当てる)。"
+              "次: アプリで gleam build と生成(gear の articles 53–57 はアプリの生成が当てる)。"
               <> name
               <> " を import して使う"
           })

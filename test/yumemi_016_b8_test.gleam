@@ -51,7 +51,7 @@ fn text_of(files: List(#(String, String)), path: String) -> String {
 }
 
 fn clause_70(lines: List(String)) -> List(String) {
-  list.filter(lines, fn(line) { string.contains(line, "第 70 条") })
+  list.filter(lines, fn(line) { string.contains(line, "(article 70)") })
 }
 
 /// 子の node の出力が 1 件以上の ok を持ち、NG を持たない。
@@ -154,7 +154,7 @@ pub fn challenged_needs_a_challenge_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(第 70 条)",
+    "[exit 4 contradiction] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(article 70)",
   ])
 }
 
@@ -167,7 +167,7 @@ pub fn challenged_action_shape_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action \"note create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(第 70 条)",
+    "[exit 4 contradiction] service.note_create requires の Challenged の action \"note create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(article 70)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -176,7 +176,7 @@ pub fn challenged_action_shape_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action \"note-create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(第 70 条)",
+    "[exit 4 contradiction] service.note_create requires の Challenged の action \"note-create\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)(article 70)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -189,7 +189,7 @@ pub fn challenged_action_shape_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の action は文字列の literal で書く(第 70 条)",
+    "[exit 4 contradiction] service.note_create requires の Challenged の action は文字列の literal で書く(article 70)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -226,7 +226,7 @@ pub fn challenged_read_service_stops_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_list requires の Challenged が読みの Service にある ── token は本文で運ぶので、書きの Service だけに置く(第 70 条)",
+    "[exit 4 contradiction] service.note_list requires の Challenged が読みの Service にある ── token は本文で運ぶので、書きの Service だけに置く(article 70)",
   ])
 }
 
@@ -239,7 +239,7 @@ pub fn challenge_field_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] service.note_create requires の Challenged の Service の Args に challenge の field \"title\" と同じ名の欄がある(token は本文のその欄から外す)(第 70 条)",
+    "[exit 4 contradiction] service.note_create requires の Challenged の Service の Args に challenge の field \"title\" と同じ名の欄がある(token は本文のその欄から外す)(article 70)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -248,7 +248,7 @@ pub fn challenge_field_test() {
   code |> should.equal(4)
   clause_70(lines)
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: challenge の field \"cf-turnstile-response\" が [a-z_][a-z0-9_]* の名でない(第 70 条)",
+    "[exit 4 contradiction] server.gleam: challenge の field \"cf-turnstile-response\" が [a-z_][a-z0-9_]* の名でない(article 70)",
   ])
 }
 

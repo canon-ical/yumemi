@@ -566,7 +566,7 @@ fn key_names(keyed: List(#(Entity, String, String, Bool))) -> List(stop.Note) {
         [_, _, ..] ->
           Ok(stop.Note(
             class: stop.Conflict,
-            text: "src/gen/key.gleam: [第 64 条 生成の key.gleam の名] "
+            text: "src/gen/key.gleam: (article 64) "
               <> word
               <> " "
               <> name

@@ -63,7 +63,7 @@ pub fn outbox_claim_default_and_app_override_test() {
   remove_app(dir)
   string.contains(
     default,
-    "\"framework/outbox_claim\": \"-- GENERATED from framework.outbox_claim — 手で編集しない\\nUPDATE framework.outbox SET sent_at=now() WHERE id=$1 AND done_at IS NULL\\nAND (sent_at IS NULL OR sent_at<now()-interval '1 hour') RETURNING id;\\n\"",
+    "\"framework/outbox_claim\": \"-- GENERATED from framework.outbox_claim — do not edit\\nUPDATE framework.outbox SET sent_at=now() WHERE id=$1 AND done_at IS NULL\\nAND (sent_at IS NULL OR sent_at<now()-interval '1 hour') RETURNING id;\\n\"",
   )
   |> should.be_true
   string.contains(

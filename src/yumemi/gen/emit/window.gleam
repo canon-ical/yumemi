@@ -115,7 +115,7 @@ pub fn notes(app: App) -> List(Note) {
 fn conflict(service: String, text: String) -> Note {
   Note(
     class: stop.Conflict,
-    text: "server.gleam: [第 81 条 cron の Args の窓] Windowed(service: \""
+    text: "server.gleam: (article 81) Windowed(service: \""
       <> service
       <> "\") "
       <> text,
@@ -262,7 +262,7 @@ fn window_notes(service: String, window: model.Window) -> List(Note) {
 
 fn zone_notes(service: String, field: String, zone: String) -> List(Note) {
   let head =
-    "server.gleam: [第 82 条 窓の時刻帯] Windowed(service: \""
+    "server.gleam: (article 82) Windowed(service: \""
     <> service
     <> "\") の欄 "
     <> field

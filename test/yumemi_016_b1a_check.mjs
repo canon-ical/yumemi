@@ -60,7 +60,7 @@ check("generate: the imports of the args' types and Option come from the generat
   mouths.includes("\nimport entity/note.{type Note}\nimport gen/root/note_list.{type Root}\nimport gen/types/note_id.{type NoteId}\nimport gen/types/note_title.{type NoteTitle}\nimport gleam/option.{type Option}\nimport yumemi/er.{type Key}\nimport yumemi/io.{type Context, type Promise}\nimport yumemi/step.{type Step}\nimport yumemi/time.{type Datetime}\n\n"), mouths.slice(0, 600));
 const header = mouths.split("\n")[0];
 check("generate: the header names the Service and server.reads as its input",
-  /^\/\/\/\/ GENERATED from service\.note_list \+ server\.reads\(note_list\) \[sha256:[0-9a-f]{12}\] — 手で編集しない$/.test(header), header);
+  /^\/\/\/\/ GENERATED from service\.note_list \+ server\.reads\(note_list\) \[sha256:[0-9a-f]{12}\] — do not edit$/.test(header), header);
 const runtimeText = fs.readFileSync(path.join(app, "src/gen/runtime.mjs"), "utf8");
 check("generate: the read table rows carry the holes, the shape over the Entity's decoder and the columns the decoder reads (body as body_text)",
   runtimeText.includes(" 'note_list/recent':{key:'note_list/recent',args:[['enc','note_title']],allow:[],out:['list',['entity','note']],columns:['id','title','body_text','created_at'],nonnull:['id','title','body_text','created_at']},\n")

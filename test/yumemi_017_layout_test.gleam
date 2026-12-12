@@ -137,7 +137,7 @@ pub fn relocate_rewrites_only_the_paths_test() {
       #("service/article_publish", "article/publish"),
     ])
   let gleam =
-    "//// GENERATED from src/service/article_publish.gleam [sha256:0] — 手で編集しない\n\nimport entity/article\nimport entity/article.{type Article}\nimport entity/article as entity_article\nimport entity/article_x\nimport service/article_publish\nimport service/article_publish.{run} as p\n// import entity/article\n"
+    "//// GENERATED from src/service/article_publish.gleam [sha256:0] — do not edit\n\nimport entity/article\nimport entity/article.{type Article}\nimport entity/article as entity_article\nimport entity/article_x\nimport service/article_publish\nimport service/article_publish.{run} as p\n// import entity/article\n"
   let mjs =
     "import * as a from '../service/article_publish.mjs';\nimport * as b from \"../../entity/article.mjs\";\nimport * as c from './service/article_publish.mjs';\nimport * as d from '../service/article_publish_x.mjs';\nconst modules={'entity/article':1};\n"
   let files =
@@ -149,7 +149,7 @@ pub fn relocate_rewrites_only_the_paths_test() {
   |> should.equal([
     File(
       "src/gen/x.gleam",
-      "//// GENERATED from src/article/publish.gleam [sha256:0] — 手で編集しない\n\nimport article\nimport article.{type Article}\nimport article as entity_article\nimport entity/article_x\nimport article/publish as article_publish\nimport article/publish.{run} as p\n// import entity/article\n",
+      "//// GENERATED from src/article/publish.gleam [sha256:0] — do not edit\n\nimport article\nimport article.{type Article}\nimport article as entity_article\nimport entity/article_x\nimport article/publish as article_publish\nimport article/publish.{run} as p\n// import entity/article\n",
     ),
     File(
       "src/gen/x.mjs",
@@ -212,15 +212,15 @@ fn says(result: Result(Nil, String), words: List(String)) {
 /// 第 87 条:予約の道(types)に Entity の印、1 つの module に両方の印
 pub fn both_marks_or_a_reserved_path_stop_test() {
   stopped("87_reserved", [#("types.gleam", entity_mark)])
-  |> says(["src/types.gleam", "第 87 条", "予約の道", "Entity の印"])
+  |> says(["src/types.gleam", "(article 87)", "予約の道", "Entity の印"])
   stopped("87_both", [#("blog.gleam", service_mark <> "\n" <> entity_mark)])
-  |> says(["src/blog.gleam", "第 87 条", "Service の印", "Entity の印"])
+  |> says(["src/blog.gleam", "(article 87)", "Service の印", "Entity の印"])
 }
 
 /// 第 88 条:`entity/` の外で入れ子の道に Entity の印
 pub fn a_nested_entity_stops_test() {
   stopped("88", [#("store/blog.gleam", entity_mark)])
-  |> says(["src/store/blog.gleam", "第 88 条", "src 直下か src/entity/"])
+  |> says(["src/store/blog.gleam", "(article 88)", "src 直下か src/entity/"])
 }
 
 /// 第 89 条:2 つの道が同じ Service の名・同じ Entity の名
@@ -230,7 +230,7 @@ pub fn two_paths_of_one_name_stop_test() {
     #("article/publish.gleam", service_mark),
   ])
   |> says([
-    "第 89 条",
+    "(article 89)",
     "article_publish",
     "src/article_publish.gleam",
     "src/article/publish.gleam",
@@ -240,7 +240,7 @@ pub fn two_paths_of_one_name_stop_test() {
     #("article/publish.gleam", service_mark),
   ])
   |> says([
-    "第 89 条",
+    "(article 89)",
     "src/service/article_publish.gleam",
     "src/article/publish.gleam",
   ])
@@ -249,7 +249,7 @@ pub fn two_paths_of_one_name_stop_test() {
     #("blog.gleam", entity_mark),
   ])
   |> says([
-    "第 89 条",
+    "(article 89)",
     "Entity の名 blog",
     "src/entity/blog.gleam",
     "src/blog.gleam",
@@ -261,7 +261,7 @@ pub fn a_nested_collection_stops_test() {
   stopped("90", [
     #("article/picture.gleam", "pub const collection: String = \"pictures\"\n"),
   ])
-  |> says(["src/article/picture.gleam", "第 90 条", "collection", "src 直下"])
+  |> says(["src/article/picture.gleam", "(article 90)", "collection", "src 直下"])
 }
 
 /// 止めは当たった全部を 1 つの Note に並べる

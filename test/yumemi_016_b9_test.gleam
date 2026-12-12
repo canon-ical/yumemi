@@ -57,7 +57,7 @@ fn generated_writing(
 }
 
 fn quiet(lines: List(String)) -> List(String) {
-  list.filter(lines, fn(line) { !string.contains(line, "警告") })
+  list.filter(lines, fn(line) { !string.contains(line, "[exit 0 warning]") })
 }
 
 fn says(lines: List(String), text: String) -> Bool {
@@ -173,18 +173,18 @@ fn face_calls_counted() -> List(#(String, String, String)) {
 pub fn face_calling_a_counted_service_stops_test() {
   let #(code, lines, _) = generated(cms, to_service())
   code |> should.equal(0)
-  says(lines, "第 67 条") |> should.be_false
+  says(lines, "(article 67)") |> should.be_false
   let #(code, lines, _) = generated(cms, face_calls_counted())
   code |> should.equal(4)
   says(
     lines,
-    "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404、第 67 条)",
+    "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404)(article 67)",
   )
   |> should.be_true
 }
 
 const counted_stop =
-  "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404、第 67 条)"
+  "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404)(article 67)"
 
 /// 面の Layout の Widget が数える口の Service を `of` に置く(ゲート 2 の P2-2)。
 pub fn widget_calling_a_counted_service_stops_test() {

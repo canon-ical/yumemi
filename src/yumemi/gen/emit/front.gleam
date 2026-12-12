@@ -4345,11 +4345,15 @@ fn header(source: String, input_hash: String) -> String {
   <> source
   <> " [sha256:"
   <> input_hash
-  <> "] — 手で編集しない\n"
+  <> "] — do not edit\n"
 }
 
 fn js_header(source: String, input_hash: String) -> String {
-  "// GENERATED from " <> source <> " [sha256:" <> input_hash <> "] — 手で編集しない"
+  "// GENERATED from "
+  <> source
+  <> " [sha256:"
+  <> input_hash
+  <> "] — do not edit"
 }
 
 fn route_text(
@@ -4403,7 +4407,7 @@ fn route_variant_notes(
     stop.Note(
       class: stop.Conflict,
       text: package.name
-        <> ": 2 つの Page の生成名が重なる(第 18 条、gen/route の Route): "
+        <> ": 2 つの Page の生成名が重なる(article 18)(gen/route の Route): "
         <> name,
     )
   })
@@ -5240,7 +5244,7 @@ fn style_text(package: face.Package, front: reader_front.Front) -> String {
   <> package.name
   <> "/src/layout.gleam [sha256:"
   <> input_hash
-  <> "] — 手で編集しない */\n"
+  <> "] — do not edit */\n"
   <> static_grid_css(front.layout)
   <> static_pages_grid_css(front.pages)
   <> generated_front_css(front)
@@ -6214,7 +6218,7 @@ fn shell_failure_text() -> String {
   <> "  if (status >= 500) return \"unavailable\";\n"
   <> "  return \"not_found\";\n"
   <> "}\n\n"
-  <> "// 失敗の頁の Vars。置けるのは Failure・CurrentRoute(空の字)と Layout の Origin・AuthOrigin(第 45 条)。\n"
+  <> "// 失敗の頁の Vars。置けるのは Failure・CurrentRoute(空の字)と Layout の Origin・AuthOrigin(article 45)。\n"
   <> "// Origin の env が無ければ null(平文に落とす。env の名を頁に出さない)\n"
   <> "function failureVars(env, status) {\n"
   <> "  const vars = {};\n"
@@ -9397,7 +9401,7 @@ fn escape_notes(
         text: package.name
           <> "/src/"
           <> path
-          <> ": src/escapes/ の外に .mjs がある(第 5 条、JS は名前付きの逃げ道 src/escapes/<name>.mjs に置く)。"
+          <> ": src/escapes/ の外に .mjs がある(article 5)(JS は名前付きの逃げ道 src/escapes/<name>.mjs に置く)。"
           <> guide.steps()
           <> "。補助の JS は src/escapes/lib/ に置く",
       )
@@ -9415,7 +9419,7 @@ fn escape_notes(
         False -> [
           stop.Note(
             class: stop.Conflict,
-            text: where <> ": 逃げ道の名が [a-z][a-z0-9_]* でない(第 6 条)",
+            text: where <> ": 逃げ道の名が [a-z][a-z0-9_]* でない(article 6)",
           ),
         ]
         True ->
@@ -9426,7 +9430,7 @@ fn escape_notes(
                 False -> [
                   stop.Note(
                     class: stop.Missing,
-                    text: where <> ": mount を export していない(第 6 条)",
+                    text: where <> ": mount を export していない(article 6)",
                   ),
                 ]
               }
@@ -9479,7 +9483,7 @@ fn static_src_notes(package: face.Package) -> List(stop.Note) {
         <> pair.0
         <> ".gleam el.static_src "
         <> pair.1
-        <> ": file が priv/static に無い(第 43 条)",
+        <> ": file が priv/static に無い(article 43)",
     )
   })
 }
@@ -9563,7 +9567,7 @@ fn lustre_notes(package: face.Package) -> List(stop.Note) {
             text: package.name
               <> "/gleam.toml: 直接の依存に "
               <> string.join(names, "・")
-              <> " がある(第 2 条、0.12 の ★ は yumemi の el・html・attr で書く)",
+              <> " がある(article 2)(0.12 の ★ は yumemi の el・html・attr で書く)",
           ),
         ]
       }
@@ -9615,7 +9619,7 @@ fn shell_theme_notes(
                   <> pair.0
                   <> " \""
                   <> pair.1
-                  <> "\" が #rrggbb の literal でない(第 26 条)",
+                  <> "\" が #rrggbb の literal でない(article 26)",
               ))
           }
         })
@@ -9630,7 +9634,7 @@ fn shell_theme_notes(
                 text: package.name
                   <> "/src/shell.gleam: theme.background_image の "
                   <> path
-                  <> " が priv/static に無い(第 26 条)",
+                  <> " が priv/static に無い(article 26)",
               ),
             ]
           }
@@ -9671,7 +9675,7 @@ fn page_theme_notes(
                 <> page.module
                 <> ": theme: Some(\""
                 <> name
-                <> "\") の source のどの Out にも yumemi/front/theme.PageTheme が無い(第 27 条)",
+                <> "\") の source のどの Out にも yumemi/front/theme.PageTheme が無い(article 27)",
             ))
         }
       }
@@ -9713,7 +9717,7 @@ fn raw_css_notes(
         Error(_) -> #(0, [
           stop.Note(
             class: stop.Missing,
-            text: label <> ": file が priv/static に無い(第 28 条)",
+            text: label <> ": file が priv/static に無い(article 28)",
           ),
         ])
         Ok(css) -> {
@@ -9722,14 +9726,14 @@ fn raw_css_notes(
             list.map(scan.generated, fn(selector) {
               stop.Note(
                 class: stop.Conflict,
-                text: label <> ": 生成物を名指す選択子(第 29 条): " <> selector,
+                text: label <> ": 生成物を名指す選択子(article 29): " <> selector,
               )
             })
           let imports = case scan.imports {
             True -> [
               stop.Note(
                 class: stop.Conflict,
-                text: label <> ": @import がある(第 30 条)",
+                text: label <> ": @import がある(article 30)",
               ),
             ]
             False -> []
@@ -10681,7 +10685,9 @@ pub fn interactive_notes(
       writes
       |> list.filter(fn(target) { !list.contains(row_names, target.name) })
       |> list.map(fn(target) {
-        missing("after_send に書きの Service " <> target.name <> " の組が無い(第 12 条)")
+        missing(
+          "after_send に書きの Service " <> target.name <> " の組が無い(article 12)",
+        )
       })
     let after_extra =
       row_names
@@ -10692,7 +10698,7 @@ pub fn interactive_notes(
         conflict(
           "after_send の "
           <> name
-          <> " が calls の書きの Service でない(calls に無いか読みの Service、第 12 条)",
+          <> " が calls の書きの Service でない(calls に無いか読みの Service)(article 12)",
         )
       })
     let after_twice =
@@ -10702,7 +10708,7 @@ pub fn interactive_notes(
       })
       |> list.unique
       |> list.map(fn(name) {
-        conflict("after_send に " <> name <> " の組が 2 つある(第 12 条)")
+        conflict("after_send に " <> name <> " の組が 2 つある(article 12)")
       })
     // 第 11 条:Args の欄の初期値は型で書く。record・組・Dict・スカラでない要素の List の欄は型で書く形が
     // 無いので止める(JSON の字を Block に書かせない)
@@ -10715,7 +10721,7 @@ pub fn interactive_notes(
             target.name
             <> " の Args の欄 "
             <> arg.name
-            <> " が record・組・Dict(JSON で送る形)で、interactive Component の初期値を型で書けない(第 11 条)",
+            <> " が record・組・Dict(JSON で送る形)で、interactive Component の初期値を型で書けない(article 11)",
           )
         })
       })
@@ -10734,7 +10740,7 @@ pub fn interactive_notes(
               case route_path_for(front, route) {
                 None ->
                   Ok(conflict(
-                    "GoTo の行き先 route." <> route <> " がこの面の Page に無い(第 15 条)",
+                    "GoTo の行き先 route." <> route <> " がこの面の Page に無い(article 15)",
                   ))
                 // 失敗の本文(`{code, ..}`)は Out でないので、error 側の穴は埋められない
                 Some(path) if failed ->
@@ -10746,7 +10752,7 @@ pub fn interactive_notes(
                         <> route
                         <> ") の path "
                         <> path
-                        <> " に穴がある(第 15 条、error 側の GoTo は穴の無い route に限る)",
+                        <> " に穴がある(article 15)(error 側の GoTo は穴の無い route に限る)",
                       ))
                   }
                 Some(path) -> {
@@ -10764,7 +10770,7 @@ pub fn interactive_notes(
                         <> path
                         <> " の穴が "
                         <> target.name
-                        <> " の Out の欄に無い(第 15 条、穴は送りの Out の同じ名の欄で埋める)",
+                        <> " の Out の欄に無い(article 15)(穴は送りの Out の同じ名の欄で埋める)",
                       ))
                   }
                 }
@@ -10812,7 +10818,7 @@ pub fn interactive_notes(
           pair.0
           <> " の Field "
           <> pair.1
-          <> "(List でない)を 2 回以上 bind している(第 14 条)",
+          <> "(List でない)を 2 回以上 bind している(article 14)",
         )
       })
     // 第 20 条:書きに send が無い、読みに send も reloads も無い、一覧の読みに send がある
@@ -10833,7 +10839,7 @@ pub fn interactive_notes(
       |> list.map(fn(target) {
         missing(
           target.name
-          <> " を calls に書いたのに送れない(書きは view の send、読みは send か reloads が要る、第 20 条)",
+          <> " を calls に書いたのに送れない(書きは view の send、読みは send か reloads が要る)(article 20)",
         )
       })
     let list_send =
@@ -10844,7 +10850,7 @@ pub fn interactive_notes(
       |> list.map(fn(target) {
         conflict(
           target.name
-          <> " は Out が一覧の読みなのに send がある(第 20 条、一覧は reloads の頁の取り直しで描く)",
+          <> " は Out が一覧の読みなのに send がある(article 20)(一覧は reloads の頁の取り直しで描く)",
         )
       })
     // 第 17 条
@@ -10858,7 +10864,7 @@ pub fn interactive_notes(
         {
           Error(_) -> [
             conflict(
-              "reloads の read " <> reloads.read <> " が calls に無い(第 17 条)",
+              "reloads の read " <> reloads.read <> " が calls に無い(article 17)",
             ),
           ]
           Ok(target) ->
@@ -10867,7 +10873,7 @@ pub fn interactive_notes(
                 conflict(
                   "reloads の read "
                   <> reloads.read
-                  <> " が読みの Service でない(第 17 条)",
+                  <> " が読みの Service でない(article 17)",
                 ),
               ]
               True ->
@@ -10883,7 +10889,7 @@ pub fn interactive_notes(
                     <> field
                     <> " が "
                     <> target.name
-                    <> " の Field でない(第 17 条)",
+                    <> " の Field でない(article 17)",
                   )
                 })
                 |> list.append(case target.list_out {
@@ -10944,7 +10950,7 @@ fn list_reload_notes(
           <> target.name
           <> " を、別の Service の Block "
           <> block.module
-          <> " に置いている(第 17 条、行は置いた Block が read の Out から描く)",
+          <> " に置いている(article 17)(行は置いた Block が read の Out から描く)",
         ),
       ]
     }
@@ -10969,7 +10975,7 @@ fn list_reload_notes(
             <> field
             <> "\", Query(\""
             <> field
-            <> "\")) が無い(第 17 条)",
+            <> "\")) が無い(article 17)",
           )
         })
       })

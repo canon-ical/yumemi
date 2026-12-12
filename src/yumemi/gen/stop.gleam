@@ -53,14 +53,14 @@ pub fn code(class: Class) -> Int {
 
 pub fn label(class: Class) -> String {
   case class {
-    Warning -> "警告"
-    NotImplemented -> "生成器の不足"
-    ValueSource -> "値の出所"
-    Syntax -> "構文が読めない"
-    Missing -> "宣言の不足"
-    Conflict -> "宣言の矛盾"
-    Vocabulary -> "語彙の不足"
-    Irreversible -> "不可逆な差分"
+    Warning -> "warning"
+    NotImplemented -> "cannot write yet"
+    ValueSource -> "no value source"
+    Syntax -> "cannot parse"
+    Missing -> "missing declaration"
+    Conflict -> "contradiction"
+    Vocabulary -> "no word"
+    Irreversible -> "information lost"
   }
 }
 

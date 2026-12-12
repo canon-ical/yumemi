@@ -88,7 +88,7 @@ fn lines(notes: List(Note)) -> List(String) {
 }
 
 const unresolved_tail =
-  "が gear の中の file に解けない(? や # の付いた道、拡張子の無い道、在らない file)(第 86 条 指し先ごとの module の import、解けない import は辿れず、指し先ごとの module の範囲を越えていないか見分けられない)── import は gear の中に在る file の道を拡張子まで書き、? と # を付けない(Gleam の module は <道>.mjs)"
+  "が gear の中の file に解けない(? や # の付いた道、拡張子の無い道、在らない file)(article 86)(解けない import は辿れず、指し先ごとの module の範囲を越えていないか見分けられない)── import は gear の中に在る file の道を拡張子まで書き、? と # を付けない(Gleam の module は <道>.mjs)"
 
 /// `?`・`#` の付いた道、拡張子の無い道、在らない file は、どれも第 86 条で止まる(node は `./w.mjs?v=1` を w.mjs と読む)
 pub fn unresolvable_relative_imports_stop_test() {
@@ -106,10 +106,13 @@ pub fn unresolvable_relative_imports_stop_test() {
   gear.gear_check(dir)
   |> lines
   |> should.equal([
-    "[exit 4 宣言の矛盾] g/src/l.mjs:1: import \"./w.mjs?v=1\" " <> unresolved_tail,
-    "[exit 4 宣言の矛盾] g/src/l.mjs:2: import \"./w.mjs#a\" " <> unresolved_tail,
-    "[exit 4 宣言の矛盾] g/src/l.mjs:3: import \"./w\" " <> unresolved_tail,
-    "[exit 4 宣言の矛盾] g/src/l.mjs:4: import \"./nothere.mjs\" " <> unresolved_tail,
+    "[exit 4 contradiction] g/src/l.mjs:1: import \"./w.mjs?v=1\" "
+      <> unresolved_tail,
+    "[exit 4 contradiction] g/src/l.mjs:2: import \"./w.mjs#a\" "
+      <> unresolved_tail,
+    "[exit 4 contradiction] g/src/l.mjs:3: import \"./w\" " <> unresolved_tail,
+    "[exit 4 contradiction] g/src/l.mjs:4: import \"./nothere.mjs\" "
+      <> unresolved_tail,
   ])
 }
 
@@ -131,9 +134,9 @@ pub fn unresolvable_imports_in_shared_files_and_externals_stop_test() {
   let found = lines(gear.gear_check(dir))
   found
   |> should.equal([
-    "[exit 4 宣言の矛盾] g/src/helper.mjs:1: import \"./w.mjs?fresh\" "
+    "[exit 4 contradiction] g/src/helper.mjs:1: import \"./w.mjs?fresh\" "
       <> unresolved_tail,
-    "[exit 4 宣言の矛盾] g/src/shared.gleam:1: import \"./shared_ffi\" "
+    "[exit 4 contradiction] g/src/shared.gleam:1: import \"./shared_ffi\" "
       <> unresolved_tail,
   ])
 }
@@ -168,6 +171,6 @@ pub fn one_target_module_gear_is_not_traced_test() {
     ])
   gear.gear_check(dir)
   |> lines
-  |> list.filter(fn(line) { string.contains(line, "第 86 条") })
+  |> list.filter(fn(line) { string.contains(line, "(article 86)") })
   |> should.equal([])
 }

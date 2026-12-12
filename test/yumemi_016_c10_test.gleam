@@ -139,7 +139,7 @@ pub fn lambda_app_writes_nonce_table_test() {
   string.contains(
     text_of(files, "src/gen/sql.mjs"),
     take
-      <> "\"-- GENERATED from framework.system_nonce_take — 手で編集しない\\nWITH swept AS (DELETE FROM framework.system_nonce WHERE at<$3::timestamptz)\\nINSERT INTO framework.system_nonce(nonce,at) VALUES($1,$2::timestamptz) ON CONFLICT DO NOTHING RETURNING 1;\\n\"",
+      <> "\"-- GENERATED from framework.system_nonce_take — do not edit\\nWITH swept AS (DELETE FROM framework.system_nonce WHERE at<$3::timestamptz)\\nINSERT INTO framework.system_nonce(nonce,at) VALUES($1,$2::timestamptz) ON CONFLICT DO NOTHING RETURNING 1;\\n\"",
   )
   |> should.be_true
   string.contains(
@@ -164,7 +164,7 @@ pub fn systems_only_app_writes_nonce_table_test() {
       [#("src/server.gleam", "  server.Lambda(faces: []),\n", "")],
       [],
     )
-  list.filter(notes, fn(line) { string.contains(line, "第 69 条") })
+  list.filter(notes, fn(line) { string.contains(line, "(article 69)") })
   |> should.equal([])
   has(files, "src/gen/shell.lambda.mjs") |> should.be_false
   // Lambda の無い app は起床の鍵の表を出さない(nonce の表は入口から出る)
@@ -209,9 +209,9 @@ pub fn checks_named_conflict_stops_test() {
         ),
       ],
     )
-  list.filter(notes, fn(line) { string.contains(line, "第 63 条") })
+  list.filter(notes, fn(line) { string.contains(line, "(article 63)") })
   |> should.equal([
-    "[exit 4 宣言の矛盾] server.gleam: [第 63 条 手書きの verb の口] verbs の ManualVerb(service: \"note_edit\", name: \"hold\") の checks の名 \"conflict\" は使えない ── verb の CAS の負けの符号と同じ字で、確かめが落ちても業務の失敗に数えられず retry され続ける。別の名にする",
+    "[exit 4 contradiction] server.gleam: (article 63) verbs の ManualVerb(service: \"note_edit\", name: \"hold\") の checks の名 \"conflict\" は使えない ── verb の CAS の負けの符号と同じ字で、確かめが落ちても業務の失敗に数えられず retry され続ける。別の名にする",
   ])
 }
 
@@ -235,6 +235,6 @@ pub fn checks_named_like_conflict_passes_test() {
         ),
       ],
     )
-  list.filter(notes, fn(line) { string.contains(line, "第 63 条") })
+  list.filter(notes, fn(line) { string.contains(line, "(article 63)") })
   |> should.equal([])
 }

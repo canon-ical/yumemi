@@ -332,7 +332,7 @@ fn text(app: App, plan: Plan, units: List(Unit)) -> String {
     plan.module,
     " [sha256:",
     input_hash(plan, units),
-    "] — 手で編集しない\n\n",
+    "] — do not edit\n\n",
     list.map(imports, fn(path) { "import " <> path }) |> string.join("\n"),
     "\n\n",
     custom_type("Who", plan.whos),

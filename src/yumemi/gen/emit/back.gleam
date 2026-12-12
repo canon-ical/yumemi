@@ -251,11 +251,19 @@ pub fn back_hash(units: List(Unit), hashes: hash.Hashes) -> String {
 
 /// back の JS は api の既存の頭(`////`、Gleam の生成物と同じ 4 本)に揃える。
 fn js_header(source: String, input: String) -> String {
-  "//// GENERATED from " <> source <> " [sha256:" <> input <> "] — 手で編集しない\n"
+  "//// GENERATED from "
+  <> source
+  <> " [sha256:"
+  <> input
+  <> "] — do not edit\n"
 }
 
 fn gleam_header(source: String, input: String) -> String {
-  "//// GENERATED from " <> source <> " [sha256:" <> input <> "] — 手で編集しない\n\n"
+  "//// GENERATED from "
+  <> source
+  <> " [sha256:"
+  <> input
+  <> "] — do not edit\n\n"
 }
 
 fn quoted(text: String) -> String {
@@ -765,7 +773,7 @@ fn bundle(
 /// sweep が行を送る前に取る 1 文(0.11.6)。`$1` は行の id。送り直しの幅(1 時間)は `framework/outbox_sweep`
 /// の `sent_at` の条件と揃える。重なった sweep の 2 本目は、1 本目の commit の後に条件を読み直して 0 行になる。
 fn outbox_claim_sql() -> String {
-  "-- GENERATED from framework.outbox_claim — 手で編集しない\n"
+  "-- GENERATED from framework.outbox_claim — do not edit\n"
   <> "UPDATE "
   <> schema.framework
   <> ".outbox SET sent_at=now() WHERE id=$1 AND done_at IS NULL\n"

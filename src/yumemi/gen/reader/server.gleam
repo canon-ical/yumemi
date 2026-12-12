@@ -300,7 +300,7 @@ fn browser_of(
           use <- bool.guard(
             cookie == "session",
             Error(
-              "browser: cookie の名 \"session\" は session の cookie と同じ名(第 72 条)",
+              "browser: cookie の名 \"session\" は session の cookie と同じ名(article 72)",
             ),
           )
           use key_binding <- result.try(named("key_binding"))
@@ -1300,7 +1300,7 @@ pub fn counted_call_notes(
           <> row.0
           <> ")の数える口の Service "
           <> row.1
-          <> " を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404、第 67 条)",
+          <> " を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404)(article 67)",
       )
     })
   })

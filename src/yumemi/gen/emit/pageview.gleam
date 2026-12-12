@@ -38,14 +38,14 @@ pub fn queries(app: model.App) -> List(#(String, String)) {
     True -> [
       #(
         "framework/pageview_record",
-        "-- GENERATED from framework.pageview_record — 手で編集しない\n"
+        "-- GENERATED from framework.pageview_record — do not edit\n"
           <> "SELECT "
           <> schema.framework
           <> ".pageview_record($1::uuid,$2,$3,$4::timestamptz,$5,$6,$7::uuid,$8,$9,$10::timestamptz,$11,$12::jsonb,$13::jsonb,$14::boolean) AS outcome;\n",
       ),
       #(
         "framework/pageview_rollup",
-        "-- GENERATED from framework.pageview_rollup — 手で編集しない\n"
+        "-- GENERATED from framework.pageview_rollup — do not edit\n"
           <> "SELECT "
           <> schema.framework
           <> ".pageview_rollup($1::timestamptz) AS done;\n",
@@ -56,8 +56,9 @@ pub fn queries(app: model.App) -> List(#(String, String)) {
 
 pub fn ddl() -> String {
   let f = schema.framework
-  "-- GENERATED from yumemi(数える口の器 Store)— 手で編集しない
--- ▲ app の DB に当てるのは DDL の便。表は印・訪問・event・集計の 4 つ、関数は記録と集計の 3 つ。
+  "-- GENERATED from yumemi(数える口の器 Store)— do not edit
+-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- 表は印・訪問・event・集計の 4 つ、関数は記録と集計の 3 つ。
 CREATE SCHEMA IF NOT EXISTS " <> f <> ";
 
 -- 印(ユニークの単位):browser の署名 cookie の id(32 桁の hex)

@@ -58,7 +58,7 @@ fn intake(text: String) -> List(#(String, String, String)) {
 }
 
 fn quiet(lines: List(String)) -> List(String) {
-  list.filter(lines, fn(line) { !string.contains(line, "警告") })
+  list.filter(lines, fn(line) { !string.contains(line, "[exit 0 warning]") })
 }
 
 fn says(lines: List(String), text: String) -> Bool {
