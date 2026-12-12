@@ -211,7 +211,7 @@ pub fn checks_named_conflict_stops_test() {
     )
   list.filter(notes, fn(line) { string.contains(line, "(article 63)") })
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 63) verbs の ManualVerb(service: \"note_edit\", name: \"hold\") の checks の名 \"conflict\" は使えない ── verb の CAS の負けの符号と同じ字で、確かめが落ちても業務の失敗に数えられず retry され続ける。別の名にする",
+    "[exit 4 contradiction] server.gleam: verbs ManualVerb(service: \"note_edit\", name: \"hold\"): the checks name \"conflict\" cannot be used (it is the code of a lost CAS of the verb, so a failed check is not counted as a business failure and is retried forever) (article 63) — use another name",
   ])
 }
 

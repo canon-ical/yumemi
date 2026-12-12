@@ -116,10 +116,10 @@ fn ddl_body(seal: model.Seal) -> String {
   let table = seal.name <> "_key"
   let column = owner_column(seal)
   "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
--- 封じ `" <> seal.name <> "` の持ち主(Entity `" <> owner <> "`)1 行に DEK 1 行。
--- DEK は 32 byte の乱数を KEK(`" <> seal.kek <> "`)の AES-GCM で包んだ bytes(版 1 byte・nonce 12 byte・暗号文と tag)、AAD は
--- `" <> seal.name <> "_key` と持ち主の鍵。key_id は包んだ KEK の `sha256:` 指紋。行は最初に封じるとき runtime が作る(書きの
--- transaction の外)ので、持ち主の表への外部 key は張らない(持ち主と封じる値を同じ要求で作れるように)。
+-- One DEK row per owner row (Entity `" <> owner <> "`) of seal `" <> seal.name <> "`.
+-- The DEK is 32 random bytes wrapped with AES-GCM under the KEK (`" <> seal.kek <> "`) (version 1 byte, nonce 12 bytes, ciphertext and tag); the AAD is
+-- `" <> seal.name <> "_key` and the owner's key. key_id is the `sha256:` fingerprint of the wrapping KEK. The runtime creates the row when it first seals (outside the write
+-- transaction), so there is no foreign key to the owner's table (so the owner and the sealed value can be made in the same request).
 CREATE SCHEMA IF NOT EXISTS " <> f <> ";
 
 CREATE TABLE IF NOT EXISTS " <> f <> "." <> table <> " (
@@ -314,7 +314,7 @@ pub fn decoder_js(
         <> ")",
       )
     }
-    _, _ -> Error(entity.module <> " の Sealed(String, OwnerKey) に当たる seals が 1 つでない")
+    _, _ -> Error(entity.module <> ": Sealed(String, OwnerKey) does not match exactly one seal")
   }
 }
 
@@ -351,18 +351,19 @@ pub fn notes(app: App) -> List(Note) {
 fn rekey_notes(app: App) -> List(Note) {
   list.filter_map(rekeyed(app), fn(name) {
     let found = case list.find(app.server.seals, fn(seal) { seal.name == name }) {
-      Error(_) -> Ok("seals に name \"" <> name <> "\" が無い")
+      Error(_) -> Ok("seals has no name \"" <> name <> "\"")
       Ok(model.Seal(previous: None, ..)) ->
-        Ok("seals の " <> name <> " が previous を持たない(包み直す前の鍵が無い)")
+        Ok("seal " <> name <> " has no previous (no key to rewrap from)")
       Ok(_) -> Error(Nil)
     }
     result.map(found, fn(text) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: (article 84) Rekey(seal: \""
+        text: "server.gleam: Rekey(seal: \""
           <> name
-          <> "\") の "
-          <> text,
+          <> "\"): "
+          <> text
+          <> " (article 84)",
       )
     })
   })
@@ -375,16 +376,16 @@ fn seal_notes(app: App) -> List(Note) {
       let model.PerOwner(entity: owner) = seal.dek
       let name = case snake_name(seal.name) {
         True -> []
-        False -> ["name \"" <> seal.name <> "\" が [a-z_][a-z0-9_]* の名でない"]
+        False -> ["name \"" <> seal.name <> "\" is not a name of the form [a-z_][a-z0-9_]*"]
       }
       let twice = case list.count(names, fn(other) { other == seal.name }) > 1 {
-        True -> ["name \"" <> seal.name <> "\" が 2 つ以上"]
+        True -> ["name \"" <> seal.name <> "\" appears more than once"]
         False -> []
       }
       let kek = case seal.kek == "", seal.previous {
-        True, _ -> [seal.name <> " の kek が空"]
+        True, _ -> [seal.name <> " has an empty kek"]
         False, Some(previous) if previous == seal.kek -> [
-          seal.name <> " の previous が kek と同じ \"" <> seal.kek <> "\"",
+          seal.name <> " has previous equal to kek \"" <> seal.kek <> "\"",
         ]
         False, _ -> []
       }
@@ -392,12 +393,12 @@ fn seal_notes(app: App) -> List(Note) {
         list.find(app.entities, fn(entity) { entity.module == owner })
       {
         Error(_) -> [
-          seal.name <> " の PerOwner(entity: \"" <> owner <> "\") が Entity に無い",
+          seal.name <> ": PerOwner(entity: \"" <> owner <> "\") is not an Entity",
         ]
         Ok(found) ->
           case found.key_props {
             [_] -> []
-            _ -> [seal.name <> " の持ち主 " <> owner <> " の key が 1 つでない"]
+            _ -> [seal.name <> ": owner " <> owner <> " does not have exactly one key"]
           }
       }
       list.flatten([name, twice, kek, entity])
@@ -406,7 +407,7 @@ fn seal_notes(app: App) -> List(Note) {
     |> list.map(fn(text) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: (article 76) seals の " <> text,
+        text: "server.gleam: seals: " <> text <> " (article 76)",
       )
     })
   let fields =
@@ -418,26 +419,26 @@ fn seal_notes(app: App) -> List(Note) {
             list.filter_map(props, fn(prop) {
               case prop.optional || prop.repeated {
                 True ->
-                  Ok(prop.name <> " が Option か List(持ち主ごとの欄は 1 つの値)")
+                  Ok(prop.name <> " is an Option or a List (a per-owner field is one value)")
                 False -> Error(Nil)
               }
             })
           let count = case props {
             [_, _, ..] -> [
-              "Sealed(String, OwnerKey) の欄が 2 つ以上(AAD は欄の名を持たない)",
+              "more than one Sealed(String, OwnerKey) field (the AAD does not carry the field name)",
             ]
             _ -> []
           }
           let seal = case app.server.seals, seal_of(app, entity) {
-            [], _ -> ["seals を宣言していない"]
+            [], _ -> ["seals is not declared"]
             _, Ok(_) -> []
             _, Error(_) -> [
-              "当たる seals が 1 つでない(持ち主が自身か、Option でも List でもない Held / Has の関係の先が PerOwner の entity)",
+              "does not match exactly one seal (a seal matches when its PerOwner entity is this Entity, or the target of a Held / Has relation that is neither Option nor List)",
             ]
           }
           let key = case entity.key_props {
             [_] -> []
-            _ -> ["key が 1 つでない(AAD は行の鍵 1 つ)"]
+            _ -> ["does not have exactly one key (the AAD is the row's one key)"]
           }
           list.flatten([shape, count, seal, key])
           |> list.map(fn(text) {
@@ -445,8 +446,9 @@ fn seal_notes(app: App) -> List(Note) {
               class: stop.Conflict,
               text: "entity/"
                 <> entity.module
-                <> ".gleam: (article 77) "
-                <> text,
+                <> ".gleam: "
+                <> text
+                <> " (article 77)",
             )
           })
         }

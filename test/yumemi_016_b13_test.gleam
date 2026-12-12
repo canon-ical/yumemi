@@ -112,38 +112,49 @@ pub fn failure_conflicts_stop_test() {
       ),
     )
   code |> should.equal(4)
-  says(lines, "Status(code: \"moved\")の status 302 が 400〜599 の外(article 65)")
-  |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"note_edit\", code: \"big\")の status 600 が 400〜599 の外(article 65)",
+    "Status(code: \"moved\"): status 302 is outside 400–599 (article 65)",
   )
   |> should.be_true
   says(
     lines,
-    "ServiceStatus(service: \"no_such\", code: \"x\")の Service が無い(article 65)",
+    "ServiceStatus(service: \"note_edit\", code: \"big\"): status 600 is outside 400–599 (article 65)",
   )
-  |> should.be_true
-  says(lines, "Status(code: \"dup\")が 2 つ以上ある(article 65)") |> should.be_true
-  says(
-    lines,
-    "ServiceStatus(service: \"note_edit\", code: \"twice\")が 2 つ以上ある(article 65)",
-  )
-  |> should.be_true
-  says(lines, "Constraint(name: \"note_key\")が 2 つ以上ある(article 65)")
   |> should.be_true
   says(
     lines,
-    "Status(code: \"Bad-Code\")の符号 \"Bad-Code\" が [a-z][a-z0-9_]* でない",
+    "ServiceStatus(service: \"no_such\", code: \"x\"): no such Service (article 65)",
   )
   |> should.be_true
-  says(lines, "Constraint(name: \"Note-Key\")の制約名が SQL の素の識別子でない")
+  says(lines, "Status(code: \"dup\") appears more than once (article 65)")
+  |> should.be_true
+  says(
+    lines,
+    "ServiceStatus(service: \"note_edit\", code: \"twice\") appears more than once (article 65)",
+  )
+  |> should.be_true
+  says(
+    lines,
+    "Constraint(name: \"note_key\") appears more than once (article 65)",
+  )
+  |> should.be_true
+  says(
+    lines,
+    "Status(code: \"Bad-Code\"): code \"Bad-Code\" is not [a-z][a-z0-9_]*",
+  )
+  |> should.be_true
+  says(
+    lines,
+    "Constraint(name: \"Note-Key\"): the constraint name is not a plain SQL identifier",
+  )
   |> should.be_true
   // PostgreSQL は識別子を 63 byte で切る ── 64 byte は止まり、63 byte は通る
-  says(lines, "の制約名が 63 byte を超える(article 65)") |> should.be_true
+  says(lines, "the constraint name is longer than 63 bytes (article 65)")
+  |> should.be_true
   says(
     lines,
-    "Constraint(name: \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\")の制約名が 63 byte を超える",
+    "Constraint(name: \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"): the constraint name is longer than 63 bytes",
   )
   |> should.be_true
   says(
@@ -197,7 +208,10 @@ pub fn origins_on_an_api_key_entry_stops_test() {
       ),
     ])
   code |> should.equal(4)
-  says(lines, "Origins(entry: \"api\")の入口は API key で、Origin を見ない")
+  says(
+    lines,
+    "Origins(entry: \"api\"): the entry uses an API key and does not look at Origin",
+  )
   |> should.be_true
 }
 
@@ -258,7 +272,7 @@ pub fn counted_service_has_no_route_test() {
   code |> should.equal(4)
   says(
     lines,
-    "routes の POST /api/pv が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(article 66)",
+    "routes POST /api/pv names page_resolve, the counting sink Service of the gate's pageview (public) (article 66) — only the pageview endpoint calls a counting sink Service; give it no route",
   )
   |> should.be_true
   let #(code, lines, _) =
@@ -271,7 +285,7 @@ pub fn counted_service_has_no_route_test() {
   code |> should.equal(4)
   says(
     lines,
-    "aliases の pv_alt が門の pageview(public)の数える口の Service page_resolve を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(article 66)",
+    "aliases pv_alt names page_resolve, the counting sink Service of the gate's pageview (public) (article 66) — only the pageview endpoint calls a counting sink Service; give it no route",
   )
   |> should.be_true
   let #(code, lines, _) =

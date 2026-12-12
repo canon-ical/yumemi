@@ -134,7 +134,7 @@ export function http(spec) {
  }
  // payload は `{id, <申告の claim>: 時刻, ..}`。`claims` は申告の claim の名 -> 時刻(印だけなら空)
  async function signBrowser(env,id,claims={}) {
-  if(!bc) throw new Error('browser の宣言が無い');
+  if(!bc) throw new Error('there is no browser declaration');
   const payload=base64(encoder.encode(JSON.stringify({id,...claims})));
   let key;
   // 鍵が無い・短いので署名できない(応答は 503)。理由と binding の名を 1 行(値は出さない、0.16.0 B13 ── B15b のゲート 2 P1-1)
@@ -716,7 +716,7 @@ export function http(spec) {
     const declared={...declaredOf(s)};
     for(const kind of declares) {
      const d=(bc?.declarations??[]).find(x=>x.kind===kind);
-     if(!d) throw new Error('申告の種類が browser の宣言に無い: '+kind);
+     if(!d) throw new Error('the browser declaration has no kind: '+kind);
      claims[d.claim]=s.at;
      declared[kind]=true;
      await spec.runtime.run(s.db,'framework/browser',[id,s.at,kind]);
@@ -1260,7 +1260,7 @@ export function http(spec) {
  // 運ぶ(`Carried(.., "browser", ..)`)ときだけ、Service に届く event で焼く
  async function pageviewService(s,sink,event) {
   const record=registry.find(r=>r.name===sink.service);
-  if(!record) throw new Error('数える口の Service が無い: '+sink.service);
+  if(!record) throw new Error('no Service for the counting sink: '+sink.service);
   const passed={...s,record,queryKeys:null};
   passed.args=new record.module.Args(...decodeArgs(record,event,passed));
   passed.clauses=[...record.module.service.allow].filter(x=>['anyone','party'].includes(c.tag(x.who))&&(c.tag(x.who)==='anyone'||s.resolved))
@@ -1273,11 +1273,11 @@ export function http(spec) {
  async function pageviewStore(s,config,event) {
   const sink=config.sink;
   if(bc&&!s.browser) await mintBrowser(s);
-  if(!s.browser) throw new Error('数える口の器 Store に browser の宣言が無い');
+  if(!s.browser) throw new Error('the counting sink Store has no browser declaration');
   let dims={},excluded=false;
   if(sink.resolve) {
    const record=registry.find(r=>r.name===sink.resolve);
-   if(!record) throw new Error('数える口の resolve の Service が無い: '+sink.resolve);
+   if(!record) throw new Error('no resolve Service for the counting sink: '+sink.resolve);
    const passed={...s,record,queryKeys:null};
    passed.args=new record.module.Args(...decodeArgs(record,{path:event.path},passed));
    passed.clauses=[{phases:null,owner:'no_owner'}];

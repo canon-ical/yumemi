@@ -34,11 +34,11 @@ fn text(media: model.Media, hashes: hash.Hashes) -> String {
   "//// GENERATED from src/server.gleam (media) [sha256:"
   <> digest.short(hash.entry(hashes) <> string.inspect(media))
   <> "] — do not edit\n"
-  <> "//// 画像の variant と URL(`"
+  <> "//// Image variants and their URLs (`"
   <> media.path
-  <> "/<key>?v=<name>`)。頁の色の地の画像は `"
+  <> "/<key>?v=<name>`). The page's theme background image is `"
   <> media.theme_background
-  <> "`。\n\n"
+  <> "`.\n\n"
   <> "import gleam/list\n"
   <> "import gleam/string\n"
   <> "import gleam/uri\n"
@@ -54,7 +54,7 @@ fn text(media: model.Media, hashes: hash.Hashes) -> String {
         Some(height) -> "×" <> int.to_string(height)
         None -> ""
       }
-      <> "、"
+      <> ", "
       <> variant.fit
       <> "\n  "
       <> name
@@ -62,7 +62,7 @@ fn text(media: model.Media, hashes: hash.Hashes) -> String {
     }),
   )
   <> "}\n\n"
-  <> "/// 頁の色の地の画像に使う variant。\n"
+  <> "/// The variant used for the page's theme background image.\n"
   <> "pub const theme_background: Variant = "
   <> naming.pascal(media.theme_background)
   <> "\n\n"
@@ -74,11 +74,11 @@ fn text(media: model.Media, hashes: hash.Hashes) -> String {
     }),
   )
   <> "  }\n}\n\n"
-  <> "/// `el.img` の src(0.12 段 C、51 v6「media の variant」)。\n"
+  <> "/// The src of `el.img`.\n"
   <> "pub fn src(blob: Blob, variant: Variant) -> el.Src {\n"
   <> "  el.media_src(url(blob, variant))\n"
   <> "}\n\n"
-  <> "/// blob の key を `/` で割り、各節を百分率符号化する(`+` も `%2B`)。\n"
+  <> "/// Splits the blob key on `/` and percent-encodes each segment (`+` too, as `%2B`).\n"
   <> "pub fn url(blob: Blob, variant: Variant) -> String {\n"
   <> "  let key =\n"
   <> "    blob.to_string(blob)\n"

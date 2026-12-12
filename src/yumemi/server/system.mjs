@@ -263,9 +263,9 @@ export function rpcResult(answer) {
  * 入口でない名・入口の subject の集合の外の kind は断る(同意の画面で選べるのは入口の subject の集合に入る kind だけ)。
  */
 export function appMethods({database,observe,issueSession,revokeParty,resolveSession,run,grantSubjects,issueGrant,refreshGrant,revokeGrant,mcpEntries}) {
- const grants=()=>{ if(!issueGrant||!mcpEntries) throw new Error('この app に MCP の入口が無い'); };
+ const grants=()=>{ if(!issueGrant||!mcpEntries) throw new Error('this app has no MCP entry'); };
  const kindsOf=entry=>{
-  if(!Object.hasOwn(mcpEntries,entry)) throw new Error('MCP の入口でない: '+entry);
+  if(!Object.hasOwn(mcpEntries,entry)) throw new Error('not an MCP entry: '+entry);
   return mcpEntries[entry];
  };
  return env=>({
@@ -274,7 +274,7 @@ export function appMethods({database,observe,issueSession,revokeParty,resolveSes
   async grant_issue(party,entry,subject_kind,subject_id,client,credential_version,expires_at) {
    grants();
    const kinds=kindsOf(entry);
-   if(kinds&&!kinds.includes(subject_kind)) throw new Error('入口の subject の集合の外: '+subject_kind);
+   if(kinds&&!kinds.includes(subject_kind)) throw new Error('outside the entry\'s subject set: '+subject_kind);
    return issueGrant(database(env,observe),env,{party,entry,subject_kind,subject_id,client,credential_version,expires_at});
   },
   async grant_refresh(refresh_token,expires_at) {grants();return refreshGrant(database(env,observe),env,refresh_token,expires_at);},

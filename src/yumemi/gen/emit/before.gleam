@@ -96,9 +96,9 @@ pub fn notes(app: App, app_dir: String) -> List(Note) {
     |> list.map(fn(hook) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: (article 74) before に \""
+        text: "server.gleam: before lists \""
           <> hook
-          <> "\" を 2 度並べた(1 つの前段は 1 度だけ呼ぶ)",
+          <> "\" twice (article 74) — a step is called once",
       )
     })
   let stars =
@@ -108,9 +108,9 @@ pub fn notes(app: App, app_dir: String) -> List(Note) {
         Error(_) -> [
           Note(
             class: stop.Conflict,
-            text: "server.gleam: (article 74) before の \""
+            text: "server.gleam: before \""
               <> hook
-              <> "\" が hooks に無い(★ の関数の置き場は hooks に Hook(name:, module:) で書く)",
+              <> "\" is not in hooks (article 74) — declare the ★ function in hooks with Hook(name:, module:)",
           ),
         ]
         Ok(module) -> star_notes(app_dir, hook, module)
@@ -144,11 +144,11 @@ fn exported_notes(
     #(False, _, _) -> [
       Note(
         class: stop.Missing,
-        text: "server.gleam: (article 75) before の \""
+        text: "server.gleam: before \""
           <> hook
-          <> "\" の module の file "
+          <> "\": the module file "
           <> file
-          <> " が無い",
+          <> " does not exist (article 75)",
       ),
     ]
     #(True, names, open) ->
@@ -157,16 +157,16 @@ fn exported_notes(
         False, False -> [
           Note(
             class: stop.Conflict,
-            text: "server.gleam: (article 75) before の \""
+            text: "server.gleam: before \""
               <> hook
-              <> "\" の関数 "
-              <> name
-              <> " を "
+              <> "\": "
               <> file
-              <> " が export しない"
+              <> " does not export the function "
+              <> name
+              <> " (article 75)"
               <> case names {
               [] -> ""
-              _ -> "(export する名: " <> string.join(names, ", ") <> ")"
+              _ -> " — it exports " <> string.join(names, ", ")
             },
           ),
         ]

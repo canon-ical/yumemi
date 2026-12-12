@@ -172,7 +172,7 @@ pub fn clause_88_test() {
   |> list.any(fn(line) {
     string.contains(
       line,
-      "server.gleam: (article 84) Rekey(seal: \"room\") の seals に name \"room\" が無い",
+      "server.gleam: Rekey(seal: \"room\"): seals has no name \"room\" (article 84)",
     )
   })
   |> should.be_true
@@ -183,7 +183,7 @@ pub fn clause_88_test() {
   |> list.any(fn(line) {
     string.contains(
       line,
-      "Rekey(seal: \"chat\") の seals の chat が previous を持たない",
+      "Rekey(seal: \"chat\"): seal chat has no previous (no key to rewrap from) (article 84)",
     )
   })
   |> should.be_true

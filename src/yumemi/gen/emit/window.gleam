@@ -115,11 +115,19 @@ pub fn notes(app: App) -> List(Note) {
 fn conflict(service: String, text: String) -> Note {
   Note(
     class: stop.Conflict,
-    text: "server.gleam: (article 81) Windowed(service: \""
+    text: "server.gleam: Windowed(service: \""
       <> service
       <> "\") "
-      <> text,
+      <> cite(text, "81"),
   )
+}
+
+/// 条を「なぜ」の後ろ、直し方(` — ` の後)の前に置く
+fn cite(text: String, article: String) -> String {
+  case string.split_once(text, " — ") {
+    Ok(#(why, fix)) -> why <> " (article " <> article <> ") — " <> fix
+    Error(_) -> text <> " (article " <> article <> ")"
+  }
 }
 
 /// 同じ Service の `Windowed` を 2 通り・`Hooked` と重ねた(仕事の JS の名が 1 つの Service に 1 つ)
@@ -142,7 +150,7 @@ fn doubled_notes(
     _ -> [
       conflict(
         service,
-        "を別の窓の Windowed か Hooked と重ねた(1 つの Service の窓は 1 通り。同じ窓なら起床の式ごとに同じ書き方で並べる)",
+        "overlaps a Windowed with a different window or a Hooked (a Service has one window) — for the same window, list it the same way for each wake expression",
       ),
     ]
   }
@@ -160,14 +168,19 @@ fn field_notes(
     |> list.filter(fn(field) {
       list.length(list.filter(names, fn(other) { other == field })) > 1
     })
-    |> list.map(fn(field) { conflict(name, "の欄 " <> field <> " に窓が 2 つ") })
+    |> list.map(fn(field) {
+      conflict(name, "field " <> field <> " has 2 windows")
+    })
   let unknown =
     list.unique(names)
     |> list.filter(fn(field) {
       !list.any(service.args, fn(declared) { declared.name == field })
     })
     |> list.map(fn(field) {
-      conflict(name, "の窓の欄 " <> field <> " が Service の Args に無い")
+      conflict(
+        name,
+        "window field " <> field <> " is not in the Service's Args",
+      )
     })
   let missing =
     list.filter(service.args, fn(declared) {
@@ -176,9 +189,9 @@ fn field_notes(
     |> list.map(fn(declared) {
       conflict(
         name,
-        "の Args の欄 "
+        "Args field "
           <> declared.name
-          <> " に窓が無い(Windowed は Args の欄を全部窓で埋める。窓で作れない欄があれば Hooked のまま)",
+          <> " has no window (Windowed fills every Args field with a window) — keep Hooked if a field cannot be made from a window",
       )
     })
   let typed =
@@ -193,9 +206,9 @@ fn field_notes(
             False ->
               Ok(conflict(
                 name,
-                "の欄 "
+                "field "
                   <> declared.name
-                  <> " の型が窓と合わない(PreviousDay は Date、PreviousMonth は Option(Date)、MonthsBefore・HoursBefore・ScheduledAt は Datetime。いずれも yumemi/time)",
+                  <> " does not fit the window's type (PreviousDay is Date, PreviousMonth is Option(Date), and MonthsBefore, HoursBefore and ScheduledAt are Datetime, all from yumemi/time)",
               ))
           }
         Error(_) -> Error(Nil)
@@ -233,18 +246,18 @@ fn window_notes(service: String, window: model.Window) -> List(Note) {
     model.MonthsBefore(arg: field, months: months, ..) if months < 1 -> [
       conflict(
         service,
-        "の欄 "
+        "field "
           <> field
-          <> " の MonthsBefore の months が 1 より小さい: "
+          <> ": months of MonthsBefore is less than 1: "
           <> int.to_string(months),
       ),
     ]
     model.HoursBefore(arg: field, hours: hours) if hours < 1 -> [
       conflict(
         service,
-        "の欄 "
+        "field "
           <> field
-          <> " の HoursBefore の hours が 1 より小さい: "
+          <> ": hours of HoursBefore is less than 1: "
           <> int.to_string(hours),
       ),
     ]
@@ -262,11 +275,11 @@ fn window_notes(service: String, window: model.Window) -> List(Note) {
 
 fn zone_notes(service: String, field: String, zone: String) -> List(Note) {
   let head =
-    "server.gleam: (article 82) Windowed(service: \""
+    "server.gleam: Windowed(service: \""
     <> service
-    <> "\") の欄 "
+    <> "\") field "
     <> field
-    <> " の zone \""
+    <> " zone \""
     <> zone
     <> "\" "
   case zone_read(zone) {
@@ -274,13 +287,17 @@ fn zone_notes(service: String, field: String, zone: String) -> List(Note) {
     "" -> [
       Note(
         class: stop.Conflict,
-        text: head <> "は IANA の時刻帯の名でない(\"Asia/Tokyo\" のように書く。時差の字・略号は使えない)",
+        text: head
+          <> "is not an IANA time zone name (article 82) — write it like \"Asia/Tokyo\"; offsets and abbreviations are not accepted",
       ),
     ]
     read -> [
       Note(
         class: stop.Conflict,
-        text: head <> "は IANA の時刻帯の正の名でない ── \"" <> read <> "\" と書く",
+        text: head
+          <> "is not the canonical IANA time zone name (article 82) — write \""
+          <> read
+          <> "\"",
       ),
     ]
   }

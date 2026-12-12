@@ -52,7 +52,9 @@ pub fn text(
   let missing =
     list.flatten([
       case manual_names != [] && !list.contains(hook_names, "stage_manual") {
-        True -> ["手書きの verb があるのに hook stage_manual が hooks に無い"]
+        True -> [
+          "there are hand-written verbs but hooks has no hook stage_manual",
+        ]
         False -> []
       },
       list.filter_map(call_ops, fn(op) {
@@ -60,11 +62,10 @@ pub fn text(
           True -> Error(Nil)
           False ->
             Ok(
-              "connector の口 "
+              "hooks has no hook call_"
               <> op.0
-              <> " の hook call_"
-              <> op.0
-              <> " が hooks に無い",
+              <> " for the connector operation "
+              <> op.0,
             )
         }
       }),

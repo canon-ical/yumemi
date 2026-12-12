@@ -228,13 +228,13 @@ pub fn wake_clauses_test() {
     )
   clause(notes)
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 79) wakes に Wake(service: \"article_publish\", query: \"due\") を 2 度並べた(1 つの読みは 1 度だけ回す)",
-    "[exit 4 contradiction] server.gleam: (article 79) wakes の Wake(service: \"article_gone\", query: \"due\") の Service が無い: article_gone",
+    "[exit 4 contradiction] server.gleam: wakes lists Wake(service: \"article_publish\", query: \"due\") twice (article 79) — a read is run once",
+    "[exit 4 contradiction] server.gleam: wakes Wake(service: \"article_gone\", query: \"due\") names no Service: article_gone (article 79)",
   ])
   let #(_, notes) = generated([], [], wakes([#("article_publish", "due")]))
   clause(notes)
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 80) wakes の Wake(service: \"article_publish\", query: \"due\") の SQL が無い: db/queries/article_publish/due.sql(か Service の module の pub const due: q.Select)── 穴 $1 は起床の予定の時刻、行ごとに id の列を返す",
+    "[exit 3 missing declaration] server.gleam: wakes Wake(service: \"article_publish\", query: \"due\") has no SQL: db/queries/article_publish/due.sql (or pub const due: q.Select in the Service's module) (article 80) — hole $1 is the wake's scheduled time; return the id column for each row",
   ])
   // Service の module が宣言した読み(生成の SQL、`article_list.items`)は ★ の SQL が無くても止めない
   let #(_, notes) = generated([], [], wakes([#("article_list", "items")]))
@@ -247,7 +247,7 @@ pub fn wake_clauses_test() {
     generated([due_sql], [daily], wakes([#("article_publish", "due")]))
   clause(notes)
   |> should.equal([
-    "[exit 0 warning] server.gleam: (article 79) cron の \"0 16 * * *\" の EachDue(service: \"article_publish\", query: \"due\") は wakes と同じ読み ── 毎分の起床が同じ行を拾うので、その行は要らない",
+    "[exit 0 warning] server.gleam: cron \"0 16 * * *\" EachDue(service: \"article_publish\", query: \"due\") is the same read as wakes (article 79) — the per-minute wake picks up the same rows; remove that row",
   ])
 }
 

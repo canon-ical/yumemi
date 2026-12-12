@@ -45,9 +45,9 @@ pub fn ddl() -> String {
 fn ddl_body() -> String {
   let f = schema.framework
   "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
--- アプリの間の署名付きの HTTP の要求ごとに 1 行(nonce, 署名の時刻)。
--- 主キーで同じ nonce の 2 回目を入れず、その要求をやり直しとして断る(`framework/system_nonce_take`)。
--- `systems` か `Lambda` を宣言した殻を deploy する前に当てる(当てる前の署名付きの要求は 503 で落ちる)。
+-- One row per signed HTTP request between apps (nonce, signing time).
+-- The primary key refuses a second insert of the same nonce, and that request is rejected as a replay (`framework/system_nonce_take`).
+-- Apply before you deploy a shell that declares `systems` or `Lambda` (signed requests fail with 503 until then).
 CREATE SCHEMA IF NOT EXISTS "
   <> f
   <> ";
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS "
   at timestamptz NOT NULL,
   CONSTRAINT system_nonce_pkey PRIMARY KEY (nonce)
 );
--- 署名の時刻が 10 分より前の行を、次の要求の同じ文が消す(`framework/system_nonce_take`)
+-- The same statement of the next request deletes rows signed more than 10 minutes ago (`framework/system_nonce_take`)
 CREATE INDEX IF NOT EXISTS system_nonce_at ON "
   <> f
   <> ".system_nonce (at);

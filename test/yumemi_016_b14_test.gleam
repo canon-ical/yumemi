@@ -123,7 +123,7 @@ pub fn windowed_emits_the_job_test() {
 /// 第 81 条(exit 4):Args の欄と窓が 1 対 1 でない・型が合わない・`months`/`hours` が 1 より小さい・同じ Service を Hooked と重ねた。
 pub fn windowed_fields_clause_test() {
   let head =
-    "[exit 4 contradiction] server.gleam: (article 81) Windowed(service: \"article_title\") "
+    "[exit 4 contradiction] server.gleam: Windowed(service: \"article_title\") "
   // 欄の無い窓・同じ欄に 2 つ・窓の無い欄
   let #(_, notes) =
     generated(
@@ -134,10 +134,10 @@ pub fn windowed_fields_clause_test() {
     )
   clause(notes)
   |> should.equal([
-    head <> "の欄 day に窓が 2 つ",
-    head <> "の窓の欄 later が Service の Args に無い",
+    head <> "field day has 2 windows (article 81)",
+    head <> "window field later is not in the Service's Args (article 81)",
     head
-      <> "の Args の欄 now に窓が無い(Windowed は Args の欄を全部窓で埋める。窓で作れない欄があれば Hooked のまま)",
+      <> "Args field now has no window (Windowed fills every Args field with a window) (article 81) — keep Hooked if a field cannot be made from a window",
   ])
   // 型が窓と合わない(Date の欄に Datetime の窓、Datetime の欄に PreviousMonth)・months と hours が 0
   let #(_, notes) =
@@ -148,13 +148,15 @@ pub fn windowed_fields_clause_test() {
       ),
     )
   let typed =
-    " の型が窓と合わない(PreviousDay は Date、PreviousMonth は Option(Date)、MonthsBefore・HoursBefore・ScheduledAt は Datetime。いずれも yumemi/time)"
+    " does not fit the window's type (PreviousDay is Date, PreviousMonth is Option(Date), and MonthsBefore, HoursBefore and ScheduledAt are Datetime, all from yumemi/time) (article 81)"
   clause(notes)
   |> should.equal([
-    head <> "の欄 day" <> typed,
-    head <> "の欄 now" <> typed,
-    head <> "の欄 purge_before の MonthsBefore の months が 1 より小さい: 0",
-    head <> "の欄 swept_before の HoursBefore の hours が 1 より小さい: 0",
+    head <> "field day" <> typed,
+    head <> "field now" <> typed,
+    head
+      <> "field purge_before: months of MonthsBefore is less than 1: 0 (article 81)",
+    head
+      <> "field swept_before: hours of HoursBefore is less than 1: 0 (article 81)",
   ])
   // 同じ Service を Hooked と重ねた(仕事の JS の名が重なる)
   let #(_, notes) =
@@ -166,7 +168,7 @@ pub fn windowed_fields_clause_test() {
   clause(notes)
   |> should.equal([
     head
-    <> "を別の窓の Windowed か Hooked と重ねた(1 つの Service の窓は 1 通り。同じ窓なら起床の式ごとに同じ書き方で並べる)",
+    <> "overlaps a Windowed with a different window or a Hooked (a Service has one window) (article 81) — for the same window, list it the same way for each wake expression",
   ])
 }
 
@@ -180,14 +182,15 @@ pub fn windowed_zone_clause_test() {
       ),
     )
   let head =
-    "[exit 4 contradiction] server.gleam: (article 82) Windowed(service: \"article_title\") の欄 "
-  let not_iana = "は IANA の時刻帯の名でない(\"Asia/Tokyo\" のように書く。時差の字・略号は使えない)"
+    "[exit 4 contradiction] server.gleam: Windowed(service: \"article_title\") field "
+  let not_iana =
+    "is not an IANA time zone name (article 82) — write it like \"Asia/Tokyo\"; offsets and abbreviations are not accepted"
   clause(notes)
   |> should.equal([
-    head <> "day の zone \"+09:00\" " <> not_iana,
+    head <> "day zone \"+09:00\" " <> not_iana,
     head
-      <> "month の zone \"asia/tokyo\" は IANA の時刻帯の正の名でない ── \"Asia/Tokyo\" と書く",
-    head <> "purge_before の zone \"Nowhere/Land\" " <> not_iana,
+      <> "month zone \"asia/tokyo\" is not the canonical IANA time zone name (article 82) — write \"Asia/Tokyo\"",
+    head <> "purge_before zone \"Nowhere/Land\" " <> not_iana,
   ])
   // 夏時間のある時刻帯・UTC は通る
   let #(_, notes) =

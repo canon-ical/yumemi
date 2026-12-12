@@ -103,10 +103,10 @@ pub fn in_schema_stops_test() {
       "[InSchema(entity: \"article\", schema: \"Public\"), InSchema(entity: \"category\", schema: \"framework\"), InSchema(entity: \"staff\", schema: \"a\"), InSchema(entity: \"staff\", schema: \"b\"), InSchema(entity: \"tag\", schema: \"public\"), InSchema(entity: \"ghost\", schema: \"public\")]",
     ))
   [
-    "storage article の InSchema の schema が SQL の素の識別子でない: Public",
-    "storage category の InSchema の schema framework は framework の持ち物",
-    "storage staff に InSchema が 2 つ以上",
-    "storage の Entity が無い: ghost",
+    "storage article: the InSchema schema is not a plain SQL identifier: Public",
+    "storage category: InSchema schema framework belongs to the framework",
+    "storage staff has more than one InSchema",
+    "storage: no such Entity: ghost",
   ]
   |> list.each(fn(text) { has_note(notes, text) |> should.be_true })
   list.length(notes) |> should.equal(4)
@@ -197,18 +197,18 @@ pub fn derived_stops_test() {
       "[Derived(entity: \"article\", property: \"title\"), Derived(entity: \"article\", property: \"slug\"), Derived(entity: \"article\", property: \"category\"), Derived(entity: \"article\", property: \"order\"), Derived(entity: \"article\", property: \"version\"), Derived(entity: \"article\", property: \"body\"), Column(entity: \"article\", property: \"body\", column: \"b\"), Derived(entity: \"tag\", property: \"name\"), Derived(entity: \"article\", property: \"nope\")]",
     ))
   [
-    "storage article の Derived title を verb の Update pin で書こうとしている",
-    "storage article の Derived title を verb の DeleteWhere で書こうとしている",
-    "storage article の Derived slug は key",
-    "storage article の Derived category は関係の Property",
-    "storage article の Derived category は put の鍵",
-    "storage article の Derived category は並び(OrderedBy)の列",
-    "storage article の Derived order は put の鍵",
-    "storage article の Derived order は並び(OrderedBy)の列",
-    "storage article の Derived version は verb が書く列",
-    "storage article の Derived body に Column / Text / Split / Array / Derived を重ねている",
-    "storage tag の Derived name は key",
-    "storage article に Property が無い: nope",
+    "storage article Derived title is written by verb Update pin",
+    "storage article Derived title is written by verb DeleteWhere",
+    "storage article Derived slug is a key",
+    "storage article Derived category is a relation Property",
+    "storage article Derived category is a put key",
+    "storage article Derived category is an ordering (OrderedBy) column",
+    "storage article Derived order is a put key",
+    "storage article Derived order is an ordering (OrderedBy) column",
+    "storage article Derived version is a column the verb writes",
+    "storage article Derived body overlaps Column / Text / Split / Array / Derived",
+    "storage tag Derived name is a key",
+    "storage article: no such Property: nope",
   ]
   |> list.each(fn(text) { has_note(notes, text) |> should.be_true })
   list.length(notes) |> should.equal(12)
@@ -380,12 +380,12 @@ pub fn derived_overlaps_stop_test() {
     ))
   has_note(
     notes,
-    "storage article の Derived body に Column / Text / Split / Array / Derived を重ねている",
+    "storage article Derived body overlaps Column / Text / Split / Array / Derived",
   )
   |> should.be_true
   has_note(
     notes,
-    "storage staff の Derived name に Column / Text / Split / Array / Derived を重ねている",
+    "storage staff Derived name overlaps Column / Text / Split / Array / Derived",
   )
   |> should.be_true
 }

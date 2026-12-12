@@ -234,7 +234,7 @@ pub fn unreadable_blob_places_stop_generation_test() {
         "pub type Banner =\n  List(Blob)\n",
       ),
     ],
-    "entity/tag の欄 banner の Blob(text の列に key の字でも JSON の object でもなく入る)",
+    "entity/tag field banner: a Blob that goes into a text column as neither a key string nor a JSON object",
   )
   // 構成子が 2 つ以上の型の中
   stops(
@@ -245,7 +245,7 @@ pub fn unreadable_blob_places_stop_generation_test() {
         "pub type Cover {\n  Cover(image: Blob, alt: String)\n  NoCover(reason: String)\n}",
       ),
     ],
-    "entity/tag の欄 cover",
+    "entity/tag field cover",
   )
   // 組の中
   stops(
@@ -256,7 +256,7 @@ pub fn unreadable_blob_places_stop_generation_test() {
         "Cover(image: #(Blob, String), alt: String)",
       ),
     ],
-    "entity/tag の欄 cover の 組の中の Blob",
+    "entity/tag field cover: a Blob inside a tuple",
   )
   // 宣言しない app は同じ形でも止めない(戻さないので述語が要らない)
   let #(code, _) =

@@ -106,9 +106,9 @@ pub fn edge_is_generated_test() {
   ["MEDIA_CACHE_ZONE", "MEDIA_CACHE_TOKEN", "\"IMAGES\""]
   |> list.filter(fn(name) { string.contains(targets, name) })
   |> should.equal([])
-  lines_with(lines, "server.gleam: edge ── Lambda では")
+  lines_with(lines, "server.gleam: edge: Lambda drops")
   |> should.equal([
-    "[exit 0 warning] server.gleam: edge ── Lambda では 媒体の変換(Images)── 変換済みの variant(置き場の <key>/<name>)だけを配り、無ければ原本を配る、関数の中の縁のキャッシュ(Cache API)── 公開の媒体は応答の s-maxage で CloudFront に持たせ、purge は CreateInvalidation(env MEDIA_CACHE_DISTRIBUTION、無ければ縁に置かない) を落とす(health の dropped にも出る)",
+    "[exit 0 warning] server.gleam: edge: Lambda drops media transforms (Images): only transformed variants (<key>/<name> in media storage) are served, otherwise the original; the edge cache in the function (Cache API): public media is kept in CloudFront by the response's s-maxage, and purge is CreateInvalidation (env MEDIA_CACHE_DISTRIBUTION; nothing is kept at the edge if absent) (also listed in dropped of health)",
   ])
   // 殻と SQL は入力の hash の行の外は変わらない(health の dropped は runtime が宣言の表から出す)
   let #(_, _, plain) = generated(fixture, [])
@@ -185,7 +185,7 @@ pub fn clause_86_test() {
   let decl = fn(images, cache) { "import gleam/option.{None, Some}
 
 pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> cache <> ")" }
-  let prefix = "server.gleam: (article 83) edge の "
+  let prefix = "server.gleam: edge: "
   note(
     decl(
       "Some(\"images\")",
@@ -197,10 +197,10 @@ pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> 
     #(4, [
       "[exit 4 contradiction] "
         <> prefix
-        <> "images \"images\" が [A-Z][A-Z0-9_]* でない",
+        <> "images \"images\" is not [A-Z][A-Z0-9_]* (article 83)",
       "[exit 4 contradiction] "
         <> prefix
-        <> "cache の seconds が 60〜2592000(30 日)の外",
+        <> "cache seconds is outside 60–2592000 (30 days) (article 83)",
     ]),
   )
   note(
@@ -211,10 +211,10 @@ pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> 
     #(4, [
       "[exit 4 contradiction] "
         <> prefix
-        <> "cache の env \"9X\" が [A-Z][A-Z0-9_]* でない",
+        <> "cache env \"9X\" is not [A-Z][A-Z0-9_]* (article 83)",
       "[exit 4 contradiction] "
         <> prefix
-        <> "cache の seconds が 60〜2592000(30 日)の外",
+        <> "cache seconds is outside 60–2592000 (30 days) (article 83)",
     ]),
   )
   // `media` の無い app の `images`、`blobs` の無い app の `edge`(`blobs` の宣言を名を替えて外す)
@@ -226,7 +226,7 @@ pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> 
     ),
   ]).1
   |> list.any(fn(line) {
-    string.contains(line, "images を書いたのに media の variant が無い")
+    string.contains(line, "images is written but media has no variants")
   })
   |> should.be_true
   note(decl("None", "None"), [
@@ -236,7 +236,7 @@ pub const edge: server.Edge = server.Edge(images: " <> images <> ", cache: " <> 
       "const unused_blobs: server.Blobs",
     ),
   ]).1
-  |> list.any(fn(line) { string.contains(line, "blobs が無い") })
+  |> list.any(fn(line) { string.contains(line, "blobs is not declared") })
   |> should.be_true
   // 境の値は通る
   note(decl("None", "Some(server.EdgeCache(env: \"EDGE_1\", seconds: 60))"), [])

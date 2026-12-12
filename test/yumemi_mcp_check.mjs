@@ -87,7 +87,7 @@ fs.mkdirSync(path.join(noSubjectsApp, "db/queries/framework"), { recursive: true
 fs.writeFileSync(path.join(noSubjectsApp, "db/queries/framework/grant_resolve.sql"), resolveSql);
 const noSubjectsRun = generate(noSubjectsApp, "no-subjects");
 check("generator: a SessionMcp entry without the ★ framework/grant_subjects stops with exit 4 (grant_resolve alone is not enough)",
-  noSubjectsRun.status === 4 && /grant_subjects/.test(noSubjectsRun.stdout + noSubjectsRun.stderr) && !/grant_resolve\.sql が無い/.test(noSubjectsRun.stdout + noSubjectsRun.stderr), noSubjectsRun.status);
+  noSubjectsRun.status === 4 && /grant_subjects/.test(noSubjectsRun.stdout + noSubjectsRun.stderr) && !/no db\/queries\/framework\/grant_resolve\.sql/.test(noSubjectsRun.stdout + noSubjectsRun.stderr), noSubjectsRun.status);
 const app = copyFixture("mcp");
 fs.writeFileSync(path.join(app, "src/entry.gleam"), mcpEntrySource);
 fs.mkdirSync(path.join(app, "db/queries/framework"), { recursive: true });

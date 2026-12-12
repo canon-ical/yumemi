@@ -102,13 +102,13 @@ pub fn idempotent_conflicts_stop_test() {
       "server.Idempotent(service: \"no_such\", enabled: False), server.Idempotent(service: \"note_list\", enabled: False), server.Idempotent(service: \"note_edit\", enabled: False), server.Idempotent(service: \"note_edit\", enabled: True)",
     ))
   code |> should.equal(4)
-  says(lines, "Idempotent(service: \"no_such\")の Service が無い")
+  says(lines, "Idempotent(service: \"no_such\"): no such Service")
   |> should.be_true
-  says(lines, "Idempotent(service: \"note_list\")の Service が読み")
+  says(lines, "Idempotent(service: \"note_list\"): the Service is a read")
   |> should.be_true
   says(
     lines,
-    "Idempotent(service: \"note_edit\")が enabled: True と False の両方にある",
+    "Idempotent(service: \"note_edit\") appears with both enabled: True and enabled: False",
   )
   |> should.be_true
 }
@@ -134,8 +134,9 @@ pub fn origins_conflicts_stop_test() {
       "server.Origins(entry: \"no_such\", env: \"A\"), server.Origins(entry: \"api\", env: \"A\"), server.Origins(entry: \"api\", env: \"B\")",
     ))
   code |> should.equal(4)
-  says(lines, "Origins(entry: \"no_such\")の入口が無い") |> should.be_true
-  says(lines, "Origins(entry: \"api\")が 2 つ以上ある") |> should.be_true
+  says(lines, "Origins(entry: \"no_such\"): no such entry") |> should.be_true
+  says(lines, "Origins(entry: \"api\") appears more than once")
+  |> should.be_true
 }
 
 /// 3 つの宣言を並べてよく、表は宣言の順。
@@ -204,7 +205,8 @@ pub fn record_with_type_parameters_stops_test() {
       ),
     ])
   code |> should.equal(4)
-  says(lines, "service/note_create.Box は型引数のある record") |> should.be_true
+  says(lines, "service/note_create.Box is a record with type parameters")
+  |> should.be_true
 }
 
 // ── 入口の検査(子の node)────────────────────────────────────────────────────

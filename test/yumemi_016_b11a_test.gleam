@@ -203,46 +203,46 @@ pub fn clause_73_test() {
     "server.BlobAccess(kind: \"Article\", service: \"article_media\", fields: [\"images\"]),",
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"Article\" の kind が [a-z][a-z0-9_]* でない",
+    "[exit 4 contradiction] server.gleam: blobs: access \"Article\": kind is not [a-z][a-z0-9_]* (article 73)",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\"]), server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\"]),",
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の kind が 2 つ以上ある",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": kind appears more than once (article 73)",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"nope\", fields: [\"images\"]),",
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の Service nope が無い",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": Service nope does not exist (article 73)",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_blob_save\", fields: [\"saved\"]),",
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の Service article_blob_save が読みの Service でない",
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 saved の型が Blob・List(Blob)・Option(Blob) でない(Service article_blob_save の Out)",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": Service article_blob_save is not a read Service (article 73)",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": the type of field saved is not Blob, List(Blob) or Option(Blob) (the Out of Service article_blob_save) (article 73)",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\", \"photos\", \"images\"]),",
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 images が 2 つ以上ある",
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 photos が Service article_media の Out に無い",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": field images appears more than once (article 73)",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": field photos is not in the Out of Service article_media (article 73)",
   ])
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: []),",
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の fields が空",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": fields is empty (article 73)",
   ])
   // 欄の型(B11a r2 ── ゲート 2 の P1-5):字の欄は key の照らしにならない
   with_access(
     "server.BlobAccess(kind: \"a\", service: \"article_media\", fields: [\"images\", \"slug\"]),",
   )
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 slug の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
+    "[exit 4 contradiction] server.gleam: blobs: access \"a\": the type of field slug is not Blob, List(Blob) or Option(Blob) (the Out of Service article_media) (article 73)",
   ])
   let #(code, lines, _) =
     generated(fixture, [
@@ -251,7 +251,7 @@ pub fn clause_73_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 contradiction] server.gleam: (article 73) blobs の orphan_hours が 1 未満(付かない媒体を消すまでの時間は 1 時間以上)",
+      "[exit 4 contradiction] server.gleam: blobs: orphan_hours is less than 1 (unattached media are kept at least 1 hour before deletion) (article 73)",
     ]),
   )
 }
@@ -270,7 +270,7 @@ pub fn clause_73_routes_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"article\" の Service article_media がどの入口にも口を持たない(媒体の口は入口の口の Service を引く)",
+      "[exit 4 contradiction] server.gleam: blobs: access \"article\": Service article_media has no route on any entry (the media endpoint looks the Service up among the entries' routes) (article 73)",
     ]),
   )
   let #(code, lines, _) =
@@ -284,7 +284,7 @@ pub fn clause_73_routes_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"article\" の Service article_media の allow が System だけ(媒体の口は閲覧者として呼ぶ)",
+      "[exit 4 contradiction] server.gleam: blobs: access \"article\": the allow of Service article_media is System only (the media endpoint calls it as the viewer) (article 73)",
     ]),
   )
 }
@@ -310,8 +310,8 @@ pub fn clause_73_field_types_test() {
   #(code, clause_73(lines))
   |> should.equal(
     #(4, [
-      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 nested の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
-      "[exit 4 contradiction] server.gleam: (article 73) blobs の access の \"a\" の欄 caption の型が Blob・List(Blob)・Option(Blob) でない(Service article_media の Out)",
+      "[exit 4 contradiction] server.gleam: blobs: access \"a\": the type of field nested is not Blob, List(Blob) or Option(Blob) (the Out of Service article_media) (article 73)",
+      "[exit 4 contradiction] server.gleam: blobs: access \"a\": the type of field caption is not Blob, List(Blob) or Option(Blob) (the Out of Service article_media) (article 73)",
     ]),
   )
 }
