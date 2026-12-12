@@ -256,7 +256,7 @@ pub fn failure_page_contradictions_stop_test() {
       |> string.replace("import gleam/option.{None}", "import gleam/option")
       |> string.replace("None", "option.None"),
     ),
-    "[exit 4 contradiction] public/failure: (article 45) of: Some(ArticleRead)",
+    "[exit 4 contradiction] public/failure: of: Some(ArticleRead) (article 45) — the failure page takes of: None",
   )
   stops_with(
     declared(
@@ -267,7 +267,7 @@ pub fn failure_page_contradictions_stop_test() {
       )
       |> string.replace("Page, Var}", "Page, Var, Widget, One}"),
     ),
-    "(article 45) Widget(of: WidgetList) ── 失敗の頁の placements は Fixed だけ",
+    "Widget(of: WidgetList) (article 45) — the placements of the failure page are only Fixed",
   )
   stops_with(
     declared(
@@ -278,7 +278,7 @@ pub fn failure_page_contradictions_stop_test() {
       )
       |> string.replace("Page, Var}", "Page, Var, Live, Bottom}"),
     ),
-    "(article 45) Live(block: FailureNote) ── 失敗の頁の placements は Fixed だけ",
+    "Live(block: FailureNote) (article 45) — the placements of the failure page are only Fixed",
   )
   stops_with(
     declared(string.replace(
@@ -286,7 +286,7 @@ pub fn failure_page_contradictions_stop_test() {
       "Fixed(area: \"page\", block: blocks.FailureNote, cell: Flow)",
       "Fixed(area: \"page\", block: blocks.FailureNote, cell: Flow), Fixed(area: \"page\", block: blocks.Summary, cell: Flow)",
     )),
-    "(article 45) Fixed(block: Summary) の Block が Service の Out を受ける",
+    "Fixed(block: Summary): the Block takes a Service Out (article 45)",
   )
   stops_with(
     declared(
@@ -297,7 +297,7 @@ pub fn failure_page_contradictions_stop_test() {
       )
       |> string.replace("Page, Var}", "Page, Var, Query}"),
     ),
-    "(article 45) Var.term ── 失敗の頁の Var は Failure・CurrentRoute だけ",
+    "Var.term (article 45) — the Vars of the failure page are only Failure and CurrentRoute",
   )
 }
 
@@ -313,11 +313,11 @@ pub fn failure_outside_and_missing_declarations_stop_test() {
     |> string.replace("Query, Var}", "Query, Var, Failure}")
   stops_with(
     [unit("pages/status/page", status)],
-    "public/pages/status/page: (article 45) Var.oops の Failure は失敗の頁(src/failure.gleam)にだけ置ける",
+    "public/pages/status/page: Var.oops: Failure goes only on the failure page (src/failure.gleam) (article 45)",
   )
   stops_with(
     [unit("failure", "pub const nothing = 1\n")],
-    "[exit 3 missing declaration] public/failure: (article 45) src/failure.gleam に `pub const page: Page(..)`",
+    "[exit 3 missing declaration] public/failure: src/failure.gleam has no `pub const page: Page(..)`",
   )
   let layout =
     fixture_text("layout")
@@ -327,7 +327,7 @@ pub fn failure_outside_and_missing_declarations_stop_test() {
     )
   stops_with(
     [unit("layout", layout), ..declared(failure_page)],
-    "public/layout: (article 45) Fixed(block: Summary) の Block が Service の Out を受ける",
+    "public/layout: Fixed(block: Summary): the Block takes a Service Out (article 45)",
   )
   // 同じ Layout でも、失敗の頁の無い面は今の規則のまま(第 45 条は出ない)
   let #(_, notes, _) = model([unit("layout", layout)])

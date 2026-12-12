@@ -440,7 +440,7 @@ pub fn fixture_surface_counts_rules_once_per_face_test() {
   // 0.12 段 C:逃げ道の数えは面ごとに 1 行(escape・生の CSS・ToService、51 v6「逃げ道の数え方」)
   count.text
   |> should.equal(
-    "public: 逃げ道 ── escape 1 種 2 か所(うち interactive Component の中 1)、生の CSS 2 file 4 規則、数える口の送り先 ToService 0",
+    "public: escape hatches — 1 escape kinds at 2 places (1 inside interactive Components), raw CSS in 2 files with 4 rules, 0 ToService counting sinks",
   )
 }
 

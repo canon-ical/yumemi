@@ -64,7 +64,7 @@ export function bundle_rejects_undefined_import() {
     'pub fn view() { Nil }\n',
     'import { app } from "__YUMEMI_BUILD__/__YUMEMI_FACE__/gen/marker.mjs"; app();',
     (errors, client) => {
-      if (errors.length !== 1 || !errors[0].includes("client bundle 用 esbuild に失敗")) {
+      if (errors.length !== 1 || !errors[0].includes("esbuild for the client bundle failed")) {
         return `FAIL: expected one esbuild error, got ${errors.join(" | ")}`;
       }
       if (errors[0].includes("\n")) return "FAIL: diagnostic spans multiple lines";
@@ -80,7 +80,7 @@ export function bundle_stops_without_face_esbuild() {
     'pub const marker = "SENTINEL"\n',
     'import { marker } from "__YUMEMI_BUILD__/__YUMEMI_FACE__/gen/marker.mjs"; console.log(marker);',
     (errors, client) => {
-      if (errors.length !== 1 || !errors[0].startsWith("public: 面の node_modules に esbuild が無い")) {
+      if (errors.length !== 1 || !errors[0].startsWith("public: esbuild is not in the face's node_modules")) {
         return `FAIL: expected one missing-esbuild error, got ${errors.join(" | ")}`;
       }
       if (!errors[0].includes("node_modules/.bin/esbuild")) return "FAIL: path not named";

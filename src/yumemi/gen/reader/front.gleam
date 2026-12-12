@@ -531,14 +531,21 @@ fn failure_notes(front: Front) -> List(stop.Note) {
   let note = fn(context, detail, class) {
     stop.Note(
       class: class,
-      text: front.face <> "/" <> context <> ": (article 45) " <> detail,
+      text: front.face
+        <> "/"
+        <> context
+        <> ": "
+        <> case string.split_once(detail, " — ") {
+        Ok(#(why, fix)) -> why <> " (article 45) — " <> fix
+        Error(_) -> detail <> " (article 45)"
+      },
     )
   }
   let unreadable = case front.failure_unreadable {
     True -> [
       note(
         "failure",
-        "src/failure.gleam に `pub const page: Page(..)`(型の注釈つきの Page の構成子)が無い",
+        "src/failure.gleam has no `pub const page: Page(..)` (a Page constructor with a type annotation)",
         stop.Missing,
       ),
     ]
@@ -556,7 +563,9 @@ fn failure_notes(front: Front) -> List(stop.Note) {
       |> list.map(fn(var) {
         note(
           context,
-          "Var." <> var.name <> " の Failure は失敗の頁(src/failure.gleam)にだけ置ける",
+          "Var."
+            <> var.name
+            <> ": Failure goes only on the failure page (src/failure.gleam)",
           stop.Conflict,
         )
       })
@@ -568,7 +577,9 @@ fn failure_notes(front: Front) -> List(stop.Note) {
         Some(name) -> [
           note(
             "failure",
-            "of: Some(" <> name <> ") ── 失敗の頁は of: None(root を読まない)",
+            "of: Some("
+              <> name
+              <> ") — the failure page takes of: None (it does not read a root)",
             stop.Conflict,
           ),
         ]
@@ -585,7 +596,7 @@ fn failure_notes(front: Front) -> List(stop.Note) {
                 "failure",
                 "Var."
                   <> var.name
-                  <> " ── 失敗の頁の Var は Failure・CurrentRoute だけ(Path・Query・Session は置けない)",
+                  <> " — the Vars of the failure page are only Failure and CurrentRoute (Path, Query and Session cannot go there)",
                 stop.Conflict,
               ))
           }
@@ -598,13 +609,17 @@ fn failure_notes(front: Front) -> List(stop.Note) {
             Widget(service: service, ..) ->
               Ok(note(
                 "failure",
-                "Widget(of: " <> service <> ") ── 失敗の頁の placements は Fixed だけ",
+                "Widget(of: "
+                  <> service
+                  <> ") — the placements of the failure page are only Fixed",
                 stop.Conflict,
               ))
             Fixed(block: name, live: Some(_), ..) ->
               Ok(note(
                 "failure",
-                "Live(block: " <> name <> ") ── 失敗の頁の placements は Fixed だけ",
+                "Live(block: "
+                  <> name
+                  <> ") — the placements of the failure page are only Fixed",
                 stop.Conflict,
               ))
             Fixed(block: name, ..) ->
@@ -614,7 +629,7 @@ fn failure_notes(front: Front) -> List(stop.Note) {
                     "failure",
                     "Fixed(block: "
                       <> name
-                      <> ") の Block が Service の Out を受ける ── 失敗の頁の Block は読まない(In = Nil)",
+                      <> "): the Block takes a Service Out — a Block on the failure page does not read (In = Nil)",
                     stop.Conflict,
                   ))
                 False -> Error(Nil)
@@ -635,7 +650,7 @@ fn failure_notes(front: Front) -> List(stop.Note) {
                     "layout",
                     "Fixed(block: "
                       <> name
-                      <> ") の Block が Service の Out を受ける ── 失敗の頁を宣言した面の Layout の Fixed は読まない(読む物は Widget に置く)",
+                      <> "): the Block takes a Service Out — a Fixed in the Layout of a face that declares a failure page does not read; put what reads in a Widget",
                     stop.Conflict,
                   ))
                 False -> Error(Nil)
@@ -783,7 +798,7 @@ fn length_notes(front: Front) -> List(stop.Note) {
                     <> frame.media
                     <> ": css.Var(\""
                     <> name
-                    <> "\") の名は a-z・0-9・- だけで書く",
+                    <> "\"): write the name with a-z, 0-9 and - only",
                 ))
             }
           _ -> Error(Nil)
@@ -854,9 +869,9 @@ fn overlay_template_notes_for_frames(
           <> module
           <> "/"
           <> frame.media
-          <> ": 明示 template に Overlay area \""
+          <> ": an explicit template cannot name the Overlay area \""
           <> area.name
-          <> "\" を指定できない",
+          <> "\"",
       )
     })
   })
@@ -909,7 +924,7 @@ fn overlay_area_call_notes(
                 <> call.module
                 <> ": el."
                 <> call.function
-                <> " の area は文字列リテラルでなければならない",
+                <> ": the area must be a string literal",
             ))
           Some(name) -> {
             let found = list.filter(areas, fn(area) { area.name == name })
@@ -922,9 +937,9 @@ fn overlay_area_call_notes(
                     <> call.module
                     <> ": el."
                     <> call.function
-                    <> " が同じ Page / Layout に無い area \""
+                    <> " names an area not in the same Page / Layout: \""
                     <> name
-                    <> "\" を名指している",
+                    <> "\"",
                 ))
               _ ->
                 case list.any(found, fn(area) { area.pin != "Overlay" }) {
@@ -936,9 +951,9 @@ fn overlay_area_call_notes(
                         <> call.module
                         <> ": el."
                         <> call.function
-                        <> " の area \""
+                        <> ": the area \""
                         <> name
-                        <> "\" は pin: Overlay ではない",
+                        <> "\" is not pin: Overlay",
                     ))
                   False -> Error(Nil)
                 }
@@ -967,7 +982,7 @@ fn overlay_scope_notes(
             text: face
               <> "/"
               <> call.module
-              <> ": el.each_modal の scope は文字列リテラルでなければならない",
+              <> ": the scope of el.each_modal must be a string literal",
           ))
         Some(_) -> Error(Nil)
       }
@@ -990,9 +1005,9 @@ fn overlay_scope_notes(
         text: face
           <> "/"
           <> page_module
-          <> ": el.each_modal の scope \""
+          <> ": the scope \""
           <> scope
-          <> "\" が同じ Page + Layout 内で重複している",
+          <> "\" of el.each_modal repeats within the same Page + Layout",
       )
     })
   list.append(dynamic_notes, duplicate_notes)
@@ -1175,7 +1190,7 @@ fn theme_string(
     Some(value) ->
       case g.string_value(value) {
         Some(text) -> Some(text)
-        None -> Some("(文字列の literal でない)")
+        None -> Some("(not a string literal)")
       }
     None -> None
   }
@@ -1222,7 +1237,7 @@ fn shell_notes(front: Front) -> List(stop.Note) {
         list.map(front.shell.missing, fn(name) {
           stop.Note(
             class: stop.Missing,
-            text: front.face <> "/src/shell.gleam: " <> name <> " が無い",
+            text: front.face <> "/src/shell.gleam: no " <> name,
           )
         }),
         list.map(front.shell.head.invalid, fn(name) {
@@ -1232,14 +1247,18 @@ fn shell_notes(front: Front) -> List(stop.Note) {
               <> "/src/shell.gleam: "
               <> name
               <> case name {
-              "stylesheets" -> " は空でない String の List の定数で書く"
-              _ -> " は空でない String の定数で書く"
+              "stylesheets" ->
+                ": write it as a constant List of non-empty Strings"
+              _ -> ": write it as a non-empty String constant"
             },
           )
         }),
       )
     False -> [
-      stop.Note(class: stop.Missing, text: front.face <> "/src/shell.gleam: 無い"),
+      stop.Note(
+        class: stop.Missing,
+        text: front.face <> "/src/shell.gleam: the file is missing",
+      ),
     ]
   }
 }
@@ -1247,7 +1266,7 @@ fn shell_notes(front: Front) -> List(stop.Note) {
 fn find_unit(units: List(Unit), path: String) -> Result(Unit, Error) {
   case list.find(units, fn(unit) { unit.path == path }) {
     Ok(unit) -> Ok(unit)
-    Error(_) -> Error(Unsupported(path, "面の source が無い"))
+    Error(_) -> Error(Unsupported(path, "the face has no source"))
   }
 }
 
@@ -1303,7 +1322,9 @@ fn vars_field(expression: glance.Expression) -> List(Var) {
     Some(glance.List(elements: elements, ..)) ->
       elements
       |> list.index_map(parse_var)
-    Some(_) -> [Var(name: "vars", from: InvalidFrom("vars はリテラルの列ではない"))]
+    Some(_) -> [
+      Var(name: "vars", from: InvalidFrom("vars is not a list literal")),
+    ]
   }
 }
 
@@ -1317,11 +1338,15 @@ fn parse_var(expression: glance.Expression, index: Int) -> Var {
       let from = constructor_field(expression, "from", ["name", "from"])
       Var(name: option.unwrap(name, fallback), from: case name, from {
         Some(_), Some(value) -> parse_from(value)
-        None, _ -> InvalidFrom("Var の name は文字列リテラルではない")
-        _, None -> InvalidFrom("Var の from が無い")
+        None, _ -> InvalidFrom("the name of a Var is not a string literal")
+        _, None -> InvalidFrom("a Var has no from")
       })
     }
-    _ -> Var(name: fallback, from: InvalidFrom("Var の構成子がリテラルではない"))
+    _ ->
+      Var(
+        name: fallback,
+        from: InvalidFrom("the constructor of a Var is not a literal"),
+      )
   }
 }
 
@@ -1335,9 +1360,12 @@ fn parse_from(expression: glance.Expression) -> From {
           case g.ctor_name(key) {
             Some("SubjectHandle") -> Session("SubjectHandle")
             Some("SubjectId") -> Session("SubjectId")
-            _ -> InvalidFrom("Session のキーが SubjectHandle / SubjectId のリテラルでない")
+            _ ->
+              InvalidFrom(
+                "the Session key is not a SubjectHandle / SubjectId literal",
+              )
           }
-        _ -> InvalidFrom("Session のキーが無い")
+        _ -> InvalidFrom("no Session key")
       }
     Some("Origin") ->
       case
@@ -1345,26 +1373,33 @@ fn parse_from(expression: glance.Expression) -> From {
         |> option.then(g.string_value)
       {
         Some(face) -> Origin(face)
-        None -> InvalidFrom("Origin の face は文字列リテラルではない")
+        None -> InvalidFrom("the face of Origin is not a string literal")
       }
     Some("AuthOrigin") ->
       case expression {
-        glance.Call(..) -> InvalidFrom("AuthOrigin は値を持たない構成子リテラルでなければならない")
+        glance.Call(..) ->
+          InvalidFrom(
+            "AuthOrigin must be a constructor literal without a value",
+          )
         _ -> AuthOrigin
       }
     Some("CurrentRoute") ->
       case expression {
-        glance.Call(..) -> InvalidFrom("CurrentRoute は値を持たない構成子リテラルでなければならない")
+        glance.Call(..) ->
+          InvalidFrom(
+            "CurrentRoute must be a constructor literal without a value",
+          )
         _ -> CurrentRoute
       }
     Some("Failure") ->
       case expression {
-        glance.Call(..) -> InvalidFrom("Failure は値を持たない構成子リテラルでなければならない")
+        glance.Call(..) ->
+          InvalidFrom("Failure must be a constructor literal without a value")
         _ -> Failure
       }
     _ ->
       InvalidFrom(
-        "from は Path / Query / Session / Origin / AuthOrigin / CurrentRoute / Failure のリテラルではない",
+        "from is not a Path / Query / Session / Origin / AuthOrigin / CurrentRoute / Failure literal",
       )
   }
 }
@@ -1452,7 +1487,7 @@ fn from_result(value: Option(String), tag: String) -> From {
         "Path" -> Path(text)
         _ -> Query(text)
       }
-    None -> InvalidFrom(tag <> " の値は文字列リテラルではない")
+    None -> InvalidFrom("the value of " <> tag <> " is not a string literal")
   }
 }
 
@@ -1495,7 +1530,7 @@ fn type_text(type_: glance.Type) -> String {
     glance.NamedType(name: name, parameters: [], ..) -> name
     glance.NamedType(name: name, parameters: parameters, ..) ->
       name <> "(" <> string.join(list.map(parameters, type_text), ", ") <> ")"
-    _ -> "型"
+    _ -> "type"
   }
 }
 
@@ -1891,18 +1926,20 @@ fn component_shape_notes(
 ) -> List(String) {
   let app = case has_app {
     True -> [
-      "4|`pub fn app` がある(article 9)(0.12 の interactive Component は update も lustre の app も書かない)",
+      "4|has `pub fn app` (article 9) — an interactive Component since 0.12 writes neither update nor a lustre app",
     ]
     False -> []
   }
   let services = list.map(calls, call_target_name)
   let calls_note = case calls_literal, duplicated(services) {
     False, _ -> [
-      "4|`pub const calls` が Service の構成子の literal を 1 つ以上並べた const の List でない(article 10)",
+      "4|`pub const calls` is not a const List of one or more Service constructor literals (article 10)",
     ]
     True, [] -> []
     True, found -> [
-      "4|`calls` に同じ Service が 2 回ある(article 10): " <> string.join(found, ", "),
+      "4|`calls` lists the same Service twice: "
+      <> string.join(found, ", ")
+      <> " (article 10)",
     ]
   }
   // 第 13 条:1 つの要素の属性の列に bind が 2 つ
@@ -1928,7 +1965,8 @@ fn component_shape_notes(
             })
             > 1
           {
-            True -> Ok("4|1 つの要素の属性の列に bind が 2 つある(article 13)")
+            True ->
+              Ok("4|the attributes of one element have two binds (article 13)")
             False -> Error(Nil)
           }
         _ -> Error(Nil)
@@ -1940,7 +1978,7 @@ fn component_shape_notes(
   let out_in_control = out_in_control(module)
   let out_note = case out_in_control {
     True -> [
-      "4|`out` を textarea / select / option の中に置いている(article 21)(Out の値が送りの Args に入る抜け道)",
+      "4|`out` is inside a textarea / select / option (article 21) — it would let an Out value slip into the sent Args",
     ]
     False -> []
   }
@@ -2013,7 +2051,7 @@ fn component_in_form_notes(face: String, units: List(Unit)) -> List(stop.Note) {
           text: face
             <> "/"
             <> path
-            <> ": ★ の html.form の中に interactive Component を置いている(article 44)(HTML は form の中の form を捨てるので、Component の欄が ★ の form の method で送られる ── GET なら本文が URL に載る。Component は form の外に置く)",
+            <> ": an interactive Component is inside an html.form of ★ (article 44) — put the Component outside the form; HTML drops a form inside a form, so the Component's fields would be sent with the method of the ★ form, and with GET the body goes into the URL",
         ))
       False -> Error(Nil)
     }
@@ -2983,11 +3021,14 @@ fn placement_var_location_notes(
   vars
   |> list.filter_map(fn(var) {
     let invalid = case layout, var.from {
-      True, Path(_) -> Some("Layout に Path を置けない(今の page は CurrentRoute で受ける)")
-      True, Query(_) -> Some("Layout に Query を置けない")
-      True, Session(_) -> Some("Layout に Session を置けない")
-      False, Origin(_) -> Some("Page に Origin を置けない")
-      False, AuthOrigin -> Some("Page に AuthOrigin を置けない")
+      True, Path(_) ->
+        Some(
+          "a Layout cannot take Path (take the current page with CurrentRoute)",
+        )
+      True, Query(_) -> Some("a Layout cannot take Query")
+      True, Session(_) -> Some("a Layout cannot take Session")
+      False, Origin(_) -> Some("a Page cannot take Origin")
+      False, AuthOrigin -> Some("a Page cannot take AuthOrigin")
       _, _ -> None
     }
     case invalid {
@@ -3018,7 +3059,7 @@ fn duplicate_var_notes(
         face,
         context,
         5,
-        "Var." <> name <> " が重複している",
+        "Var." <> name <> " is declared twice",
         stop.Conflict,
       )
     })
@@ -3031,7 +3072,7 @@ fn duplicate_var_notes(
             face,
             context,
             5,
-            "Var." <> var.name <> " が Layout の同名 Var を覆っている",
+            "Var." <> var.name <> " hides the Layout's Var of the same name",
             stop.Conflict,
           ))
         False -> Error(Nil)
@@ -3080,7 +3121,11 @@ fn path_notes(face: String, page: Page) -> List(stop.Note) {
             face,
             page.module,
             2,
-            "Var." <> var.name <> " の Path(\"" <> name <> "\") に対応する arg_ 段が無い",
+            "Var."
+              <> var.name
+              <> ": no arg_ segment matches Path(\""
+              <> name
+              <> "\")",
             stop.Conflict,
           ))
       }
@@ -3098,7 +3143,7 @@ fn path_notes(face: String, page: Page) -> List(stop.Note) {
                 face,
                 page.module,
                 2,
-                "arg_" <> name <> " 段を指す Path Var が無い",
+                "no Path Var points to the arg_" <> name <> " segment",
                 stop.Conflict,
               ))
           }
@@ -3131,9 +3176,9 @@ fn origin_notes(
               2,
               "Var."
                 <> var.name
-                <> " の Origin(\""
+                <> ": Origin(\""
                 <> name
-                <> "\") が entry.gleam の Http(name:) に無い",
+                <> "\") is not an Http(name:) in entry.gleam",
               stop.Conflict,
             ))
         }
@@ -3188,7 +3233,7 @@ fn fixed_input_notes(
                   <> name
                   <> " In "
                   <> type_name
-                  <> " は Service.Out / Nil ではない",
+                  <> " is not Service.Out / Nil",
                 stop.Conflict,
               ))
             _ -> Error(Nil)
@@ -3250,7 +3295,11 @@ fn context_block_notes(
                       front.face,
                       context,
                       1,
-                      "Block " <> name <> " Arg." <> arg.name <> " に同名 Var が無い",
+                      "Block "
+                        <> name
+                        <> " Arg."
+                        <> arg.name
+                        <> ": no Var of the same name",
                       stop.Conflict,
                     ))
                 }
@@ -3263,7 +3312,7 @@ fn context_block_notes(
                   3,
                   "Block "
                     <> name
-                    <> " の2引数 view に pub type Arg { Arg(...) } が無い",
+                    <> ": the two-argument view has no pub type Arg { Arg(...) }",
                   stop.Conflict,
                 ),
               ]
@@ -3272,7 +3321,9 @@ fn context_block_notes(
                   front.face,
                   context,
                   3,
-                  "Block " <> name <> " の view は1引数か2引数でなければならない",
+                  "Block "
+                    <> name
+                    <> ": the view must take one or two arguments",
                   stop.Conflict,
                 ),
               ]
@@ -3291,9 +3342,9 @@ fn context_block_notes(
                         <> name
                         <> " Arg."
                         <> arg.name
-                        <> " の型 "
+                        <> ": the type "
                         <> type_name
-                        <> " は String / Option(String) ではない",
+                        <> " is not String / Option(String)",
                       stop.Conflict,
                     ),
                   ]
@@ -3344,7 +3395,7 @@ fn block_var_type_notes(
           <> block
           <> " Arg."
           <> arg.name
-          <> " は Query の Option(String) を String で受ける",
+          <> " takes the Option(String) of a Query as a String",
         stop.Conflict,
       ),
     ]
@@ -3360,7 +3411,7 @@ fn block_var_type_notes(
           <> block
           <> " Arg."
           <> arg.name
-          <> " は Anonymous 面の Session(Option(String)) を String で受ける",
+          <> " takes the Session(Option(String)) of an Anonymous face as a String",
         stop.Conflict,
       ),
     ]
@@ -3449,11 +3500,11 @@ fn context_service_notes(
                   4,
                   "Block/Widget "
                     <> placement_name(placement)
-                    <> " の Service."
+                    <> ": Service."
                     <> service.module
                     <> " Args."
                     <> service_arg.name
-                    <> " が Block Arg / Var に無い",
+                    <> " is not a Block Arg / Var",
                   stop.Conflict,
                 ),
               ]
@@ -3476,9 +3527,9 @@ fn context_service_notes(
                   3,
                   "Block/Widget "
                     <> placement_name(placement)
-                    <> " の Args."
+                    <> ": Args."
                     <> service_arg.name
-                    <> " は Option(String) を必須 Service Args に流す",
+                    <> " passes an Option(String) into a required Service Arg",
                   stop.Conflict,
                 ),
               ]
@@ -3522,7 +3573,9 @@ fn of_placement_notes(
                   front.face,
                   page.module,
                   7,
-                  "Page.of Service." <> name <> " を描く Block が placements に無い",
+                  "Page.of Service."
+                    <> name
+                    <> ": no Block in placements draws it",
                   stop.Conflict,
                 ))
             }
@@ -3532,7 +3585,7 @@ fn of_placement_notes(
               front.face,
               page.module,
               7,
-              "Page.of Service." <> name <> " を描く Block が placements に無い",
+              "Page.of Service." <> name <> ": no Block in placements draws it",
               stop.Conflict,
             ))
         }
@@ -3606,7 +3659,7 @@ fn variable_note(
     text: face
       <> "/"
       <> context
-      <> ": [変数 "
+      <> ": [variable "
       <> int.to_string(number)
       <> "] "
       <> detail,
@@ -3645,7 +3698,7 @@ fn unused_var_notes(
           front.face,
           context,
           0,
-          "未使用の Var." <> var.name,
+          "unused Var." <> var.name,
           stop.Warning,
         ))
     }
@@ -3687,7 +3740,7 @@ fn unused_layout_var_notes(
           front.face,
           "layout",
           0,
-          "未使用の Var." <> var.name,
+          "unused Var." <> var.name,
           stop.Warning,
         ))
     }
@@ -3815,7 +3868,7 @@ fn frame_notes(
 ) -> List(stop.Note) {
   let missing = case sp {
     None -> [
-      stop.Note(class: stop.Missing, text: face <> "/" <> module <> ": sp: が無い"),
+      stop.Note(class: stop.Missing, text: face <> "/" <> module <> ": no sp:"),
     ]
     Some(_) -> []
   }
@@ -3846,7 +3899,7 @@ fn frame_style_notes(
           <> module
           <> "/"
           <> media
-          <> ": StyledFrame の style は style の定数で書く(style: [style.shell] か style: style.shell)",
+          <> ": write the style of a StyledFrame with style constants (style: [style.shell] or style: style.shell)",
       ),
     ]
     _ -> []
@@ -3869,7 +3922,7 @@ fn duplicate_top_notes(
               <> module
               <> "/"
               <> frame.media
-              <> ": 同じ断点に pin: Top の Area が2つある",
+              <> ": two pin: Top Areas at the same breakpoint",
           ),
         ]
         False -> []
@@ -3883,7 +3936,7 @@ fn layout_nested_notes(face: String, layout: Layout) -> List(stop.Note) {
     True -> [
       stop.Note(
         class: stop.Conflict,
-        text: face <> "/layout: Layout の中に Layout がある",
+        text: face <> "/layout: a Layout inside a Layout",
       ),
     ]
     False -> []
@@ -3903,7 +3956,7 @@ fn unknown_service_notes(
       |> list.map(fn(name) {
         stop.Note(
           class: stop.Conflict,
-          text: face <> "/service: 未知の Service variant: " <> name,
+          text: face <> "/service: unknown Service variant: " <> name,
         )
       })
   }
@@ -3919,7 +3972,13 @@ fn violation_notes(
       DirectCall(module: module, target: target) ->
         stop.Note(
           class: stop.Conflict,
-          text: face <> "/" <> module <> ": " <> target <> " を直接呼び出している",
+          text: face
+            <> "/"
+            <> module
+            <> ": "
+            <> "calls "
+            <> target
+            <> " directly",
         )
       InternalImport(module: module, imported: imported) ->
         stop.Note(
@@ -3927,13 +3986,13 @@ fn violation_notes(
           text: face
             <> "/"
             <> module
-            <> ": lustre 内部 module を import している: "
+            <> ": imports an internal lustre module: "
             <> imported,
         )
       NestedIsland(module: module) ->
         stop.Note(
           class: stop.Conflict,
-          text: face <> "/" <> module <> ": 島の中に島がある",
+          text: face <> "/" <> module <> ": an island inside an island",
         )
     }
   })
@@ -3966,7 +4025,7 @@ fn public_constant(
 ) -> Result(glance.Constant, Error) {
   case public_named_constant(module, name) {
     Some(constant) -> Ok(constant)
-    None -> Error(Unsupported(where, "pub const " <> name <> " が無い"))
+    None -> Error(Unsupported(where, "no pub const " <> name))
   }
 }
 
@@ -4012,9 +4071,12 @@ fn expected_type(
       case g.type_name(annotation) == Some(expected) {
         True -> Ok(constant.value)
         False ->
-          Error(Unsupported(where, "pub const の型が " <> expected <> " でない"))
+          Error(Unsupported(
+            where,
+            "the type of the pub const is not " <> expected,
+          ))
       }
-    None -> Error(Unsupported(where, "pub const に型注釈が無い"))
+    None -> Error(Unsupported(where, "the pub const has no type annotation"))
   }
 }
 
@@ -4026,8 +4088,12 @@ fn expected_constructor(
   case g.ctor_name(expression) {
     Some(name) if name == expected -> Ok(Nil)
     Some(name) ->
-      Error(Unsupported(where, "構成子が " <> expected <> " でない: " <> name))
-    None -> Error(Unsupported(where, expected <> " の構成子が読めない"))
+      Error(Unsupported(
+        where,
+        "the constructor is not " <> expected <> ": " <> name,
+      ))
+    None ->
+      Error(Unsupported(where, "cannot read the constructor of " <> expected))
   }
 }
 
@@ -4689,8 +4755,9 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
     })
     |> list.map(fn(definition) {
       conflict(
-        "★ が lustre を import している(article 1)(0.12 の ★ は yumemi/front の el・html・attr で書く): "
-        <> definition.definition.module,
+        "★ imports lustre: "
+        <> definition.definition.module
+        <> " (article 1) — write ★ with el, html and attr of yumemi/front",
       )
     })
   // 第 4 条:`@external` を書かない(FFI は `src/escapes/<name>.mjs` の名前付きの逃げ道だけ)
@@ -4715,11 +4782,11 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
     )
     |> list.map(fn(name) {
       conflict(
-        "★ が `@external` を書いている(article 4)(FFI は src/escapes/<name>.mjs の逃げ道で置く): "
+        "★ writes `@external`: "
         <> name
-        <> "。"
+        <> " (article 4) — put FFI in an escape, src/escapes/<name>.mjs; "
         <> guide.steps()
-        <> "。依存先の package に書いても (article 46) (article 48) で止まる",
+        <> "; writing it in a dependency package stops too (article 46) (article 48)",
       )
     })
   // 第 3 条:yumemi の @internal を呼ばない
@@ -4729,13 +4796,13 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
     |> list.filter(fn(found) { is_internal_reference(found.0, found.1) })
     |> list.map(fn(found) {
       conflict(
-        "yumemi の @internal の口を呼んでいる(article 3): "
+        "calls yumemi's @internal function: "
         <> last_segment(found.0)
         <> "."
         <> found.1
-        <> "。"
+        <> " (article 3) — "
         <> guide.steps()
-        <> "。kit の中でも同じ条で止まる",
+        <> "; a kit stops on the same article",
       )
     })
   let calls = call_sites(module)
@@ -4753,9 +4820,9 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                   case string.starts_with(literal, "yumemi") {
                     True -> [
                       conflict(
-                        "attr.data の名 \""
+                        "the attr.data name \""
                         <> literal
-                        <> "\" が yumemi で始まる(article 7)(data-yumemi-* は framework の印)",
+                        <> "\" starts with yumemi (article 7) — data-yumemi-* is the framework's mark",
                       ),
                     ]
                     False -> []
@@ -4765,9 +4832,9 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                   conflict(
                     "attr."
                     <> call.name
-                    <> " の名 \""
+                    <> " name \""
                     <> literal
-                    <> "\" が [a-z][a-z0-9-]* でない(article 7)",
+                    <> "\" is not [a-z][a-z0-9-]* (article 7)",
                   ),
                 ]
               }
@@ -4781,13 +4848,15 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                 True -> []
                 False -> [
                   conflict(
-                    "css.Hex の値 \""
+                    "the css.Hex value \""
                     <> literal
-                    <> "\" が # と 16 進 6 桁でない(article 23)",
+                    <> "\" is not # and 6 hex digits (article 23)",
                   ),
                 ]
               }
-            None -> [conflict("css.Hex の値が文字列の literal でない(article 23)")]
+            None -> [
+              conflict("the css.Hex value is not a string literal (article 23)"),
+            ]
           }
         // 第 24 条
         "yumemi/front/css", "Token", [value] ->
@@ -4797,9 +4866,9 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
                 True -> []
                 False -> [
                   conflict(
-                    "css.Token の名 \""
+                    "the css.Token name \""
                     <> literal
-                    <> "\" が [a-z0-9-]+ でない(article 24)",
+                    <> "\" is not [a-z0-9-]+ (article 24)",
                   ),
                 ]
               }
@@ -4810,9 +4879,9 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
           case int_literal(percent) {
             Some(value) if value < 0 || value > 100 -> [
               conflict(
-                "css.Mix の percent "
+                "the css.Mix percent "
                 <> int.to_string(value)
-                <> " が 0〜100 の外(article 25)",
+                <> " is outside 0–100 (article 25)",
               ),
             ]
             _ -> []
@@ -4835,7 +4904,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
             [] -> Error(Nil)
             found ->
               Ok(conflict(
-                "1 つの要素の属性の列に同じ名の属性が 2 つある(article 8): "
+                "the attributes of one element have two attributes of the same name (article 8): "
                 <> string.join(found, ", "),
               ))
           }
@@ -4866,7 +4935,7 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
           Ok(conflict(
             "el."
             <> pair.0
-            <> " の path が文字列の literal でない(pipe・関数参照・変数を含む)"
+            <> ": the path is not a string literal (it uses a pipe, a function reference or a variable) "
             <> pair.1,
           ))
         False -> Error(Nil)
@@ -5027,8 +5096,9 @@ fn component_notes(front: Front) -> List(stop.Note) {
       let view = case view_ok || component.calls == [] {
         True -> []
         False -> [
-          "4|view が `pub fn view(<calls の順に各 Service の live の Args>) -> Element`(末尾に任意の `with: With`)でない(article 11): calls = "
-          <> string.join(lives, ", "),
+          "4|view is not `pub fn view(<the live Args of each Service in the order of calls>) -> Element` (with an optional `with: With` at the end): calls = "
+          <> string.join(lives, ", ")
+          <> " (article 11)",
         ]
       }
       // 第 19 条:calls に無い Service の live を import しない
@@ -5036,9 +5106,9 @@ fn component_notes(front: Front) -> List(stop.Note) {
         component.live_imports
         |> list.filter(fn(live) { !list.contains(lives, live) })
         |> list.map(fn(live) {
-          "4|calls に無い Service の gen/live/"
+          "4|imports gen/live/"
           <> live
-          <> " を import している(article 19)(client での連鎖の口)"
+          <> " of a Service not in calls (article 19) — it would chain calls on the client"
         })
       // 第 13・14 条:bind の Field は構成子の literal、List でない Field の 2 回目は emit が見る
       let non_literal =
@@ -5052,7 +5122,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
           <> call.live
           <> "."
           <> call.function
-          <> " の Field が構成子の literal でない(article 13)"
+          <> ": the Field is not a constructor literal (article 13)"
         })
         |> list.unique
       // 第 22 条:With の欄に live の型・el.Element・el.Attribute・関数を入れない
@@ -5063,9 +5133,9 @@ fn component_notes(front: Front) -> List(stop.Note) {
             list.contains(component.with_forbidden, field.0)
           })
           |> list.map(fn(field) {
-            "4|With の欄 "
+            "4|the type of the With field "
             <> field.0
-            <> " の型に live の型・el.Element・el.Attribute・関数がある(article 22)"
+            <> " has a live type, el.Element, el.Attribute or a function (article 22)"
           })
         None -> []
       }
@@ -5075,32 +5145,32 @@ fn component_notes(front: Front) -> List(stop.Note) {
         string.starts_with(tag, "yumemi-")
       {
         True, True -> [
-          "4|タグ名 "
+          "4|the tag name "
           <> tag
-          <> " が yumemi- で始まる(article 18)(yumemi- は runtime の custom element(yumemi-escape ほか)の名に取ってある)",
+          <> " starts with yumemi- (article 18) — yumemi- is kept for the runtime's custom elements (yumemi-escape and others)",
         ]
         True, False -> []
         False, _ -> [
-          "4|タグ名 "
+          "4|the tag name "
           <> tag
-          <> " が custom element の名の形でない(article 18)(module 名に _ を含める)",
+          <> " is not the form of a custom element name (article 18) — put _ in the module name",
         ]
       }
       let nested = case component.nested_island {
         True -> [
-          "4|interactive Component の中に interactive Component を置いている(gen/interactive の import)",
+          "4|an interactive Component inside an interactive Component (an import of gen/interactive)",
         ]
         False -> []
       }
       let reloads = case component.reloads_unreadable {
         True -> [
-          "4|`reloads` が live.Reloads(read: <calls の読みの Service>, on: [<read の live の Field の literal>, ..]) でない(article 17)",
+          "4|`reloads` is not live.Reloads(read: <a reading Service in calls>, on: [<a literal live Field of read>, ..]) (article 17)",
         ]
         False -> []
       }
       let after = case component.after_send_unreadable {
         True -> [
-          "4|`after_send` の組が #(service.X, live.After(ok: <Then>, error: <Then>)) の literal でない(article 12)",
+          "4|a pair in `after_send` is not a #(service.X, live.After(ok: <Then>, error: <Then>)) literal (article 12)",
         ]
         False -> []
       }
@@ -5125,8 +5195,9 @@ fn component_notes(front: Front) -> List(stop.Note) {
       stop.Note(
         class: stop.Conflict,
         text: front.face
-          <> ": 2 つの interactive Component のタグ名が重なる(article 18): "
-          <> tag,
+          <> ": two interactive Components share the tag name "
+          <> tag
+          <> " (article 18)",
       )
     })
   // 第 16 条:notice を書いた Component があるのに Layout の Block に el.notice が無い
@@ -5155,7 +5226,7 @@ fn component_notes(front: Front) -> List(stop.Note) {
       stop.Note(
         class: stop.Missing,
         text: front.face
-          <> ": notice を書いた interactive Component があるのに、Layout の Block に el.notice が無い(article 16)",
+          <> ": an interactive Component writes notice, but no Block of the Layout has el.notice (article 16)",
       ),
     ]
     False -> []

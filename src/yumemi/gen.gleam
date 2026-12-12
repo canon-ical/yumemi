@@ -111,7 +111,8 @@ fn run_kit(kit_dir: String) -> Nil {
         <> " files -> "
         <> kit_dir
         <> case done.removed {
-          True -> "(逃げ道が無いので src/" <> done.name <> "/gen/escapes.gleam を消した)"
+          True ->
+            " (removed src/" <> done.name <> "/gen/escapes.gleam: no escapes)"
           False -> ""
         },
       )
@@ -156,11 +157,11 @@ pub fn lock_notes(running: String, packages: List(String)) -> List(Note) {
             Ok(Note(
               class: stop.Conflict,
               text: dir
-                <> "/manifest.toml: yumemi の lock "
+                <> "/manifest.toml: the locked yumemi "
                 <> locked
-                <> " が走っている生成器の版 "
+                <> " differs from the running generator "
                 <> running
-                <> " と違う(article 41)(版は app の lock 1 つで揃える。その package で gleam update yumemi)",
+                <> " (article 41) — keep one version, the app's lock; run gleam update yumemi in that package",
             ))
         }
       })
@@ -214,7 +215,7 @@ fn generate_with_faces(
         source.ParseFailed(path: path, detail: detail) ->
           Note(class: stop.Syntax, text: path <> ": " <> detail)
         source.ReadFailed(path: path) ->
-          Note(class: stop.Missing, text: "読めない: " <> path)
+          Note(class: stop.Missing, text: path <> ": cannot be read")
       }
     }),
   )
@@ -321,7 +322,10 @@ fn generate_placed(
       let #(module, name) = entry
       Note(
         class: stop.Conflict,
-        text: "名前の衝突 " <> module <> ": " <> name <> "(構成子は module ごとに1つの名前空間)",
+        text: module
+          <> ": the name "
+          <> name
+          <> " collides — rename one; constructors share one namespace per module",
       )
     })
   let notes =
@@ -505,15 +509,18 @@ fn dir_name(dir: String) -> String {
 fn read_note(error: reader.Error) -> Note {
   case error {
     reader.NoTypesModule ->
-      Note(class: stop.Missing, text: "src/types.gleam が無い")
+      Note(class: stop.Missing, text: "src/types.gleam: the file is missing")
     reader.NoKeyFunction(module: module) ->
       Note(
         class: stop.Missing,
         text: module
-          <> ": key 関数が無い ── ER の外の型だけの宣言は src/types.gleam へ(src/entity/** は Entity だけ)",
+          <> ": no key function — put declarations of types outside the ER in src/types.gleam (src/entity/** holds Entities only)",
       )
     reader.NoEntityType(module: module) ->
-      Note(class: stop.Missing, text: module <> ": Entity のレコード型が読めない")
+      Note(
+        class: stop.Missing,
+        text: module <> ": cannot read the Entity record type",
+      )
     reader.Unsupported(where: where, detail: detail) ->
       Note(class: stop.Conflict, text: where <> ": " <> detail)
     reader.Vocabulary(where: where, detail: detail) ->
@@ -528,7 +535,7 @@ fn source_note(error: source.Error) -> Note {
     source.ParseFailed(path: path, detail: detail) ->
       Note(class: stop.Syntax, text: path <> ": " <> detail)
     source.ReadFailed(path: path) ->
-      Note(class: stop.Missing, text: "読めない: " <> path)
+      Note(class: stop.Missing, text: path <> ": cannot be read")
   }
 }
 
@@ -611,7 +618,7 @@ fn run(app_dir: String, out_dir: String) -> Result(#(Int, List(Note)), Note) {
     detail ->
       Error(Note(
         class: stop.NotImplemented,
-        text: "gleam format に失敗した: " <> detail,
+        text: "gleam format failed: " <> detail,
       ))
   })
   // 第 52 条:束ねたときの入力は、面自身と yumemi の側・kit・許しの表の build の中だけ
@@ -638,7 +645,7 @@ pub fn bundle_notes(errors: List(String)) -> List(Note) {
   list.map(errors, fn(error) {
     let class = case
       value_source_bundle_error(error),
-      string.contains(error, "面の node_modules に esbuild が無い"),
+      string.contains(error, "esbuild is not in the face's node_modules"),
       string.contains(error, "(article 52)")
     {
       True, _, _ -> stop.ValueSource
@@ -720,7 +727,10 @@ pub fn into_app(
 }
 
 fn io_note(error: simplifile.FileError) -> Note {
-  Note(class: stop.NotImplemented, text: "書けない: " <> string.inspect(error))
+  Note(
+    class: stop.NotImplemented,
+    text: "cannot write: " <> string.inspect(error),
+  )
 }
 
 fn parent(path: String) -> String {

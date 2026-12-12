@@ -279,9 +279,9 @@ fn collection_of(unit: Unit) -> Result(Option(model.Collection), Error) {
                 )),
               )
             }
-            _ -> Error(Unsupported(unit.path, "collection が String でない"))
+            _ -> Error(Unsupported(unit.path, "collection is not a String"))
           }
-        _, _ -> Error(Unsupported(unit.path, "collection が String でない"))
+        _, _ -> Error(Unsupported(unit.path, "collection is not a String"))
       }
   }
 }
@@ -311,7 +311,7 @@ fn verb_names_of(
     Some(constant) -> {
       use expressions <- result.try(expression_list(constant.value, where, name))
       list.try_map(expressions, fn(expression) {
-        string_expression(expression, where, name <> " の verb 名")
+        string_expression(expression, where, "verb names of " <> name)
       })
     }
   }
@@ -381,7 +381,7 @@ fn entity_of(
             Error(_) ->
               Error(Unsupported(
                 unit.path,
-                "key が Entity の Property でない: " <> key_prop,
+                "key is not a Property of the Entity: " <> key_prop,
               ))
           }
         }),
@@ -499,7 +499,7 @@ pub fn missing_key_notes(units: List(Unit)) -> List(stop.Note) {
         Ok(stop.Note(
           class: stop.Missing,
           text: unit.path
-            <> ": key 関数が無い ── ER の外の型だけの宣言は src/types.gleam へ(src/entity/** は Entity だけ)",
+            <> ": no key function — put declarations of types outside the ER in src/types.gleam (src/entity/** holds Entities only)",
         ))
       _, _ -> Error(Nil)
     }
@@ -566,21 +566,21 @@ fn key_names(keyed: List(#(Entity, String, String, Bool))) -> List(stop.Note) {
         [_, _, ..] ->
           Ok(stop.Note(
             class: stop.Conflict,
-            text: "src/gen/key.gleam: (article 64) "
+            text: "src/gen/key.gleam: the "
               <> word
               <> " "
               <> name
-              <> " が重なる("
+              <> " is shared by "
               <> string.join(
               list.map(owners, fn(owner) {
                 case owner {
-                  "" -> "生成の FFI の口"
+                  "" -> "the generated FFI module"
                   _ -> owner
                 }
               }),
-              "・",
+              ", ",
             )
-              <> ")── "
+              <> " (article 64) — "
               <> fix,
           ))
         _ -> Error(Nil)
@@ -598,9 +598,9 @@ fn key_names(keyed: List(#(Entity, String, String, Bool))) -> List(stop.Note) {
         |> list.unique,
     ])
   list.flatten([
-    clash(functions, "関数の名", "Entity の module の名を替える"),
-    clash(imports, "import の名", "Entity の module の名を替える"),
-    clash(types, "型の名", "key の値型の名を替える"),
+    clash(functions, "function name", "rename the Entity module"),
+    clash(imports, "import name", "rename the Entity module"),
+    clash(types, "type name", "rename the value type of the key"),
   ])
 }
 
@@ -612,16 +612,16 @@ fn key_properties(
     [glance.Expression(glance.FieldAccess(label: label, ..))] -> Ok([label])
     [glance.Expression(glance.Tuple(elements: elements, ..))] ->
       case elements {
-        [] -> Error(Internal(where, "key の組が空"))
+        [] -> Error(Internal(where, "the key tuple is empty"))
         _ ->
           list.try_map(elements, fn(element) {
             case element {
               glance.FieldAccess(label: label, ..) -> Ok(label)
-              _ -> Error(Internal(where, "key の組に Property 以外がある"))
+              _ -> Error(Internal(where, "the key tuple has something other than a Property"))
             }
           })
       }
-    _ -> Error(Internal(where, "key の本体を Property または組として読めない"))
+    _ -> Error(Internal(where, "cannot read the key body as a Property or a tuple"))
   }
 }
 
@@ -637,11 +637,11 @@ fn validate_key_fields(
       !list.any(fields, fn(field) { field.name == expected })
     })
   {
-    Ok(prop) -> Error(Internal(where, "key Property の SQL 列を読めない: " <> prop))
+    Ok(prop) -> Error(Internal(where, "cannot read the SQL column of the key Property: " <> prop))
     Error(_) ->
       case list.length(list.unique(key_props)) == list.length(key_props) {
         True -> Ok(Nil)
-        False -> Error(Internal(where, "key に重複した Property がある"))
+        False -> Error(Internal(where, "the key repeats a Property"))
       }
   }
 }
@@ -667,7 +667,7 @@ fn expression_list(
 ) -> Result(List(glance.Expression), Error) {
   case expression {
     glance.List(elements: elements, ..) -> Ok(elements)
-    _ -> Error(Unsupported(where, label <> " が List でない"))
+    _ -> Error(Unsupported(where, label <> " is not a List"))
   }
 }
 
@@ -677,7 +677,7 @@ fn string_expression(
   label: String,
 ) -> Result(String, Error) {
   g.string_value(expression)
-  |> option.to_result(Unsupported(where, label <> " が文字列でない"))
+  |> option.to_result(Unsupported(where, label <> " is not a string"))
 }
 
 fn constructor_expression(
@@ -686,7 +686,7 @@ fn constructor_expression(
   label: String,
 ) -> Result(String, Error) {
   g.ctor_name(expression)
-  |> option.to_result(Unsupported(where, label <> " の構成子が読めない"))
+  |> option.to_result(Unsupported(where, "cannot read the constructor of " <> label))
 }
 
 fn declaration_list(
@@ -716,7 +716,7 @@ fn auto_key_of(
       ))
       use names <- result.try(
         list.try_map(expressions, fn(expression) {
-          string_expression(expression, where, "auto_key の Property")
+          string_expression(expression, where, "the Property of auto_key")
         }),
       )
       case
@@ -726,11 +726,11 @@ fn auto_key_of(
         })
       {
         Ok(name) ->
-          Error(Unsupported(where, "auto_key の Property が key に無い: " <> name))
+          Error(Unsupported(where, "the Property of auto_key is not in the key: " <> name))
         Error(_) ->
           case list.length(list.unique(names)) == list.length(names) {
             True -> Ok(names)
-            False -> Error(Unsupported(where, "auto_key に重複した Property がある"))
+            False -> Error(Unsupported(where, "auto_key repeats a Property"))
           }
       }
     }
@@ -769,7 +769,7 @@ fn declarations(
         "upsert_key",
       ))
       list.try_map(expressions, fn(expression) {
-        string_expression(expression, where, "upsert_key の列")
+        string_expression(expression, where, "the columns of upsert_key")
       })
     }
   }
@@ -785,12 +785,12 @@ fn parse_rule(
   key_props: List(String),
   where: String,
 ) -> Result(model.VerbRule, Error) {
-  use name <- result.try(constructor_expression(expression, where, "verbs の規則"))
+  use name <- result.try(constructor_expression(expression, where, "the rules of verbs"))
   case name {
     "Update" -> {
       use update_name_expression <- result.try(
         g.labelled(expression, "name")
-        |> option.to_result(Unsupported(where, "Update.name が無い")),
+        |> option.to_result(Unsupported(where, "no Update.name")),
       )
       use update_name <- result.try(string_expression(
         update_name_expression,
@@ -799,7 +799,7 @@ fn parse_rule(
       ))
       use fields_expression <- result.try(
         g.labelled(expression, "fields")
-        |> option.to_result(Unsupported(where, "Update.fields が無い")),
+        |> option.to_result(Unsupported(where, "no Update.fields")),
       )
       use fields <- result.try(expression_list(
         fields_expression,
@@ -808,7 +808,7 @@ fn parse_rule(
       ))
       use fields <- result.try(
         list.try_map(fields, fn(field) {
-          string_expression(field, where, "Update.fields の Property")
+          string_expression(field, where, "the Properties of Update.fields")
         }),
       )
       use at <- result.try(parse_gate(expression, phases, where))
@@ -824,14 +824,14 @@ fn parse_rule(
     "Advance" -> {
       use bump <- result.try(parse_bump(expression, phases, where))
       case phases {
-        [] -> Error(Unsupported(where, "Advance は Lifecycle のある Entity だけ"))
+        [] -> Error(Unsupported(where, "Advance is only for an Entity with a Lifecycle"))
         _ -> Ok(model.AdvanceRule(bump: bump))
       }
     }
     "DeleteWhere" -> {
       use field_expression <- result.try(
         g.labelled(expression, "field")
-        |> option.to_result(Unsupported(where, "DeleteWhere.field が無い")),
+        |> option.to_result(Unsupported(where, "no DeleteWhere.field")),
       )
       use field <- result.try(string_expression(
         field_expression,
@@ -845,9 +845,9 @@ fn parse_rule(
     "AdvanceAll" ->
       Error(Vocabulary(
         where,
-        "AdvanceAll は語彙の不足。集合レベルの advance は System Service で分割して掃く(10-model:258)",
+        "yumemi has no word for AdvanceAll — sweep a set-level advance in parts with a System Service (10-model:258)",
       ))
-    _ -> Error(Unsupported(where, "未知の verb 規則: " <> name))
+    _ -> Error(Unsupported(where, "unknown verb rule: " <> name))
   }
 }
 
@@ -867,15 +867,15 @@ fn parse_gate(
               use names <- result.try(expression_list(phase_list, where, "Only"))
               use names <- result.try(
                 list.try_map(names, fn(item) {
-                  constructor_expression(item, where, "Only の phase")
+                  constructor_expression(item, where, "the phase of Only")
                 }),
               )
               use _ <- result.try(validate_phases(names, phases, where))
               Ok(model.Only(names))
             }
-            _ -> Error(Unsupported(where, "Only の引数が読めない"))
+            _ -> Error(Unsupported(where, "cannot read the argument of Only"))
           }
-        Ok(name) -> Error(Unsupported(where, "未知の Gate: " <> name))
+        Ok(name) -> Error(Unsupported(where, "unknown Gate: " <> name))
         Error(error) -> Error(error)
       }
   }
@@ -907,9 +907,9 @@ fn parse_bump(
               use _ <- result.try(validate_phases([from, to], phases, where))
               Ok(model.BumpUnless(from: from, to: to))
             }
-            _ -> Error(Unsupported(where, "BumpUnless の引数が2つでない"))
+            _ -> Error(Unsupported(where, "BumpUnless does not take two arguments"))
           }
-        Ok(name) -> Error(Unsupported(where, "未知の Bump: " <> name))
+        Ok(name) -> Error(Unsupported(where, "unknown Bump: " <> name))
         Error(error) -> Error(error)
       }
   }
@@ -928,7 +928,7 @@ fn parse_order(
     "Order" -> {
       use field_expression <- result.try(
         g.labelled(expression, "field")
-        |> option.to_result(Unsupported(where, "ordered_by.field が無い")),
+        |> option.to_result(Unsupported(where, "no ordered_by.field")),
       )
       use field <- result.try(string_expression(
         field_expression,
@@ -937,7 +937,7 @@ fn parse_order(
       ))
       use within_expression <- result.try(
         g.labelled(expression, "within")
-        |> option.to_result(Unsupported(where, "ordered_by.within が無い")),
+        |> option.to_result(Unsupported(where, "no ordered_by.within")),
       )
       use within_expressions <- result.try(expression_list(
         within_expression,
@@ -946,22 +946,22 @@ fn parse_order(
       ))
       use within <- result.try(
         list.try_map(within_expressions, fn(item) {
-          string_expression(item, where, "ordered_by.within の Property")
+          string_expression(item, where, "the Properties of ordered_by.within")
         }),
       )
       use _ <- result.try(case within {
-        [] -> Error(Unsupported(where, "ordered_by.within が空"))
+        [] -> Error(Unsupported(where, "ordered_by.within is empty"))
         _ -> validate_order(field, within, props, where)
       })
       use _ <- result.try(case list.length(key_props) > 1 {
         True ->
-          Error(Internal(where, entity_name <> " の複合 key に対する reorder は未実装"))
+          Error(Internal(where, "reorder on the composite key of " <> entity_name <> " is not implemented"))
         False -> Ok(Nil)
       })
       let _ = phases
       Ok(Some(model.OrderedBy(field: field, within: within)))
     }
-    _ -> Error(Unsupported(where, "ordered_by が Order でない"))
+    _ -> Error(Unsupported(where, "ordered_by is not an Order"))
   }
 }
 
@@ -971,7 +971,7 @@ fn validate_phases(
   where: String,
 ) -> Result(Nil, Error) {
   case list.find(names, fn(name) { !list.contains(phases, name) }) {
-    Ok(name) -> Error(Unsupported(where, "宣言の phase が無い: " <> name))
+    Ok(name) -> Error(Unsupported(where, "no such declared phase: " <> name))
     Error(_) -> Ok(Nil)
   }
 }
@@ -984,7 +984,7 @@ fn validate_update(
   where: String,
 ) -> Result(Nil, Error) {
   case name {
-    "" -> Error(Unsupported(where, "Update.name が空"))
+    "" -> Error(Unsupported(where, "Update.name is empty"))
     _ ->
       case
         list.find(fields, fn(field) {
@@ -1000,7 +1000,7 @@ fn validate_update(
         Ok(field) ->
           Error(Unsupported(
             where,
-            "Update.fields の Property が書き換え可能でない: " <> field,
+            "a Property of Update.fields cannot be rewritten: " <> field,
           ))
         Error(_) -> Ok(Nil)
       }
@@ -1014,10 +1014,10 @@ fn validate_delete_where(
 ) -> Result(Nil, Error) {
   case list.find(props, fn(prop) { prop.name == field }) {
     Error(_) ->
-      Error(Unsupported(where, "DeleteWhere.field の Property が無い: " <> field))
+      Error(Unsupported(where, "no Property for DeleteWhere.field: " <> field))
     Ok(prop) ->
       case is_relation(prop) {
-        True -> Error(Unsupported(where, "DeleteWhere.field が親の列: " <> field))
+        True -> Error(Unsupported(where, "DeleteWhere.field is a parent column: " <> field))
         False -> Ok(Nil)
       }
   }
@@ -1032,26 +1032,26 @@ fn validate_order(
   use order_prop <- result.try(
     list.find(props, fn(prop) { prop.name == field })
     |> result.map_error(fn(_) {
-      Unsupported(where, "ordered_by.field の Property が無い: " <> field)
+      Unsupported(where, "no Property for ordered_by.field: " <> field)
     }),
   )
   case is_relation(order_prop) {
-    True -> Error(Unsupported(where, "ordered_by.field が親の関係列: " <> field))
+    True -> Error(Unsupported(where, "ordered_by.field is a parent relation column: " <> field))
     False -> {
       use _ <- result.try(
         list.try_each(within, fn(name) {
           use prop <- result.try(
             list.find(props, fn(prop) { prop.name == name })
             |> result.map_error(fn(_) {
-              Unsupported(where, "ordered_by.within の Property が無い: " <> name)
+              Unsupported(where, "no Property for ordered_by.within: " <> name)
             }),
           )
           case is_relation(prop), prop.repeated {
             True, False -> Ok(Nil)
             True, True ->
-              Error(Unsupported(where, "ordered_by.within が複数の関係列: " <> name))
+              Error(Unsupported(where, "ordered_by.within is a relation column with more than one column: " <> name))
             False, _ ->
-              Error(Unsupported(where, "ordered_by.within が範囲の関係列でない: " <> name))
+              Error(Unsupported(where, "ordered_by.within is not a relation column of the scope: " <> name))
           }
         }),
       )
@@ -1074,11 +1074,11 @@ fn validate_upsert_key(
     })
   {
     Ok(field) ->
-      Error(Unsupported(where, "upsert_key の Property が無いか複合列: " <> field))
+      Error(Unsupported(where, "the Property of upsert_key is missing or has more than one column: " <> field))
     Error(_) ->
       case list.length(list.unique(fields)) == list.length(fields) {
         True -> Ok(Nil)
-        False -> Error(Unsupported(where, "upsert_key に重複した Property がある"))
+        False -> Error(Unsupported(where, "upsert_key repeats a Property"))
       }
   }
 }
@@ -1122,7 +1122,7 @@ fn edges_of(
             use _ <- result.try(validate_phases([from, to], phases, where))
             Ok(#(from, to))
           }
-          _ -> Error(Unsupported(where, "edges の要素が (from, to) の組でない"))
+          _ -> Error(Unsupported(where, "an element of edges is not a (from, to) tuple"))
         }
       })
     }
@@ -1447,7 +1447,7 @@ pub fn entry_declarations(
     Ok(unit) -> {
       let module = g.in_order(unit.module)
       case public_constant(module, "entries") {
-        None -> Error(Unsupported("entry", "pub const entries が無い"))
+        None -> Error(Unsupported("entry", "no pub const entries"))
         Some(constant) -> {
           use expressions <- result.try(expression_list(
             constant.value,
@@ -1476,8 +1476,8 @@ fn entry_of(
       use credential <- result.try(credential_of(raw_credential, where))
       entry_http(expression, where, credential)
     }
-    Some(name) -> Error(Unsupported(where, "入口の構成子が不明: " <> name))
-    None -> Error(Unsupported(where, "入口の構成子が読めない"))
+    Some(name) -> Error(Unsupported(where, "unknown entry constructor: " <> name))
+    None -> Error(Unsupported(where, "cannot read the entry constructor"))
   }
 }
 
@@ -1526,8 +1526,8 @@ fn required_string(
   case g.labelled(expression, label) {
     Some(value) ->
       g.string_value(value)
-      |> option.to_result(Unsupported(where, "入口." <> label <> " が String でない"))
-    None -> Error(Unsupported(where, "入口." <> label <> " が無い"))
+      |> option.to_result(Unsupported(where, "entry." <> label <> " is not a String"))
+    None -> Error(Unsupported(where, "no entry." <> label))
   }
 }
 
@@ -1537,7 +1537,7 @@ fn required_expression(
   where: String,
 ) -> Result(glance.Expression, Error) {
   g.labelled(expression, label)
-  |> option.to_result(Unsupported(where, "入口." <> label <> " が無い"))
+  |> option.to_result(Unsupported(where, "no entry." <> label))
 }
 
 fn prefix_of(
@@ -1548,7 +1548,7 @@ fn prefix_of(
     None -> Ok("")
     Some(value) ->
       g.string_value(value)
-      |> option.to_result(Unsupported(where, "入口.prefix が String でない"))
+      |> option.to_result(Unsupported(where, "entry.prefix is not a String"))
   }
 }
 
@@ -1560,8 +1560,8 @@ fn credential_of(
     Some("Session") -> Ok(model.SessionCredential)
     Some("ApiKey") -> Ok(model.ApiKeyCredential)
     Some("SessionMcp") -> Ok(model.SessionMcpCredential)
-    Some(name) -> Error(Unsupported(where, "credential が不明: " <> name))
-    None -> Error(Unsupported(where, "credential が読めない"))
+    Some(name) -> Error(Unsupported(where, "unknown credential: " <> name))
+    None -> Error(Unsupported(where, "cannot read credential"))
   }
 }
 
@@ -1572,8 +1572,8 @@ fn admit_of(
   case g.ctor_name(expression) {
     Some("Anonymous") -> Ok(model.AnonymousAdmit)
     Some("Authenticated") -> Ok(model.AuthenticatedAdmit)
-    Some(name) -> Error(Unsupported(where, "admit が不明: " <> name))
-    None -> Error(Unsupported(where, "admit が読めない"))
+    Some(name) -> Error(Unsupported(where, "unknown admit: " <> name))
+    None -> Error(Unsupported(where, "cannot read admit"))
   }
 }
 
@@ -1590,15 +1590,15 @@ fn entry_subject_of(
           use names <- result.try(
             list.try_map(elements, fn(element) {
               g.ctor_name(element)
-              |> option.to_result(Unsupported(where, "Subjects の構成子名が読めない"))
+              |> option.to_result(Unsupported(where, "cannot read the constructor name of Subjects"))
             }),
           )
           Ok(model.NamedEntrySubjects(names))
         }
-        _ -> Error(Unsupported(where, "Subjects の引数が List でない"))
+        _ -> Error(Unsupported(where, "the argument of Subjects is not a List"))
       }
-    Some(name) -> Error(Unsupported(where, "subject が不明: " <> name))
-    None -> Error(Unsupported(where, "subject が読めない"))
+    Some(name) -> Error(Unsupported(where, "unknown subject: " <> name))
+    None -> Error(Unsupported(where, "cannot read subject"))
   }
 }
 
@@ -1609,8 +1609,8 @@ fn entry_services_of(
   case g.ctor_name(expression) {
     Some("ReadOnly") -> Ok(model.ReadOnlyServices)
     Some("All") -> Ok(model.AllServices)
-    Some(name) -> Error(Unsupported(where, "services が不明: " <> name))
-    None -> Error(Unsupported(where, "services が読めない"))
+    Some(name) -> Error(Unsupported(where, "unknown services: " <> name))
+    None -> Error(Unsupported(where, "cannot read services"))
   }
 }
 
@@ -1696,13 +1696,13 @@ fn effect_of(
   where: String,
 ) -> Result(model.Effect, Error) {
   case public_constant(module, "effect") {
-    None -> Error(Unsupported(where, "Service.effect が無い"))
+    None -> Error(Unsupported(where, "no Service.effect"))
     Some(constant) ->
       case g.ctor_name(constant.value) {
         Some("Read") -> Ok(model.ReadEffect)
         Some("Write") -> Ok(model.WriteEffect)
-        Some(name) -> Error(Unsupported(where, "Service.effect が不明: " <> name))
-        None -> Error(Unsupported(where, "Service.effect が読めない"))
+        Some(name) -> Error(Unsupported(where, "unknown Service.effect: " <> name))
+        None -> Error(Unsupported(where, "cannot read Service.effect"))
       }
   }
 }
@@ -1722,13 +1722,13 @@ fn faces_of(
             list.try_map(elements, fn(element) {
               case g.ctor_name(element) {
                 Some(name) -> Ok(name)
-                None -> Error(Unsupported(where, "Service.faces の面名が読めない"))
+                None -> Error(Unsupported(where, "cannot read a face name in Service.faces"))
               }
             }),
           )
           Ok(#(names, True))
         }
-        _ -> Error(Unsupported(where, "Service.faces が List でない"))
+        _ -> Error(Unsupported(where, "Service.faces is not a List"))
       }
   }
 }
@@ -1769,10 +1769,10 @@ fn args_of(
                   name: name,
                   type_: type_shape(g.variant_field_type(field), imports),
                 ))
-              None -> Error(Unsupported(where, "Args の欄に名前が無い"))
+              None -> Error(Unsupported(where, "a field of Args has no name"))
             }
           })
-        _ -> Error(Unsupported(where, "Args が1構成子でない"))
+        _ -> Error(Unsupported(where, "Args does not have exactly one constructor"))
       }
   }
 }
@@ -1785,12 +1785,12 @@ fn subjects_of(
     None -> Ok([])
     Some(service) ->
       case g.labelled(service.value, "allow") {
-        None -> Error(Unsupported(where, "Service.allow が無い"))
+        None -> Error(Unsupported(where, "no Service.allow"))
         Some(value) ->
           case value {
             glance.List(elements: elements, ..) ->
               elements |> list.try_map(subject_of(_, where))
-            _ -> Error(Unsupported(where, "Service.allow が List でない"))
+            _ -> Error(Unsupported(where, "Service.allow is not a List"))
           }
       }
   }
@@ -1804,10 +1804,10 @@ fn subject_of(
     Some("Clause") ->
       case g.labelled(expression, "who") {
         Some(who) -> who_subject(who, where)
-        None -> Error(Unsupported(where, "allow.Clause.who が無い"))
+        None -> Error(Unsupported(where, "no allow.Clause.who"))
       }
     Some(name) -> shorthand_subject(name, where)
-    None -> Error(Unsupported(where, "allow の句が読めない"))
+    None -> Error(Unsupported(where, "cannot read the allow clause"))
   }
 }
 
@@ -1834,7 +1834,7 @@ fn who_subject(
             type_name: naming.pascal(name),
           ))
       }
-    None -> Error(Unsupported(where, "allow.Clause.who が読めない"))
+    None -> Error(Unsupported(where, "cannot read allow.Clause.who"))
   }
 }
 
@@ -1864,7 +1864,7 @@ pub fn entry_notes(app: model.App) -> List(stop.Note) {
         False -> [
           stop.Note(
             class: stop.Conflict,
-            text: "service." <> service.module <> ": faces const が無い",
+            text: "service." <> service.module <> ": no faces const",
           ),
         ]
         True -> face_notes(app.entries, service)
@@ -1878,7 +1878,7 @@ fn prefix_note(entry: model.Entry) -> Result(stop.Note, Nil) {
     "" ->
       Ok(stop.Note(
         class: stop.Conflict,
-        text: "entry." <> entry.name <> ": prefix が無い",
+        text: "entry." <> entry.name <> ": no prefix",
       ))
     prefix ->
       case valid_prefix(prefix) {
@@ -1888,7 +1888,7 @@ fn prefix_note(entry: model.Entry) -> Result(stop.Note, Nil) {
             class: stop.Conflict,
             text: "entry."
               <> entry.name
-              <> ": prefix が不正(`/` で始まる空白の無い1語が必要): "
+              <> ": a bad prefix (it must be one word without spaces that starts with `/`): "
               <> prefix,
           ))
       }
@@ -1915,7 +1915,7 @@ fn face_notes(
     list.map(unknown, fn(face) {
       stop.Note(
         class: stop.Conflict,
-        text: "service." <> service.module <> ": 未知の面名: " <> face,
+        text: "service." <> service.module <> ": unknown face name: " <> face,
       )
     })
   let system_only =
@@ -1935,7 +1935,7 @@ fn face_notes(
             class: stop.Conflict,
             text: "service."
               <> service.module
-              <> ": System でない Service の faces が []",
+              <> ": the faces of a Service that is not System are []",
           ),
         ]
       }
@@ -1946,7 +1946,7 @@ fn face_notes(
             class: stop.Conflict,
             text: "service."
               <> service.module
-              <> ": System-only Service が面を名指し: "
+              <> ": a System-only Service names faces: "
               <> string.join(service.faces, ", "),
           ),
         ]
@@ -1973,7 +1973,7 @@ fn face_notes(
                   <> service.module
                   <> ": who As"
                   <> type_name
-                  <> " に対応する面が無い: "
+                  <> " has no matching face: "
                   <> string.join(service.faces, ", "),
               ))
           }
@@ -2002,7 +2002,7 @@ fn face_notes(
                 class: stop.Warning,
                 text: "service."
                   <> service.module
-                  <> ": Write Service の faces が ReadOnly の面だけなので route 0 本: "
+                  <> ": the faces of a Write Service are all ReadOnly, so it has 0 routes: "
                   <> string.join(service.faces, ", "),
               ))
             False -> None
@@ -2047,25 +2047,25 @@ fn parse_select(
     Some("Pick") -> {
       use inner <- result.try(
         g.labelled(expression, "select")
-        |> option.to_result(Unsupported(where, "Pick の select が無い")),
+        |> option.to_result(Unsupported(where, "no select in Pick")),
       )
       use select <- result.try(case g.ctor_name(inner) {
         Some("Select") -> plain_select(inner, where)
-        _ -> Error(Unsupported(where, "Pick の select は q.Select(..) を直に書く"))
+        _ -> Error(Unsupported(where, "write the select of Pick as q.Select(..) directly"))
       })
       use items <- result.try(
         g.labelled(expression, "columns")
-        |> option.to_result(Unsupported(where, "Pick の columns が無い")),
+        |> option.to_result(Unsupported(where, "no columns in Pick")),
       )
       let columns_unread = case items {
-        glance.List(rest: Some(_), ..) -> ["columns の spread(..)"]
+        glance.List(rest: Some(_), ..) -> ["a spread (..) in columns"]
         _ -> []
       }
       use columns <- result.try(
         g.list_elements(items)
         |> list.try_map(fn(item) {
           g.ctor_name(item)
-          |> option.to_result(Unsupported(where, "Pick の columns の項が Field でない"))
+          |> option.to_result(Unsupported(where, "an item of the columns of Pick is not a Field"))
         }),
       )
       Ok(
@@ -2076,7 +2076,7 @@ fn parse_select(
         ),
       )
     }
-    _ -> Error(Unsupported(where, "Select の構成子でない"))
+    _ -> Error(Unsupported(where, "not a Select constructor"))
   }
 }
 
@@ -2087,7 +2087,7 @@ fn plain_select(
   use from <- result.try(
     g.labelled(expression, "from")
     |> option.then(g.ctor_name)
-    |> option.to_result(Unsupported(where, "from が読めない")),
+    |> option.to_result(Unsupported(where, "cannot read from")),
   )
   let #(join, join_unread) = arrow_names(expression, "join")
   let #(with, with_unread) = arrow_names(expression, "with")
@@ -2126,8 +2126,8 @@ fn literal_unread(
   case g.labelled(expression, label) {
     None -> []
     Some(glance.List(rest: None, ..)) -> []
-    Some(glance.List(rest: Some(_), ..)) -> [label <> " の spread(..)"]
-    Some(_) -> [label <> " が List の literal でない"]
+    Some(glance.List(rest: Some(_), ..)) -> ["a spread (..) in " <> label]
+    Some(_) -> [label <> " is not a List literal"]
   }
 }
 
@@ -2143,17 +2143,17 @@ fn where_unread(expression: glance.Expression) -> List(String) {
 fn cond_unread(items: List(glance.Expression), place: String) -> List(String) {
   items
   |> list.index_map(fn(item, index) {
-    let here = place <> " の " <> int.to_string(index + 1) <> " 番目"
+    let here = "item " <> int.to_string(index + 1) <> " of " <> place
     case cond(item) {
-      None -> [here <> "(条件として読めない)"]
+      None -> [here <> " (cannot be read as a condition)"]
       Some(_) ->
         case g.ctor_name(item), g.args(item) {
           Some("Has"), [_, inner] | Some("HasNone"), [_, inner] ->
             case inner {
               glance.List(elements: elements, rest: None, ..) ->
                 cond_unread(elements, here)
-              glance.List(rest: Some(_), ..) -> [here <> " の spread(..)"]
-              _ -> [here <> " の条件が List の literal でない"]
+              glance.List(rest: Some(_), ..) -> ["a spread (..) in " <> here]
+              _ -> ["the conditions of " <> here <> " are not a List literal"]
             }
           _, _ -> []
         }
@@ -2199,7 +2199,7 @@ fn arrow_names(
       None -> #(
         names,
         list.append(unread, [
-          label <> " の " <> int.to_string(index + 1) <> " 番目",
+          "item " <> int.to_string(index + 1) <> " of " <> label,
         ]),
       )
     }
@@ -2497,23 +2497,23 @@ fn validate_order_columns(
           None ->
             Error(Unsupported(
               where,
-              "ordered_by.field の Property が無い: " <> ordered.field,
+              "no Property for ordered_by.field: " <> ordered.field,
             ))
           Some(prop) ->
             case prop.optional, prop.repeated, model.order_bounds(prop, types) {
               True, _, _ ->
                 Error(Unsupported(
                   where,
-                  "ordered_by.field が Option の列: "
+                  "ordered_by.field is an Option column: "
                     <> ordered.field
-                    <> "(順序列は必須の整数に限る)",
+                    <> " — an order column must be a required integer",
                 ))
               _, True, _ ->
                 Error(Unsupported(
                   where,
-                  "ordered_by.field が List の列: "
+                  "ordered_by.field is a List column: "
                     <> ordered.field
-                    <> "(順序列は必須の整数に限る)",
+                    <> " — an order column must be a required integer",
                 ))
               False, False, Some(#(lo, hi)) ->
                 case hi >= int.max(lo, 0) {
@@ -2521,21 +2521,21 @@ fn validate_order_columns(
                   False ->
                     Error(Unsupported(
                       where,
-                      "ordered_by.field の値域に確定値の起点が無い: "
+                      "the range of ordered_by.field has no fixed starting value: "
                         <> ordered.field
-                        <> "(Range の max が "
+                        <> " (the max of the Range is less than "
                         <> int.to_string(int.max(lo, 0))
-                        <> " より小さい)",
+                        <> ")",
                     ))
                 }
               False, False, None ->
                 Error(Unsupported(
                   where,
-                  "ordered_by.field が整数の列でない: "
+                  "ordered_by.field is not an integer column: "
                     <> ordered.field
-                    <> "("
+                    <> " ("
                     <> prop_type_label(prop)
-                    <> ")── reorder は Int か Range の値型にだけ出せる",
+                    <> ") — reorder works only on an Int or Range value type",
                 ))
             }
         }
@@ -2575,16 +2575,16 @@ fn validate_auto_keys(
       _, _ ->
         Error(Unsupported(
           where,
-          "auto_key は 1 つの Property の key にだけ書ける(複合の key は採番しない)",
+          "auto_key works only on a key of one Property; a composite key is not numbered",
         ))
     }
   })
 }
 
 fn auto_key_not_uuid(name: String) -> String {
-  "auto_key の key が Uuid でない: "
+  "the key of auto_key is not a Uuid: "
   <> name
-  <> "(runtime が採番するのは UUID だけ。src/types.gleam で Uuid にするか、auto_key を外して作る Service が key を渡す)"
+  <> " — the runtime numbers only UUIDs; make it a Uuid in src/types.gleam, or remove auto_key and have the creating Service pass the key"
 }
 
 fn prop_type_label(prop: Prop) -> String {
@@ -2604,7 +2604,7 @@ fn validate_relation_shapes(entities: List(Entity)) -> Result(Nil, Error) {
         True, model.RelProp(kind: kind, ..) if kind != model.Multi ->
           Error(Unsupported(
             "entity/" <> entity.module,
-            "関係の List は Multi で宣言する: " <> prop.name,
+            "declare a List of relations with Multi: " <> prop.name,
           ))
         _, _ -> Ok(Nil)
       }

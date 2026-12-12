@@ -148,7 +148,7 @@ pub fn consent_app_gate_passes_the_browser_cookie_test() {
   let shell = text_of(files, "public/src/gen/shell.mjs")
   shell
   |> string.contains(
-    "          if (response.ok) {\n            // 本文が読めたら、焼き直しの browser の cookie の行を門に預ける(016-f2、`gate.serve` が頁の応答へ足す)\n            session = await response.json();\n            gate.holdBrowserCookies(request, response);\n          }\n",
+    "          if (response.ok) {\n            // Once the body is read, hand the reissued browser cookie line to the gate (016-f2; `gate.serve` adds it to the page response).\n            session = await response.json();\n            gate.holdBrowserCookies(request, response);\n          }\n",
   )
   |> should.be_true
   shell

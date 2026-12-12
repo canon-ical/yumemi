@@ -135,7 +135,7 @@ pub fn select(
     |> list.map(fn(entry) {
       stop.Note(
         class: stop.Missing,
-        text: "entry." <> entry.name <> ": フォルダの無い Http 入口",
+        text: "entry." <> entry.name <> ": an Http entry without its folder",
       )
     })
   let orphans =
@@ -146,7 +146,7 @@ pub fn select(
     |> list.map(fn(folder) {
       stop.Note(
         class: stop.Missing,
-        text: "face." <> folder.name <> ": 入口の無いフォルダ",
+        text: "face." <> folder.name <> ": a face folder without an entry",
       )
     })
   let packages =

@@ -45,7 +45,7 @@ pub fn notes(app: App, hashes: hash.Hashes) -> List(stop.Note) {
   list.map(skipped, fn(entry) {
     stop.Note(
       class: entry.reason.class,
-      text: "SQL を出さなかった "
+      text: "did not write SQL for "
         <> entry.service
         <> "/"
         <> entry.query
@@ -99,17 +99,24 @@ fn build_arrows(app: App, hashes: hash.Hashes) -> #(List(File), List(Skipped)) {
 fn arrow_statement(app: App, arrow: model.Arrow) -> Result(String, Reason) {
   use target <- try(
     model.entity_by_name(app.entities, arrow.target_entity)
-    |> option.to_result(clash("矢印の先が無い: " <> arrow.target_entity)),
+    |> option.to_result(clash(
+      "the arrow has no target: " <> arrow.target_entity,
+    )),
   )
   use _ <- try(whole_rows(app, target))
   use key_column <- try(case target.key_columns {
     [single] -> Ok(single)
     [] ->
       case target.key_column {
-        "" -> Error(clash("矢印の先に key が無い: " <> target.module))
+        "" -> Error(clash("the arrow's target has no key: " <> target.module))
         column -> Ok(column)
       }
-    _ -> Error(undone("矢印の先が複合 key: " <> target.module <> "(Key は1列の鍵しか運ばない)"))
+    _ ->
+      Error(undone(
+        "the arrow's target has a composite key: "
+        <> target.module
+        <> " (Key carries only a one-column key)",
+      ))
   })
   let cast = case
     list.find(target.fields, fn(field) { field.column == key_column })
@@ -307,7 +314,10 @@ fn column(
   field_name: String,
 ) -> Result(Column, Reason) {
   case model.field_by_name(app.entities, field_name) {
-    None -> Error(clash("列 " <> field_name <> " が Entity 宣言に無い"))
+    None ->
+      Error(clash(
+        "the column " <> field_name <> " is not in an Entity declaration",
+      ))
     Some(field) ->
       case
         storage.unread_field(app, field),
@@ -315,12 +325,16 @@ fn column(
       {
         True, _ ->
           Error(clash(
-            "列 "
+            "the column "
             <> field_name
-            <> " は Derived(表の列に持たない Property)── 生成の読みは引けない(手書きの読み ManualRead で渡す)",
+            <> " is Derived (a Property without a table column), so a generated read cannot take it — hand it in with a hand-written read, ManualRead",
           ))
         False, None ->
-          Error(clash("列 " <> field_name <> " の Entity が from にも join にも無い"))
+          Error(clash(
+            "the Entity of the column "
+            <> field_name
+            <> " is in neither from nor join",
+          ))
         False, Some(alias) ->
           Ok(Column(
             reference: alias <> "." <> quoted(field.column),
@@ -340,9 +354,9 @@ fn whole_rows(app: App, entity: Entity) -> Result(Nil, Reason) {
     names ->
       Error(clash(
         entity.name
-        <> " の行を生成の読みで渡せない ── Derived の Property("
+        <> ": a generated read cannot hand its rows — the Derived Properties ("
         <> string.join(names, ", ")
-        <> ")は表の列に無い(列を q.Pick で選ぶか、手書きの読み ManualRead で JOIN して渡す)",
+        <> ") are not table columns; pick the columns with q.Pick, or JOIN them in a hand-written read, ManualRead",
       ))
   }
 }
@@ -356,25 +370,28 @@ fn statement(
 ) -> Result(String, Reason) {
   use _ <- try(case select.unshaped {
     [] -> Ok(Nil)
-    items -> Error(clash("読めない項: " <> string.join(items, ", ")))
+    items -> Error(clash("cannot read the item: " <> string.join(items, ", ")))
   })
   use _ <- try(case select.unread {
     [] -> Ok(Nil)
-    items -> Error(clash("矢印として読めない項: " <> string.join(items, ", ")))
+    items ->
+      Error(clash(
+        "cannot read the item as an arrow: " <> string.join(items, ", "),
+      ))
   })
   use _ <- try(case select.columns, select.group, select.agg {
     Some(_), [_, ..], _ | Some(_), _, [_, ..] ->
-      Error(clash("列の選択(Pick)は group / agg と併用しない"))
+      Error(clash("a column pick (Pick) does not go with group / agg"))
     _, _, _ -> Ok(Nil)
   })
   use from <- try(
     model.entity_by_name(app.entities, select.from)
-    |> option.to_result(clash("from の Entity が無い: " <> select.from)),
+    |> option.to_result(clash("no Entity for from: " <> select.from)),
   )
   use _ <- try(case select.along {
     [] -> Ok(Nil)
     [model.LDistance] -> Ok(Nil)
-    _ -> Error(undone("along(Rank / Running)は未実装"))
+    _ -> Error(undone("along (Rank / Running) is not implemented"))
   })
   let scope = assign(Scope(aliases: [], next_param: 1), from)
   use #(scope, joins) <- try(join_clauses(app, scope, select.join))
@@ -464,16 +481,20 @@ fn join_clauses(
     use arrow <- try(relation.join_arrow(app, arrow_name) |> miss)
     use target <- try(
       model.entity_by_name(app.entities, arrow.target_entity)
-      |> option.to_result(clash("矢印の先が無い: " <> arrow.target_entity)),
+      |> option.to_result(clash(
+        "the arrow has no target: " <> arrow.target_entity,
+      )),
     )
     use owner <- try(
       alias_of(current, arrow.from_entity)
-      |> option.to_result(clash("矢印の元が from に無い: " <> arrow.from_entity)),
+      |> option.to_result(clash(
+        "the arrow's source is not in from: " <> arrow.from_entity,
+      )),
     )
     let next = assign(current, target)
     use alias <- try(
       alias_of(next, target.name)
-      |> option.to_result(undone("別名が付かない: " <> target.name)),
+      |> option.to_result(undone("cannot give an alias: " <> target.name)),
     )
     Ok(#(
       next,
@@ -564,9 +585,9 @@ fn select_list(
                   case alias_of(scope, arrow.from_entity) {
                     Some(owner) ->
                       Ok(owner <> "." <> quoted(arrow.prop <> "_id"))
-                    None -> Error(clash("Via の元が from に無い"))
+                    None -> Error(clash("the source of Via is not in from"))
                   }
-                None -> Error(clash("Via の矢印が無い: " <> arrow_name))
+                None -> Error(clash("no arrow for Via: " <> arrow_name))
               }
           }
         }),
@@ -612,21 +633,22 @@ fn picked_list(
 ) -> Result(String, Reason) {
   let columns = option.unwrap(select.columns, [])
   use _ <- try(case columns {
-    [] -> Error(clash("列の選択が空"))
+    [] -> Error(clash("the column pick is empty"))
     _ -> Ok(Nil)
   })
   use _ <- try(case duplicated(columns) {
     [] -> Ok(Nil)
-    names -> Error(clash("列の選択に重複: " <> string.join(names, ", ")))
+    names ->
+      Error(clash("the column pick repeats: " <> string.join(names, ", ")))
   })
   use _ <- try(
     list.try_each(columns, fn(field_name) {
       case typing.owner(app, select, field_name) {
         typing.Ambiguous ->
           Error(clash(
-            "列の選択の列 "
+            "the Entity of the picked column "
             <> field_name
-            <> " の Entity が from / join と with の子(または with の子 2 本)に居て、どちらの列か決まらない",
+            <> " is both in from / join and a with child (or in two with children), so which column is meant is unclear",
           ))
         _ -> Ok(Nil)
       }
@@ -638,14 +660,22 @@ fn picked_list(
       case column(app, scope, field_name) {
         Ok(found) -> Ok(found)
         Error(reason) ->
-          Error(Reason(..reason, text: reason.text <> "(with の子にも無い)"))
+          Error(
+            Reason(
+              ..reason,
+              text: reason.text <> " (not in a with child either)",
+            ),
+          )
       }
     }),
   )
   let labels = typing.picked_labels(app, select)
   use _ <- try(case duplicated(labels) {
     [] -> Ok(Nil)
-    names -> Error(clash("列の選択の欄の名が衝突: " <> string.join(names, ", ")))
+    names ->
+      Error(clash(
+        "field names in the column pick collide: " <> string.join(names, ", "),
+      ))
   })
   use _ <- try(case required_columns(select, from) {
     [] -> Ok(Nil)
@@ -653,7 +683,9 @@ fn picked_list(
       case list.filter(needs, fn(need) { !list.contains(columns, need.0) }) {
         [] -> Ok(Nil)
         [#(name, why), ..] ->
-          Error(clash("列の選択が " <> why <> " の要る列を落とす: " <> name))
+          Error(clash(
+            "the column pick drops a column " <> why <> " needs: " <> name,
+          ))
       }
   })
   let picked =
@@ -780,7 +812,7 @@ fn where_one(
             found.reference <> " IS NOT DISTINCT FROM " <> placeholder,
           ))
         }
-        Ok(_), _ -> Error(undone("EqOrNull の相手は穴だけ"))
+        Ok(_), _ -> Error(undone("EqOrNull compares only with a hole"))
         Error(reason), _ -> Error(reason)
       }
     model.CCurrentVersion(left, right) ->
@@ -804,25 +836,33 @@ fn has_clause(
 ) -> Result(#(Scope, String), Reason) {
   use arrow <- try(
     model.arrow_by_name(app.arrows, arrow_name)
-    |> option.to_result(clash("Has の矢印が無い: " <> arrow_name)),
+    |> option.to_result(clash("no arrow for Has: " <> arrow_name)),
   )
   use _ <- try(case arrow.kind {
     model.Multi ->
-      Error(undone("Has / HasNone は Multi の矢印に未対応: " <> arrow_name))
+      Error(undone(
+        "Has / HasNone do not take a Multi arrow yet: " <> arrow_name,
+      ))
     model.Has | model.Held | model.Link -> Ok(Nil)
   })
   use target <- try(
     model.entity_by_name(app.entities, arrow.target_entity)
-    |> option.to_result(clash("Has の関係先が無い: " <> arrow.target_entity)),
+    |> option.to_result(clash(
+      "no related Entity for Has: " <> arrow.target_entity,
+    )),
   )
   use owner <- try(
     alias_of(scope, arrow.from_entity)
-    |> option.to_result(clash("Has の元が from / join に無い: " <> arrow.from_entity)),
+    |> option.to_result(clash(
+      "the source of Has is not in from / join: " <> arrow.from_entity,
+    )),
   )
   let nested = assign(scope, target)
   use target_alias <- try(
     alias_of(nested, target.name)
-    |> option.to_result(undone("Has の関係先に別名が付かない: " <> target.name)),
+    |> option.to_result(undone(
+      "cannot give an alias to the related Entity of Has: " <> target.name,
+    )),
   )
   use #(after, clauses) <- try(where_clauses(app, nested, inner))
   let relation =
@@ -888,9 +928,10 @@ fn allow_clause(
         list.try_map(clauses, fn(clause) {
           case clause {
             model.Clause(at: model.UnreadAt(text), ..) ->
-              Error(clash("allow の at が読めない: " <> text))
+              Error(clash("cannot read the at of allow: " <> text))
             model.Clause(..) -> Ok(clause)
-            model.UnreadClause(text) -> Error(clash("allow の句が読めない: " <> text))
+            model.UnreadClause(text) ->
+              Error(clash("cannot read the allow clause: " <> text))
           }
         }),
       )
@@ -968,8 +1009,8 @@ fn restricted(
     False, _ -> Ok(None)
     True, None ->
       Error(clash(
-        "allow 句の at が相を絞るが allow の Entity が無い: "
-        <> option.unwrap(service.allow_module, "(allow 無し)"),
+        "the at of an allow clause narrows the phase, but allow has no Entity: "
+        <> option.unwrap(service.allow_module, "(no allow)"),
       ))
     True, Some(entity) ->
       case
@@ -979,7 +1020,11 @@ fn restricted(
       {
         Ok(field) -> Ok(Some(#(entity, field.column)))
         Error(_) ->
-          Error(clash("allow 句の at が相を絞るが " <> entity.name <> " に相が無い"))
+          Error(clash(
+            "the at of an allow clause narrows the phase, but "
+            <> entity.name
+            <> " has no phase",
+          ))
       }
   })
   use parties <- try(
@@ -991,21 +1036,19 @@ fn restricted(
           case storage.unread_field(app, field) {
             True ->
               Error(clash(
-                "allow 句の owner "
-                <> owner
-                <> " の "
+                "the party of "
                 <> entity.name
-                <> " の party は Derived(表の列に持たない Property)── 生成の読みは引けない(手書きの読み ManualRead で渡す)",
+                <> " for the allow clause owner "
+                <> owner
+                <> " is Derived (a Property without a table column), so a generated read cannot take it — hand it in with a hand-written read, ManualRead",
               ))
             False -> Ok(#(owner, entity, field.column))
           }
         None ->
           Error(clash(
-            "allow 句の owner "
-            <> owner
-            <> " の "
-            <> entity.name
-            <> " に party の列が無い",
+            entity.name
+            <> " has no party column for the allow clause owner "
+            <> owner,
           ))
       }
     }),
@@ -1150,12 +1193,15 @@ fn subject_of(app: App, who: String) -> Result(Entity, Reason) {
     Error(_) -> who
   }
   case string.starts_with(name, "As") {
-    False -> Error(clash("allow 句の owner Self の who が主体でない: " <> who))
+    False ->
+      Error(clash(
+        "the who of the allow clause owner Self is not a subject: " <> who,
+      ))
     True -> {
       let entity_name = string.drop_start(name, 2)
       model.entity_by_name(app.entities, entity_name)
       |> option.to_result(clash(
-        "allow 句の owner Self の who の Entity が無い: " <> entity_name,
+        "no Entity for the who of the allow clause owner Self: " <> entity_name,
       ))
     }
   }
@@ -1170,12 +1216,13 @@ fn party_of(app: App, owner: String) -> Result(Entity, Reason) {
       case
         string.starts_with(owner, "Via") && string.ends_with(owner, "Party")
       {
-        False -> Error(clash("allow 句の owner が読めない: " <> owner))
+        False ->
+          Error(clash("cannot read the owner of the allow clause: " <> owner))
         True -> {
           let name = string.drop_end(string.drop_start(owner, 3), 5)
           model.entity_by_name(app.entities, name)
           |> option.to_result(clash(
-            "allow 句の owner " <> owner <> " の Entity が無い: " <> name,
+            "no Entity for the allow clause owner " <> owner <> ": " <> name,
           ))
         }
       }
@@ -1222,12 +1269,15 @@ fn reach(
           ))
         }
         [] ->
-          Error(clash("allow 句の " <> entity.name <> " が from / join から辿れない"))
+          Error(clash(
+            entity.name
+            <> " of the allow clause cannot be reached from from / join",
+          ))
         _ ->
           Error(clash(
-            "allow 句の "
+            "more than one arrow reaches "
             <> entity.name
-            <> " へ辿る矢印が複数: "
+            <> " of the allow clause: "
             <> string.join(list.map(candidates, fn(arrow) { arrow.name }), ", "),
           ))
       }
@@ -1270,16 +1320,22 @@ fn with_clause(
   )
   use child <- try(
     model.entity_by_name(app.entities, arrow.target_entity)
-    |> option.to_result(clash("with の関係先が無い: " <> arrow.target_entity)),
+    |> option.to_result(clash(
+      "no related Entity for with: " <> arrow.target_entity,
+    )),
   )
   use owner <- try(
     alias_of(scope, from.name)
-    |> option.to_result(clash("with の元が from / join に無い: " <> from.name)),
+    |> option.to_result(clash(
+      "the source of with is not in from / join: " <> from.name,
+    )),
   )
   let nested = assign(scope, child)
   use child_alias <- try(
     alias_of(nested, child.name)
-    |> option.to_result(undone("with の関係先に別名が付かない: " <> child.name)),
+    |> option.to_result(undone(
+      "cannot give an alias to the related Entity of with: " <> child.name,
+    )),
   )
   use order <- try(with_order(app, child, child_alias))
   let output = relation.with_output(from, name)
@@ -1339,9 +1395,9 @@ fn with_order(
       case storage.unread_field(app, field) {
         True ->
           Error(clash(
-            "with の子 "
+            "the order of the with child "
             <> child.name
-            <> " の order は Derived(表の列に持たない Property)── 生成の読みは並べられない(手書きの読み ManualRead で渡す)",
+            <> " is Derived (a Property without a table column), so a generated read cannot order by it — hand it in with a hand-written read, ManualRead",
           ))
         False -> Ok(" ORDER BY " <> alias <> ".\"order\"," <> key)
       }
@@ -1381,8 +1437,8 @@ fn compare(
           Ok(#(scope, found.reference <> operator <> target.reference))
         Error(reason) -> Error(reason)
       }
-    model.OpAt(_) -> Error(undone("At(固定時刻)は未実装"))
-    model.OpKey(_) -> Error(undone("KeyOf(固定識別子)は未実装"))
+    model.OpAt(_) -> Error(undone("At (a fixed time) is not implemented"))
+    model.OpKey(_) -> Error(undone("KeyOf (a fixed key) is not implemented"))
   }
 }
 
@@ -1417,7 +1473,7 @@ fn having_clauses(
             expression <> operator <> int.to_string(number),
           ]),
         ))
-      _ -> Error(undone("having の相手は穴か数だけ"))
+      _ -> Error(undone("having compares only with a hole or a number"))
     }
   })
 }
@@ -1482,9 +1538,9 @@ fn group_clause(
                   case alias_of(scope, arrow.from_entity) {
                     Some(owner) ->
                       Ok(owner <> "." <> quoted(arrow.prop <> "_id"))
-                    None -> Error(clash("Via の元が from に無い"))
+                    None -> Error(clash("the source of Via is not in from"))
                   }
-                None -> Error(clash("Via の矢印が無い: " <> arrow_name))
+                None -> Error(clash("no arrow for Via: " <> arrow_name))
               }
           }
         }),
@@ -1578,14 +1634,14 @@ fn keyset_clause(
   case select.limit {
     model.LPaged(..) ->
       case select.order {
-        [] -> Error(clash("order が空の Paged はカーソルが成立しない"))
+        [] -> Error(clash("a Paged with an empty order has no cursor"))
         orders -> {
           use directions <- try(
             list.try_map(orders, fn(order) {
               case order {
                 model.OAsc(field) -> Ok(#(field, "ASC"))
                 model.ODesc(field) -> Ok(#(field, "DESC"))
-                _ -> Error(undone("keyset は列の Asc / Desc だけ"))
+                _ -> Error(undone("keyset takes only Asc / Desc of a column"))
               }
             }),
           )

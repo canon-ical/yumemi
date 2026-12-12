@@ -43,7 +43,7 @@ const unreadableOf = (locked, name) => locked.find((entry) => entry.name === nam
 {
   // 1. source が欠ける・未知の字
   const missing = lockOf("source", ["packages = [", '  { name = "a", version = "1.0.0", build_tools = ["gleam"], requirements = [] },', '  { name = "b", version = "1.0.0", build_tools = ["gleam"], requirements = [], source = "mystery" },', "]"].join("\n"));
-  check("P1-3 (1) source missing or unknown: unreadable with the reason, not hex", /source が無い/.test(unreadableOf(missing, "a") ?? "") && /未知の字/.test(unreadableOf(missing, "b") ?? "") && missing.every((entry) => entry.source !== "hex"), JSON.stringify(missing));
+  check("P1-3 (1) source missing or unknown: unreadable with the reason, not hex", /no source/.test(unreadableOf(missing, "a") ?? "") && /unknown source/.test(unreadableOf(missing, "b") ?? "") && missing.every((entry) => entry.source !== "hex"), JSON.stringify(missing));
   // 2. 行の中の入れ子の `{}`:後ろの source = "git"・repo・commit を落とさない
   const nested = lockOf("nested", ["packages = [", '  { name = "g", version = "1.0.0", build_tools = ["gleam"], requirements = [], meta = { x = 1 }, source = "git", repo = "file:///r", commit = "c0ffee" },', "]"].join("\n"), { g: 'name = "g"\n[yumemi]\nkit = true\n' });
   check("P1-3 (2) nested inline table: source git, repo and commit survive", nested.length === 1 && nested[0].source === "git" && nested[0].repo === "file:///r" && nested[0].commit === "c0ffee" && nested[0].yumemi.kit === true && nested[0].unreadable === undefined, JSON.stringify(nested));
@@ -52,10 +52,10 @@ const unreadableOf = (locked, name) => locked.find((entry) => entry.name === nam
   check("P1-3 (3) multi-line targets: read as the whole list", JSON.stringify(targets[0]?.yumemi) === JSON.stringify({ gear: true, targets: ["workers", "lambda"] }) && targets[0].unreadable === undefined, JSON.stringify(targets));
   // 4. 型の違う kit・gear の値
   const typed = lockOf("typed", ["packages = [", hex("k"), hex("q"), "]"].join("\n"), { k: 'name = "k"\n[yumemi]\nkit = "yes"\n', q: 'name = "q"\n[yumemi]\ngear = 1\n' });
-  check("P1-3 (4) kit = \"yes\" / gear = 1: unreadable with the reason, not dropped", /kit が true \/ false でない/.test(unreadableOf(typed, "k") ?? "") && /gear が true \/ false でない/.test(unreadableOf(typed, "q") ?? ""), JSON.stringify(typed));
+  check("P1-3 (4) kit = \"yes\" / gear = 1: unreadable with the reason, not dropped", /kit in \[yumemi\] is not true \/ false/.test(unreadableOf(typed, "k") ?? "") && /gear in \[yumemi\] is not true \/ false/.test(unreadableOf(typed, "q") ?? ""), JSON.stringify(typed));
   // 5. build/packages/<name>/gleam.toml が無い(hex・git)
   const absent = lockOf("absent", ["packages = [", hex("h"), '  { name = "gk", version = "1.0.0", build_tools = ["gleam"], requirements = [], source = "git", repo = "file:///r", commit = "c0ffee" },', "]"].join("\n"));
-  check("P1-3 (5) no build/packages/<name>/gleam.toml: unreadable (missingToml), not an empty [yumemi] table", absent.every((entry) => /gleam\.toml が無い/.test(entry.unreadable ?? "") && entry.missingToml === true), JSON.stringify(absent));
+  check("P1-3 (5) no build/packages/<name>/gleam.toml: unreadable (missingToml), not an empty [yumemi] table", absent.every((entry) => /gleam\.toml is missing/.test(entry.unreadable ?? "") && entry.missingToml === true), JSON.stringify(absent));
   // 6. 1 行に並んだ packages
   const oneLine = lockOf("oneline", 'packages = [{ name = "x", version = "1.0.0", build_tools = ["gleam"], requirements = [], otp_app = "x", source = "hex", outer_checksum = "AA" }, { name = "y", version = "2.0.0", build_tools = ["gleam"], requirements = ["x"], otp_app = "y", source = "hex", outer_checksum = "BB" }]\n', { x: 'name = "x"\n', y: 'name = "y"\n' });
   check("P1-3 (6) packages on one line: every package is read", oneLine.map((entry) => entry.name).join(",") === "x,y" && oneLine.every((entry) => entry.unreadable === undefined), JSON.stringify(oneLine));
@@ -67,14 +67,14 @@ const unreadableOf = (locked, name) => locked.find((entry) => entry.name === nam
   } catch (error) {
     thrown = error;
   }
-  check("P1-4 broken \\u escape: no exception; the lock comes back unreadable with the reason", thrown === null && broken.length === 1 && /壊れた \\u/.test(broken[0].unreadable ?? ""), `${thrown} ${JSON.stringify(broken)}`);
+  check("P1-4 broken \\u escape: no exception; the lock comes back unreadable with the reason", thrown === null && broken.length === 1 && /a broken \\u escape/.test(broken[0].unreadable ?? ""), `${thrown} ${JSON.stringify(broken)}`);
   // lock の file が在るのに読めない形は、空の lock(K1 が何も見ない)にしない(柏木 k1a ゲート 2)
   const tables = lockOf("aot", ['[[packages]]', 'name = "houdini"', 'version = "1.0.0"', 'build_tools = ["gleam"]', "requirements = []", 'source = "hex"', 'outer_checksum = "AA"', ""].join("\n"));
-  check("lock file: [[packages]] instead of packages = [ … ] comes back as one unreadable lock, not an empty one", tables.length === 1 && tables[0].name === "" && /packages = \[ … \] が無い/.test(tables[0].unreadable ?? ""), JSON.stringify(tables));
+  check("lock file: [[packages]] instead of packages = [ … ] comes back as one unreadable lock, not an empty one", tables.length === 1 && tables[0].name === "" && /no packages = \[ … \]/.test(tables[0].unreadable ?? ""), JSON.stringify(tables));
   const asDir = path.join(work, "lock", "asdir");
   fs.mkdirSync(path.join(asDir, "manifest.toml"), { recursive: true });
   const dirLock = ffi.locked_packages(asDir);
-  check("lock file: a manifest.toml that cannot be opened comes back as one unreadable lock, not an empty one", dirLock.length === 1 && dirLock[0].name === "" && /manifest\.toml が読めない/.test(dirLock[0].unreadable ?? ""), JSON.stringify(dirLock));
+  check("lock file: a manifest.toml that cannot be opened comes back as one unreadable lock, not an empty one", dirLock.length === 1 && dirLock[0].name === "" && /cannot read manifest\.toml/.test(dirLock[0].unreadable ?? ""), JSON.stringify(dirLock));
   // lock の無い面:quote 付き・空白入りの見出しの path 依存を、許しの表の名の hex に落とさない(Gleam はどちらも path 依存と読む)
   const bare = path.join(work, "lock", "bare");
   write(path.join(bare, "face/gleam.toml"), ['name = "face"', 'version = "1.0.0"', "", '[dependencies."gleam_json"]', 'path = "../json"', "", "[ dependencies . gleam_time ]", 'path = "../time"', ""].join("\n"));
@@ -101,7 +101,7 @@ function writeKit(dir, name, { table = "kit = true", source = null, escapes = {}
   const generated = path.join(kit, "src/kit_ok/gen/escapes.gleam");
   const text = fs.existsSync(generated) ? fs.readFileSync(generated, "utf8") : "";
   check("--kit: a clean kit exits 0 and writes src/<kit>/gen/escapes.gleam with <kit>.<name>", done.status === 0 && text.startsWith("//// GENERATED") && text.includes('el.escape_point("kit_ok.pick"'), `exit ${done.status}: ${done.text.slice(-600)}`);
-  check("--kit: the kit line counts escapes and the lib/ JS", done.text.includes("kit_ok: 逃げ道 ── escape 1 種、補助の JS 1 file 1 行"), done.text.slice(-400));
+  check("--kit: the kit line counts escapes and the lib/ JS", done.text.includes("kit_ok: escape hatches — 1 escape kinds, helper JS in 1 files with 1 lines"), done.text.slice(-400));
   // 2 回目は同じ中身(作り直して比べても差が無い)
   const again = run(process.execPath, [runner, "--kit", kit], root, "kit-ok2.txt");
   check("--kit: a second run exits 0 and leaves the same file", again.status === 0 && fs.readFileSync(generated, "utf8") === text, `exit ${again.status}`);
@@ -114,7 +114,7 @@ function writeKit(dir, name, { table = "kit = true", source = null, escapes = {}
   const plain = path.join(work, "kits/not_kit");
   writeKit(plain, "not_kit", { table: "" });
   const plainRun = run(process.execPath, [runner, "--kit", plain], root, "kit-plain.txt");
-  check("--kit: a package without [yumemi] kit = true exits 3", plainRun.status === 3 && plainRun.text.includes("kit の印が無い"), `exit ${plainRun.status}: ${plainRun.text.slice(-400)}`);
+  check("--kit: a package without [yumemi] kit = true exits 3", plainRun.status === 3 && plainRun.text.includes("no kit mark"), `exit ${plainRun.status}: ${plainRun.text.slice(-400)}`);
 
   const vocab = path.join(work, "kits/kit_hexdep");
   writeKit(vocab, "kit_hexdep");
@@ -175,7 +175,7 @@ function bundleFace(name, entryText) {
   check("kit escapes: --kit on the kit exits 0", kitRun.status === 0, `exit ${kitRun.status}: ${kitRun.text.slice(-400)}`);
   check("kit escapes: the face generates with exit 0 and the bundle passes 第 52 条", gen.status === 0 && gen.text.includes("runtime build and esbuild PASS"), `exit ${gen.status}: ${gen.text.slice(-800)}`);
   check("kit escapes: client.mjs carries the kit escape under \"kit_e2e.pick\" with its lib/ helper", body.includes("K1A_E2E_MARKER") && body.includes('"kit_e2e.pick"'), body.slice(0, 200));
-  check("kit escapes: the escape line counts the kit escape", gen.text.includes("kit の escape 1 種 0 か所(kit_e2e 1 種)"), gen.text.slice(-600));
+  check("kit escapes: the escape line counts the kit escape", gen.text.includes("1 kit escape kinds at 0 places (kit_e2e 1 kinds)"), gen.text.slice(-600));
 }
 
 console.log(out.join("\n"));

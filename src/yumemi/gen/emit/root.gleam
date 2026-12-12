@@ -41,7 +41,7 @@ fn name_note(app: App, service: Service) -> Result(stop.Note, Nil) {
               class: stop.Warning,
               text: "service."
                 <> service.module
-                <> ": module 名の `_` 前と root Entity が違う: "
+                <> ": the module name before `_` differs from the root Entity: "
                 <> root.module,
             ))
         }

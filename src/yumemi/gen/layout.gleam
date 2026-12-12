@@ -280,11 +280,13 @@ fn mark_problems(unit: Unit) -> List(String) {
       let marks =
         list.flatten([
           case service_mark(module) {
-            True -> ["Service の印(pub const service: Service(…))"]
+            True -> ["a Service mark (pub const service: Service(…))"]
             False -> []
           },
           case entity_mark(module) {
-            True -> ["Entity の印(pub fn key / path_key の第 1 引数がこの module の型)"]
+            True -> [
+              "an Entity mark (the first argument of pub fn key / path_key is a type of this module)",
+            ]
             False -> []
           },
         ])
@@ -293,25 +295,25 @@ fn mark_problems(unit: Unit) -> List(String) {
         True, _ -> [
           "src/"
           <> path
-          <> ".gleam: 予約の道の module が "
-          <> string.join(marks, "と")
-          <> "を持つ(article 87)── Service・Entity は予約の道(types・server・entry・layout・style・failure・shell・gate、gen/・pages/・blocks/・components/ の下)の外に置く",
+          <> ".gleam: a module on a reserved path has "
+          <> string.join(marks, " and ")
+          <> " (article 87) — put Services and Entities outside the reserved paths (types, server, entry, layout, style, failure, shell, gate, and under gen/, pages/, blocks/ and components/)",
         ]
         False, [_, _] -> [
           "src/"
           <> path
-          <> ".gleam: 1 つの module が "
-          <> string.join(marks, "と")
-          <> "の両方を持つ(article 87)── Service と Entity は module を分ける",
+          <> ".gleam: one module has both "
+          <> string.join(marks, " and ")
+          <> " (article 87) — put the Service and the Entity in separate modules",
         ]
         False, [_] ->
           case entity_mark(module) && string.contains(path, "/") {
             True -> [
               "src/"
               <> path
-              <> ".gleam: "
+              <> ".gleam: has "
               <> string.join(marks, "")
-              <> "を持つが src 直下に無い(article 88)── Entity は src 直下か src/entity/ に置く",
+              <> " but is not directly under src (article 88) — put an Entity directly under src or in src/entity/",
             ]
             False -> []
           }
@@ -356,14 +358,14 @@ fn clashes(named: List(#(String, Seen)), what: String) -> List(String) {
       [_, _, ..], True ->
         Ok(
           what
-          <> " の名 "
+          <> " name "
           <> name
-          <> " に 2 つ以上の道が当たる: "
+          <> " is given by two or more paths: "
           <> string.join(
             list.map(same, fn(item) { "src/" <> item.path <> ".gleam" }),
-            "・",
+            ", ",
           )
-          <> "(article 89)── どちらかの module の道を替える",
+          <> " (article 89) — move one of the modules",
         )
       _, _ -> Error(Nil)
     }
@@ -402,9 +404,9 @@ fn outer_problems(unit: Unit, seen: List(Seen)) -> List(String) {
         _ -> [
           "src/"
           <> path
-          <> ".gleam: Entity でも Service でもない module が pub const "
-          <> string.join(found, "・")
-          <> " を持つが src 直下に無い(article 90)── src 直下に置く",
+          <> ".gleam: a module that is neither an Entity nor a Service has pub const "
+          <> string.join(found, ", ")
+          <> " but is not directly under src (article 90) — put it directly under src",
         ]
       }
     }
@@ -433,7 +435,7 @@ pub fn unmarked_notes(units: List(Unit)) -> List(Note) {
           class: stop.Warning,
           text: "src/"
             <> path
-            <> ".gleam: pub const effect を持つが Service の印が無いので、Service でなく普通の module として読んだ ── Service にするなら pub const service: Service(…) の注釈が要る(型の別名や注釈の無い形は印にならない)",
+            <> ".gleam: has pub const effect but no Service mark, so it was read as a plain module, not a Service — to make it a Service, annotate pub const service: Service(…) (a type alias or a missing annotation is not a mark)",
         ))
     }
   })
@@ -638,9 +640,9 @@ pub fn leftovers(files: List(types.File), layout: Layout) -> List(Note) {
             Ok(Note(
               class: stop.NotImplemented,
               text: file.path
-                <> ": 移した module の旧い道 "
-                <> string.join(list.map(left, fn(pair) { pair.0 }), "・")
-                <> " が残る(生成器の不足 ── 出口の写しの形の外)",
+                <> ": old paths of moved modules remain: "
+                <> string.join(list.map(left, fn(pair) { pair.0 }), ", ")
+                <> " — the copy of the output does not cover this form",
             ))
         }
       })

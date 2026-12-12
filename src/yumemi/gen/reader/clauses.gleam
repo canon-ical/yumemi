@@ -34,13 +34,13 @@ pub fn read(units: List(Unit)) -> List(#(String, List(model.Clause))) {
             Ok(#(
               last_segment(unit.path),
               list.append(list.map(elements, clause), [
-                model.UnreadClause("allow の spread(..)"),
+                model.UnreadClause("a spread (..) in allow"),
               ]),
             ))
           Some(_) ->
             Ok(
               #(last_segment(unit.path), [
-                model.UnreadClause("allow が List の literal でない"),
+                model.UnreadClause("allow is not a List literal"),
               ]),
             )
           None -> Error(Nil)
@@ -66,14 +66,14 @@ fn clause(expression: glance.Expression) -> model.Clause {
       {
         Some(who), Some(at), Some(owner) ->
           model.Clause(who: who, at: at_of(at), owner: owner)
-        _, _, _ -> model.UnreadClause("allow.Clause の who / at / owner")
+        _, _, _ -> model.UnreadClause("who / at / owner of allow.Clause")
       }
     Some(name) ->
       case shorthand(expression) {
         True -> model.Clause(who: name, at: model.AnyPhaseAt, owner: "NoOwner")
-        False -> model.UnreadClause("allow の句 " <> name)
+        False -> model.UnreadClause("the allow clause " <> name)
       }
-    None -> model.UnreadClause("allow の句")
+    None -> model.UnreadClause("the allow clause")
   }
 }
 
@@ -108,10 +108,10 @@ fn at_of(expression: glance.Expression) -> model.ClauseAt {
             })
           case list.length(names) == list.length(elements) {
             True -> model.OnlyAt(names)
-            False -> model.UnreadAt("Only の相")
+            False -> model.UnreadAt("the phases of Only")
           }
         }
-        _ -> model.UnreadAt("Only の引数")
+        _ -> model.UnreadAt("the argument of Only")
       }
     Some(name) -> model.UnreadAt(name)
     None -> model.UnreadAt("at")

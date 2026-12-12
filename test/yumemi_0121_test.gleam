@@ -118,7 +118,7 @@ pub fn component_inside_a_star_form_stops_test() {
     ])
   code |> should.equal(4)
   stops_on_component_in_form(lines) |> should.be_true
-  list.any(lines, string.contains(_, "public/blocks/summary: ★ の html.form"))
+  list.any(lines, string.contains(_, "public/blocks/summary: an interactive Component is inside an html.form of ★"))
   |> should.be_true
   // pipe と同じ module の関数を通す
   let #(code, lines, _) =
@@ -160,7 +160,7 @@ pub fn component_through_another_module_inside_a_form_stops_test() {
     ])
   code |> should.equal(4)
   list.any(lines, fn(line) {
-    string.contains(line, "public/blocks/article: ★ の html.form")
+    string.contains(line, "public/blocks/article: an interactive Component is inside an html.form of ★")
   })
   |> should.be_true
 }

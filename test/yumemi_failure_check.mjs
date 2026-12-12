@@ -140,7 +140,7 @@ const shellFile = path.join(built, "gen/shell.mjs");
 const shellText = fs.readFileSync(shellFile, "utf8");
 check("shell: the failure spec reads only the Layout's Widget, Vars are Failure / CurrentRoute(\"\") / Layout's Origin", shellText.includes("const failureSpec = {") && shellText.includes('{ name: "failure", optional: false, from: { type: "failure" } }') && shellText.includes('{ name: "route", optional: false, from: { type: "route", value: "" } }') && /sources: \[\n    \{ service: service\.Service\$WidgetList\$const, [^\n]*optional: true, root: false \},\n  \]/.test(shellText), shellText.slice(shellText.indexOf("const failureSpec"), shellText.indexOf("const failureSpec") + 700));
 // 描画の例外を起こす写し(失敗の頁が描けない ── 平文に落ちて回らない)
-fs.writeFileSync(path.join(built, "gen/shell_broken.mjs"), shellText.replace("  loader: failureLoader,\n", "  loader: {load() { return null; }, render() { failureRenders += 1; throw new Error(\"broken failure page\"); }},\n").replace("// 0.14.3:失敗の頁(", "let failureRenders = 0;\nexport function renders() { return failureRenders; }\n// 0.14.3:失敗の頁("));
+fs.writeFileSync(path.join(built, "gen/shell_broken.mjs"), shellText.replace("  loader: failureLoader,\n", "  loader: {load() { return null; }, render() { failureRenders += 1; throw new Error(\"broken failure page\"); }},\n").replace("// 0.14.3: the failure page (", "let failureRenders = 0;\nexport function renders() { return failureRenders; }\n// 0.14.3: the failure page ("));
 
 const shellModule = await import(pathToFileURL(shellFile).href);
 const shell = shellModule.default;

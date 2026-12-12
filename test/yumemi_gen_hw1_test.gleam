@@ -204,7 +204,7 @@ pub fn misnamed_reverse_arrow_is_exit_four_on_both_layers_test() {
     )
   let note = note_with(out, "album_pictures/pictures")
   note.class |> should.equal(stop.Conflict)
-  string.contains(note.text, "with の逆向きが無い: AlbumToPictures")
+  string.contains(note.text, "no such reverse arrow for with: AlbumToPictures")
   |> should.be_true
   has_file(out, "db/queries/album_pictures/pictures.sql") |> should.be_false
   string.contains(file(out, "src/gen/query.gleam"), "AlbumToPictures")
@@ -240,7 +240,7 @@ pub fn unreadable_join_and_with_items_are_exit_four_test() {
     )
   let note = note_with(out, "photo_odd/odd")
   note.class |> should.equal(stop.Conflict)
-  string.contains(note.text, "矢印として読めない項: join の 1 番目, with の 1 番目")
+  string.contains(note.text, "cannot read the item as an arrow: item 1 of join, item 1 of with")
   |> should.be_true
   has_file(out, "db/queries/photo_odd/odd.sql") |> should.be_false
 }
@@ -274,11 +274,11 @@ pub fn join_of_reverse_or_multi_arrow_is_exit_four_test() {
     )
   let reverse = note_with(out, "album_join/reverse")
   reverse.class |> should.equal(stop.Conflict)
-  string.contains(reverse.text, "join に逆向きの矢印は書けない(with へ): AlbumToPhotos")
+  string.contains(reverse.text, "join cannot take a reverse arrow (use with): AlbumToPhotos")
   |> should.be_true
   let multi = note_with(out, "album_join/multi")
   multi.class |> should.equal(stop.Conflict)
-  string.contains(multi.text, "join の矢印が Multi(列が無い): PhotoToLabels")
+  string.contains(multi.text, "the join arrow is Multi (it has no column): PhotoToLabels")
   |> should.be_true
   // 型の層も同じ規則で解くので、解けない join を組に足さない。
   let reads_text = file(out, "src/gen/reads/album_join.gleam")
@@ -483,22 +483,22 @@ pub fn allow_clause_that_cannot_be_placed_is_exit_four_test() {
     )
   let self_note = note_with(out, "memo_self/items")
   self_note.class |> should.equal(stop.Conflict)
-  string.contains(self_note.text, "owner Self の who が主体でない")
+  string.contains(self_note.text, "allow clause owner Self is not a subject")
   |> should.be_true
   let self_far_note = note_with(out, "staff_self_far/items")
   self_far_note.class |> should.equal(stop.Conflict)
-  string.contains(self_far_note.text, "allow 句の Article が from / join から辿れない")
+  string.contains(self_far_note.text, "Article of the allow clause cannot be reached from from / join")
   |> should.be_true
   let phase_note = note_with(out, "memo_phase/items")
   phase_note.class |> should.equal(stop.Conflict)
-  string.contains(phase_note.text, "Staff に相が無い") |> should.be_true
+  string.contains(phase_note.text, "but Staff has no phase") |> should.be_true
   let party_note = note_with(out, "memo_party/items")
   party_note.class |> should.equal(stop.Conflict)
-  string.contains(party_note.text, "Category に party の列が無い")
+  string.contains(party_note.text, "Category has no party column")
   |> should.be_true
   let far_note = note_with(out, "staff_far/items")
   far_note.class |> should.equal(stop.Conflict)
-  string.contains(far_note.text, "allow 句の Article が from / join から辿れない")
+  string.contains(far_note.text, "Article of the allow clause cannot be reached from from / join")
   |> should.be_true
   ["memo_self", "staff_self_far", "memo_phase", "memo_party", "staff_far"]
   |> list.each(fn(name) {
@@ -635,7 +635,7 @@ pub fn manual_verb_matching_a_candidate_is_exit_four_test() {
     verb.notes(app)
     |> list.filter(fn(note) { string.contains(note.text, "pin_article") })
   note.class |> should.equal(stop.Conflict)
-  string.contains(note.text, "article: manual_verbs の名が生成候補と一致する: pin_article")
+  string.contains(note.text, "article: a name in manual_verbs matches a generated verb: pin_article")
   |> should.be_true
 }
 
@@ -654,9 +654,9 @@ pub fn handwritten_mismatch_warning_names_manual_verbs_test() {
       string.contains(note.text, "rebuild_article_index")
     })
   note.class |> should.equal(stop.Warning)
-  string.contains(note.text, "handwritten_verbs に生成名が無い")
+  string.contains(note.text, "a name in handwritten_verbs is not a generated verb")
   |> should.be_true
-  string.contains(note.text, "manual_verbs へ") |> should.be_true
+  string.contains(note.text, "in manual_verbs") |> should.be_true
 }
 
 // ── 6. 列の選択(q.Pick)─────────────────────────────────────────────────────
@@ -801,12 +801,12 @@ pub fn pick_that_cannot_be_chosen_is_exit_four_test() {
       ]),
     )
   [
-    #("photo_bad/empty", "列の選択が空"),
-    #("photo_bad/outside", "列 AlbumTitle の Entity が from にも join にも無い"),
-    #("photo_bad/unordered", "列の選択が order の要る列を落とす: PhotoCaption"),
-    #("photo_bad/paged", "列の選択が keyset の要る列を落とす: PhotoId"),
-    #("photo_bad/children", "列の選択が with の要る列を落とす: AlbumId"),
-    #("photo_bad/twice", "列の選択に重複: PhotoId"),
+    #("photo_bad/empty", "the column pick is empty"),
+    #("photo_bad/outside", "the Entity of the column AlbumTitle is in neither from nor join"),
+    #("photo_bad/unordered", "the column pick drops a column order needs: PhotoCaption"),
+    #("photo_bad/paged", "the column pick drops a column keyset needs: PhotoId"),
+    #("photo_bad/children", "the column pick drops a column with needs: AlbumId"),
+    #("photo_bad/twice", "the column pick repeats: PhotoId"),
   ]
   |> list.each(fn(entry) {
     let #(where, text) = entry
@@ -875,16 +875,16 @@ pub fn allow_clause_wrapped_in_a_constant_is_exit_four_test() {
     )
   let note = note_with(out, "memo_const/items")
   note.class |> should.equal(stop.Conflict)
-  string.contains(note.text, "allow の句が読めない: allow の句 published_only")
+  string.contains(note.text, "cannot read the allow clause: the allow clause published_only")
   |> should.be_true
   string.contains(
     note_with(out, "memo_foreign/items").text,
-    "allow の句が読めない: allow の句 published_only",
+    "cannot read the allow clause: the allow clause published_only",
   )
   |> should.be_true
   string.contains(
     note_with(out, "memo_call/items").text,
-    "allow の句が読めない: allow の句 clause_of",
+    "cannot read the allow clause: the allow clause clause_of",
   )
   |> should.be_true
   ["memo_const", "memo_foreign", "memo_call"]
@@ -911,11 +911,11 @@ pub fn allow_clause_spread_is_exit_four_test() {
     )
   let note = note_with(out, "memo_spread/items")
   note.class |> should.equal(stop.Conflict)
-  string.contains(note.text, "allow の句が読めない: allow の spread(..)")
+  string.contains(note.text, "cannot read the allow clause: a spread (..) in allow")
   |> should.be_true
   string.contains(
     note_with(out, "memo_phases/items").text,
-    "allow の at が読めない: Only の引数",
+    "cannot read the at of allow: the argument of Only",
   )
   |> should.be_true
   has_file(out, "db/queries/memo_spread/items.sql") |> should.be_false
@@ -998,13 +998,13 @@ pub fn non_literal_select_lists_are_exit_four_test() {
       ]),
     )
   [
-    #("by_const", "読めない項: where が List の literal でない"),
-    #("by_spread", "読めない項: where の spread(..)"),
-    #("by_item", "読めない項: where の 1 番目(条件として読めない)"),
-    #("by_has", "読めない項: where の 1 番目 の条件が List の literal でない"),
-    #("with_const", "読めない項: with が List の literal でない"),
-    #("with_spread", "読めない項: with の spread(..)"),
-    #("join_const", "読めない項: join が List の literal でない"),
+    #("by_const", "cannot read the item: where is not a List literal"),
+    #("by_spread", "cannot read the item: a spread (..) in where"),
+    #("by_item", "cannot read the item: item 1 of where (cannot be read as a condition)"),
+    #("by_has", "cannot read the item: the conditions of item 1 of where are not a List literal"),
+    #("with_const", "cannot read the item: with is not a List literal"),
+    #("with_spread", "cannot read the item: a spread (..) in with"),
+    #("join_const", "cannot read the item: join is not a List literal"),
   ]
   |> list.each(fn(pair) {
     let note = note_with(out, "album_loose/" <> pair.0)
@@ -1147,12 +1147,12 @@ pub fn pick_of_child_columns_that_cannot_be_chosen_is_exit_four_test() {
     )
   string.contains(
     note_with(out, "album_odd/stray:").text,
-    "列 ShelfName の Entity が from にも join にも無い(with の子にも無い)",
+    "the Entity of the column ShelfName is in neither from nor join (not in a with child either)",
   )
   |> should.be_true
   string.contains(
     note_with(out, "album_odd/twice:").text,
-    "列の選択の列 PhotoCaption の Entity が from / join と with の子(または with の子 2 本)に居て",
+    "the Entity of the picked column PhotoCaption is both in from / join and a with child (or in two with children)",
   )
   |> should.be_true
   has_file(out, "db/queries/album_odd/stray.sql") |> should.be_false

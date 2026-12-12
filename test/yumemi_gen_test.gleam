@@ -400,19 +400,19 @@ pub fn entry_prefix_is_required_named_and_one_word_test() {
   |> list.any(fn(note) {
     note.class == stop.Conflict
     && string.contains(note.text, "entry.missing")
-    && string.contains(note.text, "prefix が無い")
+    && string.contains(note.text, ": no prefix")
   })
   |> should.be_true
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "entry.invalid")
-    && string.contains(note.text, "prefix が不正")
+    && string.contains(note.text, "a bad prefix")
   })
   |> should.be_true
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "entry.spaced")
-    && string.contains(note.text, "prefix が不正")
+    && string.contains(note.text, "a bad prefix")
   })
   |> should.be_true
   notes
@@ -427,7 +427,7 @@ pub fn faces_is_required_without_entry_module_test() {
   |> list.any(fn(note) {
     note.class == stop.Conflict
     && string.contains(note.text, "service.example_read")
-    && string.contains(note.text, "faces const が無い")
+    && string.contains(note.text, "no faces const")
   })
   |> should.be_true
 }
@@ -438,7 +438,7 @@ pub fn faces_is_required_when_entries_is_empty_test() {
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "service.example_read")
-    && string.contains(note.text, "faces const が無い")
+    && string.contains(note.text, "no faces const")
   })
   |> should.be_true
 }
@@ -449,7 +449,7 @@ pub fn unknown_face_is_rejected_by_name_test() {
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "service.example_read")
-    && string.contains(note.text, "未知の面名: Missing")
+    && string.contains(note.text, "unknown face name: Missing")
   })
   |> should.be_true
 }
@@ -472,7 +472,7 @@ pub fn composite_root_counts_each_key_component_in_route_test() {
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "service.child_read face Test")
-    && string.contains(note.text, "パス変数が3個以上")
+    && string.contains(note.text, "three or more path variables")
   })
   |> should.be_true
 }
@@ -495,7 +495,7 @@ pub fn route_target_uses_longest_entity_suffix_and_keeps_residue_test() {
   |> list.any(fn(note) {
     note.class == stop.Conflict
     && string.contains(note.text, "space_")
-    && string.contains(note.text, "動詞が空")
+    && string.contains(note.text, "empty verb")
   })
   |> should.be_true
 }
@@ -532,7 +532,7 @@ pub fn route_method_overlap_is_exit_four_test() {
   let overlaps =
     list.filter(notes, fn(note) {
       note.class == stop.Conflict
-      && string.contains(note.text, "HTTP route が重複")
+      && string.contains(note.text, "duplicate HTTP route")
     })
   list.length(overlaps) |> should.equal(3)
   [
@@ -593,19 +593,19 @@ pub fn route_target_reads_external_collection_and_rejects_item_verbs_test() {
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "ledger_store_read")
-    && string.contains(note.text, "個体レベル")
+    && string.contains(note.text, "item-level verb")
   })
   |> should.be_true
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "ghost_search")
-    && string.contains(note.text, "対象が無い")
+    && string.contains(note.text, "no target")
   })
   |> should.be_true
   notes
   |> list.any(fn(note) {
     string.contains(note.text, "store_search")
-    && string.contains(note.text, "対象が無い")
+    && string.contains(note.text, "no target")
   })
   |> should.be_true
 }
@@ -626,7 +626,7 @@ pub fn route_target_stops_nested_entity_reserved_name_but_keeps_counterexamples_
   note.class |> should.equal(stop.Conflict)
   string.contains(note.text, "store_roster_list") |> should.be_true
   string.contains(note.text, "roster") |> should.be_true
-  string.contains(note.text, "予約動詞") |> should.be_true
+  string.contains(note.text, "reserved verb") |> should.be_true
 }
 
 // ── 束1 Type の値 ───────────────────────────────────────────────────────────
@@ -883,7 +883,10 @@ pub fn forward_with_stops_as_unimplemented_test() {
     })
   note.class |> should.equal(stop.NotImplemented)
   stop.worst(notes) |> should.equal(1)
-  string.contains(note.text, "with の順方向は未対応: ArticleToCategory")
+  string.contains(
+    note.text,
+    "with does not take a forward arrow yet: ArticleToCategory",
+  )
   |> should.be_true
   files_of(sql_unsupported_fixture)
   |> list.any(fn(file) { file.0 == "db/queries/article_list/items.sql" })
@@ -898,7 +901,7 @@ pub fn multi_has_stops_as_unimplemented_test() {
     })
   note.class |> should.equal(stop.NotImplemented)
   stop.worst(notes) |> should.equal(1)
-  string.contains(note.text, "Has / HasNone は Multi の矢印に未対応")
+  string.contains(note.text, "Has / HasNone do not take a Multi arrow yet")
   |> should.be_true
   files_of(sql_unsupported_fixture)
   |> list.any(fn(file) { file.0 == "db/queries/photo_filter/related.sql" })
@@ -1105,7 +1108,7 @@ pub fn entity_handwritten_foreign_name_warns_without_suppressing_test() {
   |> list.filter(fn(note) {
     string.contains(
       note.text,
-      "handwritten: handwritten_verbs に生成名が無い: create_feature",
+      "handwritten: a name in handwritten_verbs is not a generated verb: create_feature",
     )
   })
   |> list.length
@@ -1400,7 +1403,10 @@ pub fn reorder_on_non_integer_order_is_exit_four_test() {
     reader.Unsupported(where: where, detail: detail) -> {
       where |> should.equal("entity/photo")
       stop.code(stop.Conflict) |> should.equal(4)
-      string.contains(detail, "ordered_by.field が整数の列でない: caption")
+      string.contains(
+        detail,
+        "ordered_by.field is not an integer column: caption",
+      )
       |> should.be_true
     }
     _ -> should.fail()
@@ -1412,7 +1418,7 @@ pub fn reorder_on_optional_order_is_exit_four_test() {
   case error {
     reader.Unsupported(where: where, detail: detail) -> {
       where |> should.equal("entity/photo")
-      string.contains(detail, "ordered_by.field が Option の列: order")
+      string.contains(detail, "ordered_by.field is an Option column: order")
       |> should.be_true
     }
     _ -> should.fail()
@@ -1663,7 +1669,7 @@ pub fn delete_where_parent_is_exit_four_test() {
     reader.Unsupported(where: where, detail: detail) -> {
       where |> should.equal("entity/child")
       stop.code(stop.Conflict) |> should.equal(4)
-      string.contains(detail, "親の列") |> should.be_true
+      string.contains(detail, "is a parent column") |> should.be_true
     }
     _ -> should.fail()
   }
@@ -1716,7 +1722,7 @@ pub fn path_key_is_used_for_keyed_verbs_test() {
   notes_of(no_key_fixture)
   |> list.any(fn(note) {
     string.contains(note.text, "path_only")
-    && string.contains(note.text, "key 関数が無い")
+    && string.contains(note.text, "no key function")
   })
   |> should.be_false
 }
@@ -1864,7 +1870,7 @@ pub fn without_stage_b_counts(notes: List(stop.Note)) -> List(stop.Note) {
         string.contains(note.text, "第 1・2 条の例外")
         || string.contains(note.text, "生の CSS の逃げ道")
         // 0.12 段 C:逃げ道の数えは面ごとに 1 行(escape・生の CSS・ToService)
-        || string.contains(note.text, ": 逃げ道 ── ")
+        || string.contains(note.text, ": escape hatches — ")
       }
     }
   })
@@ -1998,8 +2004,8 @@ pub fn missing_all_pages_folder_and_orphan_folder_are_missing_test() {
   selected.notes
   |> list.map(fn(note) { note.text })
   |> should.equal([
-    "entry.public: フォルダの無い Http 入口",
-    "face.ghost: 入口の無いフォルダ",
+    "entry.public: an Http entry without its folder",
+    "face.ghost: a face folder without an entry",
   ])
 }
 
@@ -2143,7 +2149,7 @@ pub fn front_overlay_missing_area_opener_is_exit_four_test() {
     )
   assert_overlay_exit_four(
     notes,
-    "el.opener が同じ Page / Layout に無い area \"missing-dialog\" を名指している",
+    "el.opener names an area not in the same Page / Layout: \"missing-dialog\"",
   )
 }
 
@@ -2157,7 +2163,7 @@ pub fn front_overlay_non_overlay_area_opener_is_exit_four_test() {
     )
   assert_overlay_exit_four(
     notes,
-    "el.opener の area \"plain-dialog\" は pin: Overlay ではない",
+    "el.opener: the area \"plain-dialog\" is not pin: Overlay",
   )
 }
 
@@ -2169,7 +2175,10 @@ pub fn front_overlay_dynamic_opener_area_is_exit_four_test() {
       "Fixed(area: \"page\", block: blocks.Open, cell: Flow)",
       "[]",
     )
-  assert_overlay_exit_four(notes, "el.opener の area は文字列リテラルでなければならない")
+  assert_overlay_exit_four(
+    notes,
+    "el.opener: the area must be a string literal",
+  )
 }
 
 pub fn front_overlay_explicit_template_is_exit_four_test() {
@@ -2183,7 +2192,7 @@ pub fn front_overlay_explicit_template_is_exit_four_test() {
   let notes = front.notes(front_from_units_named("negative", units, []), [])
   assert_overlay_exit_four(
     notes,
-    "明示 template に Overlay area \"article-dialog\" を指定できない",
+    "an explicit template cannot name the Overlay area \"article-dialog\"",
   )
 }
 
@@ -2195,7 +2204,10 @@ pub fn front_overlay_dynamic_each_modal_scope_is_exit_four_test() {
       "Fixed(area: \"page\", block: blocks.Listing, cell: Flow)",
       "[]",
     )
-  assert_overlay_exit_four(notes, "el.each_modal の scope は文字列リテラルでなければならない")
+  assert_overlay_exit_four(
+    notes,
+    "the scope of el.each_modal must be a string literal",
+  )
 }
 
 pub fn front_overlay_duplicate_each_modal_scope_is_exit_four_test() {
@@ -2208,7 +2220,7 @@ pub fn front_overlay_duplicate_each_modal_scope_is_exit_four_test() {
     )
   assert_overlay_exit_four(
     notes,
-    "el.each_modal の scope \"shared-row\" が同じ Page + Layout 内で重複している",
+    "the scope \"shared-row\" of el.each_modal repeats within the same Page + Layout",
   )
 }
 
@@ -2524,9 +2536,9 @@ pub fn present_shell_missing_consts_are_exit_three_test() {
     |> list.filter(fn(note) { note.class == stop.Missing })
   list.length(missing) |> should.equal(3)
   let report = stop.report(missing)
-  string.contains(report, "shell.gleam: lang が無い") |> should.be_true
-  string.contains(report, "shell.gleam: title が無い") |> should.be_true
-  string.contains(report, "shell.gleam: theme が無い") |> should.be_true
+  string.contains(report, "shell.gleam: no lang") |> should.be_true
+  string.contains(report, "shell.gleam: no title") |> should.be_true
+  string.contains(report, "shell.gleam: no theme") |> should.be_true
   stop.worst(missing) |> should.equal(3)
 }
 
@@ -2542,7 +2554,7 @@ pub fn present_shell_missing_theme_field_is_exit_three_test() {
   let missing =
     front.notes(model_, app().services)
     |> list.filter(fn(note) { note.class == stop.Missing })
-  assert_one_note(missing, stop.Missing, "theme.background_image が無い")
+  assert_one_note(missing, stop.Missing, "no theme.background_image")
   stop.worst(missing) |> should.equal(3)
 }
 
@@ -2796,10 +2808,13 @@ pub fn current_route_var_is_read_and_allowed_in_layout_and_page_test() {
       ],
       app().services,
     )
-  list.any(notes, fn(note) { string.contains(note.text, "を置けない") })
+  list.any(notes, fn(note) { string.contains(note.text, "cannot take") })
   |> should.be_false
   list.any(notes, fn(note) {
-    string.contains(note.text, "CurrentRoute は値を持たない構成子リテラル")
+    string.contains(
+      note.text,
+      "CurrentRoute must be a constructor literal without a value",
+    )
   })
   |> should.be_true
 }
@@ -2923,7 +2938,10 @@ pub fn invalid_var_length_name_is_a_conflict_test() {
     )
   list.any(notes, fn(note) {
     note.class == stop.Conflict
-    && string.contains(note.text, "css.Var(\"x;}a b\") の名は a-z・0-9・- だけで書く")
+    && string.contains(
+      note.text,
+      "css.Var(\"x;}a b\"): write the name with a-z, 0-9 and - only",
+    )
   })
   |> should.be_true
 }
@@ -3069,7 +3087,7 @@ pub fn fixed_in_and_widget_of_services_are_derived_test() {
   notes
   |> list.any(fn(note) {
     note.class == stop.Conflict
-    && string.contains(note.text, "[変数 6]")
+    && string.contains(note.text, "[variable 6]")
     && string.contains(note.text, "Block Article In In")
   })
   |> should.be_true
@@ -3741,7 +3759,7 @@ pub fn front_emit_undiscriminable_union_has_stop_diagnostic_test() {
   let assert Ok(note) =
     list.find(notes, fn(note) { string.contains(note.text, "ambiguous.Row") })
   note.class |> should.equal(stop.NotImplemented)
-  string.contains(note.text, "複数 variant を判別できない") |> should.be_true
+  string.contains(note.text, "cannot tell the variants apart") |> should.be_true
   notes
   |> list.any(fn(note) { string.contains(note.text, "entity/visit.Source") })
   |> should.be_false
@@ -3872,7 +3890,7 @@ pub fn client_bundle_stops_without_face_esbuild_test() {
   bundle_stops_without_face_esbuild() |> should.equal("PASS")
   let assert [note] =
     yumemi_gen.bundle_notes([
-      "www: 面の node_modules に esbuild が無い (/x/www/node_modules/.bin/esbuild)",
+      "www: esbuild is not in the face's node_modules (/x/www/node_modules/.bin/esbuild)",
     ])
   note.class |> should.equal(stop.Missing)
   stop.code(note.class) |> should.equal(3)
@@ -4283,11 +4301,11 @@ pub fn nested_island_is_exit_four_test() {
     list.filter(notes, fn(note) {
       string.contains(
         note.text,
-        "interactive Component の中に interactive Component",
+        "an interactive Component inside an interactive Component",
       )
     }),
     stop.Conflict,
-    "interactive Component の中に interactive Component",
+    "an interactive Component inside an interactive Component",
   )
   stop.worst(notes) |> should.equal(4)
 }
@@ -4318,7 +4336,11 @@ pub fn missing_page_arg_is_exit_four_test() {
       ],
       app().services,
     )
-  assert_one_note(notes, stop.Conflict, "arg_missing 段を指す Path Var が無い")
+  assert_one_note(
+    notes,
+    stop.Conflict,
+    "no Path Var points to the arg_missing segment",
+  )
   stop.worst(notes) |> should.equal(4)
 }
 
@@ -4428,7 +4450,7 @@ pub fn unreadable_var_name_is_exit_four_and_emits_safe_field_test() {
     notes,
     2,
     "pages/example/page",
-    "Var の name は文字列リテラルではない",
+    "the name of a Var is not a string literal",
   )
 }
 
@@ -4501,7 +4523,7 @@ pub fn layout_path_var_is_exit_four_test() {
       "Layout(vars: [Var(name: \"id\", from: Path(\"id\"))], sp: Frame(areas: [], placements: [], cols: [], rows: [], template: []), pc: None, tablet: None)",
       variable_page("[]", ""),
     )
-  assert_variable_note(notes, 5, "layout", "Layout に Path を置けない")
+  assert_variable_note(notes, 5, "layout", "a Layout cannot take Path")
 }
 
 pub fn bundled_block_input_is_exit_four_test() {
@@ -4640,9 +4662,9 @@ fn assert_variable_note(
   let conflicts = list.filter(notes, fn(note) { note.class == stop.Conflict })
   list.length(conflicts) |> should.equal(1)
   let assert [note] = conflicts
-  string.contains(note.text, "demo/" <> context <> ": [変数 ")
+  string.contains(note.text, "demo/" <> context <> ": [variable ")
   |> should.be_true
-  string.contains(note.text, "[変数 " <> int.to_string(number) <> "]")
+  string.contains(note.text, "[variable " <> int.to_string(number) <> "]")
   |> should.be_true
   string.contains(note.text, detail) |> should.be_true
   string.contains(note.text, "\n") |> should.be_false
@@ -4656,7 +4678,7 @@ pub fn missing_sp_frame_is_exit_three_test() {
       ],
       [],
     )
-  assert_one_note(notes, stop.Missing, "sp: が無い")
+  assert_one_note(notes, stop.Missing, "no sp:")
   stop.worst(notes) |> should.equal(3)
 }
 
@@ -4670,7 +4692,7 @@ pub fn nested_layout_is_exit_four_test() {
       ],
       [],
     )
-  assert_one_note(notes, stop.Conflict, "Layout の中に Layout")
+  assert_one_note(notes, stop.Conflict, "a Layout inside a Layout")
   stop.worst(notes) |> should.equal(4)
 }
 
@@ -5037,7 +5059,10 @@ pub fn invalid_frame_style_is_a_conflict_test() {
     )
   list.any(notes, fn(note) {
     note.class == stop.Conflict
-    && string.contains(note.text, "StyledFrame の style は style の定数で書く")
+    && string.contains(
+      note.text,
+      "write the style of a StyledFrame with style constants",
+    )
   })
   |> should.be_true
 }
@@ -5333,7 +5358,7 @@ pub fn front_shell_stylesheets_invalid_test() {
     |> list.filter(fn(note) { string.contains(note.text, "shell.gleam") })
     |> list.map(fn(note) { note.text })
     |> should.equal([
-      "public/src/shell.gleam: stylesheets は空でない String の List の定数で書く",
+      "public/src/shell.gleam: stylesheets: write it as a constant List of non-empty Strings",
     ])
   })
 }
@@ -5512,10 +5537,13 @@ pub fn shell_head_invalid_consts_are_exit_three_test() {
   let report = stop.report(notes)
   string.contains(
     report,
-    "public/src/shell.gleam: manifest は空でない String の定数で書く",
+    "public/src/shell.gleam: manifest: write it as a non-empty String constant",
   )
   |> should.be_true
-  string.contains(report, "public/src/shell.gleam: icon は空でない String の定数で書く")
+  string.contains(
+    report,
+    "public/src/shell.gleam: icon: write it as a non-empty String constant",
+  )
   |> should.be_true
   stop.worst(notes) |> should.equal(3)
 }

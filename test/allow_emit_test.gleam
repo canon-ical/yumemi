@@ -463,14 +463,14 @@ pub fn owner_without_entity_or_party_is_exit_four_test() {
     note.class == stop.Conflict
     && string.contains(note.text, "allow.roster")
     && string.contains(note.text, "ViaGhostParty")
-    && string.contains(note.text, "Entity Ghost が無い")
+    && string.contains(note.text, "no Entity Ghost")
   })
   |> should.be_true
   notes
   |> list.any(fn(note) {
     note.class == stop.Conflict
     && string.contains(note.text, "ViaTagParty")
-    && string.contains(note.text, "party 欄が無い")
+    && string.contains(note.text, "has no party field")
   })
   |> should.be_true
   stop.worst(notes) |> should.equal(4)
@@ -505,7 +505,7 @@ pub fn only_across_two_entities_is_exit_four_test() {
   notes
   |> list.any(fn(note) {
     note.class == stop.Conflict
-    && string.contains(note.text, "Only の phase が複数の Entity に跨る: shop, muse")
+    && string.contains(note.text, "the phases of Only span more than one Entity: shop, muse")
   })
   |> should.be_true
   // 同じ Entity の phase を並べるのは 1 つと数える

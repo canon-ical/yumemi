@@ -240,7 +240,7 @@ fn route_overlap_notes(routes: List(Route)) -> List(stop.Note) {
             True ->
               Ok(stop.Note(
                 class: stop.Conflict,
-                text: "HTTP route が重複: "
+                text: "duplicate HTTP route: "
                   <> route.face
                   <> " "
                   <> route.method
@@ -376,12 +376,12 @@ fn derived_route(
     Ok(#(target, suffix)) -> {
       let verb = verb_for(service.module, suffix)
       case verb {
-        "" -> Error(RouteError("動詞が空: " <> service.module))
+        "" -> Error(RouteError("empty verb: " <> service.module))
         _ ->
           case nested_reserved_entity(app, target, verb) {
             Some(entity) ->
               Error(RouteError(
-                "動詞が Entity と予約動詞の入れ子: "
+                "the verb nests an Entity and a reserved verb: "
                 <> service.module
                 <> " -> "
                 <> verb
@@ -395,7 +395,7 @@ fn derived_route(
                   case list.contains(individual_verbs, verb) {
                     True ->
                       Error(RouteError(
-                        "ER 外 collection に個体レベルの動詞: "
+                        "an item-level verb on a collection outside the ER: "
                         <> service.module
                         <> " ("
                         <> verb
@@ -444,7 +444,7 @@ fn route_for_target(
   case individual, list.length(target_args) {
     True, count if count > 1 ->
       Error(RouteError(
-        "対象のパス変数が2個以上: "
+        "two or more path variables for the target: "
         <> string.join(list.map(target_args, fn(arg) { arg.name }), ", "),
       ))
     _, _ -> {
@@ -463,7 +463,7 @@ fn route_for_target(
           False -> 0
         }
       case path_count >= 3 {
-        True -> Error(RouteError("パス変数が3個以上"))
+        True -> Error(RouteError("three or more path variables"))
         False -> {
           let #(path, path_keys) = case individual {
             True -> {
@@ -497,7 +497,7 @@ fn target_for(
     |> list.flat_map(fn(target) { matches_for(service.module, target) })
   case best_matches(matches), allow_entity(app, service) {
     [], Some(entity) -> Ok(#(EntityTarget(entity), last_word_prefix(service)))
-    [], None -> Error(RouteError("対象が無い: " <> service.module))
+    [], None -> Error(RouteError("no target: " <> service.module))
     [Match(target: target, suffix: suffix, ..)], _ -> Ok(#(target, suffix))
     ambiguous, allow ->
       case by_allow_entity(ambiguous, allow) {
@@ -561,9 +561,9 @@ fn last_word_prefix(service: Service) -> String {
 
 fn ambiguous_error(service: Service, ambiguous: List(Match)) -> RouteError {
   RouteError(
-    "対象が曖昧: "
+    "ambiguous target: "
     <> service.module
-    <> " -> 候補 "
+    <> " -> candidates "
     <> string.join(
       list.map(ambiguous, fn(found) { target_module(found.target) }),
       " / ",

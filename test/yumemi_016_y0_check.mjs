@@ -237,7 +237,7 @@ fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(pa
     { name: "git_gear", version: "2.0.0", source: "git", repo: "https://example.com/a,b.git", commit: "deadbeef", yumemi: { gear: true, targets: ["workers", "lambda"] } },
     { name: "local_gear", version: "0.0.1", source: "local", path: path.resolve(dir, "../local_gear"), yumemi: { gear: true, kit: false, targets: [], from: "ssh://x@y/z.git@0123" } },
     // 0.16.0 K1a:`gleam.toml` の無い package は `yumemi: {}` に落とさず、読めない理由を持つ(柏木 P1-3)
-    { name: "plain", version: "1.0.0", source: "local", path: "/nowhere/plain", yumemi: {}, unreadable: "/nowhere/plain/gleam.toml が無い" },
+    { name: "plain", version: "1.0.0", source: "local", path: "/nowhere/plain", yumemi: {}, unreadable: "/nowhere/plain/gleam.toml is missing" },
   ];
   check("locked_packages: every package of a hand-written lock in lock order with source, path, repo, commit and the [yumemi] table (kit, gear, from, targets)", samePicked(locked, expected), JSON.stringify(locked));
   check("locked_packages: no lock gives an empty list; locked_yumemi gives the empty string for no lock and for no yumemi row", same(ffi.locked_packages(path.join(work, "nowhere")), []) && ffi.locked_yumemi(path.join(work, "nowhere")) === "" && ffi.locked_yumemi(dir) === "");
