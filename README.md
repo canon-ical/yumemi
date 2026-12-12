@@ -83,7 +83,7 @@ gleam run -m yumemi/gen -- <app dir> <out dir>
 
 For example, in a repository with `api/` and faces beside it, `cd api && gleam run -m yumemi/gen -- . ..` writes the back under `api/` and each face's files under the face's package. It exits non-zero when the output is incomplete; the exit code says who fixes it (`yumemi/gen/stop`).
 
-**Exit codes (`yumemi/gen/stop`).** A stop names the file; for exit 4 it also names the article. The messages are in Japanese.
+**Exit codes (`yumemi/gen/stop`).** A stop names where (a file or a declaration) and why; a stop for an article also names the article. The messages are in Japanese.
 
 | Exit | Meaning | Who fixes it |
 |---|---|---|
@@ -215,7 +215,7 @@ CREATE INDEX IF NOT EXISTS idempotency_created_at ON framework.idempotency (crea
 COMMIT;
 ```
 
-Apply it with `psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f <file>`. Features beyond the floor read tables of their own whose statements you write in `db/queries/framework/<name>.sql` (sessions, API keys, the outbox of queues, grants; the keys and their holes are in the SQL table of "what the app must provide") or whose DDL the generator writes to `db/framework/` (live sockets, counters, blobs, cron leases, nonces). The generated `framework/outbox_claim` reads `framework.outbox(id, sent_at, done_at)`; the outbox's other columns follow your `outbox_*` statements. A file of your own in `db/queries/framework/` wins over a generated statement of the same key, so an existing table with other column names (`event`, `outcome`) is met by writing `audit_entry.sql` against it.
+Apply it with `psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f <file>`. Features beyond the floor read tables of their own whose statements you write in `db/queries/framework/<name>.sql` (sessions, API keys, the outbox of queues; the keys and their holes are in the SQL table of "what the app must provide") or whose DDL the generator writes to `db/framework/` (live sockets, counters, blobs, cron leases, nonces, page views, and the MCP grants, whose `grant_resolve` and `grant_subjects` statements are still yours). The generated `framework/outbox_claim` reads `framework.outbox(id, sent_at, done_at)`; the outbox's other columns follow your `outbox_*` statements. A file of your own in `db/queries/framework/` wins over a generated statement of the same key, so an existing table with other column names (`event`, `outcome`) is met by writing `audit_entry.sql` against it.
 
 ## Service と Entity の置き場(0.17.0)
 
