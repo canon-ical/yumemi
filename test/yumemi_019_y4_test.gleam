@@ -1,5 +1,5 @@
 //// yumemi-019-y4(0.19.0 の便 Y4)── 生成器が exit 0 で通したのに wrangler の build で落ちる形を塞ぐ。
-//// wake の Service 名の最後の `_` の後ろと読みが同じ 2 つ(`note_wake` と `memo_wake` の `due`)は、短い仕事の名が
+//// wake の Service 名の頭の語を落とした残りと読みが同じ 2 つ(`note_wake` と `memo_wake` の `due`)は、短い仕事の名が
 //// どちらも `wakeDue` になり、`cron_runtime.mjs` に同じ関数が 2 つ出ていた(`The symbol "wakeDue" has already been
 //// declared`)。ぶつかる仕事だけ Service の名の全体 + 読みの名にする。ぶつからない app の名は変わらない
 //// (both_targets の `wakeDue`、`yumemi_016_b5_test` の `publishDue`、fixture の生成物は

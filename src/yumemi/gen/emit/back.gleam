@@ -1528,13 +1528,13 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
   }
 }
 
-/// 長い名にしてもまだぶつかる仕事(`a_b` + `c` と `a` + `b_c` など)は、JS の束ねで落ちる前にここで止める。
 /// `all` の仕事の JS の名(順は `all` の順)。
 @internal
 pub fn job_names(all: List(model.CronJob)) -> List(String) {
   list.map(all, job_name(all, _))
 }
 
+/// 長い名にしてもまだぶつかる仕事(`x_a_b` + `c` と `x_a` + `b_c` など)は、JS の束ねで落ちる前にここで止める。
 @internal
 pub fn job_name_notes(all: List(model.CronJob)) -> List(stop.Note) {
   let names = job_names(all)
