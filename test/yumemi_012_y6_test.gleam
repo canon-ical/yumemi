@@ -53,7 +53,8 @@ fn names(lines: List(String), text: String) -> Bool {
 
 const gate = "public/src/gate.gleam"
 
-const store_sink = "sink: Store(
+const store_sink =
+  "sink: Store(
       resolve: Some(\"page_resolve\"),
       rollup_by: [\"section\"],
       exclude_when: [\"own\"],
@@ -95,10 +96,12 @@ pub fn from_query_name_must_not_be_an_event_field_test() {
     code |> should.equal(4)
     names(
       lines,
-      "FromQuery の name `" <> name <> "` は [a-z][a-z0-9_]* で、受け口の event の欄の名",
+      "the name `"
+        <> name
+        <> "` of FromQuery must be [a-z][a-z0-9_]* and not a field name of the receiver's event",
     )
     |> should.be_true
-    names(lines, "が 2 つある") |> should.be_false
+    names(lines, "appears twice") |> should.be_false
   })
 }
 
@@ -110,7 +113,7 @@ pub fn to_service_args_need_id_test() {
       "Args(path: String, kind: String, source_key: option.Option(String))",
     ))
   code |> should.equal(3)
-  names(lines, "ToService(\"page_resolve\"): Args に欄 `id` が無い")
+  names(lines, "ToService(\"page_resolve\"): Args has no field `id`")
   |> should.be_true
 }
 
@@ -125,7 +128,7 @@ pub fn to_service_needs_anyone_or_party_clause_test() {
   code |> should.equal(3)
   names(
     lines,
-    "ToService(\"page_resolve\"): Service の allow に `Anyone` か `Party` の句が無い",
+    "ToService(\"page_resolve\"): the Service's allow has no `Anyone` or `Party` clause",
   )
   |> should.be_true
   // 句が Party なら通る(Anyone は上の Args の test が通している)
@@ -136,7 +139,7 @@ pub fn to_service_needs_anyone_or_party_clause_test() {
       ]),
     )
   code |> should.equal(0)
-  names(lines, "の句が無い") |> should.be_false
+  names(lines, "has no `Anyone` or `Party` clause") |> should.be_false
 }
 
 pub fn to_service_args_take_app_types_test() {
@@ -180,7 +183,12 @@ pub fn to_service_args_type_must_decode_from_event_test() {
       |> string.join(", ")
     let #(code, lines) = broken(to_service("Args(" <> args <> ")"))
     code |> should.equal(4)
-    names(lines, "Args の欄 `" <> name <> "` の型を event の値から decode できない")
+    names(
+      lines,
+      "the type of the Args field `"
+        <> name
+        <> "` cannot be decoded from the event's value",
+    )
     |> should.be_true
   })
   // 3 値の全部を持たない列挙は kind を受けられない
@@ -194,7 +202,10 @@ pub fn to_service_args_type_must_decode_from_event_test() {
       ),
     )
   code |> should.equal(4)
-  names(lines, "Args の欄 `kind` の型を event の値から decode できない")
+  names(
+    lines,
+    "the type of the Args field `kind` cannot be decoded from the event's value",
+  )
   |> should.be_true
 }
 
@@ -203,7 +214,7 @@ pub fn to_service_args_type_must_decode_from_event_test() {
 pub fn store_needs_path_field_test() {
   let #(code, lines) = broken([#(gate, "      Path,\n", "")])
   code |> should.equal(3)
-  names(lines, "public/gate: pageview の Store の fields に Path が無い")
+  names(lines, "public/gate: pageview: Store: fields has no Path")
   |> should.be_true
 }
 

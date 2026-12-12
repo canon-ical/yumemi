@@ -429,7 +429,7 @@ pub fn crons(app: App) -> List(#(String, String, String)) {
     _ -> [#(wake.schedule, "server.wakes")]
   }
   let framework = case pageview.stored(app) {
-    True -> [#(pageview.rollup_schedule, "framework: 数える口の集計")]
+    True -> [#(pageview.rollup_schedule, "framework: counting sink rollup")]
     False -> []
   }
   list.flatten([declared, woken, framework])
@@ -467,65 +467,95 @@ fn framework_env() -> List(EnvRow) {
       "DATABASE_URL",
       "vars",
       "framework",
-      "Postgres の接続の字(driver.mjs が env から直に読む。無ければ全部の要求が落ちる)",
-      "接続の字に password を含む。Lambda の env に素で載る(Secrets Manager へ移すのは後の便)",
+      "the Postgres connection string (driver.mjs reads it from env directly; without it every request fails)",
+      "the connection string holds the password and sits in the Lambda env in the clear (moving it to Secrets Manager is later work)",
     ),
     row(
       "DATABASE_READ_TIMEOUT_MS",
       "vars",
-      "読みの timeout の ms(任意、無ければ driver の既定)",
+      "the read timeout in ms (optional; the driver's default without it)",
     ),
-    row("DLEAM_SQL_ENDPOINT", "vars", "SQL の HTTP の送り先(任意、無ければ接続の字の host)"),
+    row(
+      "DLEAM_SQL_ENDPOINT",
+      "vars",
+      "where SQL over HTTP is sent (optional; the host of the connection string without it)",
+    ),
     row(
       "SECRET_HMAC",
       "secret",
-      "API key・claim・grant の token の digest の HMAC の鍵",
+      "the HMAC key for the token digests of API keys, claims and grants",
     ),
-    row("COOKIE_DOMAIN", "vars", "session と browser の cookie の Domain"),
+    row(
+      "COOKIE_DOMAIN",
+      "vars",
+      "the Domain of the session and browser cookies",
+    ),
     row(
       "IDEMPOTENCY_HASH_KEY",
       "secret",
-      "冪等キーの request_hash の鍵(32 字以上、鍵付きの書きに要る)",
+      "the key for the idempotency key's request_hash (32 characters or more; needed for keyed writes)",
     ),
-    row("IDEMPOTENCY_HASH_KEY_PREVIOUS", "secret", "冪等キーの前の鍵(任意、差し替えの間だけ)"),
-    row("IDEMPOTENCY_RETENTION_HOURS", "vars", "冪等キーを持つ時間(任意、正の数、既定 24)"),
-    row("YUMEMI_LIVE_KEY", "secret", "live の札の HMAC の鍵(32 字以上)"),
-    row("YUMEMI_LIVE_KEY_PREVIOUS", "secret", "live の札の前の鍵(任意、差し替えの間だけ)"),
+    row(
+      "IDEMPOTENCY_HASH_KEY_PREVIOUS",
+      "secret",
+      "the previous idempotency key (optional; only while rotating)",
+    ),
+    row(
+      "IDEMPOTENCY_RETENTION_HOURS",
+      "vars",
+      "how long idempotency keys are kept (optional; a positive number; 24 by default)",
+    ),
+    row(
+      "YUMEMI_LIVE_KEY",
+      "secret",
+      "the HMAC key for live tokens (32 characters or more)",
+    ),
+    row(
+      "YUMEMI_LIVE_KEY_PREVIOUS",
+      "secret",
+      "the previous key for live tokens (optional; only while rotating)",
+    ),
     EnvRow(
       "YUMEMI_LIVE_ENDPOINT",
       "vars",
       "framework",
-      "live の API Gateway の WebSocket の @connections の endpoint(https://<api-id>.execute-api.<region>.amazonaws.com/<stage>、任意、無ければ札も合図も無い)",
-      "実行ロールに execute-api:ManageConnections が要る",
+      "the @connections endpoint of the live API Gateway WebSocket (https://<api-id>.execute-api.<region>.amazonaws.com/<stage>; optional; without it there is no token and no signal)",
+      "the execution role needs execute-api:ManageConnections",
     ),
     row(
       "MCP_AUTHORIZATION_SERVER",
       "vars",
-      "MCP の口の metadata が名指す認可サーバーの URL(任意、IdP が無ければ空)",
+      "the URL of the authorization server the MCP endpoint's metadata names (optional; empty without an IdP)",
     ),
-    row("ISOLATE_MARKER", "vars", "test の印(任意、1 のときだけ効く。本番には置かない)"),
+    row(
+      "ISOLATE_MARKER",
+      "vars",
+      "the test marker (optional; works only at 1; do not set it in production)",
+    ),
     row(
       queue_url,
       "vars",
-      "outbox を送る SQS の queue の URL(無ければ outbox は送らず、cron の sweep の側に残る)",
+      "the URL of the SQS queue the outbox is sent to (without it the outbox is not sent and stays for the cron sweep)",
     ),
     row(
       origin_secret,
       "secret",
-      "CloudFront が origin へ付ける " <> origin_header <> " の値",
+      "the value of "
+        <> origin_header
+        <> " that CloudFront adds toward the origin",
     ),
     EnvRow(
       system.app_key,
       "secret",
       "framework",
-      "AppSystem の HTTP(<prefix>/_yumemi/system/app/…、IdP が呼ぶ)の署名の HMAC の鍵(32 字以上)",
+      "the HMAC key for signing AppSystem HTTP (<prefix>/_yumemi/system/app/…, called by the IdP) (32 characters or more)",
       system.app_key_note,
     ),
     EnvRow(
       system.app_key <> "_PREVIOUS",
       "secret",
       "framework",
-      "上の署名の前の鍵(任意、差し替えの間だけ受ける)",
+      "the previous key for the signature above (optional; accepted only while rotating)",
       system.app_key_note,
     ),
   ]
@@ -749,16 +779,18 @@ fn targets_json(
           Items(
             list.append(
               [
-                Text("paths は上から先に当たる(狭い順に並べてある)。behavior はこの順に作る"),
                 Text(
-                  "viewerRequest の Function を全ての behavior の viewer-request に付け、x-forwarded-host を viewer の Host から毎回上書きする。viewer の x-forwarded-host をそのまま origin へ通すと、利用者が app のどの <NAME>_HOST でも名乗れる",
+                  "paths match from the top (they are listed narrowest first); create the behaviors in this order",
+                ),
+                Text(
+                  "attach the viewerRequest Function to viewer-request of every behavior; it overwrites x-forwarded-host from the viewer's Host every time. If the viewer's x-forwarded-host reached the origin as is, a user could claim any <NAME>_HOST of the app",
                 ),
               ],
               case faces {
                 [] -> []
                 _ -> [
                   Text(
-                    "faces の module は面の dir で gleam build した後の面の入口(殻が相対の道で import する)。statics の from を関数の束の to に置く(殻は LAMBDA_TASK_ROOT の下の to から読む)",
+                    "the module of faces is the face's entrance after gleam build in the face's dir (the shell imports it by a relative path); put the from of statics at to in the function bundle (the shell reads from to under LAMBDA_TASK_ROOT)",
                   ),
                 ]
               },
@@ -832,10 +864,10 @@ pub fn star_notes(stars: List(#(String, String)), label: String) -> List(Note) {
       gear.workers_parts(star.1)
       |> list.map(fn(part) {
         let place = star.0 <> ":" <> int.to_string(part.0) <> ")"
-        // 走査の字が `(` で終わる呼び(`env.MEDIA.get(`)は、その `(` に場所を入れる(design.v0 の文例の形)
+        // 走査の字が `(` で終わる呼び(`env.MEDIA.get(`)は、その `(` を落として場所を括弧で添える(Y3 design §2.2 の 8 の形)
         case string.ends_with(part.1, "(") {
-          True -> part.1 <> place
-          False -> part.1 <> "(" <> place
+          True -> string.drop_end(part.1, 1) <> " (" <> place
+          False -> part.1 <> " (" <> place
         }
       })
     })
@@ -845,13 +877,13 @@ pub fn star_notes(stars: List(#(String, String)), label: String) -> List(Note) {
       Note(
         class: stop.Warning,
         text: label
-          <> ": ★ が Workers の部品に触れている ── "
+          <> ": ★ touches Workers parts: "
           <> first
           <> case rest {
           [] -> ""
-          _ -> "ほか " <> int.to_string(list.length(rest)) <> " か所"
+          _ -> " and " <> int.to_string(list.length(rest)) <> " more places"
         }
-          <> "。Lambda では動かない",
+          <> " — this does not run on Lambda",
       ),
     ]
   }

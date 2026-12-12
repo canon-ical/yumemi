@@ -149,7 +149,7 @@ const lockedCommit = (face, name) => read(path.join(face, "manifest.toml")).matc
   check("init: the home package downloads its dependencies", download.status === 0, download.text.slice(-400));
   check("init: the home lock holds yumemi", new RegExp(`name = "yumemi", version = "${escapeRe(yumemiVersion)}"[^\\n]*source = "local"`).test(read(path.join(home, "manifest.toml"))));
   const empty = kit(work, ["list"]);
-  check("list: an empty home says there is no kit", empty.status === 0 && empty.text.includes("置き場に kit が無い"), empty.text);
+  check("list: an empty home says there is no kit", empty.status === 0 && empty.text.includes("No kits in your place"), empty.text);
 }
 
 // ── new ──────────────────────────────────────────────────────────────────────
@@ -163,7 +163,7 @@ const kitA = path.join(home, "kits/kit_a");
   const built = gleamRetry(["build"], kitA, "kit_a-build");
   check("new: the scaffold builds as a Gleam package", built.status === 0, built.text.slice(-400));
   const again = kit(work, ["new", "kit_a"]);
-  check("new: stops on a name already in the home", again.status === 1 && again.text.includes("既にある"), again.text);
+  check("new: stops on a name already in the home", again.status === 1 && again.text.includes("already exists"), again.text);
   const bad = kit(work, ["new", "Kit-A"]);
   check("new: stops on a name that is not a package name", bad.status === 1 && !fs.existsSync(path.join(home, "kits/Kit-A")), bad.text);
   const bare = path.join(work, "home-bare");
@@ -180,11 +180,11 @@ const kitA = path.join(home, "kits/kit_a");
   const passed = kit(work, ["check", "kit_a"]);
   check("check: exit 0 and the kit stage runs in the kit's dir", passed.status === 0 && passed.text.includes(`stub kit gen: ${kitA}`), passed.text);
   const listed = kit(work, ["list"]);
-  check("list: shows the kit, its yumemi requirement and the last check", listed.status === 0 && new RegExp(`kit_a {2}yumemi ${escapeRe(minorRequirement)} {2}check: 通った\\(exit 0, [0-9a-f]{7}\\)\\n`).test(listed.text), listed.text);
+  check("list: shows the kit, its yumemi requirement and the last check", listed.status === 0 && new RegExp(`kit_a {2}yumemi ${escapeRe(minorRequirement)} {2}check: passed \\(exit 0, [0-9a-f]{7}\\)\\n`).test(listed.text), listed.text);
   const failed = kit(work, ["check", "kit_a"], { fail: "kit_a" });
   check("check: passes the kit stage's exit and output through", failed.status === 4 && failed.text.includes("stub: K1 で止める"), failed.text);
   const relisted = kit(work, ["list"]);
-  check("list: shows a stopped check", relisted.text.includes("check: 止まった(exit 4"), relisted.text);
+  check("list: shows a stopped check", relisted.text.includes("check: stopped (exit 4"), relisted.text);
   const here = kit(kitA, ["check"]);
   check("check: without a name checks the kit in the current dir", here.status === 0 && here.text.includes(`stub kit gen: ${kitA}`), here.text);
   const missing = kit(work, ["check", "kit_nope"]);
@@ -192,9 +192,9 @@ const kitA = path.join(home, "kits/kit_a");
   fs.mkdirSync(noGit, { recursive: true });
   fs.writeFileSync(path.join(noGit, "gleam.toml"), 'name = "kit_nogit"\n\n[yumemi]\nkit = true\n');
   const outer = kit(work, ["publish", "kit_nogit"]);
-  check("publish: stops on a kit that is not its own git repo (never touches the outer repo)", outer.status === 1 && outer.text.includes("自分の git リポでない"), outer.text);
+  check("publish: stops on a kit that is not its own git repo (never touches the outer repo)", outer.status === 1 && outer.text.includes("is not its own git repo"), outer.text);
   fs.rmSync(noGit, { recursive: true, force: true });
-  check("check: stops on a name not in the home and lists the home", missing.status === 1 && missing.text.includes("置き場の kit: kit_a"), missing.text);
+  check("check: stops on a name not in the home and lists the home", missing.status === 1 && missing.text.includes("The kits in your place: kit_a"), missing.text);
   kit(work, ["check", "kit_a"]);
 }
 
@@ -217,13 +217,13 @@ const original = read(faceToml);
   const twice = kit(face, ["add", "kit_a"]);
   check("add: stops on a kit already in the face", twice.status === 1 && twice.text.includes("kit update kit_a") && read(faceToml) === after, twice.text);
   const nope = kit(face, ["add", "kit_nope"]);
-  check("add: stops on a name not in the home and writes nothing", nope.status === 1 && nope.text.includes("置き場") && read(faceToml) === after, nope.text);
+  check("add: stops on a name not in the home and writes nothing", nope.status === 1 && nope.text.includes("is not in your place") && read(faceToml) === after, nope.text);
   const notFace = kit(work, ["add", "kit_a"]);
-  check("add: stops outside a Gleam package", notFace.status === 1 && notFace.text.includes("gleam.toml が無い"), notFace.text);
+  check("add: stops outside a Gleam package", notFace.status === 1 && notFace.text.includes("has no gleam.toml"), notFace.text);
   const inHome = kit(home, ["add", "kit_a"]);
-  check("add: stops in the home itself", inHome.status === 1 && inHome.text.includes("置き場で、面でない") && !read(path.join(home, "gleam.toml")).includes("kit_a"), inHome.text);
+  check("add: stops in the home itself", inHome.status === 1 && inHome.text.includes("is your yumemi home, not a face") && !read(path.join(home, "gleam.toml")).includes("kit_a"), inHome.text);
   const same = kit(face, ["update", "kit_a"]);
-  check("update: a path dependency needs no rewrite", same.status === 0 && same.text.includes("書き換えは無い") && read(faceToml) === after, same.text);
+  check("update: a path dependency needs no rewrite", same.status === 0 && same.text.includes("nothing to rewrite") && read(faceToml) === after, same.text);
 }
 
 // ── publish ────────────────────────────────────────────────────────────────────
@@ -238,7 +238,7 @@ const originA = path.join(work, "origin/kit_a.git");
   check("publish: a kit that fails check is not pushed", failing.status === 4 && spawnSync("git", ["-C", originA, "rev-parse", "main"]).status !== 0, failing.text);
   fs.writeFileSync(path.join(kitA, "src/kit_a/dirty.gleam"), "pub fn dirty() -> Int {\n  1\n}\n");
   const dirty = kit(work, ["publish", "kit_a"]);
-  check("publish: stops on uncommitted changes", dirty.status === 1 && dirty.text.includes("commit していない変更"), dirty.text);
+  check("publish: stops on uncommitted changes", dirty.status === 1 && dirty.text.includes("has uncommitted changes"), dirty.text);
   git(kitA, "config", "status.showUntrackedFiles", "no");
   const hidden = kit(work, ["publish", "kit_a"]);
   check("publish: stops on untracked files even when git hides them", hidden.status === 1 && hidden.text.includes("dirty.gleam"), hidden.text);
@@ -278,7 +278,7 @@ const originA = path.join(work, "origin/kit_a.git");
   check("update: stops on a kit the face does not use", missing.status === 1 && missing.text.includes("kit add kit_b"), missing.text);
   kit(work, ["new", "kit_b"]);
   const noOrigin = kit(faceGit, ["add", "kit_b", "--git"]);
-  check("add --git: stops on a kit without an origin", noOrigin.status === 1 && noOrigin.text.includes("origin が無い") && !read(toml).includes("kit_b"), noOrigin.text);
+  check("add --git: stops on a kit without an origin", noOrigin.status === 1 && noOrigin.text.includes("has no origin") && !read(toml).includes("kit_b"), noOrigin.text);
 }
 
 // ── 置き場の kit でない行には触らない ─────────────────────────────────────────────────
@@ -288,7 +288,7 @@ const originA = path.join(work, "origin/kit_a.git");
   fs.writeFileSync(toml, read(toml).replace("[dependencies]\n", '[dependencies]\nkit_a = { path = "../shared/kit_a" }\n'));
   const before = read(toml);
   const up = kit(faceOther, ["update", "kit_a"]);
-  check("update: stops on a path line that does not point at the home's kit", up.status === 1 && up.text.includes("置き場の kit を指していない") && read(toml) === before, up.text);
+  check("update: stops on a path line that does not point at the home's kit", up.status === 1 && up.text.includes("does not point at the kit in your place") && read(toml) === before, up.text);
   const off = kit(faceOther, ["remove", "kit_a"]);
   check("remove: stops on a path line that does not point at the home's kit", off.status === 1 && read(toml) === before, off.text);
   const hex = kit(faceOther, ["remove", "gleam_stdlib"]);
@@ -315,14 +315,14 @@ const originA = path.join(work, "origin/kit_a.git");
   check("add <url>: exit 0 and the kit is cloned into the home", added.status === 0 && fs.existsSync(path.join(taken, ".git")), added.text);
   check("add <url>: [yumemi] from holds the url and the commit", toml.includes(`[yumemi]\nkit = true\nfrom = ${JSON.stringify(`${url}@${commit}`)}\n`), toml);
   check("add <url>: the from is committed and the other's origin is dropped", git(taken, "status", "--porcelain") === "" && spawnSync("git", ["-C", taken, "remote"], { encoding: "utf8" }).stdout.trim() === "", git(taken, "status", "--porcelain"));
-  check("add <url>: check ran before the face was written", added.text.indexOf(`stub kit gen: ${taken}`) >= 0 && added.text.indexOf(`stub kit gen: ${taken}`) < added.text.indexOf("書いた:"), added.text);
+  check("add <url>: check ran before the face was written", added.text.indexOf(`stub kit gen: ${taken}`) >= 0 && added.text.indexOf(`stub kit gen: ${taken}`) < added.text.indexOf("Wrote:"), added.text);
   check("add <url>: the face has the absolute path line", read(faceToml).includes(`kit_o = { path = ${JSON.stringify(taken)} }`), read(faceToml));
   kit(face, ["remove", "kit_o"]);
 
   const plain = path.join(work, "others/not_kit");
   otherKit(plain, "not_kit", "");
   const refused = kit(face, ["add", `file://${plain}`]);
-  check("add <url>: stops on a repo without the kit mark and leaves nothing", refused.status === 1 && refused.text.includes("kit でない") && !fs.existsSync(path.join(home, "kits/not_kit")) && !fs.existsSync(path.join(home, "kits/.incoming")) && read(faceToml) === original, refused.text);
+  check("add <url>: stops on a repo without the kit mark and leaves nothing", refused.status === 1 && refused.text.includes("is not a kit") && !fs.existsSync(path.join(home, "kits/not_kit")) && !fs.existsSync(path.join(home, "kits/.incoming")) && read(faceToml) === original, refused.text);
   const failing = path.join(work, "others/kit_p");
   otherKit(failing, "kit_p", "\n[yumemi]\nkit = true\n");
   const stopped = kit(face, ["add", `file://${failing}`], { fail: "kit_p" });
@@ -330,7 +330,7 @@ const originA = path.join(work, "origin/kit_a.git");
   const badName = path.join(work, "others/bad_name");
   otherKit(badName, "BadKit", "\n[yumemi]\nkit = true\n");
   const named = kit(face, ["add", `file://${badName}`]);
-  check("add <url>: stops on a kit whose name is not a package name and leaves nothing", named.status === 1 && named.text.includes("kit の名にならない") && !fs.existsSync(path.join(home, "kits/.incoming")) && read(faceToml) === original, named.text);
+  check("add <url>: stops on a kit whose name is not a package name and leaves nothing", named.status === 1 && named.text.includes("cannot name a kit") && !fs.existsSync(path.join(home, "kits/.incoming")) && read(faceToml) === original, named.text);
   const relative = path.join(work, "others/kit_r");
   otherKit(relative, "kit_r", "\n[yumemi]\nkit = true\n");
   const rel = kit(face, ["add", "../others/kit_r"]);
@@ -339,7 +339,7 @@ const originA = path.join(work, "origin/kit_a.git");
   const all = kit(work, ["check"], { fail: "kit_p" });
   check("check: without a name outside a kit checks every kit and returns the worst exit", all.status === 4 && ["kit_a", "kit_b", "kit_o", "kit_p", "kit_r"].every((name) => all.text.includes(`stub kit gen: ${path.join(home, "kits", name)}`)), all.text);
   const twice = kit(face, ["add", url]);
-  check("add <url>: stops when the home already has the name", twice.status === 1 && twice.text.includes("既にある") && read(faceToml) === original, twice.text);
+  check("add <url>: stops when the home already has the name", twice.status === 1 && twice.text.includes("is already in your place") && read(faceToml) === original, twice.text);
 }
 
 console.log(out.join("\n"));

@@ -183,7 +183,7 @@ pub fn clause_58_test() {
     )
   only_58(lines)
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 58) targets の FaceEntry(face: \"www\", module: \"worker/entry\") の面 www が入口に無い ── face は src/entry.gleam の入口の名(public・admin)から書く",
+    "[exit 4 contradiction] server.gleam: the face www of FaceEntry(face: \"www\", module: \"worker/entry\") in targets is not an entry (article 58) — write face as an entry name of src/entry.gleam (public, admin)",
   ])
   let #(lines, _) =
     generated(
@@ -192,7 +192,7 @@ pub fn clause_58_test() {
     )
   only_58(lines)
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 58) targets の FaceEntry(face: \"admin\", module: \"worker/entry\") の file が無い: admin/worker/entry.mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+    "[exit 3 missing declaration] server.gleam: FaceEntry(face: \"admin\", module: \"worker/entry\") has no file admin/worker/entry.mjs (article 58) — write module as a path from the face's dir (without an extension, outside src/) and put the file there",
   ])
 }
 

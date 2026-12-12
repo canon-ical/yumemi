@@ -78,8 +78,8 @@ fn declaration_notes(
     [] -> [
       conflict(
         58,
-        "指し先の宣言",
-        "targets が空 ── 指し先を 1 つ以上書く(Workers だけなら [server.Workers]。const を消すと 0.15.0 の生成物に戻り、build.mjs と health も消える)",
+        "targets is empty",
+        "write at least one target ([server.Workers] for Workers only; deleting the const goes back to the 0.15.0 generated files, without build.mjs and health)",
       ),
     ]
     _ -> []
@@ -100,10 +100,8 @@ fn declaration_notes(
         True ->
           Ok(conflict(
             58,
-            "指し先の宣言",
-            "targets に "
-              <> row.1
-              <> " が 2 つ以上ある ── 指し先は 1 つずつ書く(Lambda の面は 1 つの Lambda(faces: [..]) にまとめる)",
+            "targets lists " <> row.1 <> " more than once",
+            "write each target once (put the Lambda faces in one Lambda(faces: [..]))",
           ))
         False -> Error(Nil)
       }
@@ -124,37 +122,35 @@ fn declaration_notes(
         False ->
           Ok(conflict(
             58,
-            "指し先の宣言",
-            "targets の "
-              <> named
-              <> " の面 "
+            "the face "
               <> face
-              <> " が入口に無い ── face は src/entry.gleam の入口の名("
-              <> string.join(entry_names, "・")
-              <> ")から書く",
+              <> " of "
+              <> named
+              <> " in targets is not an entry",
+            "write face as an entry name of src/entry.gleam ("
+              <> string.join(entry_names, ", ")
+              <> ")",
           ))
         True ->
           case list.key_find(faces, face) {
             Error(_) ->
               Ok(missing(
-                named
-                <> " の面 "
-                <> face
-                <> " の package が無い ── module を探す "
-                <> face
-                <> "/ が無い。面の package を置くか、FaceEntry を消す(生成の shell.mjs を入口にする)",
+                "the face "
+                  <> face
+                  <> " of "
+                  <> named
+                  <> " has no package: "
+                  <> face
+                  <> "/, where the module is looked for, is not there",
+                "put the face's package there, or delete the FaceEntry (the generated shell.mjs becomes the entrance)",
               ))
             Ok(path) ->
               case exists(path <> "/" <> module <> ".mjs") {
                 True -> Error(Nil)
                 False ->
                   Ok(missing(
-                    named
-                    <> " の file が無い: "
-                    <> face
-                    <> "/"
-                    <> module
-                    <> ".mjs ── module は面の dir からの道(拡張子無し、src/ の外)で書き、その file を置く",
+                    named <> " has no file " <> face <> "/" <> module <> ".mjs",
+                    "write module as a path from the face's dir (without an extension, outside src/) and put the file there",
                   ))
               }
           }
@@ -200,10 +196,10 @@ pub fn scheduler(expression: String) -> Result(String, Refusal) {
     [minute, hour, day, month, weekday] -> {
       let checked =
         [
-          field_check("分", minute, 0, 59, [], False),
-          field_check("時", hour, 0, 23, [], False),
+          field_check("minute", minute, 0, 59, [], False),
+          field_check("hour", hour, 0, 23, [], False),
           day_check(day),
-          field_check("月", month, 1, 12, months, False),
+          field_check("month", month, 1, 12, months, False),
           weekday_check(weekday),
         ]
         |> list.find_map(fn(result) {
@@ -262,11 +258,15 @@ fn field_check(
 }
 
 fn range_hint(low: Int, high: Int, names: List(String)) -> String {
-  let numbers = int.to_string(low) <> "〜" <> int.to_string(high)
+  let numbers = int.to_string(low) <> "–" <> int.to_string(high)
   case names {
     [] -> numbers
     [first, ..] ->
-      numbers <> " か " <> first <> "〜" <> result.unwrap(list.last(names), first)
+      numbers
+      <> " or "
+      <> first
+      <> "–"
+      <> result.unwrap(list.last(names), first)
   }
 }
 
@@ -308,7 +308,7 @@ fn value_ok(value: String, low: Int, high: Int, names: List(String)) -> Bool {
 
 /// 日の欄:数 1〜31 の要素に、`L`(月の最後の日)と `<n>W`(n に近い平日)を足す。
 fn day_check(field: String) -> Result(Nil, Refusal) {
-  let hint = "1〜31・L・<n>W"
+  let hint = "1–31, L or <n>W"
   string.split(field, ",")
   |> list.try_each(fn(element) {
     let ok = case element, string.ends_with(element, "W") {
@@ -318,14 +318,15 @@ fn day_check(field: String) -> Result(Nil, Refusal) {
     }
     case ok {
       True -> Ok(Nil)
-      False -> Error(Spelling(field: "日", element: element, hint: hint))
+      False -> Error(Spelling(field: "day", element: element, hint: hint))
     }
   })
 }
 
 /// 曜日の欄:SUN〜SAT の名だけ。`*`・`名-名`・`,` と `<名>#<n>`(n は 1〜5、欄に 1 つだけ)。数・`L`・`/` は通さない。
 fn weekday_check(field: String) -> Result(Nil, Refusal) {
-  let hint = "SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない)"
+  let hint =
+    "the names SUN–SAT (a range MON-FRI, a list MON,WED, the nth week FRI#2; not the numbers 0–7, L or /)"
   let elements = string.split(field, ",")
   let hashes =
     list.count(elements, fn(element) { string.contains(element, "#") })
@@ -351,37 +352,42 @@ fn weekday_check(field: String) -> Result(Nil, Refusal) {
     }
     case ok {
       True -> Ok(Nil)
-      False -> Error(Spelling(field: "曜日", element: element, hint: hint))
+      False -> Error(Spelling(field: "weekday", element: element, hint: hint))
     }
   })
 }
 
-/// 第 59 条の文言。`expression` は Workers の式。
-pub fn refusal_text(expression: String, refusal: Refusal) -> String {
-  "server.cron の式 \""
-  <> expression
-  <> "\" "
-  <> case refusal {
-    NotFive(fields: n) ->
-      "が 5 欄でない("
-      <> int.to_string(n)
-      <> " 欄)── Workers の 5 欄(分 時 日 月 曜日、UTC)で書く。写した先の式: 無し(Scheduler は cron(分 時 日 月 曜日 年) の 6 欄)"
-    BothDays(day_only: day_only, weekday_only: weekday_only) ->
-      "は日と曜日の両方が * でない ── Scheduler は日と曜日の片方を ? にするので写せない。日だけなら "
-      <> day_only
-      <> "、曜日だけなら "
-      <> weekday_only
-      <> " に写る(Workers の式もそのどちらかに書き直す)"
-    Spelling(field: field, element: element, hint: hint) ->
-      "の"
-      <> field
-      <> "の欄の "
-      <> element
-      <> " は指し先の間で同じ意味に写せない綴り ── "
-      <> field
-      <> "の欄は "
-      <> hint
-      <> " で書く。写した先の式: 無し"
+/// 第 59 条の文言の (事実, 直し方)。`expression` は Workers の式。
+pub fn refusal_text(expression: String, refusal: Refusal) -> #(String, String) {
+  let named = "the server.cron expression \"" <> expression <> "\""
+  case refusal {
+    NotFive(fields: n) -> #(
+      named <> " has " <> int.to_string(n) <> " fields, not 5",
+      "write the 5 Workers fields (minute hour day month weekday, UTC); converted expression: none (Scheduler uses the 6 fields of cron(minute hour day month weekday year))",
+    )
+    BothDays(day_only: day_only, weekday_only: weekday_only) -> #(
+      named
+        <> " sets both day and weekday to something other than *; Scheduler sets one of them to ?, so it cannot be converted",
+      "with day only it converts to "
+        <> day_only
+        <> ", with weekday only to "
+        <> weekday_only
+        <> " (rewrite the Workers expression to one of them too)",
+    )
+    Spelling(field: field, element: element, hint: hint) -> #(
+      "the "
+        <> field
+        <> " field of "
+        <> named
+        <> " has "
+        <> element
+        <> ", a spelling that cannot keep its meaning across targets",
+      "write the "
+        <> field
+        <> " field as "
+        <> hint
+        <> "; converted expression: none",
+    )
   }
 }
 
@@ -395,8 +401,10 @@ fn cron_notes(app: App, targets: List(model.Target)) -> List(Note) {
       |> list.filter_map(fn(expression) {
         case scheduler(expression) {
           Ok(_) -> Error(Nil)
-          Error(refusal) ->
-            Ok(conflict(59, "cron の式", refusal_text(expression, refusal)))
+          Error(refusal) -> {
+            let #(fact, fix) = refusal_text(expression, refusal)
+            Ok(conflict(59, fact, fix))
+          }
         }
       })
   }
@@ -410,24 +418,24 @@ fn path_notes(app: App) -> List(Note) {
       list.filter_map(app.server.routes, fn(route) {
         case route {
           model.OverrideRoute(service: service, path: path, ..) ->
-            Ok(#("routes の " <> service, path))
+            Ok(#(service <> " in routes", path))
           model.InternalRoute(..) -> Error(Nil)
         }
       }),
       list.map(app.server.aliases, fn(alias) {
         case alias {
           model.ServiceAlias(name: name, path: path, ..) -> #(
-            "aliases の " <> name,
+            name <> " in aliases",
             path,
           )
           model.AttachedAlias(name: name, path: path, ..) -> #(
-            "aliases の " <> name,
+            name <> " in aliases",
             path,
           )
         }
       }),
       list.map(app.attached, fn(route) {
-        #("attached の " <> naming.snake(route.name), route.path)
+        #(naming.snake(route.name) <> " in attached", route.path)
       }),
     ])
   list.filter_map(routes, fn(row) {
@@ -441,19 +449,19 @@ fn path_notes(app: App) -> List(Note) {
       Ok(entry) ->
         Ok(conflict(
           61,
-          "FW の口",
-          what
-            <> " の path "
+          "the path "
             <> path
-            <> " が入口 "
-            <> entry.name
-            <> " の "
+            <> " of "
+            <> what
+            <> " is under "
             <> entry.prefix
             <> reserved
-            <> "/ の下にある ── "
+            <> "/ of the entry "
+            <> entry.name,
+          "move the path out of it; "
             <> entry.prefix
             <> reserved
-            <> "/ の下(health・live・mcp・system/… ほか)は FW の口なので、path をその外へ移す",
+            <> "/ (health, live, mcp, system/… and others) belongs to the framework",
         ))
       Error(_) -> Error(Nil)
     }
@@ -479,7 +487,7 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
     case app.server.challenge {
       Some(_) -> [
         #(
-          "challenge の試験の印(任意、1 のときだけ業者の公開の試験用の秘密を認める。本番に置かない)",
+          "the challenge test flag (optional; only 1 accepts the provider's public test secret; do not set it in production)",
           "YUMEMI_CHALLENGE_TEST",
           "vars",
         ),
@@ -496,26 +504,28 @@ pub fn declared_env_rows(app: App) -> List(#(String, String, String)) {
   list.flatten([
     list.map(app.entries, fn(entry) {
       #(
-        "入口 " <> entry.name <> " の host(入口の名の大文字 + _HOST)",
+        "the host of the entry "
+          <> entry.name
+          <> " (the entry name in upper case + _HOST)",
         string.uppercase(entry.name) <> "_HOST",
         "vars",
       )
     }),
     case server.browser {
       Some(browser) -> [
-        #("browser の key_binding", browser.key_binding, "secret"),
+        #("key_binding of browser", browser.key_binding, "secret"),
       ]
       None -> []
     },
     list.map(verb.kek_bindings(app), fn(name) {
-      #("Sealed の KEK(鍵の型の名から)", name, "secret")
+      #("the KEK of Sealed (from the key type's name)", name, "secret")
     }),
     list.flat_map(server.seals, fn(seal) {
       [
-        #("seals の " <> seal.name <> " の kek", seal.kek, "secret"),
+        #("kek of " <> seal.name <> " in seals", seal.kek, "secret"),
         ..case seal.previous {
           Some(previous) -> [
-            #("seals の " <> seal.name <> " の previous", previous, "secret"),
+            #("previous of " <> seal.name <> " in seals", previous, "secret"),
           ]
           None -> []
         }
@@ -523,15 +533,15 @@ pub fn declared_env_rows(app: App) -> List(#(String, String, String)) {
     }),
     case server.challenge {
       Some(challenge) -> [
-        #("challenge の secret", challenge.secret, "secret"),
-        #("challenge の provider", challenge.provider, "vars"),
+        #("secret of challenge", challenge.secret, "secret"),
+        #("provider of challenge", challenge.provider, "vars"),
       ]
       None -> []
     },
     list.filter_map(server.intake, fn(row) {
       case row {
         model.Origins(entry: entry, env: env) ->
-          Ok(#("intake の Origins(" <> entry <> ")", env, "vars"))
+          Ok(#("Origins(" <> entry <> ") in intake", env, "vars"))
         _ -> Error(Nil)
       }
     }),
@@ -554,22 +564,24 @@ fn env_notes(app: App, targets: List(model.Target)) -> List(Note) {
       False, _ ->
         Ok(conflict(
           62,
-          "env の名",
-          source
-            <> " の env の名 "
+          "the env name "
             <> name
-            <> " が [A-Z][A-Z0-9_]* でない ── 英大文字で始め、英大文字・数字・_ だけで書き直す(どの指し先でも同じ名で読む)",
+            <> " of "
+            <> source
+            <> " is not [A-Z][A-Z0-9_]*",
+          "rewrite it to start with an upper-case letter and use only upper-case letters, digits and _ (every target reads it by the same name)",
         ))
       True, True ->
         Ok(conflict(
           62,
-          "env の名",
-          source
-            <> " の env の名 "
+          "the env name "
             <> name
-            <> " が Lambda の定める名(AWS_ で始まる名・"
-            <> string.join(lambda_defined, "・")
-            <> ")と重なる ── 別の名に書き直す(Lambda では値を置けないか、runtime の値に替わる)",
+            <> " of "
+            <> source
+            <> " collides with a name Lambda defines (names starting with AWS_, "
+            <> string.join(lambda_defined, ", ")
+            <> ")",
+          "rewrite it to another name (on Lambda its value cannot be set, or the runtime's value replaces it)",
         ))
       True, False -> Error(Nil)
     }
@@ -600,14 +612,20 @@ fn digit(char: String) -> Bool {
   string.contains("0123456789", char)
 }
 
-fn conflict(number: Int, title: String, text: String) -> Note {
-  Note(class: stop.Conflict, text: clause(number, title) <> text)
+fn conflict(number: Int, fact: String, fix: String) -> Note {
+  Note(class: stop.Conflict, text: clause(number, fact, fix))
 }
 
-fn missing(text: String) -> Note {
-  Note(class: stop.Missing, text: clause(58, "指し先の宣言") <> "targets の " <> text)
+fn missing(fact: String, fix: String) -> Note {
+  Note(class: stop.Missing, text: clause(58, fact, fix))
 }
 
-fn clause(number: Int, _title: String) -> String {
-  "server.gleam: (article " <> string.inspect(number) <> ") "
+/// `server.gleam: <事実> (article N) — <直し方>`。
+fn clause(number: Int, fact: String, fix: String) -> String {
+  "server.gleam: "
+  <> fact
+  <> " (article "
+  <> string.inspect(number)
+  <> ") — "
+  <> fix
 }

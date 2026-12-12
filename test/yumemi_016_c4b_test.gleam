@@ -113,7 +113,7 @@ pub fn lambda_target_writes_the_shell_and_the_table_test() {
   // 止まらない。★ の警告の 1 行だけ(hooks.mjs の env.MEDIA.get と caches.default)
   lines
   |> should.equal([
-    "[exit 0 warning] lambda_target: ★ が Workers の部品に触れている ── env.MEDIA.get(hooks.mjs:10)ほか 1 か所。Lambda では動かない",
+    "[exit 0 warning] lambda_target: ★ touches Workers parts: env.MEDIA.get (hooks.mjs:10) and 1 more places — this does not run on Lambda",
   ])
   let shell = text_of(files, "src/gen/shell.lambda.mjs")
   string.ends_with(
@@ -204,7 +204,7 @@ pub fn targets_json_carries_the_tables_test() {
   })
   string.contains(
     json,
-    "\"note\": \"接続の字に password を含む。Lambda の env に素で載る(Secrets Manager へ移すのは後の便)\"",
+    "\"note\": \"the connection string holds the password and sits in the Lambda env in the clear (moving it to Secrets Manager is later work)\"",
   )
   |> should.be_true
   // P2-4:CloudFront の path は狭い順(live → media → 長い prefix)
@@ -228,7 +228,7 @@ pub fn targets_json_carries_the_tables_test() {
   |> should.be_true
   string.contains(
     json,
-    "viewer の x-forwarded-host をそのまま origin へ通すと、利用者が app のどの <NAME>_HOST でも名乗れる",
+    "If the viewer's x-forwarded-host reached the origin as is, a user could claim any <NAME>_HOST of the app",
   )
   |> should.be_true
   string.contains(json, "\"invokeMode\": \"RESPONSE_STREAM\"") |> should.be_true
@@ -292,7 +292,7 @@ pub fn without_lambda_nothing_is_added_test() {
   build_input(files)
   |> should.equal(header_hash(text_of(files, "src/gen/registry.mjs")))
   // ★ の警告は Lambda を宣言した app だけ
-  lines_with(lines, "Workers の部品") |> should.equal([])
+  lines_with(lines, "Workers parts") |> should.equal([])
   let #(_, none) = generated("gen/fixtures/article", [])
   has(none, "src/gen/shell.lambda.mjs") |> should.be_false
   has(none, "src/gen/targets.json") |> should.be_false
@@ -317,7 +317,7 @@ pub fn regenerated_fixture_matches_test() {
 // ── 3:cron の式の写しと第 59 条 ────────────────────────────────────────────────
 
 const weekday_hint =
-  "SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない)"
+  "the names SUN–SAT (a range MON-FRI, a list MON,WED, the nth week FRI#2; not the numbers 0–7, L or /)"
 
 /// 曜日は名だけ(ゲート 2 の P1-1):数(0〜7)・欄の L・/ は止める。
 pub fn scheduler_expressions_test() {
@@ -347,40 +347,43 @@ pub fn scheduler_expressions_test() {
     ),
     #(
       "0 0 * * 0",
-      targets.Spelling(field: "曜日", element: "0", hint: weekday_hint),
+      targets.Spelling(field: "weekday", element: "0", hint: weekday_hint),
     ),
     #(
       "0 0 * * */2",
-      targets.Spelling(field: "曜日", element: "*/2", hint: weekday_hint),
+      targets.Spelling(field: "weekday", element: "*/2", hint: weekday_hint),
     ),
     #(
       "0 0 * * 7",
-      targets.Spelling(field: "曜日", element: "7", hint: weekday_hint),
+      targets.Spelling(field: "weekday", element: "7", hint: weekday_hint),
     ),
     #(
       "0 9 * * 2,4",
-      targets.Spelling(field: "曜日", element: "2", hint: weekday_hint),
+      targets.Spelling(field: "weekday", element: "2", hint: weekday_hint),
     ),
     #(
       "0 9 * * MON-5",
-      targets.Spelling(field: "曜日", element: "MON-5", hint: weekday_hint),
+      targets.Spelling(field: "weekday", element: "MON-5", hint: weekday_hint),
     ),
     #(
       "0 12 * * 6#2",
-      targets.Spelling(field: "曜日", element: "6#2", hint: weekday_hint),
+      targets.Spelling(field: "weekday", element: "6#2", hint: weekday_hint),
     ),
     #(
       "0 0 * * L",
-      targets.Spelling(field: "曜日", element: "L", hint: weekday_hint),
+      targets.Spelling(field: "weekday", element: "L", hint: weekday_hint),
     ),
-    #("60 0 * * *", targets.Spelling(field: "分", element: "60", hint: "0〜59")),
+    #(
+      "60 0 * * *",
+      targets.Spelling(field: "minute", element: "60", hint: "0–59"),
+    ),
     #(
       "0 0 ? * MON",
-      targets.Spelling(field: "日", element: "?", hint: "1〜31・L・<n>W"),
+      targets.Spelling(field: "day", element: "?", hint: "1–31, L or <n>W"),
     ),
     #(
       "0 0 * FOO *",
-      targets.Spelling(field: "月", element: "FOO", hint: "1〜12 か JAN〜DEC"),
+      targets.Spelling(field: "month", element: "FOO", hint: "1–12 or JAN–DEC"),
     ),
   ]
   |> list.each(fn(row) {
@@ -397,19 +400,19 @@ pub fn clause_59_through_the_generator_test() {
   let #(lines, files) = generated(fixture, [with_cron("0 0 1 * MON")])
   lines_with(lines, "(article 59)")
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 59) server.cron の式 \"0 0 1 * MON\" は日と曜日の両方が * でない ── Scheduler は日と曜日の片方を ? にするので写せない。日だけなら cron(0 0 1 * ? *)、曜日だけなら cron(0 0 ? * MON *) に写る(Workers の式もそのどちらかに書き直す)",
+    "[exit 4 contradiction] server.gleam: the server.cron expression \"0 0 1 * MON\" sets both day and weekday to something other than *; Scheduler sets one of them to ?, so it cannot be converted (article 59) — with day only it converts to cron(0 0 1 * ? *), with weekday only to cron(0 0 ? * MON *) (rewrite the Workers expression to one of them too)",
   ])
   string.contains(text_of(files, "src/gen/targets.json"), "0 0 1 * MON")
   |> should.be_false
   let #(spelled, _) = generated(fixture, [with_cron("0 0 * * 0")])
   lines_with(spelled, "(article 59)")
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 59) server.cron の式 \"0 0 * * 0\" の曜日の欄の 0 は指し先の間で同じ意味に写せない綴り ── 曜日の欄は SUN〜SAT の名(範囲 MON-FRI・並び MON,WED・第 n 週の FRI#2。数 0〜7・L・/ は使えない) で書く。写した先の式: 無し",
+    "[exit 4 contradiction] server.gleam: the weekday field of the server.cron expression \"0 0 * * 0\" has 0, a spelling that cannot keep its meaning across targets (article 59) — write the weekday field as the names SUN–SAT (a range MON-FRI, a list MON,WED, the nth week FRI#2; not the numbers 0–7, L or /); converted expression: none",
   ])
   let #(short, _) = generated(fixture, [with_cron("0 0 * *")])
   lines_with(short, "(article 59)")
   |> should.equal([
-    "[exit 4 contradiction] server.gleam: (article 59) server.cron の式 \"0 0 * *\" が 5 欄でない(4 欄)── Workers の 5 欄(分 時 日 月 曜日、UTC)で書く。写した先の式: 無し(Scheduler は cron(分 時 日 月 曜日 年) の 6 欄)",
+    "[exit 4 contradiction] server.gleam: the server.cron expression \"0 0 * *\" has 4 fields, not 5 (article 59) — write the 5 Workers fields (minute hour day month weekday, UTC); converted expression: none (Scheduler uses the 6 fields of cron(minute hour day month weekday year))",
   ])
   // Workers だけの app は止めない
   let #(workers, _) =
@@ -442,7 +445,7 @@ pub fn star_warning_counts_the_places_test() {
   )
   |> list.map(stop.line)
   |> should.equal([
-    "[exit 0 warning] api: ★ が Workers の部品に触れている ── env.MEDIA.get(media_runtime.mjs:2)。Lambda では動かない",
+    "[exit 0 warning] api: ★ touches Workers parts: env.MEDIA.get (media_runtime.mjs:2) — this does not run on Lambda",
   ])
   lambda_emit.star_notes([#("src/a.mjs", "export const x = 1;\n")], "api")
   |> should.equal([])

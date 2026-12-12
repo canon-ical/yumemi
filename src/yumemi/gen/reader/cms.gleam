@@ -64,9 +64,9 @@ fn declaration_note(app: model.App, kind: String, where: String) -> List(Note) {
       Note(
         stop.Conflict,
         where
-          <> " の申告 \""
+          <> ": the browser declaration \""
           <> kind
-          <> "\" に src/server.gleam の `browser` の宣言が無い(申告は browser の署名 cookie に焼く)",
+          <> "\" has no `browser` declaration in src/server.gleam (browser declarations are baked into the signed browser cookie)",
       ),
     ]
     Some(kinds) ->
@@ -76,9 +76,9 @@ fn declaration_note(app: model.App, kind: String, where: String) -> List(Note) {
           Note(
             stop.Conflict,
             where
-              <> " の申告 \""
+              <> ": the browser declaration \""
               <> kind
-              <> "\" が src/server.gleam の browser.declarations に無い(宣言した種類: "
+              <> "\" is not in browser.declarations of src/server.gleam (declared kinds: "
               <> string.join(kinds, ", ")
               <> ")",
           ),
@@ -94,9 +94,9 @@ fn consent_note(app: model.App, kind: String, where: String) -> List(Note) {
       Note(
         stop.Conflict,
         where
-          <> " の同意 \""
+          <> ": the consent \""
           <> kind
-          <> "\" が src/server.gleam の `consents` に無い(宣言した種類: "
+          <> "\" is not in `consents` of src/server.gleam (declared kinds: "
           <> string.join(app.server.consents, ", ")
           <> ")",
       ),
@@ -162,9 +162,9 @@ fn requirement_notes(app: model.App, units: List(Unit)) -> List(Note) {
         Note(
           stop.Conflict,
           where
-            <> " の "
+            <> ": write the kind of "
             <> requirement.constructor
-            <> " の kind は文字列の literal で書く",
+            <> " as a string literal",
         ),
       ]
       "Declared", kind -> declaration_note(app, kind, where)
@@ -174,9 +174,9 @@ fn requirement_notes(app: model.App, units: List(Unit)) -> List(Note) {
         Note(
           stop.Conflict,
           where
-            <> " の項 `"
+            <> ": the item `"
             <> constructor
-            <> "` は Declared / Consented / ConsentedFor でない(0.11 の要件の名は 0.12 で消えた)",
+            <> "` is none of Declared, Consented and ConsentedFor (the 0.11 requirement names were removed in 0.12)",
         ),
       ]
     }
@@ -194,9 +194,9 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
         False -> [
           Note(
             stop.Conflict,
-            "server.gleam: challenge の field \""
+            "server.gleam: the challenge field \""
               <> challenge.field
-              <> "\" が [a-z_][a-z0-9_]* の名でない(article 70)",
+              <> "\" is not a [a-z_][a-z0-9_]* name (article 70)",
           ),
         ]
       }
@@ -206,7 +206,7 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
     requirements(units)
     |> list.filter(fn(requirement) { requirement.constructor == "Challenged" })
     |> list.flat_map(fn(requirement) {
-      let where = "service." <> requirement.service <> " requires の Challenged"
+      let where = "service." <> requirement.service <> " requires Challenged"
       let service =
         list.find(app.services, fn(service) {
           service.module == requirement.service
@@ -215,7 +215,7 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
         case app.server.challenge {
           None -> [
             where
-            <> " に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く",
+            <> ": no provider is declared — write pub const challenge: server.Challenge in src/server.gleam",
           ]
           Some(challenge) ->
             case service {
@@ -225,9 +225,9 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
                 {
                   True -> [
                     where
-                    <> " の Service の Args に challenge の field \""
+                    <> ": the Service's Args has a field named like the challenge field \""
                     <> challenge.field
-                    <> "\" と同じ名の欄がある(token は本文のその欄から外す)",
+                    <> "\" — take the token out of that field of the body",
                   ]
                   False -> []
                 }
@@ -235,26 +235,27 @@ fn challenge_notes(app: model.App, units: List(Unit)) -> List(Note) {
             }
         },
         case requirement.kind {
-          "" -> [where <> " の action は文字列の literal で書く"]
+          "" -> [where <> ": write the action as a string literal"]
           action ->
             case action_name(action) {
               True -> []
               False -> [
                 where
-                <> " の action \""
+                <> ": the action \""
                 <> action
-                <> "\" が英数字・_ の 32 字までの名でない(Turnstile と reCAPTCHA の両方の widget に載らない)",
+                <> "\" is not a name of up to 32 letters, digits and _ (it would not fit both the Turnstile and the reCAPTCHA widget)",
               ]
             }
         },
         case service {
           Ok(model.Service(effect: model.ReadEffect, ..)) -> [
-            where <> " が読みの Service にある ── token は本文で運ぶので、書きの Service だけに置く",
+            where
+            <> ": it is on a read Service — the token travels in the body, so put it only on a write Service",
           ]
           _ -> []
         },
       ])
-      |> list.map(fn(text) { Note(stop.Conflict, text <> "(article 70)") })
+      |> list.map(fn(text) { Note(stop.Conflict, article_in(text, 70)) })
     })
   list.append(field_notes, requirement_notes)
 }
@@ -270,36 +271,41 @@ fn iana_zone(name: String) -> Bool
 fn quota_notes(app: model.App) -> List(Note) {
   let quotas = app.server.quotas
   list.flat_map(quotas, fn(quota) {
-    let where = "server.gleam: quotas の \"" <> quota.name <> "\""
+    let where = "server.gleam: quotas \"" <> quota.name <> "\""
     list.flatten([
       case snake_name(quota.name) {
         True -> []
-        False -> [where <> " の name が [a-z_][a-z0-9_]* の名でない"]
+        False -> [where <> ": name is not a [a-z_][a-z0-9_]* name"]
       },
       case list.count(quotas, fn(other) { other.name == quota.name }) > 1 {
-        True -> [where <> " の name が quotas の中で 2 回以上ある"]
+        True -> [where <> ": name appears more than once in quotas"]
         False -> []
       },
       case quota.services {
-        [] -> [where <> " の services が空"]
+        [] -> [where <> ": services is empty"]
         services ->
           list.filter_map(services, fn(service) {
             case list.any(app.services, fn(row) { row.module == service }) {
               True -> Error(Nil)
               False ->
-                Ok(where <> " の services の \"" <> service <> "\" が Service に無い")
+                Ok(
+                  where
+                  <> ": \""
+                  <> service
+                  <> "\" in services is not a Service",
+                )
             }
           })
       },
       case quota.party < 0 || quota.browser < 0 {
-        True -> [where <> " の上限(party・browser)が負"]
+        True -> [where <> ": a limit (party or browser) is negative"]
         False -> []
       },
       case quota.browser > 0, app.server.browser {
         True, None -> [
           where
-          <> " の browser が 0 より大きいのに browser の印(BrowserCookie)の宣言が無い ── 匿名の要求はいつも 429"
-          <> "(browser を 0 にするか、browser を宣言する)",
+          <> ": browser is above 0 but no browser mark (BrowserCookie) is declared, so anonymous requests always get 429"
+          <> " — set browser to 0, or declare browser",
         ]
         _, _ -> []
       },
@@ -307,15 +313,24 @@ fn quota_notes(app: model.App) -> List(Note) {
         True -> []
         False -> [
           where
-          <> " の zone \""
+          <> ": the zone \""
           <> quota.zone
-          <> "\" が IANA の時刻帯の名(Asia/Tokyo の形か UTC、大文字小文字も正しい綴り)でない",
+          <> "\" is not an IANA time zone name (the form Asia/Tokyo or UTC, spelled with the right case)",
         ]
       },
     ])
     |> list.unique
-    |> list.map(fn(text) { Note(stop.Conflict, text <> "(article 71)") })
+    |> list.map(fn(text) { Note(stop.Conflict, article_in(text, 71)) })
   })
+}
+
+/// `<事実> (article N) — <直し方>`。直し方(` — ` の後)が無ければ条を末尾に置く。
+fn article_in(text: String, number: Int) -> String {
+  let article = " (article " <> int.to_string(number) <> ")"
+  case string.split_once(text, " — ") {
+    Ok(#(fact, fix)) -> fact <> article <> " — " <> fix
+    Error(_) -> text <> article
+  }
 }
 
 fn snake_name(name: String) -> Bool {
@@ -349,7 +364,7 @@ fn role_notes(app: model.App) -> List(Note) {
         declaration_note(
           app,
           row.kind,
-          "server.gleam: attached_roles の " <> row.attached,
+          "server.gleam: attached_roles " <> row.attached,
         )
       _ -> []
     }
@@ -366,13 +381,17 @@ fn declaration_notes(app: model.App) -> List(Note) {
         kinds
           |> list.filter(fn(kind) { list.count(kinds, fn(k) { k == kind }) > 1 })
           |> list.unique
-          |> list.map(fn(kind) { "申告の kind \"" <> kind <> "\" が 2 つある" }),
+          |> list.map(fn(kind) {
+            "the browser declaration kind \"" <> kind <> "\" appears twice"
+          }),
         claims
           |> list.filter(fn(claim) {
             list.count(claims, fn(c) { c == claim }) > 1
           })
           |> list.unique
-          |> list.map(fn(claim) { "申告の claim \"" <> claim <> "\" が 2 つある" }),
+          |> list.map(fn(claim) {
+            "the browser declaration claim \"" <> claim <> "\" appears twice"
+          }),
         browser.declarations
           |> list.filter_map(fn(d) {
             case
@@ -382,18 +401,26 @@ fn declaration_notes(app: model.App) -> List(Note) {
             {
               True, True, True -> Error(Nil)
               False, _, _ ->
-                Ok("申告の kind \"" <> d.kind <> "\" が [a-z][a-z0-9_]* でない")
+                Ok(
+                  "the browser declaration kind \""
+                  <> d.kind
+                  <> "\" is not [a-z][a-z0-9_]*",
+                )
               _, False, _ ->
-                Ok("申告 \"" <> d.kind <> "\" の claim は空でも id でもない名にする")
+                Ok(
+                  "the claim of \""
+                  <> d.kind
+                  <> "\" must be a name that is neither empty nor id",
+                )
               _, _, False ->
                 Ok(
-                  "申告 \""
-                  <> d.kind
-                  <> "\" の max_age_days "
+                  "the max_age_days "
                   <> int.to_string(d.max_age_days)
-                  <> " が 1〜cookie の max_age_days("
+                  <> " of \""
+                  <> d.kind
+                  <> "\" is outside 1 to the cookie's max_age_days ("
                   <> int.to_string(browser.max_age_days)
-                  <> ")の外",
+                  <> ")",
                 )
             }
           }),
@@ -416,9 +443,9 @@ fn consent_declaration_notes(app: model.App) -> List(Note) {
             consent_note(
               app,
               consent,
-              "server.gleam: browser.declarations の ConsentDeclaration(kind: \""
+              "server.gleam: ConsentDeclaration(kind: \""
                 <> d.kind
-                <> "\")",
+                <> "\") in browser.declarations",
             )
           None -> []
         }
@@ -473,7 +500,10 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
           None -> [
             Note(
               stop.Conflict,
-              where <> " の ToService(\"" <> service <> "\") の Service が無い",
+              where
+                <> ": the Service of ToService(\""
+                <> service
+                <> "\") is not there",
             ),
           ]
           Some(unit) -> {
@@ -485,9 +515,9 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                 case list.key_find(fields, name) {
                   Error(_) ->
                     Ok(
-                      "Args の欄 `"
+                      "the Args field `"
                       <> name
-                      <> "` が fields から組む欄に無い(組める欄: "
+                      <> "` is not among the fields built from fields (the fields that can be built: "
                       <> string.join(list.map(fields, fn(f) { f.0 }), ", ")
                       <> ")",
                     )
@@ -496,14 +526,18 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                     case g.type_name(type_) {
                       Some("Option") -> Error(Nil)
                       _ ->
-                        Ok("Args の欄 `" <> name <> "` は載らないことがあるので Option で受ける")
+                        Ok(
+                          "the Args field `"
+                          <> name
+                          <> "` may be absent, so take it as an Option",
+                        )
                     }
                 }
               })
               |> list.map(fn(text) {
                 Note(
                   stop.Conflict,
-                  where <> " の ToService(\"" <> service <> "\"): " <> text,
+                  where <> ": ToService(\"" <> service <> "\"): " <> text,
                 )
               })
             // 第 36 条:event の id は必ず受ける(id の再送の検出は Service の側)。欄の型は event の値から decode できる型
@@ -513,9 +547,9 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                 Note(
                   stop.Missing,
                   where
-                    <> " の ToService(\""
+                    <> ": ToService(\""
                     <> service
-                    <> "\"): Args に欄 `id` が無い(event の id で再送を見分ける)",
+                    <> "\"): Args has no field `id` (the event's id tells resends apart)",
                 ),
               ]
             }
@@ -539,9 +573,9 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                     Note(
                       stop.Missing,
                       where
-                        <> " の ToService(\""
+                        <> ": ToService(\""
                         <> service
-                        <> "\"): Service の allow に `Anyone` か `Party` の句が無い(受け口はこの 2 つの句で event を通す)",
+                        <> "\"): the Service's allow has no `Anyone` or `Party` clause (the receiver lets events through by these 2 clauses)",
                     ),
                   ]
                 }
@@ -568,22 +602,23 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                           Ok(Note(
                             stop.Conflict,
                             where
-                              <> " の ToService(\""
+                              <> ": ToService(\""
                               <> service
-                              <> "\"): Args の欄 `"
+                              <> "\"): the type of the Args field `"
                               <> arg.name
-                              <> "` の型を event の値から decode できない(event の欄は文字列"
+                              <> "` cannot be decoded from the event's value (the event's field is a string"
                               <> case arg.name {
-                              "kind" -> "、initial / reload / spa の 3 値"
+                              "kind" ->
+                                " with the 3 values initial, reload and spa"
                               _ -> ""
                             }
-                              <> "。String・値型・hook"
+                              <> "; take it as a String, a value type, a hook"
                               <> case arg.name {
-                              "client_at" -> "・Datetime"
-                              "kind" -> "・3 値を持つ列挙"
+                              "client_at" -> ", a Datetime"
+                              "kind" -> ", an enum with the 3 values"
                               _ -> ""
                             }
-                              <> " で受ける)",
+                              <> ")",
                           ))
                         _ -> Error(Nil)
                       }
@@ -598,9 +633,9 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                 Note(
                   stop.Missing,
                   where
-                    <> " の ToService(\""
+                    <> ": ToService(\""
                     <> service
-                    <> "\") は印(browser)を root に運ぶのに src/server.gleam の `browser` の宣言が無い",
+                    <> "\") carries the browser mark to the root, but src/server.gleam has no `browser` declaration",
                 ),
               ]
               _, _ -> []
@@ -619,7 +654,7 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
             Note(
               stop.Missing,
               where
-                <> " の Store に src/server.gleam の `browser` の宣言が無い(ユニークの印を焼けない)",
+                <> ": Store: src/server.gleam has no `browser` declaration (the unique mark cannot be baked)",
             ),
           ]
           Some(_) -> []
@@ -631,7 +666,8 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
             list.append(browser, [
               Note(
                 stop.Missing,
-                where <> " の Store の fields に Path が無い(器は path ごとに数える)",
+                where
+                  <> ": Store: fields has no Path (the store counts per path)",
               ),
             ])
         }
@@ -641,9 +677,9 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
               Note(
                 stop.Conflict,
                 where
-                  <> " の Store の欄 `"
+                  <> ": Store: no resolve Service returns the field `"
                   <> name
-                  <> "` を返す resolve の Service が無い(None)",
+                  <> "` (None)",
               )
             })
           Some(service) ->
@@ -651,7 +687,9 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
               None -> [
                 Note(
                   stop.Conflict,
-                  where <> " の Store の resolve の Service が無い: " <> service,
+                  where
+                    <> ": Store: the resolve Service is not there: "
+                    <> service,
                 ),
               ]
               Some(unit) -> {
@@ -664,9 +702,9 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                       Note(
                         stop.Conflict,
                         where
-                          <> " の Store の resolve(service."
+                          <> ": Store: the Args of resolve (service."
                           <> service
-                          <> ")の Args は `path` の欄 1 つにする",
+                          <> ") must be the one field `path`",
                       ),
                     ]
                   },
@@ -677,11 +715,10 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                         Ok(Note(
                           stop.Conflict,
                           where
-                            <> " の Store の rollup_by `"
+                            <> ": Store: rollup_by `"
                             <> name
-                            <> "` が service."
-                            <> service
-                            <> " の Out に無い",
+                            <> "` is not in the Out of service."
+                            <> service,
                         ))
                     }
                   }),
@@ -694,20 +731,19 @@ fn counted_notes(app: model.App, units: List(Unit)) -> List(Note) {
                             Ok(Note(
                               stop.Conflict,
                               where
-                                <> " の Store の exclude_when `"
+                                <> ": Store: exclude_when `"
                                 <> name
-                                <> "` が Bool でない",
+                                <> "` is not a Bool",
                             ))
                         }
                       Error(_) ->
                         Ok(Note(
                           stop.Conflict,
                           where
-                            <> " の Store の exclude_when `"
+                            <> ": Store: exclude_when `"
                             <> name
-                            <> "` が service."
-                            <> service
-                            <> " の Out に無い",
+                            <> "` is not in the Out of service."
+                            <> service,
                         ))
                     }
                   }),
@@ -730,18 +766,20 @@ fn media_notes(app: model.App) -> List(Note) {
         names
           |> list.filter(fn(name) { list.count(names, fn(n) { n == name }) > 1 })
           |> list.unique
-          |> list.map(fn(name) { "variant の名 \"" <> name <> "\" が 2 つある" }),
+          |> list.map(fn(name) {
+            "the variant name \"" <> name <> "\" appears twice"
+          }),
         names
           |> list.filter(fn(name) { !gate.slug_name(name) })
           |> list.map(fn(name) {
-            "variant の名 \"" <> name <> "\" が [a-z][a-z0-9_]* でない"
+            "the variant name \"" <> name <> "\" is not [a-z][a-z0-9_]*"
           }),
         case list.contains(names, media.theme_background) {
           True -> []
           False -> [
             "theme_background \""
             <> media.theme_background
-            <> "\" が variants に無い",
+            <> "\" is not in variants",
           ]
         },
       ])

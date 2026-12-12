@@ -119,7 +119,7 @@ pub fn read(
       Note(
         stop.Missing,
         face_name
-          <> "/gate: 門が session を読むのに src/server.gleam の attached_roles に `ReadSession` が無い",
+          <> "/gate: the gate reads the session, but attached_roles in src/server.gleam has no `ReadSession`",
       ),
       ..notes
     ])
@@ -142,7 +142,8 @@ fn read_gate(
         None -> #(default_gate(face_name, entries), [
           Note(
             stop.Missing,
-            face_name <> "/gate: `pub const gate` が無い(門の宣言は `gate` の 1 つ)",
+            face_name
+              <> "/gate: no `pub const gate` (the gate is declared by the one `gate`)",
           ),
         ])
         Some(constant) ->
@@ -203,11 +204,11 @@ fn field(
     Some(item) -> Ok(item)
     None ->
       case has_labels(expression) {
-        True -> Error("`" <> label <> "` が無い")
+        True -> Error("no `" <> label <> "`")
         False ->
           case list.drop(g.args(expression), index) {
             [item, ..] -> Ok(item)
-            [] -> Error("`" <> label <> "` が無い")
+            [] -> Error("no `" <> label <> "`")
           }
       }
   }
@@ -232,7 +233,10 @@ fn string_field(
   index: Int,
 ) -> Result(String, String) {
   use item <- result.try(field(expression, label, index))
-  option.to_result(g.string_value(item), "`" <> label <> "` は文字列の literal で書く")
+  option.to_result(
+    g.string_value(item),
+    "write `" <> label <> "` as a string literal",
+  )
 }
 
 fn int_field(
@@ -243,7 +247,7 @@ fn int_field(
   use item <- result.try(field(expression, label, index))
   g.int_value(item)
   |> option.then(fn(text) { option.from_result(int.parse(text)) })
-  |> option.to_result("`" <> label <> "` は整数の literal で書く")
+  |> option.to_result("write `" <> label <> "` as an integer literal")
 }
 
 fn bool_field(
@@ -255,7 +259,7 @@ fn bool_field(
   case g.ctor_name(item) {
     Some("True") -> Ok(True)
     Some("False") -> Ok(False)
-    _ -> Error("`" <> label <> "` は True / False で書く")
+    _ -> Error("write `" <> label <> "` as True / False")
   }
 }
 
@@ -269,7 +273,7 @@ fn list_field(
   case item {
     glance.List(elements: elements, rest: None, ..) ->
       list.try_map(elements, each)
-    _ -> Error("`" <> label <> "` は List の literal で書く")
+    _ -> Error("write `" <> label <> "` as a List literal")
   }
 }
 
@@ -304,7 +308,7 @@ fn gate_of(expression: glance.Expression) -> Result(Gate, String) {
         session_path: None,
       ))
     }
-    _ -> Error("`gate` は `Gate(..)` の literal で書く")
+    _ -> Error("write `gate` as a `Gate(..)` literal")
   }
 }
 
@@ -313,7 +317,7 @@ fn match_of(expression: glance.Expression) -> Result(Match, String) {
     Some("Exact") -> result.map(string_field(expression, "path", 0), Exact)
     Some("Prefix") -> result.map(string_field(expression, "path", 0), Prefix)
     Some("Every") -> Ok(Every)
-    _ -> Error("Page の指し先は Exact / Prefix / Every")
+    _ -> Error("a Page match is Exact / Prefix / Every")
   }
 }
 
@@ -324,12 +328,12 @@ fn rule_of(expression: glance.Expression) -> Result(Rule, String) {
       use except <- result.try(list_field(expression, "except", 1, match_of))
       use checks <- result.try(list_field(expression, "checks", 2, check_of))
       case pages, checks {
-        [], _ -> Error("Rule の `pages` が空")
-        _, [] -> Error("Rule の `checks` が空")
+        [], _ -> Error("the `pages` of a Rule is empty")
+        _, [] -> Error("the `checks` of a Rule is empty")
         _, _ -> Ok(Rule(pages: pages, except: except, checks: checks))
       }
     }
-    _ -> Error("`rules` の要素は `Rule(..)`")
+    _ -> Error("the items of `rules` are `Rule(..)`")
   }
 }
 
@@ -344,7 +348,7 @@ fn check_of(expression: glance.Expression) -> Result(Check, String) {
     Some("SubjectKind") -> {
       use kinds <- result.try(
         list_field(expression, "kinds", 0, fn(item) {
-          option.to_result(g.string_value(item), "`kinds` は文字列の literal")
+          option.to_result(g.string_value(item), "`kinds` are string literals")
         }),
       )
       use fail <- result.try(fail_field(expression, 1))
@@ -355,7 +359,7 @@ fn check_of(expression: glance.Expression) -> Result(Check, String) {
       use fail <- result.try(fail_field(expression, 1))
       Ok(Consented(kind, fail))
     }
-    _ -> Error("検査は SignedIn / Declared / SubjectKind / Consented")
+    _ -> Error("a check is SignedIn / Declared / SubjectKind / Consented")
   }
 }
 
@@ -370,7 +374,7 @@ fn fail_field(
       use back <- result.try(bool_field(item, "back", 1))
       case status {
         301 | 302 | 303 | 307 | 308 -> Ok(ToSignIn(status, back))
-        _ -> Error("ToSignIn の status は 3xx の redirect")
+        _ -> Error("the status of ToSignIn is a 3xx redirect")
       }
     }
     Some("Deny") -> {
@@ -382,7 +386,8 @@ fn fail_field(
       result.try(string_field(item, "location", 0), fn(location) {
         case string.starts_with(location, "/") {
           True -> Ok(RedirectTo(location))
-          False -> Error("RedirectTo は面の中の path(`/` で始める)")
+          False ->
+            Error("RedirectTo is a path inside the face (starting with `/`)")
         }
       })
     Some("RedirectBack") -> {
@@ -391,16 +396,17 @@ fn fail_field(
       case face_path(location) && !string.contains(location, "#") {
         False ->
           Error(
-            "RedirectBack の location は面の中の path(`/` で始め、`//` で始めず、`\\` も制御文字も `#` も持たない)",
+            "the location of RedirectBack is a path inside the face (starting with `/`, not with `//`, and without `\\`, control characters or `#`)",
           )
         True ->
           case param_name(param) {
             True -> Ok(RedirectBack(location, param))
-            False -> Error("RedirectBack の param は `[A-Za-z0-9_.-]+`")
+            False -> Error("the param of RedirectBack is `[A-Za-z0-9_.-]+`")
           }
       }
     }
-    _ -> Error("失敗の応答は ToSignIn / Deny / RedirectTo / RedirectBack")
+    _ ->
+      Error("a failure response is ToSignIn / Deny / RedirectTo / RedirectBack")
   }
 }
 
@@ -451,15 +457,15 @@ fn redirect_of(expression: glance.Expression) -> Result(Redirect, String) {
               True -> Ok(FixedKeep(location))
               False ->
                 Error(
-                  "FixedKeep の location は面の中の path(`/` で始め、`//` で始めず、`\\` も制御文字も `?` も `#` も持たない)",
+                  "the location of FixedKeep is a path inside the face (starting with `/`, not with `//`, and without `\\`, control characters, `?` or `#`)",
                 )
             }
           })
-        _ -> Error("`to` は SafeParam / Fixed / FixedKeep")
+        _ -> Error("`to` is SafeParam / Fixed / FixedKeep")
       })
       Ok(Redirect(pages: pages, when: when, to: to))
     }
-    _ -> Error("`redirects` の要素は `Redirect(..)`")
+    _ -> Error("the items of `redirects` are `Redirect(..)`")
   }
 }
 
@@ -468,7 +474,7 @@ fn when_of(expression: glance.Expression) -> Result(model.GateWhen, String) {
     Some("WhenDeclared") ->
       result.map(string_field(expression, "kind", 0), model.WhenDeclared)
     Some("WhenSignedIn") -> Ok(model.WhenSignedIn)
-    _ -> Error("条件は WhenDeclared / WhenSignedIn")
+    _ -> Error("a condition is WhenDeclared / WhenSignedIn")
   }
 }
 
@@ -483,22 +489,28 @@ fn csp_of(expression: glance.Expression) -> Result(Csp, String) {
             Some("ImgSrc") -> Ok("img-src")
             Some("ConnectSrc") -> Ok("connect-src")
             Some("MediaSrc") -> Ok("media-src")
-            _ -> Error("CSP の指令は FrameSrc / ImgSrc / ConnectSrc / MediaSrc")
+            _ ->
+              Error(
+                "a CSP directive is FrameSrc / ImgSrc / ConnectSrc / MediaSrc",
+              )
           })
           use hosts <- result.try(
             list_field(item, "hosts", 0, fn(host) {
-              option.to_result(g.string_value(host), "`hosts` は文字列の literal")
+              option.to_result(
+                g.string_value(host),
+                "`hosts` are string literals",
+              )
             }),
           )
           Ok(#(name, hosts))
         }),
       )
       case pages {
-        [] -> Error("Csp の `pages` が空")
+        [] -> Error("the `pages` of a Csp is empty")
         _ -> Ok(Csp(pages: pages, directives: directives))
       }
     }
-    _ -> Error("`csp` の要素は `Csp(..)`")
+    _ -> Error("the items of `csp` are `Csp(..)`")
   }
 }
 
@@ -514,7 +526,7 @@ fn pageview_of(
       use sink <- result.try(field(expression, "sink", 3))
       use sink <- result.try(sink_of(sink))
       case pages {
-        [] -> Error("Pageview の `pages` が空")
+        [] -> Error("the `pages` of a Pageview is empty")
         _ ->
           Ok(
             Some(Pageview(pages: pages, only: only, fields: fields, sink: sink)),
@@ -522,7 +534,9 @@ fn pageview_of(
       }
     }
     _ ->
-      Error("`pageview` は NoPageview / Pageview(pages:, only:, fields:, sink:)")
+      Error(
+        "`pageview` is NoPageview / Pageview(pages:, only:, fields:, sink:)",
+      )
   }
 }
 
@@ -541,13 +555,13 @@ fn field_of(
       use pattern <- result.try(field(expression, "pattern", 2))
       use max <- result.try(case g.ctor_name(pattern) {
         Some("Slug") -> int_field(pattern, "max", 0)
-        _ -> Error("FromQuery の `pattern` は Slug(max:)")
+        _ -> Error("the `pattern` of FromQuery is Slug(max:)")
       })
       Ok(model.FromQueryField(name: name, param: param, max: max))
     }
     _ ->
       Error(
-        "欄は NavKind / ClientAt / Path / Previous / Referrer / FromQuery(閉じた語彙。正規表現の文字列は受けない)",
+        "a field is NavKind / ClientAt / Path / Previous / Referrer / FromQuery (a closed set of words; regular expression strings are not accepted)",
       )
   }
 }
@@ -565,14 +579,17 @@ fn sink_of(
             [inner] ->
               option.to_result(
                 option.map(g.string_value(inner), Some),
-                "Store の `resolve` は Some(\"<Service>\") / None",
+                "the `resolve` of Store is Some(\"<Service>\") / None",
               )
-            _ -> Error("Store の `resolve` は Some(\"<Service>\") / None")
+            _ -> Error("the `resolve` of Store is Some(\"<Service>\") / None")
           }
-        _ -> Error("Store の `resolve` は Some(\"<Service>\") / None")
+        _ -> Error("the `resolve` of Store is Some(\"<Service>\") / None")
       })
       let text_item = fn(item) {
-        option.to_result(g.string_value(item), "欄の名は文字列の literal")
+        option.to_result(
+          g.string_value(item),
+          "field names are string literals",
+        )
       }
       use rollup_by <- result.try(list_field(
         expression,
@@ -594,7 +611,7 @@ fn sink_of(
     }
     Some("ToService") ->
       result.map(string_field(expression, "service", 0), model.ServiceSink)
-    _ -> Error("`sink` は Store(..) / ToService(..)")
+    _ -> Error("`sink` is Store(..) / ToService(..)")
   }
 }
 
@@ -635,9 +652,9 @@ fn csp_notes(face_name: String, gate: Gate) -> List(Note) {
     Note(
       stop.Conflict,
       face_name
-        <> "/gate: csp の host \""
+        <> "/gate: the csp host \""
         <> host
-        <> "\" が host の綴りでない([a-z0-9.-]+、先頭に *. を 1 つ許す。https:// や path は書かない)",
+        <> "\" is not spelled as a host ([a-z0-9.-]+, with one *. allowed at the start; do not write https:// or a path)",
     )
   })
 }
@@ -661,7 +678,10 @@ fn pageview_notes(face_name: String, gate: Gate) -> List(Note) {
         |> list.map(fn(name) {
           Note(
             stop.Conflict,
-            face_name <> "/gate: pageview の欄 `" <> name <> "` が 2 つある",
+            face_name
+              <> "/gate: pageview: the field `"
+              <> name
+              <> "` appears twice",
           )
         })
       let reserved =
@@ -679,26 +699,30 @@ fn pageview_notes(face_name: String, gate: Gate) -> List(Note) {
                 False, True, True -> Error(Nil)
                 True, _, _ ->
                   Ok(
-                    "FromQuery の name `"
+                    "the name `"
                     <> name
-                    <> "` は [a-z][a-z0-9_]* で、受け口の event の欄の名("
-                    <> string.join(event_names, "・")
-                    <> ")でない",
+                    <> "` of FromQuery must be [a-z][a-z0-9_]* and not a field name of the receiver's event ("
+                    <> string.join(event_names, ", ")
+                    <> ")",
                   )
                 _, False, _ ->
-                  Ok("FromQuery の param `" <> param <> "` が [A-Za-z0-9_]+ でない")
+                  Ok(
+                    "the param `"
+                    <> param
+                    <> "` of FromQuery is not [A-Za-z0-9_]+",
+                  )
                 _, _, False ->
                   Ok(
-                    "FromQuery の Slug(max: "
+                    "the Slug(max: "
                     <> int.to_string(max)
-                    <> ") が 1〜64 の外",
+                    <> ") of FromQuery is outside 1–64",
                   )
               }
             _ -> Error(Nil)
           }
         })
         |> list.map(fn(text) {
-          Note(stop.Conflict, face_name <> "/gate: pageview の " <> text)
+          Note(stop.Conflict, face_name <> "/gate: pageview: " <> text)
         })
       list.append(duplicated, reserved)
     }
@@ -755,7 +779,7 @@ fn match_notes(
               face_name
                 <> "/gate: Exact(\""
                 <> path
-                <> "\") の Page が面の route に無い",
+                <> "\"): the Page is not a route of the face",
             ))
         }
       Prefix(path) ->
@@ -764,7 +788,7 @@ fn match_notes(
           False ->
             Ok(Note(
               stop.Conflict,
-              face_name <> "/gate: Prefix(\"" <> path <> "\") の下に Page が 1 つも無い",
+              face_name <> "/gate: Prefix(\"" <> path <> "\"): no Page under it",
             ))
         }
     }

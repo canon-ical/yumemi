@@ -110,7 +110,7 @@ pub fn the_class_name_is_reserved_test() {
     note.class == stop.Conflict
     && string.contains(
       note.text,
-      "durable_objects の class \"YumemiLive\" が 合図の器 YumemiLive(0.14) と重なる",
+      "durable_objects: the class \"YumemiLive\" collides with the signal's YumemiLive (0.14)",
     )
     && string.contains(note.text, "(article 85)")
   })

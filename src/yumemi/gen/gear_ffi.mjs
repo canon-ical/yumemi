@@ -380,36 +380,36 @@ function jsName(value) {
 function gearObjects(items) {
   const problems = [];
   const objects = [];
-  const where = (index) => `[yumemi.targets.workers] durable_objects の ${index + 1} 番目`;
+  const where = (index) => `item ${index + 1} of [yumemi.targets.workers] durable_objects`;
   items.forEach((item, index) => {
     if (item === null || typeof item !== "object" || Array.isArray(item)) {
-      problems.push(`${where(index)} が inline table でない(書けるのは { class = "…", adapter = "…", methods = ["…"] })`);
+      problems.push(`${where(index)} is not an inline table (write { class = "…", adapter = "…", methods = ["…"] })`);
       return;
     }
     const before = problems.length;
     for (const key of Object.keys(item)) {
-      if (!OBJECT_KEYS.includes(key)) problems.push(`${where(index)} に知らない key ${key} がある(書けるのは class・adapter・methods)`);
+      if (!OBJECT_KEYS.includes(key)) problems.push(`${where(index)} has an unknown key ${key} (the keys are class, adapter and methods)`);
     }
     for (const key of OBJECT_KEYS) {
-      if (!Object.hasOwn(item, key)) problems.push(`${where(index)} に ${key} が無い(class・adapter・methods の 3 つとも要る)`);
+      if (!Object.hasOwn(item, key)) problems.push(`${where(index)} has no ${key} (class, adapter and methods are all needed)`);
     }
     for (const key of ["class", "adapter"]) {
       if (!Object.hasOwn(item, key)) continue;
-      if (!jsName(item[key])) problems.push(`${where(index)} の ${key} ${JSON.stringify(item[key])} が JS の識別子でない`);
-      else if (!OBJECT_NAME.test(item[key])) problems.push(`${where(index)} の ${key} ${JSON.stringify(item[key])} が大文字で始まらない(殻が自分で使う名と重ならないよう、class・adapter は大文字で始まる名に限る)`);
+      if (!jsName(item[key])) problems.push(`the ${key} ${JSON.stringify(item[key])} of ${where(index)} is not a JS identifier`);
+      else if (!OBJECT_NAME.test(item[key])) problems.push(`the ${key} ${JSON.stringify(item[key])} of ${where(index)} does not start with an upper-case letter (class and adapter names start with an upper-case letter so they do not collide with the shell's own names)`);
     }
     if (Object.hasOwn(item, "methods")) {
       const methods = item.methods;
       if (!Array.isArray(methods) || !methods.every((name) => typeof name === "string")) {
-        problems.push(`${where(index)} の methods が文字の並びでない`);
+        problems.push(`the methods of ${where(index)} is not a list of strings`);
       } else if (methods.length === 0) {
-        problems.push(`${where(index)} の methods が空(RPC に出す method を 1 つ以上書く)`);
+        problems.push(`the methods of ${where(index)} is empty (write at least one method to expose over RPC)`);
       } else {
-        for (const name of methods.filter((name) => !JS_IDENTIFIER.test(name))) problems.push(`${where(index)} の methods の ${JSON.stringify(name)} が JS の識別子でない`);
-        if (methods.includes("constructor")) problems.push(`${where(index)} の methods に constructor がある(constructor は RPC に出せない)`);
+        for (const name of methods.filter((name) => !JS_IDENTIFIER.test(name))) problems.push(`${JSON.stringify(name)} in the methods of ${where(index)} is not a JS identifier`);
+        if (methods.includes("constructor")) problems.push(`the methods of ${where(index)} include constructor (constructor cannot be exposed over RPC)`);
         const seen = new Set();
         for (const name of methods) {
-          if (seen.has(name)) problems.push(`${where(index)} の methods に ${JSON.stringify(name)} が 2 つある`);
+          if (seen.has(name)) problems.push(`the methods of ${where(index)} list ${JSON.stringify(name)} twice`);
           seen.add(name);
         }
       }
@@ -418,11 +418,11 @@ function gearObjects(items) {
   });
   const classes = new Set();
   for (const [name] of objects) {
-    if (classes.has(name)) problems.push(`[yumemi.targets.workers] durable_objects の class ${JSON.stringify(name)} が 2 つある`);
+    if (classes.has(name)) problems.push(`[yumemi.targets.workers] durable_objects lists the class ${JSON.stringify(name)} twice`);
     classes.add(name);
   }
   for (const [name] of objects) {
-    if (objects.some(([, adapter]) => adapter === name)) problems.push(`[yumemi.targets.workers] durable_objects の ${JSON.stringify(name)} が class と adapter の両方にある(殻は adapter を import し class を export するので、同じ名は書けない)`);
+    if (objects.some(([, adapter]) => adapter === name)) problems.push(`[yumemi.targets.workers] durable_objects has ${JSON.stringify(name)} as both a class and an adapter (the shell imports adapters and exports classes, so they cannot share a name)`);
   }
   return { objects: problems.length === 0 ? objects : [], problems };
 }
@@ -444,31 +444,31 @@ function targetModules(tomlFile) {
     return empty;
   }
   if (Object.hasOwn(tables.yumemi ?? {}, "durable_objects")) {
-    return { unreadable: "[yumemi] に durable_objects は書けない(書けるのは [yumemi.targets.workers] の中だけ)" };
+    return { unreadable: "durable_objects cannot be written in [yumemi] (only inside [yumemi.targets.workers])" };
   }
   const modules = [];
   let objects = { objects: [], problems: [] };
   for (const [name, table] of Object.entries(tables)) {
     if (name.startsWith("[[yumemi.") || name === "[[yumemi]]") {
-      return { unreadable: `${name} は読めない見出し(durable_objects は [yumemi.targets.workers] の中に inline table の配列で書く)` };
+      return { unreadable: `${name} is a heading that cannot be read (write durable_objects inside [yumemi.targets.workers] as an array of inline tables)` };
     }
     if (!name.startsWith("yumemi.")) continue;
     const target = name.match(/^yumemi\.targets\.([a-z]+)$/)?.[1];
-    if (target === undefined || !TARGET_NAMES.includes(target)) return { unreadable: `[${name}] は読めない見出し(書けるのは [yumemi.targets.workers]・[yumemi.targets.lambda])` };
+    if (target === undefined || !TARGET_NAMES.includes(target)) return { unreadable: `[${name}] is a heading that cannot be read (the headings are [yumemi.targets.workers] and [yumemi.targets.lambda])` };
     for (const key of Object.keys(table)) {
       if (key === "module") continue;
       if (key === "durable_objects" && target === "lambda") {
-        return { unreadable: "[yumemi.targets.lambda] に durable_objects は書けない(Durable Object は Workers の殻だけが export する。書けるのは [yumemi.targets.workers] の中だけ)" };
+        return { unreadable: "durable_objects cannot be written in [yumemi.targets.lambda] (only the Workers shell exports Durable Objects; write them inside [yumemi.targets.workers] only)" };
       }
       if (key === "durable_objects") continue;
-      return { unreadable: `[yumemi.targets.${target}] の行が読めない(書けるのは module = "<道>" と、Workers の表の durable_objects だけ): ${key}` };
+      return { unreadable: `cannot read a line of [yumemi.targets.${target}] (write only module = "<path>" and, in the Workers table, durable_objects): ${key}` };
     }
-    if (!Object.hasOwn(table, "module")) return { unreadable: `[yumemi.targets.${target}] に module が無い` };
-    if (typeof table.module !== "string") return { unreadable: `[yumemi.targets.${target}] の行が読めない(module は "<道>" の字): module` };
+    if (!Object.hasOwn(table, "module")) return { unreadable: `[yumemi.targets.${target}] has no module` };
+    if (typeof table.module !== "string") return { unreadable: `cannot read a line of [yumemi.targets.${target}] (module is a string "<path>"): module` };
     modules.push([target, table.module]);
     if (Object.hasOwn(table, "durable_objects")) {
       if (!Array.isArray(table.durable_objects)) {
-        return { unreadable: "[yumemi.targets.workers] の durable_objects が配列でない(durable_objects = [{ class = \"…\", adapter = \"…\", methods = [\"…\"] }])" };
+        return { unreadable: "durable_objects in [yumemi.targets.workers] is not an array (durable_objects = [{ class = \"…\", adapter = \"…\", methods = [\"…\"] }])" };
       }
       objects = gearObjects(table.durable_objects);
     }
