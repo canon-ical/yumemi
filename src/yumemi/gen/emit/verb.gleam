@@ -70,12 +70,19 @@ pub fn emit(app: model.App, hashes: hash.Hashes) -> List(File) {
         "] — do not edit\n",
         header,
         "\n",
-        imports,
-        "\n\n",
-        // 隣の生成物 `src/gen/operations_ffi.mjs`(0.12.2)。`../` は src 直下の手書きの橋を指し、橋の無い app の bundle が止まった
-        "@external(javascript, \"./operations_ffi.mjs\", \"stage\")\n",
-        "fn stage(ctx: Context, name: String, input: a) -> Promise(b)\n\n",
-        body,
+        case functions {
+          // verb の無い app(Entity の無い `yumemi new` の直後)に `stage` と io の import を出すと、使わない関数・import の
+          // warning になる。中身の無い module も warning なので、雛形の `src/types.gleam` と同じく公開の型を 1 つ置く
+          [] ->
+            "/// Keeps the module from being empty, which Gleam warns about. The verbs come with the first Entity.\npub type NoVerbsYet\n"
+          _ ->
+            imports
+            <> "\n\n"
+            // 隣の生成物 `src/gen/operations_ffi.mjs`(0.12.2)。`../` は src 直下の手書きの橋を指し、橋の無い app の bundle が止まった
+            <> "@external(javascript, \"./operations_ffi.mjs\", \"stage\")\n"
+            <> "fn stage(ctx: Context, name: String, input: a) -> Promise(b)\n\n"
+            <> body
+        },
       ]),
     ),
   ]

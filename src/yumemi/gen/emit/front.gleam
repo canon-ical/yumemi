@@ -3437,7 +3437,12 @@ fn fragment_function_text(
   <> "fn "
   <> function_prefix
   <> name
-  <> "_view(it: "
+  <> "_view("
+  // Block が値を読まない(`In = Nil`)なら body は `it` を使わない ── 使わない引数の warning を出さない
+  <> case reads_it(body) {
+    True -> "it: "
+    False -> "_it: "
+  }
   <> type_name
   <> ") -> List(el.Element) {\n"
   <> body
@@ -3776,6 +3781,23 @@ fn component_functions(
     [] -> found
     _ -> component_functions(functions, list.append(found, more))
   }
+}
+
+/// body が変数 `it` を読むか(`it` / `it.vars` など。前が名の字か `.`、後が名の字なら別の語)。
+fn reads_it(body: String) -> Bool {
+  string.split(body, "it")
+  |> list.window_by_2
+  |> list.any(fn(pair) {
+    !ends_with_name_char(pair.0)
+    && case string.first(pair.1) {
+      Ok(char) ->
+        !string.contains(
+          "abcdefghijklmnopqrstuvwxyz0123456789_",
+          string.lowercase(char),
+        )
+      Error(_) -> True
+    }
+  })
 }
 
 /// 字の中に名が語として現れるか(前後が名の字でない)。

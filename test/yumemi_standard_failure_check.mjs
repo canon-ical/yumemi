@@ -8,9 +8,11 @@
 // - 宣言の無い面(article・cms・article_domain・both_targets の面と article_failure の admin)は、0.18.0 の commit(`v0.18.0`
 //   = main の 715b87c)の fixture と比べて、注の行を除いて違うのが面ごとに `src/gen/shell.mjs` と `src/gen/gate.mjs` の 2 file
 //   だけ(どちらも違う)。ほかの生成物(route の表・断片の口・`client.mjs`・`style.css`・back)は注の行のほかは 1 字も替わらない
-// - 0.18 との比べ(Y3、0.19.0 で道具の字を英語にした。鷹野の決め K1):両側から注だけの行(`//`・`--` で始まる行と `/*` から
-//   `*/` まで)を落としてから byte で比べる。頭の hash の行は `[sha256:…]` の 16 進だけを比べる。比べる相手は commit した
-//   fixture(上の生成し直しの比べで生成器の出力と同じ)
+// - 0.18 との比べ(Y3、0.19.0 で道具の字を英語にした。鷹野の決め K1):両側から注の部分(拡張子ごとの書き方 ── JS の `//` と
+//   `/* */`、Gleam の `//`、CSS の `/* */`、SQL の `--` と `/* */`。字の囲みの中は注でない)を除き、注だけだった行を落としてから
+//   byte で比べる(Y4:行を丸ごと落とさない。`/* … */ code` の code、CSS の `--x` は比べる。自己の照らし `self:` で見る)。
+//   頭の hash の行は `[sha256:…]` の 16 進だけを比べる。比べる相手は commit した fixture(上の生成し直しの比べで生成器の出力と同じ)
+// - Y4:Block が値を読まない頁の loader の使わない引数(`_it`、0.18 は `it`)は、比べの前に 0.18 の字に戻す
 //
 // - `plain_area` の穴(D0 の T4):Layout の Area(`page` を含む)を `style: []` にした面が生成でき、`gleam build` が通る
 //
@@ -46,26 +48,101 @@ function at018(relative, commit = v018) {
   return result.status === 0 ? result.stdout : null;
 }
 
-// 注だけの行を落とした字(`//`・`--` で始まる行、`/*` で始まり `*/` で終わるまでの行)。注でない行は 1 字も替えない
-function uncommented(buffer) {
+// 注の書き方(拡張子ごと)。line は行の注の頭、block は `/* … */`、quotes は字の囲み(囲みの中の注の字は注でない)。
+// 書き方を知らない拡張子は注を除かない(比べは 1 字も替えない字で、厳しい側に倒す)
+function commentSyntax(file) {
+  if (/\.(mjs|js|jsonc)$/.test(file)) return { line: ["//"], block: true, quotes: ["'", '"', "`"] };
+  if (file.endsWith(".gleam")) return { line: ["//"], block: false, quotes: ['"'] };
+  if (file.endsWith(".css")) return { line: [], block: true, quotes: ["'", '"'] };
+  if (file.endsWith(".sql")) return { line: ["--"], block: true, quotes: ["'"] };
+  return null;
+}
+
+// 注の部分を除いた字(0.19.0 Y4)。注でない字は 1 字も替えない:`/* … */ code` の行は code を残し、CSS の `--x` や JS の
+// `--` は注でないので残す。注を除いて空白だけになった行(注だけの行)は落とす ── 0.18 の日本語の注と 0.19 の英語の注で
+// 注の行の数が違っても比べられるように。注を除いた行の行末の空白は落とす
+function uncommented(buffer, file) {
+  const text = buffer.toString("utf8");
+  const syntax = commentSyntax(file);
+  if (syntax === null) return text;
   const kept = [];
   let inBlock = false;
-  for (const line of buffer.toString("utf8").split("\n")) {
-    const trimmed = line.trimStart();
-    if (inBlock) {
-      if (trimmed.includes("*/")) inBlock = false;
-      continue;
+  let quote = null;
+  for (const line of text.split("\n")) {
+    let code = "";
+    let commented = false;
+    let i = 0;
+    while (i < line.length) {
+      if (inBlock) {
+        commented = true;
+        const end = line.indexOf("*/", i);
+        if (end < 0) i = line.length;
+        else {
+          inBlock = false;
+          i = end + 2;
+        }
+        continue;
+      }
+      const ch = line[i];
+      if (quote !== null) {
+        code += ch;
+        if (ch === "\\" && i + 1 < line.length) {
+          code += line[i + 1];
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+        i += 1;
+        continue;
+      }
+      if (syntax.quotes.includes(ch)) {
+        quote = ch;
+        code += ch;
+        i += 1;
+        continue;
+      }
+      if (syntax.block && line.startsWith("/*", i)) {
+        inBlock = true;
+        commented = true;
+        i += 2;
+        continue;
+      }
+      if (syntax.line.some((mark) => line.startsWith(mark, i))) {
+        commented = true;
+        break;
+      }
+      code += ch;
+      i += 1;
     }
-    if (trimmed.startsWith("//") || trimmed.startsWith("--")) continue;
-    if (trimmed.startsWith("/*")) {
-      if (!trimmed.includes("*/")) inBlock = true;
-      continue;
-    }
-    kept.push(line);
+    // 行をまたぐ字は JS の `` ` `` と Gleam の `"` だけ。ほかの囲み(JS の正規表現の中の引用符など)は行末で閉じる
+    if (quote !== null && quote !== "`" && !(quote === '"' && file.endsWith(".gleam"))) quote = null;
+    if (commented && code.trim() === "") continue;
+    kept.push(commented ? code.trimEnd() : line);
   }
   return kept.join("\n");
 }
-const sameApartFromComments = (old, next) => old !== null && uncommented(old) === uncommented(next);
+// 0.19.0 Y4:Block が値を読まない頁の loader(`src/gen/load/**.gleam`)は、使わない引数を `_it` と書く(Gleam の warning を
+// 出さない)。0.18 は `it`。比べではこの 1 語だけを 0.18 の字に戻す
+const unwarned = (text, file) => (/(^|\/)src\/gen\/load\/.*\.gleam$/.test(file) ? text.replace(/^(fn \w+_view\()_it: /gm, "$1it: ") : text);
+const sameApartFromComments = (old, next, file) =>
+  old !== null && uncommented(unwarned(old.toString("utf8"), file), file) === uncommented(unwarned(next.toString("utf8"), file), file);
+
+// 注を除く比べの自己の照らし(0.19.0 Y4)。注でない部分が違えば「違う」、注だけが違えば「同じ」
+const selfCases = [
+  ["a block comment then code on one line: the code differs", "a.css", "/* a */ x { color: red }\n", "/* b */ y { color: red }\n", false],
+  ["a CSS custom property is code, not a comment", "a.css", ":root {\n  --x: 1px;\n}\n", ":root {\n  --x: 2px;\n}\n", false],
+  ["a JS decrement line is code", "a.mjs", "let n = 1;\n--n;\n", "let n = 1;\n++n;\n", false],
+  ["// inside a string is not a comment", "a.mjs", 'const u = "http://a";\n', 'const u = "http://b";\n', false],
+  ["code before a line comment differs", "a.gleam", "let x = 1 // note\n", "let x = 2 // note\n", false],
+  ["only a trailing comment differs", "a.mjs", "f(); // 日本語の注\n", "f(); // an English note\n", true],
+  ["comment lines differ in number", "a.gleam", "//// 頭の注\n/// 一\n/// 二\npub fn f() { 1 }\n", "//// header\n/// one line\npub fn f() { 1 }\n", true],
+  ["a multi-line block comment only", "a.css", "/* 一\n   二 */\n.a { color: red }\n", "/* one */\n.a { color: red }\n", true],
+  ["the loader's unused argument", "public/src/gen/load/page.gleam", "fn block_x_view(it: BlockX) -> List(el.Element) {\n", "fn block_x_view(_it: BlockX) -> List(el.Element) {\n", true],
+];
+for (const [name, file, before, after, same] of selfCases) {
+  const got = sameApartFromComments(Buffer.from(before), Buffer.from(after), file);
+  check(`self: ${name} (${same ? "same" : "differs"})`, got === same, JSON.stringify([uncommented(before, file), uncommented(after, file)]));
+}
 // 1 行目の `[sha256:…]` の 16 進(無ければ null)
 const headerHash = (text) => /\[sha256:([0-9a-f]+)\]/.exec(text.split("\n")[0])?.[1] ?? null;
 
@@ -115,12 +192,12 @@ for (const [name, faces, declared] of table) {
       const shell = fs.readFileSync(path.join(app, face, "src/gen/shell.mjs"), "utf8");
       const gate = fs.readFileSync(path.join(app, face, "src/gen/gate.mjs"), "utf8");
       check(`${name}/${face} (failure page declared): the shell and the gate keep the 0.14.3 failure page and import no standard page`, shell.includes("}, gateFailurePage);\n") && !shell.includes("standard_failure") && !shell.includes("standardPage") && gate.includes("rules.some(coversEvery)") && gate.includes("const cspUnmatched = "), "");
-      const differ018 = mine.filter((file) => !sameApartFromComments(at018(`gen/fixtures/${name}/${file}`, y1), fs.readFileSync(path.join(fixture, file))));
+      const differ018 = mine.filter((file) => !sameApartFromComments(at018(`gen/fixtures/${name}/${file}`, y1), fs.readFileSync(path.join(fixture, file)), file));
       const hashes = mine.filter((file) => headerHash(fs.readFileSync(path.join(fixture, file), "utf8")) !== headerHash(at018(`gen/fixtures/${name}/${file}`, y1)?.toString("utf8") ?? ""));
       check(`${name}/${face} (failure page declared): apart from comment lines every file is byte-identical to the v0.18.0 output, header hashes included (${mine.length} files)`, differ018.length === 0 && hashes.length === 0 && mine.length > 10, JSON.stringify({ differ018, hashes }));
       continue;
     }
-    const changed = mine.filter((file) => !sameApartFromComments(at018(`gen/fixtures/${name}/${file}`), fs.readFileSync(path.join(fixture, file))));
+    const changed = mine.filter((file) => !sameApartFromComments(at018(`gen/fixtures/${name}/${file}`), fs.readFileSync(path.join(fixture, file)), file));
     // article_failure は 0.19.0 で足した fixture で 0.18 の写しが無い(admin は article の admin と同じ形で、そちらで見る)
     if (name === "article_failure") continue;
     const expected = [`${face}/src/gen/gate.mjs`, `${face}/src/gen/shell.mjs`];

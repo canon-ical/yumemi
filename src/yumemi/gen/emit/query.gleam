@@ -111,8 +111,12 @@ fn text(app: App, input_hash: String) -> String {
   let imports =
     list.flatten([
       list.map(entities, fn(entity) { "import entity/" <> entity.module }),
+      // `Key` は Entity ごとの `KeyOf…` だけが使う(Entity の無い app に出すと使わない import の warning)
+      case entities {
+        [] -> []
+        _ -> ["import yumemi/er.{type Key}"]
+      },
       [
-        "import yumemi/er.{type Key}",
         "import yumemi/time.{type Datetime}",
         "import " <> field_module,
         "import " <> from_module,

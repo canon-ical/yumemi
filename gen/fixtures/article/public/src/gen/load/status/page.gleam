@@ -138,7 +138,7 @@ pub fn block_site_header(vars: Vars) -> el.Element {
   )
 }
 
-fn block_site_header_view(it: BlockSiteHeader) -> List(el.Element) {
+fn block_site_header_view(_it: BlockSiteHeader) -> List(el.Element) {
   let block_children = {
     [site_header.view(Nil)]
   }

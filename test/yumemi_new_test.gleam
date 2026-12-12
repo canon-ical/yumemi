@@ -42,9 +42,10 @@ pub fn new_usage_test() {
 }
 
 /// 生成器 exit 0(隣の面・隣の Gleam の project を拾わない)、root の `gleam build` rc 0(types.gleam の warning 無し)、
-/// 面の `gleam test` rc 0、面の lock ができた後の 2 回目の生成 exit 0 と面の test rc 0。
+/// 面の `gleam build` rc 0、面の `gleam test` rc 0、面の lock ができた後の 2 回目の生成 exit 0 と面の test rc 0。
+/// どの出力にも Gleam の warning が無い(0.19.0 Y4)。
 pub fn new_app_runs_test() {
-  all_ok("run: ", 9)
+  all_ok("run: ", 11)
 }
 
 // ── 雛形の関数 ───────────────────────────────────────────────────────────────────

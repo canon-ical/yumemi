@@ -119,7 +119,7 @@ pub fn block_status(vars: Vars) -> el.Element {
   )
 }
 
-fn block_status_view(it: BlockStatus) -> List(el.Element) {
+fn block_status_view(_it: BlockStatus) -> List(el.Element) {
   let block_children = {
     [status.view(Nil)]
   }

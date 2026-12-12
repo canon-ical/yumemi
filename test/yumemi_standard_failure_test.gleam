@@ -271,9 +271,10 @@ pub fn the_standard_page_test() {
   page_check()
 }
 
-/// fixture を生成し直すと commit した字と同じ。注の行を除いて v0.18.0 と違うのは宣言の無い面の殻と門だけ。T4。
+/// fixture を生成し直すと commit した字と同じ。注の部分を除いて v0.18.0 と違うのは宣言の無い面の殻と門だけ。T4。
+/// 注を除く比べの自己の照らし 9 件(0.19.0 Y4)。
 pub fn regenerated_fixtures_test() {
-  all_ok(regenerate_check(), 29)
+  all_ok(regenerate_check(), 38)
 }
 
 /// 生成した面を node と Chromium で:ページを求める要求は標準のページ(元の status)、求めない要求は 0.18 の字。
