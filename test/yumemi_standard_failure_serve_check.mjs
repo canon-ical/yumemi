@@ -297,7 +297,9 @@ try {
   seen.length = 0;
   const opened = await page.goto(base + "/nowhere");
   await page.waitForLoadState("load");
-  await page.waitForTimeout(300);
+  // load の時点で資源の読み(<link>・<img>・CSS の url() など)は終わっている。待ちの時間を置かず、ブラウザの記録で見る
+  const resources = await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => entry.name));
+  check("Chromium: after load the page has no resource entries (performance)", resources.length === 0, JSON.stringify(resources));
   const html = await opened.text();
   const shown = await page.evaluate(() => ({ title: document.title, h1: document.querySelector("h1")?.textContent ?? null, logo: document.querySelector('svg[aria-label="yumemi"]') !== null, width: document.documentElement.scrollWidth, inner: innerWidth }));
   check("Chromium: the standard 404 opens with the original status, the yumemi logo and the title", opened.status() === 404 && shown.title === "404 Not Found" && shown.h1 === "404" && shown.logo && shown.width <= shown.inner, JSON.stringify(shown));

@@ -279,5 +279,5 @@ pub fn regenerated_fixtures_test() {
 
 /// 生成した面を node と Chromium で:ページを求める要求は標準のページ(元の status)、求めない要求は 0.18 の字。
 pub fn generated_standard_page_serves_test() {
-  all_ok(serve_check(), 48)
+  all_ok(serve_check(), 49)
 }
