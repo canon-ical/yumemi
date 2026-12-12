@@ -1,14 +1,16 @@
 // fixture の生成し直し(0.19.0)。`gen/fixtures/<名>` を `build/regen/<名>` に写し、面の gleam.toml の yumemi を作業木の
 // path に替え、面に esbuild を繋いで、compile 済みの生成器(`build/dev/javascript/yumemi/yumemi/gen.mjs`)で生成する。
 // 写しの生成物のうち commit した fixture と字が違う file・新しい file を fixture へ戻し、その path を 1 行ずつ出す。
-// 戻さない物は `yumemi_failure_unchanged_check.mjs`(0.14.3)の比べと同じ:`build`・`node_modules`・`gleam.toml`・
+// 戻さない物は `test/yumemi_standard_failure_check.mjs`(0.19.0)の比べと同じ:`build`・`node_modules`・`gleam.toml`・
 // `src/gen/reads/*.gleam`(0.14.1 より前から生成器の出力と字が違う)。esbuild の symlink は写しの中だけに張り、fixture には
 // 張らない(0.17.1 の EEXIST)。
 //
 // 使い方: node gen/scripts/regen-fixture.mjs <名> [<名> …](先に `gleam build --target javascript`)
 //         --check を付けると戻さず、違う file を出すだけ(違いがあれば exit 1)
 //         env `YUMEMI_GEN_ROOT` に別の yumemi の木(build 済み)を渡すと、その生成器と yumemi で生成する(旧い版との照らし。
-//         写しは `build/regen-<木の dir 名>`)
+//         写しは `build/regen-<木の dir 名>`)。面のある fixture は、写しの面の `manifest.toml` の yumemi の版が渡した木の版と
+//         違うと第 41 条で exit 4(NG)になり比べない。写しは fixture(今の生成物)から作るので、旧い生成器が書かなかった
+//         file も「同じ」に見える ── 旧い版と照らすときは lock の版を揃え、書かれた file を確かめる
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

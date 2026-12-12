@@ -3,8 +3,9 @@
 //
 // - どの fixture も、commit した fixture と file ごとに 1 字も違わない
 // - 失敗の頁を宣言した面(`article_failure` の public)は 0.18 と byte で同じ。この面の生成物は v0.18.0 の生成器で生成して
-//   commit した(`YUMEMI_GEN_ROOT` で旧い木を渡す `gen/scripts/regen-fixture.mjs` で同じ物が出る)ので、commit した字と同じなら
-//   0.18 と同じ
+//   commit した(v0.18.0 の木の生成器で、写しの面の lock の yumemi の版を 0.18.0 に揃えて生成すると同じ物が出る。揃えないと
+//   第 41 条で exit 4。Y1 のゲート 2 で、public の面に書かれた file がすべて commit した字と同じことを確かめた)ので、commit した
+//   字と同じなら 0.18 と同じ
 // - 宣言の無い面(article・cms・article_domain・both_targets の面と article_failure の admin)は、0.18.0 の commit(`v0.18.0`
 //   = main の 715b87c)の fixture と比べて、違うのが面ごとに `src/gen/shell.mjs` と `src/gen/gate.mjs` の 2 file だけ(どちらも
 //   違う)。ほかの生成物(route の表・断片の口・`client.mjs`・`style.css`・back)は 1 字も替わらない
