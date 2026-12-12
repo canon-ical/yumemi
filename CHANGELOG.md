@@ -4,12 +4,16 @@ Releases before 0.14.1 are described in the README sections (each names the vers
 
 ## 0.19.0 (unreleased)
 
-A face that does not write `src/failure.gleam` shows yumemi's standard failure page instead of plain text when a page fails. **A face with `src/failure.gleam`, and every request that does not want a page, gets the same answer as 0.18.0, byte for byte.** See "The standard failure page (0.19.0)" in the README.
+A face that does not write `src/failure.gleam` shows yumemi's standard failure page instead of plain text when a page fails. **A face with `src/failure.gleam`, and every request that does not want a page, gets the same answer as 0.18.0, byte for byte.** See "The standard failure page (0.19.0)" in the README. **`yumemi new <name>` starts an app** with one page, and the README gains "Getting started".
 
 ### Added
 
 - **The standard failure page** (`yumemi/front/standard_failure.mjs`, `standardFailurePage(status)`). On a face without `src/failure.gleam`, a request that wants a page (`GET` / `HEAD` without `x-yumemi-block`, with `sec-fetch-dest: document`, `text/html` in `accept`, or `x-yumemi-navigate`) and fails — at the gate (the session read's 503 / 404 / 403, `Admitted`, `Deny`) or after it (the root read's 403 / 404 / other 4xx / 5xx, a path no Page matches, an exception) — gets one dark English page with the yumemi logo, the status code and its reason, and one sentence by kind, with the original status. The page loads nothing from outside: inline CSS, inline SVG, the system font, no script, and `content-security-policy: default-src 'none'; style-src 'unsafe-inline'` (a route's own `Csp` replaces it after the gate). It shows no path, no env var name, no `Deny` body and no link.
 - **`failure(request, env, status)` on every face.** The generated `src/gen/shell.mjs` of a face without `src/failure.gleam` exports it too: the standard page for a page request, the plain text otherwise.
+
+- **`yumemi new <name>`** creates an app in `<name>/` under the current directory, as `gleam new` does: an entry `www` and its face with one page that says "Hello, world!", one test, and a Wrangler config (14 files; no backend, no database). It runs `git init -q -b main` after every file is written, unless the directory is already inside a git work tree, and the app's yumemi requirement is one minor of the version `~/.yumemi` locks. A name follows the kit rule (a lower-case letter, then lower-case letters, digits and `_`); `yumemi`, `gleam` and `gleam_*` are refused. An existing directory is exit 1, a wrong argument count exit 2. The command's words are English. After it: `cd <name> && gleam run -m yumemi/gen -- . .`, `cd www && gleam test`, `npm install && npx wrangler dev`.
+- **`yumemi/new/template`**: `files(name, requirement)` returns the files of a new app as `#(path, content)`, `next_steps(name)` the commands after it, and `package_name(name)` checks a name. It has no side effect and imports only `gleam_stdlib`; the getting-started page and the demo call it, so the text a new app starts from lives in one place.
+- README: "Getting started", the generator's exit codes, "How an app fits together" (entries, face folders, page paths, how a service's name gives its route and writes, the parts of a service module, the backend Worker and the `APP` binding) and "The database: what you create" (the `framework` schema's floor DDL). The home's requirement in the one-time setup is `>= 0.19.0 and < 0.20.0`.
 
 ### Changed
 
@@ -20,6 +24,7 @@ A face that does not write `src/failure.gleam` shows yumemi's standard failure p
 ### Fixed
 
 - **A Layout `Area` with `style: []` no longer breaks the face's build.** The generated `src/gen/load/<page>.gleam` called `plain_area` without defining it when the Layout's `page` Area (or another Layout Area, or the `page` Area of a Page with an explicit grid) had no style, and `gleam build` stopped on the unknown name. The definition is now written whenever it is called; faces that built before generate the same files.
+- **The generator takes a face inside the app first.** When the app's directory holds a face (`gleam.toml` and `src/layout.gleam`), the generator no longer looks for faces in the parent directory, so an app made beside another project's `www/` writes its own face's files and leaves the neighbour alone. An app with no face inside finds its faces as before (beside it and inside it).
 
 ### Upgrading from 0.18
 
