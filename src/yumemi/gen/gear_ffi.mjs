@@ -401,9 +401,9 @@ function gearObjects(items) {
     if (Object.hasOwn(item, "methods")) {
       const methods = item.methods;
       if (!Array.isArray(methods) || !methods.every((name) => typeof name === "string")) {
-        problems.push(`the methods of ${where(index)} is not a list of strings`);
+        problems.push(`the methods of ${where(index)} are not a list of strings`);
       } else if (methods.length === 0) {
-        problems.push(`the methods of ${where(index)} is empty (write at least one method to expose over RPC)`);
+        problems.push(`the methods of ${where(index)} are empty (write at least one method to expose over RPC)`);
       } else {
         for (const name of methods.filter((name) => !JS_IDENTIFIER.test(name))) problems.push(`${JSON.stringify(name)} in the methods of ${where(index)} is not a JS identifier`);
         if (methods.includes("constructor")) problems.push(`the methods of ${where(index)} include constructor (constructor cannot be exposed over RPC)`);
