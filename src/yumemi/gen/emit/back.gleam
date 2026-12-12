@@ -1356,8 +1356,24 @@ fn allow_entity(app: App, service: Service) -> Option(Entity) {
 // ── cron ────────────────────────────────────────────────────────────────────
 
 /// 仕事の JS の名。`EachDue(article_release, due)` -> `releaseDue`(Service の頭の語を落とした動詞 + 読み)、
-/// `Hooked(metrics_rollup, ..)` -> `rollupMetrics`(動詞 + 頭の語)。
-fn job_name(job: model.CronJob) -> String {
+/// `Hooked(metrics_rollup, ..)` -> `rollupMetrics`(動詞 + 頭の語)。`all` の別の仕事と短い名がぶつかる `EachDue` は、
+/// Service の名の全体 + 読み(`worktree_expire` と `session_expire` の `due` -> `worktreeExpireDue` と `sessionExpireDue`)。
+/// ぶつからない app の名は変わらない。
+@internal
+pub fn job_name(all: List(model.CronJob), job: model.CronJob) -> String {
+  let short = short_job_name(job)
+  case list.count(all, fn(other) { short_job_name(other) == short }) > 1 {
+    True ->
+      case job {
+        model.EachDue(service: service, query: query) ->
+          camel(service <> "_" <> query)
+        _ -> short
+      }
+    False -> short
+  }
+}
+
+fn short_job_name(job: model.CronJob) -> String {
   case job {
     model.EachDue(service: service, query: query) ->
       camel(verb_of(service) <> "_" <> query)
@@ -1431,7 +1447,7 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
                 |> option.then(first_scalar)
                 |> option.unwrap("id")
               "export async function "
-              <> job_name(job)
+              <> job_name(all, job)
               <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke,sweepImpl=sweep"
               <> wake_param
               <> ") {\n"
@@ -1442,12 +1458,12 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> ",idKey:"
               <> quoted(id)
               <> ",db,env,at,run,invoke:invokeImpl,sweep:sweepImpl,codec:c"
-              <> wake_arg(job_name(job))
+              <> wake_arg(job_name(all, job))
               <> "});\n}\n"
             }
             model.HookedJob(service: service, hook: hook) ->
               "export async function "
-              <> job_name(job)
+              <> job_name(all, job)
               <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke"
               <> wake_param
               <> ") {\n"
@@ -1457,13 +1473,13 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> camel(hook)
               <> "(at,record.module,c);\n"
               <> " await cron.hooked({record,args,db,env,at,invoke:invokeImpl"
-              <> wake_arg(job_name(job))
+              <> wake_arg(job_name(all, job))
               <> "});\n"
               <> " return report;\n}\n"
             // 窓は予定の時刻 `at` から framework が引く(yumemi-016-b14)。窓は Args の欄の順
             model.WindowedJob(service: service, windows: windows) ->
               "export async function "
-              <> job_name(job)
+              <> job_name(all, job)
               <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke"
               <> wake_param
               <> ") {\n"
@@ -1472,12 +1488,12 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> ",windows:"
               <> window.literal(window.ordered(app, service, windows))
               <> ",db,env,at,invoke:invokeImpl"
-              <> wake_arg(job_name(job))
+              <> wake_arg(job_name(all, job))
               <> "});\n}\n"
             // 鍵の替えは Service を呼ばない(yumemi-016-b12b)。封じの名・KEK の名は宣言から、SQL は `seals.queries` の 3 文
             model.RekeyJob(seal: seal) ->
               "export async function "
-              <> job_name(job)
+              <> job_name(all, job)
               <> "(db,env,at=new Date().toISOString(),invokeImpl=invoke"
               <> wake_param
               <> ") {\n"
@@ -1506,9 +1522,36 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> string.join(functions, "\n"),
           ),
         ],
-        [],
+        job_name_notes(all),
       )
     }
+  }
+}
+
+/// `all` の仕事の JS の名(順は `all` の順)。
+@internal
+pub fn job_names(all: List(model.CronJob)) -> List(String) {
+  list.map(all, job_name(all, _))
+}
+
+/// 長い名にしてもまだぶつかる仕事(`x_a_b` + `c` と `x_a` + `b_c` など)は、JS の束ねで落ちる前にここで止める。
+@internal
+pub fn job_name_notes(all: List(model.CronJob)) -> List(stop.Note) {
+  let names = job_names(all)
+  case
+    list.filter(list.unique(names), fn(name) {
+      list.count(names, fn(other) { other == name }) > 1
+    })
+  {
+    [] -> []
+    clashes -> [
+      stop.Note(
+        class: stop.Conflict,
+        text: "server.gleam: cron: two jobs get the same function name in src/gen/cron_runtime.mjs ("
+          <> string.join(clashes, ", ")
+          <> ") — rename one of their Services",
+      ),
+    ]
   }
 }
 
@@ -1702,7 +1745,7 @@ pub fn lambda_shell(
     [] -> ""
     all ->
       "import { "
-      <> string.join(list.map(all, job_name), ", ")
+      <> string.join(job_names(all), ", ")
       <> " } from './cron_runtime.mjs';\n"
   }
   let branches =
@@ -1711,7 +1754,9 @@ pub fn lambda_shell(
       <> quoted(cron.schedule)
       <> ") work.push("
       <> string.join(
-        list.map(cron.jobs, fn(job) { job_name(job) <> woke_call(job, "cron") }),
+        list.map(cron.jobs, fn(job) {
+          job_name(jobs(app), job) <> woke_call(job, "cron")
+        }),
         ",",
       )
       <> ");\n  else"
@@ -1833,7 +1878,7 @@ fn shell_text(app: App, input: String) -> String {
     [] -> ""
     all ->
       "import { "
-      <> string.join(list.map(all, job_name), ", ")
+      <> string.join(job_names(all), ", ")
       <> " } from './cron_runtime.mjs';\n"
   }
   let object_imports =
@@ -1864,7 +1909,9 @@ fn shell_text(app: App, input: String) -> String {
       <> quoted(cron.schedule)
       <> ") execution.waitUntil(Promise.all(["
       <> string.join(
-        list.map(cron.jobs, fn(job) { job_name(job) <> job_args(job) }),
+        list.map(cron.jobs, fn(job) {
+          job_name(jobs(app), job) <> job_args(job)
+        }),
         ",",
       )
       <> "]));\n  else"

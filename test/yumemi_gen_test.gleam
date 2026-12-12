@@ -1860,18 +1860,14 @@ pub fn a_clean_app_has_no_notes_test() {
   stop.worst([]) |> should.equal(0)
 }
 
-/// 0.12 段 B の数えの警告(exit 0)── 第 1・2 条の例外にした 0.11 の interactive Component の数と、
-/// 生の CSS の逃げ道の規則の数。fixture の public はどちらも持つ。
+/// 数えの警告(exit 0)── 0.12 段 C から、逃げ道の数えは面ごとに 1 行(escape・生の CSS・ToService)。fixture の public は持つ。
+/// (0.12 段 B の 2 つの数えの字 ── 0.11 の interactive Component の数と生の CSS の逃げ道の規則の数 ── は段 C で消えたので、
+/// 0.19.0 Y4 でその照らしを外した)
 pub fn without_stage_b_counts(notes: List(stop.Note)) -> List(stop.Note) {
   list.filter(notes, fn(note) {
     !{
       note.class == stop.Warning
-      && {
-        string.contains(note.text, "第 1・2 条の例外")
-        || string.contains(note.text, "生の CSS の逃げ道")
-        // 0.12 段 C:逃げ道の数えは面ごとに 1 行(escape・生の CSS・ToService)
-        || string.contains(note.text, ": escape hatches — ")
-      }
+      && string.contains(note.text, ": escape hatches — ")
     }
   })
 }

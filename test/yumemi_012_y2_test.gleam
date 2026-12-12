@@ -287,9 +287,10 @@ pub fn article_1_lustre_import_stops_outside_legacy_components_test() {
   list.length(found) |> should.equal(2)
   stop.worst(found) |> should.equal(4)
   // 0.12 段 C:第 1・2 条の例外(0.11 の lustre の interactive Component)は無くなった。fixture の Component は
-  // lustre を import せず止まらない(期待を「例外の数の警告」から替えた)
+  // lustre を import せず止まらない(期待を「例外の数の警告」から替えた)。0.19.0 Y4:例外の数の警告の字(0.12 段 C で
+  // 消えた日本語の字)を照らしていた行は、どの class の note も Component を名指さないことの照らしに替えた
   conflicts_with(notes, "components/") |> should.equal([])
-  list.filter(notes, fn(note) { string.contains(note.text, "第 1・2 条の例外") })
+  list.filter(notes, fn(note) { string.contains(note.text, "components/") })
   |> should.equal([])
 }
 

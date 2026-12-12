@@ -11,6 +11,8 @@
 // - 0.19.0 Y2r2:`apps` には app の隣に面の `www/` と、`src/layout.gleam` を持つ Gleam の project `other/` を先に置く
 //   (人が project を並べる dir の形)。生成器は app の中の `www/` だけを取り、隣へ書かず、`other/` で止まらない。
 //   面の lock ができた後の 2 回目の生成も exit 0、面の test も rc 0(始め方の「生成器を流し直す」)
+// - 0.19.0 Y4:面の `gleam build` も rc 0。生成器の 2 回・root の build・面の build・面の test 2 回の出力に、app の file の
+//   Gleam の warning が無い(依存の warning は数えない)
 // - 全部 ok なら `build/new-test` を消す。NG が 1 つでもあれば、log(`build/new-test/NN-*.txt`)ごと残す
 import fs from "node:fs";
 import path from "node:path";
@@ -243,6 +245,8 @@ function run() {
       build.text,
     );
     fs.writeFileSync(path.join(app, "www/manifest.toml"), lockFor(path.join(app, "www")));
+    const wwwBuild = exec("gleam", ["build"], path.join(app, "www"), "www-build");
+    check("run: www gleam build rc 0", wwwBuild.status === 0, wwwBuild.text);
     const test = exec("gleam", ["test"], path.join(app, "www"), "www-test");
     check("run: www gleam test rc 0", test.status === 0 && test.text.includes("Running hello_www_test.main"), test.text);
     check("run: wrangler main exists after the build", fs.existsSync(path.join(app, "www", wrangler.main ?? "-")));
@@ -250,6 +254,28 @@ function run() {
     check("run: second generator exit 0 with the face lock", regen.status === 0 && neighboursUntouched(), regen.text);
     const retest = exec("gleam", ["test"], path.join(app, "www"), "www-test-again");
     check("run: www gleam test again rc 0", retest.status === 0 && retest.text.includes("Running hello_www_test.main"), retest.text);
+    // 0.19.0 Y4:初めて触る人が最初に見る出力に、app の file(生成物と雛形)の Gleam の warning が無い。依存(yumemi・sketch・
+    // gleam_otp)の warning は初回の compile で出るが、app の file でないので数えない
+    const ownModule = (name) =>
+      ["src", "www/src", "www/test"].some((dir) => fs.existsSync(path.join(app, dir, `${name}.gleam`)));
+    const ownWarnings = (text) =>
+      text
+        .split(/^(?=warning:)/m)
+        .filter((block) => block.startsWith("warning:"))
+        .filter((block) => {
+          const located = [...block.matchAll(/┌─ (\S+?):\d+:\d+/g)].map((m) => m[1]);
+          const module = block.match(/Module '([^']+)'/)?.[1];
+          return located.some((file) => file.startsWith(`${app}/`) && !file.startsWith(`${app}/build/`) && !file.startsWith(`${app}/www/build/`))
+            || (module !== undefined && ownModule(module));
+        })
+        .map((block) => block.split("\n").filter((line) => /^warning:|┌─|Module '/.test(line)).map((line) => line.trim()).join(" "));
+    const warned = [["gen", gen], ["root build", build], ["www build", wwwBuild], ["www test", test], ["gen again", regen], ["www test again", retest]]
+      .flatMap(([name, result]) => ownWarnings(result.text).map((line) => `${name}: ${line}`));
+    check(
+      "run: no Gleam warning in the app's files in the generator runs, the root build, the www build and the www tests",
+      warned.length === 0,
+      warned.join(" / "),
+    );
   } else {
     check("run: skipped, new did not create the app", false);
   }
