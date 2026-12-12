@@ -120,18 +120,18 @@ fn clause(notes: List(Note), number: String) -> List(String) {
 
 fn waiting(notes: List(Note)) -> List(String) {
   notes
-  |> list.filter(fn(note) { string.contains(note.text, "0.16.0 の便 B1") })
+  |> list.filter(fn(note) { string.contains(note.text, "0.16.0 flight B1") })
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c68 = "[exit 4 contradiction] server.gleam: (article 68) "
+const c68 = "[exit 4 contradiction] server.gleam: "
 
 fn label(query: String) -> String {
-  "reads の Read(service: \"note_stats\", query: \"" <> query <> "\")"
+  "reads Read(service: \"note_stats\", query: \"" <> query <> "\")"
 }
 
 fn back(query: String, returns: String, imports: String) -> String {
-  "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \"note_stats\", query: \""
+  "move the mapping to ★ with a one-line rewrite: server.ManualRead(service: \"note_stats\", query: \""
   <> query
   <> "\", args: [], returns: \""
   <> returns
@@ -139,9 +139,9 @@ fn back(query: String, returns: String, imports: String) -> String {
   <> imports
   <> "], hook: \"read_note_stats_"
   <> query
-  <> "\")(hooks に Hook(name: \"read_note_stats_"
+  <> "\") (add Hook(name: \"read_note_stats_"
   <> query
-  <> "\", …) を足し ★ に書く)"
+  <> "\", …) to hooks and write it in ★)"
 }
 
 pub fn fixture_passes_test() {
@@ -183,11 +183,11 @@ pub fn unwritable_fields_test() {
   let field = fn(name, type_) {
     c68
     <> label("bad")
-    <> " の returns の record odd.Bad の欄 "
-    <> name
-    <> " の型 "
+    <> ": in returns, the type "
     <> type_
-    <> " は写せない(写すのは値型・yumemi の時刻と party・Key(<Entity>) と、その Option(…)・List(…)・Option(List(…)) ── 入れ子の record・sum・組・Entity は写さない)── "
+    <> " of field "
+    <> name
+    <> " of record odd.Bad cannot be mapped (mapped are value types, yumemi time and party, Key(<Entity>), and their Option(…), List(…) and Option(List(…)); nested records, sums, tuples and Entities are not) (article 68) — "
     <> back("bad", "List(odd.Bad)", "\"odd\"")
   }
   clause(notes, "68")
@@ -218,15 +218,15 @@ pub fn unwritable_returns_test() {
   |> should.equal([
     c68
       <> label("kind")
-      <> " の returns \"odd.Kind\" を型から写せない: Kind は構成子が 2 つ以上の sum ── "
+      <> ": returns \"odd.Kind\" cannot be mapped from its type: Kind is a sum with 2 or more constructors (article 68) — "
       <> back("kind", "odd.Kind", "\"odd\""),
     c68
       <> label("nested")
-      <> " の returns \"Option(List(Int))\" を型から写せない: 包みは外の List(…)・Option(…) の 1 段だけ(中の Option・List は写さない) ── "
+      <> ": returns \"Option(List(Int))\" cannot be mapped from its type: only one outer List(…) or Option(…) wrapper (an inner Option or List is not mapped) (article 68) — "
       <> back("nested", "Option(List(Int))", "\"gleam/option.{type Option}\""),
     c68
       <> label("unknown")
-      <> " の returns \"List(gone.Thing)\" を型から写せない: 型 gone.Thing の module が imports に無い ── "
+      <> ": returns \"List(gone.Thing)\" cannot be mapped from its type: the module of type gone.Thing is not in imports (article 68) — "
       <> back("unknown", "List(gone.Thing)", ""),
   ])
 }
@@ -258,7 +258,7 @@ pub fn value_read_takes_one_column_test() {
   |> should.equal([
     c68
     <> label("count")
-    <> " の db/queries/note_stats/count.sql の SELECT の列が 2 個 ── 値型の returns \"Int\" は 1 列で写す。列を 1 つにするか、"
+    <> ": db/queries/note_stats/count.sql SELECTs 2 columns (article 68) — value type returns \"Int\" is mapped from one column; use one column, or "
     <> back("count", "Int", ""),
   ])
 }
@@ -282,11 +282,11 @@ pub fn record_columns_differ_test() {
   |> should.equal([
     c68
       <> label("digests")
-      <> " の db/queries/note_stats/digests.sql の SELECT に record digest.Digest の欄の列が無い: labels ── 列を足すか、"
+      <> ": the SELECT of db/queries/note_stats/digests.sql lacks columns for the fields of record digest.Digest: labels (article 68) — add the columns, or "
       <> to_back,
     c68
       <> label("digests")
-      <> " の db/queries/note_stats/digests.sql の SELECT に record digest.Digest の欄でない列がある: body ── 列を外すか、"
+      <> ": the SELECT of db/queries/note_stats/digests.sql has columns that are not fields of record digest.Digest: body (article 68) — remove the columns, or "
       <> to_back,
   ])
 }

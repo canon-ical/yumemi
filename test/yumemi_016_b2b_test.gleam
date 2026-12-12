@@ -129,10 +129,10 @@ fn clause(notes: List(Note), number: String) -> List(String) {
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c63 = "[exit 4 contradiction] server.gleam: (article 63) "
+const c63 = "[exit 4 contradiction] server.gleam: "
 
 fn label(name: String) -> String {
-  "verbs の ManualVerb(service: \"note_edit\", name: \"" <> name <> "\")"
+  "verbs ManualVerb(service: \"note_edit\", name: \"" <> name <> "\")"
 }
 
 pub fn fixture_passes_test() {
@@ -157,10 +157,10 @@ pub fn two_locks_in_a_service_test() {
   |> should.equal([
     c63
       <> label("hold")
-      <> " の lock: True が同じ Service に 2 つある ── transaction の先頭に置く文は Service の中で 1 つ",
+      <> " has lock: True twice in the same Service (article 63) — a Service has one statement at the head of its transaction",
     c63
       <> label("hold_again")
-      <> " の lock: True が同じ Service に 2 つある ── transaction の先頭に置く文は Service の中で 1 つ",
+      <> " has lock: True twice in the same Service (article 63) — a Service has one statement at the head of its transaction",
   ])
   stop.worst(notes) |> should.equal(4)
 }
@@ -174,9 +174,9 @@ pub fn check_sql_missing_test() {
     ])
   clause(notes, "63")
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 63) "
+    "[exit 3 missing declaration] server.gleam: "
     <> label("hold")
-    <> " の checks の SQL が無い: db/queries/note_edit/nowhere.sql ── 口と同じ $1… を先頭から使い、確かめる行を返す文を置く",
+    <> " checks has no SQL: db/queries/note_edit/nowhere.sql (article 63) — write a statement that uses the verb's $1… from the start and returns the rows to check",
   ])
   stop.worst(notes) |> should.equal(3)
 }
@@ -200,10 +200,10 @@ pub fn check_name_and_holes_test() {
   |> should.equal([
     c63
       <> label("hold")
-      <> " の checks の名 \"Gone\" が失敗の符号にならない ── 小文字・数字・_ の名(確かめが落ちたときの業務の失敗の符号になる)",
+      <> ": the checks name \"Gone\" cannot be a failure code (article 63) — use a name of lower-case letters, digits and _ (it becomes the business failure code when the check fails)",
     c63
       <> label("tag")
-      <> " の checks の db/queries/note_edit/tag_missing.sql が $2 を使う ── 確かめの穴は口の args の並び(1 個)の先頭から",
+      <> ": checks db/queries/note_edit/tag_missing.sql uses $2 (article 63) — the holes of a check start from the head of the verb's args (1 of them)",
   ])
 }
 
@@ -264,10 +264,10 @@ pub fn query_on_root_or_generated_sql_test() {
   |> should.equal([
     c63
       <> label("hold")
-      <> " の query \"root\" が root の 1 文(db/queries/note_edit/root.sql)を指す ── 手書きの verb の文は別の file に書く",
+      <> " query \"root\" points at the root statement (db/queries/note_edit/root.sql) (article 63) — write the hand-written verb's statement in another file",
     c63
       <> label("hold")
-      <> " の checks \"made\" が生成の SQL(db/queries/note_edit/made.sql の 1 行目が -- GENERATED)を指す ── 生成の SQL は生成器が書き替える。★ の file に書く",
+      <> " checks \"made\" points at generated SQL (the first line of db/queries/note_edit/made.sql is -- GENERATED) (article 63) — the generator rewrites generated SQL; write it in a ★ file",
   ])
 }
 
@@ -285,16 +285,16 @@ pub fn key_of_an_unknown_entity_test() {
       ]),
     ])
   let table =
-    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note) ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey"
+    "String, Int, Float, Bool, yumemi.Datetime, yumemi.Date, yumemi.PartyId, NoteId, NoteTitle, NoteBody, Key(Note); each may be wrapped in Option(…), List(…) or Option(List(…)); also yumemi.At and yumemi.NewKey"
   clause(notes, "63")
   |> should.equal([
     c63
       <> label("hold")
-      <> " の args の note の型 \"Key(Memo)\" が写しの表に無い ── 書ける型: "
+      <> ": the type \"Key(Memo)\" of args note is not in the type table (article 63) — types you can write: "
       <> table,
     c63
       <> label("hold")
-      <> " の args の ids の型 \"List(Option(NoteId))\" が写しの表に無い ── 書ける型: "
+      <> ": the type \"List(Option(NoteId))\" of args ids is not in the type table (article 63) — types you can write: "
       <> table,
   ])
 }
@@ -329,13 +329,15 @@ pub fn unqualified_names_overlap_test() {
       ]),
     ])
   let head =
-    c63 <> "verbs の Service \"note_edit\" の生成の口 src/gen/verbs/note_edit.gleam で"
-  let tail = ")── 値型・Entity の名を替えるか、重なる型を別の Service の口に分ける"
+    c63
+    <> "verbs Service \"note_edit\": the generated module src/gen/verbs/note_edit.gleam has overlapping "
+  let tail =
+    ") (article 63) — rename the value type or Entity, or move the overlapping types to another Service's verbs"
   clause(notes, "63")
   |> should.equal([
-    head <> "型の名 PartyId が重なる(gen/types/party_id・yumemi/party" <> tail,
-    head <> "型の名 Verb が重なる(gen/types/verb・yumemi/verb" <> tail,
-    head <> "module の名 verb が重なる(gen/types/verb・yumemi/verb" <> tail,
+    head <> "type name PartyId (gen/types/party_id, yumemi/party" <> tail,
+    head <> "type name Verb (gen/types/verb, yumemi/verb" <> tail,
+    head <> "module name verb (gen/types/verb, yumemi/verb" <> tail,
   ])
   stop.worst(notes) |> should.equal(4)
 }

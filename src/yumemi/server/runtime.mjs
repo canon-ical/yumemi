@@ -180,7 +180,7 @@ export function runtime(spec) {
   const {party,entry,subject_kind,subject_id,client,credential_version,expires_at}=input??{};
   for(const value of [party,entry,subject_kind,subject_id,client]) if(typeof value!=='string'||!value) throw new Error('invalid grant input');
   if(!Number.isInteger(credential_version)||credential_version<0||!(timeOf(expires_at)>timeOf(at))) throw new Error('invalid grant input');
-  if(!(await grantSubjects(db,party,[subject_kind])).some(x=>x.id===subject_id)) throw new Error('主体がその party のものでない: '+subject_kind);
+  if(!(await grantSubjects(db,party,[subject_kind])).some(x=>x.id===subject_id)) throw new Error('the subject does not belong to that party: '+subject_kind);
   const id=crypto.randomUUID(),access=token('yma_'),refresh=token('ymr_');
   const accessExpiresAt=accessExpiry(at,expires_at);
   const rows=await run(db,'framework/grant_issue',[id,party,entry,subject_kind,subject_id,client,credential_version,

@@ -100,7 +100,7 @@ fn clause(notes: List(Note), number: String) -> List(String) {
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c63 = "[exit 4 contradiction] server.gleam: (article 63) "
+const c63 = "[exit 4 contradiction] server.gleam: "
 
 pub fn fixture_passes_test() {
   let notes = generate("pass", [])
@@ -119,7 +119,7 @@ pub fn unknown_service_test() {
   clause(notes, "63")
   |> should.equal([
     c63
-    <> "verbs の ManualVerb(service: \"note_gone\", name: \"touch\") の Service が宣言に無い ── service は src/service/ の module の名で書く",
+    <> "verbs ManualVerb(service: \"note_gone\", name: \"touch\") names a Service that is not declared (article 63) — write service as the name of a module in src/service/",
   ])
   stop.worst(notes) |> should.equal(4)
 }
@@ -134,7 +134,7 @@ pub fn same_name_twice_in_a_service_test() {
     ])
   let line =
     c63
-    <> "verbs の ManualVerb(service: \"note_edit\", name: \"touch\") が同じ Service に 2 つある ── 口の名は Service の中で 1 つ"
+    <> "verbs ManualVerb(service: \"note_edit\", name: \"touch\") appears twice in the same Service (article 63) — a verb name is unique within its Service"
   clause(notes, "63") |> should.equal([line, line])
   stop.worst(notes) |> should.equal(4)
 }
@@ -152,14 +152,14 @@ pub fn type_not_in_the_table_test() {
       ]),
     ])
   let table =
-    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note) ── Option(…)・List(…)・Option(List(…)) で包んでよい。ほかに yumemi.At・yumemi.NewKey"
+    "String, Int, Float, Bool, yumemi.Datetime, yumemi.Date, yumemi.PartyId, NoteId, NoteTitle, NoteBody, Key(Note); each may be wrapped in Option(…), List(…) or Option(List(…)); also yumemi.At and yumemi.NewKey"
   clause(notes, "63")
   |> should.equal([
     c63
-      <> "verbs の ManualVerb(service: \"note_edit\", name: \"touch\") の args の count の型 \"Integer\" が写しの表に無い ── 書ける型: "
+      <> "verbs ManualVerb(service: \"note_edit\", name: \"touch\"): the type \"Integer\" of args count is not in the type table (article 63) — types you can write: "
       <> table,
     c63
-      <> "verbs の ManualVerb(service: \"note_edit\", name: \"touch\") の args の at の型 \"Option(yumemi.At)\" が写しの表に無い ── 書ける型: "
+      <> "verbs ManualVerb(service: \"note_edit\", name: \"touch\"): the type \"Option(yumemi.At)\" of args at is not in the type table (article 63) — types you can write: "
       <> table,
   ])
   stop.worst(notes) |> should.equal(4)
@@ -170,7 +170,7 @@ pub fn sql_file_missing_test() {
     generate("sql", [verbs([row("note_edit", "touch", "nowhere", "")])])
   clause(notes, "63")
   |> should.equal([
-    "[exit 3 missing declaration] server.gleam: (article 63) verbs の ManualVerb(service: \"note_edit\", name: \"touch\") の SQL が無い: db/queries/note_edit/nowhere.sql ── $1 から args の並びの順に穴を書いて置く",
+    "[exit 3 missing declaration] server.gleam: verbs ManualVerb(service: \"note_edit\", name: \"touch\") has no SQL: db/queries/note_edit/nowhere.sql (article 63) — write it with holes from $1 in the order of args",
   ])
   stop.worst(notes) |> should.equal(3)
 }
@@ -191,13 +191,13 @@ pub fn names_that_break_the_mouth_test() {
   clause(notes, "63")
   |> should.equal([
     c63
-      <> "verbs の ManualVerb(service: \"note_edit\", name: \"Touch\") の name が口の名に使えない ── 小文字・数字・_ の Gleam の名で、Gleam の予約語と ctx・stage・verb でないもの",
+      <> "verbs ManualVerb(service: \"note_edit\", name: \"Touch\"): the name cannot be a verb name (article 63) — use a Gleam name of lower-case letters, digits and _ that is not a Gleam keyword, ctx, stage or verb",
     c63
-      <> "verbs の ManualVerb(service: \"note_edit\", name: \"stamp\") の args の名 verb が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・stage・verb でないもの",
+      <> "verbs ManualVerb(service: \"note_edit\", name: \"stamp\"): the args name verb cannot be used (article 63) — use a Gleam name of lower-case letters, digits and _, once per verb, that is not a Gleam keyword, ctx, stage or verb",
     c63
-      <> "verbs の ManualVerb(service: \"note_edit\", name: \"stamp\") の args の名 id が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・stage・verb でないもの",
+      <> "verbs ManualVerb(service: \"note_edit\", name: \"stamp\"): the args name id cannot be used (article 63) — use a Gleam name of lower-case letters, digits and _, once per verb, that is not a Gleam keyword, ctx, stage or verb",
     c63
-      <> "verbs の ManualVerb(service: \"note_edit\", name: \"stamp\") の args の名 case が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・stage・verb でないもの",
+      <> "verbs ManualVerb(service: \"note_edit\", name: \"stamp\"): the args name case cannot be used (article 63) — use a Gleam name of lower-case letters, digits and _, once per verb, that is not a Gleam keyword, ctx, stage or verb",
   ])
 }
 

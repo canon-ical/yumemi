@@ -214,14 +214,14 @@ pub fn clause_76_test() {
     "    name: \"Chat\",\n    kek: \"KEK_A\",\n    previous: Some(\"KEK_A_PREV\"),\n    dek: server.PerOwner(entity: \"chat\"),",
   )
   |> list.any(fn(line) {
-    string.contains(line, "(article 76) seals の name \"Chat\" が")
+    string.contains(line, "server.gleam: seals: name \"Chat\" is not")
   })
   |> should.be_true
   with_declaration(
     "    name: \"chat\",\n    kek: \"KEK_A\",\n    previous: Some(\"KEK_A\"),\n    dek: server.PerOwner(entity: \"chat\"),",
   )
   |> list.any(fn(line) {
-    string.contains(line, "chat の previous が kek と同じ \"KEK_A\"")
+    string.contains(line, "chat has previous equal to kek \"KEK_A\" (article 76)")
   })
   |> should.be_true
   let missing =
@@ -230,13 +230,20 @@ pub fn clause_76_test() {
     )
   missing
   |> list.any(fn(line) {
-    string.contains(line, "chat の PerOwner(entity: \"room\") が Entity に無い")
+    string.contains(
+      line,
+      "chat: PerOwner(entity: \"room\") is not an Entity (article 76)",
+    )
   })
   |> should.be_true
   // 持ち主が無くなれば Message の欄も当たる封じを持たない(第 77 条)
   missing
   |> list.any(fn(line) {
-    string.contains(line, "entity/message.gleam: (article 77) 当たる seals が 1 つでない")
+    string.contains(
+      line,
+      "entity/message.gleam: does not match exactly one seal (a seal matches",
+    )
+    && string.contains(line, "(article 77)")
   })
   |> should.be_true
   let twice =
@@ -246,7 +253,7 @@ pub fn clause_76_test() {
       <> declaration,
     )
   twice
-  |> list.any(fn(line) { string.contains(line, "name \"chat\" が 2 つ以上") })
+  |> list.any(fn(line) { string.contains(line, "name \"chat\" appears more than once") })
   |> should.be_true
 }
 
@@ -263,13 +270,13 @@ pub fn clause_77_test() {
     "Message(id: MessageId, chat: Held(Chat), body: Sealed(String, OwnerKey), note: Sealed(String, OwnerKey))",
   )
   |> list.any(fn(line) {
-    string.contains(line, "Sealed(String, OwnerKey) の欄が 2 つ以上")
+    string.contains(line, "more than one Sealed(String, OwnerKey) field")
   })
   |> should.be_true
   edit(
     "Message(id: MessageId, chat: Held(Chat), body: Option(Sealed(String, OwnerKey)))",
   )
-  |> list.any(fn(line) { string.contains(line, "body が Option か List") })
+  |> list.any(fn(line) { string.contains(line, "body is an Option or a List") })
   |> should.be_true
   // 持ち主への関係が無い Entity
   let #(code, lines, _) =
@@ -283,7 +290,11 @@ pub fn clause_77_test() {
   code |> should.equal(4)
   clauses(lines)
   |> list.any(fn(line) {
-    string.contains(line, "entity/message.gleam: (article 77) 当たる seals が 1 つでない")
+    string.contains(
+      line,
+      "entity/message.gleam: does not match exactly one seal (a seal matches",
+    )
+    && string.contains(line, "(article 77)")
   })
   |> should.be_true
   // `seals` を宣言しない app の持ち主ごとの欄
@@ -293,7 +304,7 @@ pub fn clause_77_test() {
     ])
   code |> should.equal(4)
   clauses(lines)
-  |> list.any(fn(line) { string.contains(line, "seals を宣言していない") })
+  |> list.any(fn(line) { string.contains(line, "seals is not declared") })
   |> should.be_true
 }
 

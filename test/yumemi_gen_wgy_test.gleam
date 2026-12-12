@@ -91,7 +91,7 @@ pub fn unreadable_server_declaration_stops_the_reader_test() {
     ])
   let assert Error(reader.Unsupported(where: "server", detail: detail)) =
     reader.read(units)
-  string.contains(detail, "method が Get / Post / Put / Delete でない")
+  string.contains(detail, "method is not Get / Post / Put / Delete")
   |> should.be_true
 }
 
@@ -110,8 +110,10 @@ pub fn unknown_names_in_the_server_declaration_are_exit_four_test() {
   list.length(notes) |> should.equal(4)
   list.all(notes, fn(note) { note.class == stop.Conflict }) |> should.be_true
   [
-    "routes に Service が無い: ghost", "routes に同じ Service が 2 行: article_list",
-    "attached が無い: nope", "hook が hooks に無い: missing",
+    "routes: no such Service: ghost",
+    "routes: the same Service in 2 rows: article_list",
+    "no such attached: nope",
+    "the hook is not in hooks: missing",
   ]
   |> list.each(fn(text) {
     list.any(notes, fn(note) { string.contains(note.text, text) })
@@ -449,7 +451,7 @@ pub fn storage_text_split_and_unknown_names_test() {
   string.contains(create, "WHEN 'short' THEN 's'") |> should.be_true
   let notes = server_reader.notes(app)
   list.length(notes) |> should.equal(2)
-  ["storage の Entity が無い: ghost", "storage article に Property が無い: nope"]
+  ["storage: no such Entity: ghost", "storage article: no such Property: nope"]
   |> list.each(fn(text) {
     list.any(notes, fn(note) { string.contains(note.text, text) })
     |> should.be_true
@@ -493,11 +495,11 @@ pub fn manual_read_writes_the_typed_port_test() {
   |> should.be_true
   let notes = server_reader.notes(app)
   list.any(notes, fn(note) {
-    string.contains(note.text, "reads ghost/x の Service が無い")
+    string.contains(note.text, "reads ghost/x: no such Service")
   })
   |> should.be_true
   list.any(notes, fn(note) {
-    string.contains(note.text, "hook が hooks に無い: missing")
+    string.contains(note.text, "the hook is not in hooks: missing")
   })
   |> should.be_true
 }
@@ -533,7 +535,7 @@ pub fn root_shapes_follow_the_declaration_test() {
   string.contains(publish, "    version: Int,\n") |> should.be_true
   server_reader.notes(app)
   |> list.any(fn(note) {
-    string.contains(note.text, "roots の Service が無い: ghost")
+    string.contains(note.text, "roots: no such Service: ghost")
   })
   |> should.be_true
 }
@@ -767,7 +769,7 @@ pub fn attached_roles_without_their_attached_are_exit_four_test() {
   |> list.all(fn(note) { note.class == stop.Conflict })
   |> should.be_true
   [
-    "attached_roles の attached が無い: ghost",
+    "attached_roles: no such attached: ghost",
     "attached_roles の adult の申告 \"adult\" に src/server.gleam の `browser` の宣言が無い",
   ]
   |> list.each(fn(text) {
@@ -875,7 +877,7 @@ pub fn subject_free_follows_the_declaration_test() {
   app.server.subject_free |> should.equal(["article_read", "ghost"])
   server_reader.notes(app)
   |> list.map(fn(note) { note.text })
-  |> should.equal(["server.gleam: subject_free の Service が無い: ghost"])
+  |> should.equal(["server.gleam: subject_free: no such Service: ghost"])
   let text = file(back_files(units), "src/gen/http_runtime.mjs")
   string.contains(text, "const subjectFree=['article_read','ghost'];")
   |> should.be_true

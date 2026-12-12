@@ -167,8 +167,11 @@ pub fn record_that_cannot_be_derived_stops_test() {
   code |> should.equal(4)
   let lines = list.map(found, stop.line)
   list.any(lines, fn(line) {
-    string.contains(line, "note_create.tree の型から decode を導けない")
-    && string.contains(line, "は自分を欄に持つ record")
+    string.contains(
+      line,
+      "note_create.tree: cannot derive a decoder from its type",
+    )
+    && string.contains(line, " is a record that has itself as a field")
   })
   |> should.be_true
 }
@@ -209,7 +212,7 @@ pub fn empty_is_none_names_an_unknown_service_test() {
   code |> should.equal(4)
   list.map(found, stop.line)
   |> list.any(fn(line) {
-    string.contains(line, "EmptyIsNone(service: \"no_such\")の Service が無い")
+    string.contains(line, "EmptyIsNone(service: \"no_such\"): no such Service")
   })
   |> should.be_true
 }

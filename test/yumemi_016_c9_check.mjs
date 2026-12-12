@@ -138,9 +138,9 @@ check("generate:connector の口は ctx.call の system:news_read/digest", text(
 check("generate:runtime の connector の表に systemCall('news_read','digest')", text("src/gen/runtime.mjs").includes(" 'system:news_read/digest':systemCall('news_read','digest'),\n") && text("src/gen/runtime.mjs").includes("const connectorNames={'system:news_read/digest':'crm'};"));
 const envRows = made.isOk() ? JSON.parse(text("src/gen/targets.json")).env : [];
 const envRow = (name, kind, by) => envRows.some((r) => r.name === name && r.kind === kind && r.by === by);
-const keyNote = "入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える";
+const keyNote = "a different value per entry; the caller and the callee share only that entry's value";
 // r3(P2-4):AppSystem の鍵は全部の app で同じ名だが、値は app ごとに別
-const appKeyNote = "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)";
+const appKeyNote = "a different value per app (the IdP keeps a key for each calling app)";
 check("generate:targets.json の env に NEWS_READ_URL(vars、app)、鍵は入口ごと(CRM_READ_SYSTEM_KEY と _PREVIOUS・NEWS_READ_SYSTEM_KEY は app、YUMEMI_APP_SYSTEM_KEY は framework)で注が付き(YUMEMI_APP_ の 2 行は app ごとの注、r3)、YUMEMI_SYSTEM_KEY は無い", envRow("NEWS_READ_URL", "vars", "app") && envRow("CRM_READ_SYSTEM_KEY", "secret", "app") && envRow("CRM_READ_SYSTEM_KEY_PREVIOUS", "secret", "app") && envRow("NEWS_READ_SYSTEM_KEY", "secret", "app") && envRow("YUMEMI_APP_SYSTEM_KEY", "secret", "framework") && envRows.filter((r) => r.name.endsWith("SYSTEM_KEY") || r.name.endsWith("SYSTEM_KEY_PREVIOUS")).every((r) => r.note === (r.name.startsWith("YUMEMI_APP_") ? appKeyNote : keyNote)) && envRows.filter((r) => r.name.startsWith("YUMEMI_APP_SYSTEM_KEY")).length === 2 && !envRows.some((r) => r.name.startsWith("YUMEMI_SYSTEM_KEY")), envRows.map((r) => r.name));
 
 const appdir = path.join(work, "app");
@@ -200,7 +200,7 @@ const shell = await import(pathToFileURL(path.join(gendir, "shell.mjs")).href);
   fresh();
   const issued = await app.session("p-1", "2026-12-01T00:00:00.000Z", 2);
   check("Workers:AppSystem の口は今のまま(session → issueSession、session_read → {party})", issued?.id === "s-1" && JSON.stringify(globalThis.c9.app[0]) === JSON.stringify(["session", "p-1", "2026-12-01T00:00:00.000Z", 2]) && JSON.stringify(await app.session_read("s-1")) === JSON.stringify({ party: "p-1" }));
-  check("Workers:AppSystem は grant の口も持ち、MCP の無い app では投げる(前と同じ)", typeof app.grant_issue === "function" && await app.grant_revoke("x").then(() => false, (e) => e.message === "この app に MCP の入口が無い"));
+  check("Workers:AppSystem は grant の口も持ち、MCP の無い app では投げる(前と同じ)", typeof app.grant_issue === "function" && await app.grant_revoke("x").then(() => false, (e) => e.message === "this app has no MCP entry"));
   // Workers の殻の HTTP の口(r2、P1-6):Lambda の呼ぶ側から届く。鍵は env の秘密(入口ごと)
   const keyed = { DATABASE_URL: "postgres://fake", CRM_READ_SYSTEM_KEY: KEY, YUMEMI_APP_SYSTEM_KEY: APP_KEY };
   const wpost = async (p, args, key) => {
@@ -271,7 +271,7 @@ const post = async (rawPath, args, { key = KEY, now = Date.now(), signedBody, si
   const appUnsigned = await post("/api/_yumemi/system/app/session", ["p-1", "x", 2], { key: null });
   check("Lambda:AppSystem の口も署名が無ければ 401(session を発行しない)", appUnsigned.statusCode === 401 && globalThis.c9.app.length === 1, appUnsigned);
   const grant = await post("/api/_yumemi/system/app/grant_revoke", ["x"], { key: APP_KEY });
-  check("Lambda:AppSystem の口が投げたら 503 {code: unavailable} と system.failed の 1 行(文言は出さない)", grant.statusCode === 503 && grant.body === JSON.stringify({ code: "unavailable" }) && lines("system.failed").length === 1 && !logs.some((line) => line.includes("MCP の入口が無い")), grant);
+  check("Lambda:AppSystem の口が投げたら 503 {code: unavailable} と system.failed の 1 行(文言は出さない)", grant.statusCode === 503 && grant.body === JSON.stringify({ code: "unavailable" }) && lines("system.failed").length === 1 && !logs.some((line) => line.includes("has no MCP entry")), grant);
   // P0-1(柏木の再現):B10 の呼び手の鍵(CRM_READ_SYSTEM_KEY)で app/session に署名して流す。r1 の 1 つの鍵では 200 で発行した
   fresh(); logs.length = 0;
   const victim = await post("/api/_yumemi/system/app/session", ["victim-party", "2099-01-01T00:00:00.000Z", 1], { key: KEY });

@@ -117,12 +117,12 @@ fn clause(notes: List(Note), number: String) -> List(String) {
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c68 = "[exit 4 contradiction] server.gleam: (article 68) "
+const c68 = "[exit 4 contradiction] server.gleam: "
 
-const recent = "reads の Read(service: \"note_list\", query: \"recent\")"
+const recent = "reads Read(service: \"note_list\", query: \"recent\")"
 
 const back =
-  "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \"note_list\", query: \"recent\", args: [#(\"title\", \"Option(NoteTitle)\")], returns: \"List(note.Note)\", imports: [\"entity/note\", \"gleam/option.{type Option}\", \"gen/types/note_title.{type NoteTitle}\"], hook: \"read_note_list_recent\")(hooks に Hook(name: \"read_note_list_recent\", …) を足し ★ に書く)"
+  "move the mapping to ★ with a one-line rewrite: server.ManualRead(service: \"note_list\", query: \"recent\", args: [#(\"title\", \"Option(NoteTitle)\")], returns: \"List(note.Note)\", imports: [\"entity/note\", \"gleam/option.{type Option}\", \"gen/types/note_title.{type NoteTitle}\"], hook: \"read_note_list_recent\") (add Hook(name: \"read_note_list_recent\", …) to hooks and write it in ★)"
 
 pub fn fixture_passes_test() {
   let notes = generate("pass", [])
@@ -162,11 +162,11 @@ pub fn columns_differ_from_the_entity_test() {
   |> should.equal([
     c68
       <> recent
-      <> " の db/queries/note_list/recent.sql の SELECT に Entity Note の欄の列が無い: body_text(欄 body) ── 列を足すか、"
+      <> ": the SELECT of db/queries/note_list/recent.sql lacks columns for the fields of Entity Note: body_text (field body) (article 68) — add the columns, or "
       <> back,
     c68
       <> recent
-      <> " の db/queries/note_list/recent.sql の SELECT に Entity Note の欄でない列がある: body・phase ── 列を外すか、"
+      <> ": the SELECT of db/queries/note_list/recent.sql has columns that are not fields of Entity Note: body, phase (article 68) — remove the columns, or "
       <> back,
   ])
   stop.worst(notes) |> should.equal(4)
@@ -188,12 +188,14 @@ pub fn back_line_carries_gleam_types_and_imports_test() {
     ])
   let backs =
     clause(notes, "68")
-    |> list.filter_map(fn(line) { string.split_once(line, "1 行の書き替え: ") })
+    |> list.filter_map(fn(line) {
+      string.split_once(line, "one-line rewrite: ")
+    })
     |> list.map(fn(pair) { pair.1 })
   backs
   |> should.equal([
-    "server.ManualRead(service: \"note_list\", query: \"latest\", args: [#(\"ids\", \"List(NoteId)\"), #(\"after\", \"Datetime\")], returns: \"Option(note.Note)\", imports: [\"entity/note\", \"gleam/option.{type Option}\", \"gen/types/note_id.{type NoteId}\", \"yumemi/time.{type Datetime}\"], hook: \"read_note_list_latest\")(hooks に Hook(name: \"read_note_list_latest\", …) を足し ★ に書く)",
-    "server.ManualRead(service: \"note_list\", query: \"one\", args: [#(\"note\", \"Key(Note)\")], returns: \"note.Note\", imports: [\"entity/note.{type Note}\", \"yumemi/er.{type Key}\"], hook: \"read_note_list_one\")(hooks に Hook(name: \"read_note_list_one\", …) を足し ★ に書く)",
+    "server.ManualRead(service: \"note_list\", query: \"latest\", args: [#(\"ids\", \"List(NoteId)\"), #(\"after\", \"Datetime\")], returns: \"Option(note.Note)\", imports: [\"entity/note\", \"gleam/option.{type Option}\", \"gen/types/note_id.{type NoteId}\", \"yumemi/time.{type Datetime}\"], hook: \"read_note_list_latest\") (add Hook(name: \"read_note_list_latest\", …) to hooks and write it in ★)",
+    "server.ManualRead(service: \"note_list\", query: \"one\", args: [#(\"note\", \"Key(Note)\")], returns: \"note.Note\", imports: [\"entity/note.{type Note}\", \"yumemi/er.{type Key}\"], hook: \"read_note_list_one\") (add Hook(name: \"read_note_list_one\", …) to hooks and write it in ★)",
   ])
 }
 
@@ -209,7 +211,7 @@ pub fn unnamed_expression_test() {
   |> should.equal([
     c68
     <> recent
-    <> " の db/queries/note_list/recent.sql の SELECT の列 `upper(n.body_text)` の名が字から分からない ── `AS <Entity の欄の列>` を付ける",
+    <> ": the names of columns `upper(n.body_text)` in the SELECT of db/queries/note_list/recent.sql cannot be told from the text (article 68) — add `AS <the Entity's field column>`",
   ])
 }
 
@@ -254,41 +256,41 @@ pub fn declaration_mistakes_test() {
       sql("query", "SELECT n.* FROM app.note n;\n"),
     ])
   let read = fn(service, query) {
-    "reads の Read(service: \"" <> service <> "\", query: \"" <> query <> "\")"
+    "reads Read(service: \"" <> service <> "\", query: \"" <> query <> "\")"
   }
   let table =
-    "String・Int・Float・Bool・yumemi.Datetime・yumemi.Date・yumemi.PartyId・NoteId・NoteTitle・NoteBody・Key(Note) ── Option(…)・List(…)・Option(List(…)) で包んでよい(yumemi.At・yumemi.NewKey は読みに書けない)"
+    "String, Int, Float, Bool, yumemi.Datetime, yumemi.Date, yumemi.PartyId, NoteId, NoteTitle, NoteBody, Key(Note); each may be wrapped in Option(…), List(…) or Option(List(…)) (yumemi.At and yumemi.NewKey cannot be written in a read)"
   clause(notes, "68")
   |> should.equal([
     c68
       <> read("note_gone", "recent")
-      <> " の Service が宣言に無い ── service は src/service/ の module の名で書く",
+      <> " names a Service that is not declared (article 68) — write service as the name of a module in src/service/",
     c68
       <> read("note_list", "query")
-      <> " の query が口の名に使えない ── 小文字・数字・_ の Gleam の名で、Gleam の予約語と ctx・query・step・then でないもの",
+      <> ": the query cannot be a read name (article 68) — use a Gleam name of lower-case letters, digits and _ that is not a Gleam keyword, ctx, query, step or then",
     c68
       <> read("note_list", "query")
-      <> " の args の at の型 \"yumemi.At\" が写しの表に無い ── 書ける型: "
+      <> ": the type \"yumemi.At\" of args at is not in the type table (article 68) — types you can write: "
       <> table,
     c68
       <> read("note_list", "query")
-      <> " の args の n の型 \"Integer\" が写しの表に無い ── 書ける型: "
+      <> ": the type \"Integer\" of args n is not in the type table (article 68) — types you can write: "
       <> table,
     c68
       <> read("note_list", "query")
-      <> " の args の名 then が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・query・step・then でないもの",
+      <> ": the args name then cannot be used (article 68) — use a Gleam name of lower-case letters, digits and _, once per read, that is not a Gleam keyword, ctx, query, step or then",
     c68
       <> read("note_list", "query")
-      <> " の returns の note.Note の module が imports に無い ── imports に \"entity/note\" を書く",
-    "[exit 3 missing declaration] server.gleam: (article 68) "
+      <> ": the module of note.Note in returns is not in imports (article 68) — write \"entity/note\" in imports",
+    "[exit 3 missing declaration] server.gleam: "
       <> read("note_list", "absent")
-      <> " の SQL が無い: db/queries/note_list/absent.sql ── $1 から args の並びの順に穴を書き、Entity の欄の列を SELECT する文を置く",
+      <> " has no SQL: db/queries/note_list/absent.sql (article 68) — write a statement with holes from $1 in the order of args that SELECTs the columns of the Entity's fields",
     c68
       <> read("note_list", "recent")
-      <> " が同じ Service の reads に 2 つある(ManualRead を含む)── 読みの口の名は Service の中で 1 つ",
+      <> " appears twice in the Service's reads (including ManualRead) (article 68) — a read name is unique within its Service",
     c68
       <> read("note_list", "recent")
-      <> " の db/queries/note_list/recent.sql が $1 を使う ── 読みの穴は args の並び(0 個)の順",
+      <> ": db/queries/note_list/recent.sql uses $1 (article 68) — the holes of a read follow the order of args (0 of them)",
   ])
   stop.worst(notes) |> should.equal(4)
 }

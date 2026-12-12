@@ -63,22 +63,21 @@ pub fn notes(
       [
         #(
           "framework/grant_resolve",
-          "検査 6 の 1 文。session の 1 文と同じ射影(subject_party・suspended を含む)に entry・grant_id・client・credential_version・credential_floor・access_expires_at・expires_at・revoked_at を足す",
+          "the one statement of check 6: the same projection as the session statement (with subject_party and suspended) plus entry, grant_id, client, credential_version, credential_floor, access_expires_at, expires_at and revoked_at",
         ),
         #(
           "framework/grant_subjects",
-          "同意の画面と grant_issue の照合の 1 文。party の主体を {party, kind, id, name?} の行で返す。session の subjects と同じ条件",
+          "the one statement the consent screen and grant_issue check against: return the party's subjects as rows of {party, kind, id, name?}, with the same conditions as the session's subjects",
         ),
       ]
       |> list.filter(fn(pair) { !has(pair.0) })
       |> list.map(fn(pair) {
         stop.Note(
           class: stop.Conflict,
-          text: "mcp: credential: SessionMcp の入口があるのに db/queries/"
+          text: "mcp: credential: there is a SessionMcp entry but no db/queries/"
             <> pair.0
-            <> ".sql が無い("
-            <> pair.1
-            <> ")",
+            <> ".sql — write "
+            <> pair.1,
         )
       })
   }
@@ -166,9 +165,9 @@ pub fn grant_ddl() -> String {
   generated(
     "grant",
     "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
--- MCP の口の OAuth の grant を 1 行(0.15.0)。
--- token は平文を持たず HMAC の像(`SECRET_HMAC`)。主体(party・subject)は同意の画面で選んだ 1 つで動かない。
--- 効くのは revoked_at が NULL、期限(access・grant)の内、credential_version が credential_floor 以上の行だけ。
+-- One row per OAuth grant of the MCP endpoint (0.15.0).
+-- Tokens are kept as HMAC images (`SECRET_HMAC`), never in plain text. The subject (party, subject) is the one chosen on the consent screen and does not change.
+-- Only rows with revoked_at NULL, within their expiries (access and grant), and credential_version at or above credential_floor are in effect.
 CREATE SCHEMA IF NOT EXISTS "
       <> f
       <> ";
@@ -194,12 +193,12 @@ CREATE TABLE IF NOT EXISTS "
   CONSTRAINT grant_access_hash_key UNIQUE (access_hash),
   CONSTRAINT grant_refresh_hash_key UNIQUE (refresh_hash)
 );
--- party ごとの一覧・取り消し
+-- Listing and revoking per party
 CREATE INDEX IF NOT EXISTS grant_party ON "
       <> f
       <> ".\"grant\" (party);
 
--- 回した(使い済みの)refresh token の像。もう一度出されたら grant を取り消す(OAuth 2.1 の再利用の検知)。grant と一緒に消える
+-- Images of rotated (used) refresh tokens. If one is presented again, the grant is revoked (OAuth 2.1 reuse detection). Deleted with the grant.
 CREATE TABLE IF NOT EXISTS "
       <> f
       <> ".grant_refresh_used (
@@ -223,9 +222,9 @@ pub fn audit_ddl() -> String {
   generated(
     "audit_entry",
     "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
--- audit の段の行に入口・媒体・client の列(0.15.0)。
--- medium は session・api_key・mcp、client は MCP の client の id(ほかは NULL)。queue の consumer の行は 3 列とも NULL。
--- 0.15.0 の Worker を deploy する前に当てる(生成の `framework/audit_entry` がこの列に書く)。
+-- Entry, medium and client columns on audit rows (0.15.0).
+-- medium is session, api_key or mcp; client is the MCP client id (NULL otherwise). Rows of queue consumers have NULL in all 3 columns.
+-- Apply before you deploy the 0.15.0 Worker (the generated `framework/audit_entry` writes these columns).
 ALTER TABLE "
       <> f
       <> ".audit ADD COLUMN IF NOT EXISTS entry text;
@@ -644,14 +643,14 @@ fn tools_module(app: App, tools: List(Tool)) -> String {
       })
     })
   let body =
-    "// Service -> MCP の tool の定義(name・description・inputSchema・outputSchema・annotations)。集合は runtime の routesFor\n"
+    "// Service -> the MCP tool definition (name, description, inputSchema, outputSchema, annotations). The set is routesFor of the runtime.\n"
     <> "export const tools={\n"
     <> list.map(tools, fn(tool) {
       " " <> tool.service <> ":" <> encode(tool.definition) <> ",\n"
     })
     |> string.concat
     <> "};\n"
-    <> "// MCP の入口 -> grant の主体にできる kind(AnySubject は null)。AppSystem の grant_issue が照らす\n"
+    <> "// MCP entry -> the kinds a grant's subject can be (null for AnySubject). Checked by grant_issue of AppSystem.\n"
     <> "export const entries={"
     <> list.map(entries, fn(pair) { pair.0 <> ":" <> pair.1 })
     |> string.join(",")

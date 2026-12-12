@@ -76,9 +76,9 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
     |> list.map(fn(wake) {
       Note(
         class: stop.Conflict,
-        text: "server.gleam: (article 79) wakes に "
+        text: "server.gleam: wakes lists "
           <> label(wake)
-          <> " を 2 度並べた(1 つの読みは 1 度だけ回す)",
+          <> " twice (article 79) — a read is run once",
       )
     })
   let per_wake =
@@ -88,10 +88,11 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
         False -> [
           Note(
             class: stop.Conflict,
-            text: "server.gleam: (article 79) wakes の "
+            text: "server.gleam: wakes "
               <> label(wake)
-              <> " の Service が無い: "
-              <> wake.service,
+              <> " names no Service: "
+              <> wake.service
+              <> " (article 79)",
           ),
         ]
         True ->
@@ -105,15 +106,15 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
             False -> [
               Note(
                 class: stop.Missing,
-                text: "server.gleam: (article 80) wakes の "
+                text: "server.gleam: wakes "
                   <> label(wake)
-                  <> " の SQL が無い: db/queries/"
+                  <> " has no SQL: db/queries/"
                   <> wake.service
                   <> "/"
                   <> wake.query
-                  <> ".sql(か Service の module の pub const "
+                  <> ".sql (or pub const "
                   <> wake.query
-                  <> ": q.Select)── 穴 $1 は起床の予定の時刻、行ごとに id の列を返す",
+                  <> ": q.Select in the Service's module) (article 80) — hole $1 is the wake's scheduled time; return the id column for each row",
               ),
             ]
           }
@@ -134,13 +135,13 @@ pub fn notes(app: App, app_queries: List(#(String, String))) -> List(Note) {
               True ->
                 Ok(Note(
                   class: stop.Warning,
-                  text: "server.gleam: (article 79) cron の \""
+                  text: "server.gleam: cron \""
                     <> row.schedule
-                    <> "\" の EachDue(service: \""
+                    <> "\" EachDue(service: \""
                     <> service
                     <> "\", query: \""
                     <> query
-                    <> "\") は wakes と同じ読み ── 毎分の起床が同じ行を拾うので、その行は要らない",
+                    <> "\") is the same read as wakes (article 79) — the per-minute wake picks up the same rows; remove that row",
                 ))
               False -> Error(Nil)
             }

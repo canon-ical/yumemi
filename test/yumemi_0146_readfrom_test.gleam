@@ -497,10 +497,10 @@ pub fn read_from_stops_test() {
       "[ReadFrom(entity: \"article\", relation: \"Article_View\"), ReadFrom(entity: \"category\", relation: \"app.category_view\"), ReadFrom(entity: \"staff\", relation: \"a\"), ReadFrom(entity: \"staff\", relation: \"b\"), ReadFrom(entity: \"tag\", relation: \"tag_view\"), ReadFrom(entity: \"ghost\", relation: \"ghost_view\")]",
     ))
   [
-    "storage article の ReadFrom の relation が SQL の素の識別子でない: Article_View",
-    "storage category の ReadFrom の relation が SQL の素の識別子でない: app.category_view",
-    "storage staff に ReadFrom が 2 つ以上",
-    "storage の Entity が無い: ghost",
+    "storage article: the ReadFrom relation is not a plain SQL identifier: Article_View",
+    "storage category: the ReadFrom relation is not a plain SQL identifier: app.category_view",
+    "storage staff has more than one ReadFrom",
+    "storage: no such Entity: ghost",
   ]
   |> list.each(fn(text) { has_note(notes, text) |> should.be_true })
   list.length(notes) |> should.equal(4)

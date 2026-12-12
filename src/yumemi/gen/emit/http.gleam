@@ -72,15 +72,14 @@ pub fn text(
               <> row.0.module
               <> "."
               <> { pair.0 }.name
-              <> " の型から decode を導けない("
+              <> ": cannot derive a decoder from its type ("
               <> detail
-              <> ")── hook arg_"
+              <> ") — declare hook arg_"
               <> row.0.module
               <> "_"
               <> { pair.0 }.name
-              <> " か arg_"
-              <> { pair.0 }.name
-              <> " を宣言する",
+              <> " or arg_"
+              <> { pair.0 }.name,
             )
           Ok(_) -> Error(Nil)
         }
@@ -99,7 +98,7 @@ pub fn text(
       !list.any(app.services, fn(service) { service.module == name })
     })
     |> list.map(fn(name) {
-      "http: intake の EmptyIsNone(service: \"" <> name <> "\")の Service が無い"
+      "http: intake EmptyIsNone(service: \"" <> name <> "\"): no such Service"
     })
   // 冪等の記録を外す Service(0.16.0 B15b、`intake` の `Idempotent(enabled: False)`)。`enabled: True` は既定と同じで表に出ない
   let idempotent =
@@ -120,18 +119,25 @@ pub fn text(
     |> list.map(fn(row) { row.0 })
     |> list.unique
     |> list.filter_map(fn(name) {
-      let declared = "http: intake の Idempotent(service: \"" <> name <> "\")"
+      let declared = "http: intake Idempotent(service: \"" <> name <> "\")"
       case list.find(app.services, fn(service) { service.module == name }) {
-        Error(_) -> Ok(declared <> "の Service が無い")
+        Error(_) -> Ok(declared <> ": no such Service")
         Ok(service) ->
           case
             service.effect,
             list.contains(idempotent, #(name, True))
             && list.contains(idempotent, #(name, False))
           {
-            _, True -> Ok(declared <> "が enabled: True と False の両方にある")
+            _, True ->
+              Ok(
+                declared
+                <> " appears with both enabled: True and enabled: False",
+              )
             model.ReadEffect, _ ->
-              Ok(declared <> "の Service が読み(冪等の記録は書きの Service だけ)")
+              Ok(
+                declared
+                <> ": the Service is a read (idempotency records are for write Services only)",
+              )
             _, _ -> Error(Nil)
           }
       }
@@ -149,17 +155,20 @@ pub fn text(
     |> list.map(fn(row) { row.0 })
     |> list.unique
     |> list.filter_map(fn(name) {
-      let declared = "http: intake の Origins(entry: \"" <> name <> "\")"
+      let declared = "http: intake Origins(entry: \"" <> name <> "\")"
       case list.find(app.entries, fn(entry) { entry.name == name }) {
-        Error(_) -> Ok(declared <> "の入口が無い")
+        Error(_) -> Ok(declared <> ": no such entry")
         Ok(entry) ->
           case
             entry.credential,
             list.length(list.filter(origins, fn(row) { row.0 == name }))
           {
-            _, count if count > 1 -> Ok(declared <> "が 2 つ以上ある")
+            _, count if count > 1 -> Ok(declared <> " appears more than once")
             model.ApiKeyCredential, _ ->
-              Ok(declared <> "の入口は API key で、Origin を見ない")
+              Ok(
+                declared
+                <> ": the entry uses an API key and does not look at Origin",
+              )
             _, _ -> Error(Nil)
           }
       }
@@ -180,11 +189,7 @@ pub fn text(
       && !list.contains(hook_names, "attached_" <> name)
     })
     |> list.map(fn(name) {
-      "http: attached の口 "
-      <> name
-      <> " の hook attached_"
-      <> name
-      <> " が hooks に無い"
+      "http: hooks has no hook attached_" <> name <> " for attached " <> name
     })
   let notes =
     list.map(
@@ -647,14 +652,14 @@ fn failure_notes(app: App) -> List(String) {
           None,
         )
       }
-      let declared = "http: failures の " <> declared
+      let declared = "http: failures " <> declared <> ": "
       list.flatten([
         case status {
           Some(status) if status < 400 || status > 599 -> [
             declared
-            <> "の status "
+            <> "status "
             <> int.to_string(status)
-            <> " が 400〜599 の外(article 65)",
+            <> " is outside 400–599 (article 65)",
           ]
           _ -> []
         },
@@ -662,16 +667,16 @@ fn failure_notes(app: App) -> List(String) {
           True -> []
           False -> [
             declared
-            <> "の符号 \""
+            <> "code \""
             <> code
-            <> "\" が [a-z][a-z0-9_]* でない(article 65)(業務の失敗の綴り)",
+            <> "\" is not [a-z][a-z0-9_]* (article 65) — spell a business failure code that way",
           ]
         },
         case row {
           model.ServiceStatusFailure(service: service, ..) ->
             case list.contains(services, service) {
               True -> []
-              False -> [declared <> "の Service が無い(article 65)"]
+              False -> [declared <> "no such Service (article 65)"]
             }
           model.ConstraintFailure(name: name, ..) ->
             case
@@ -679,12 +684,13 @@ fn failure_notes(app: App) -> List(String) {
               string.byte_size(name) > 63
             {
               False, _ -> [
-                declared <> "の制約名が SQL の素の識別子でない(article 65)",
+                declared
+                <> "the constraint name is not a plain SQL identifier (article 65)",
               ]
               // PostgreSQL は識別子を 63 byte で切る。`error.constraint` が切った名で来て宣言の名と一致しない
               True, True -> [
                 declared
-                <> "の制約名が 63 byte を超える(article 65)(PostgreSQL は識別子を 63 byte で切る)",
+                <> "the constraint name is longer than 63 bytes (article 65) — shorten it; PostgreSQL truncates identifiers at 63 bytes",
               ]
               True, False -> []
             }
@@ -695,19 +701,21 @@ fn failure_notes(app: App) -> List(String) {
   list.flatten([
     each,
     list.map(twice(status_codes), fn(code) {
-      "http: failures の Status(code: \"" <> code <> "\")が 2 つ以上ある(article 65)"
+      "http: failures Status(code: \""
+      <> code
+      <> "\") appears more than once (article 65)"
     }),
     list.map(twice(service_codes), fn(pair) {
-      "http: failures の ServiceStatus(service: \""
+      "http: failures ServiceStatus(service: \""
       <> pair.0
       <> "\", code: \""
       <> pair.1
-      <> "\")が 2 つ以上ある(article 65)"
+      <> "\") appears more than once (article 65)"
     }),
     list.map(twice(constraint_names), fn(name) {
-      "http: failures の Constraint(name: \""
+      "http: failures Constraint(name: \""
       <> name
-      <> "\")が 2 つ以上ある(article 65)"
+      <> "\") appears more than once (article 65)"
     }),
   ])
 }
@@ -739,17 +747,17 @@ fn counted_route_notes(app: App) -> List(String) {
   |> list.flat_map(fn(pair) {
     let #(face, service) = pair
     let tail =
-      "が門の pageview("
-      <> face
-      <> ")の数える口の Service "
+      "names "
       <> service
-      <> " を名指している ── 数える口の Service は受け口だけが呼び、route を持たない(article 66)"
+      <> ", the counting sink Service of the gate's pageview ("
+      <> face
+      <> ") (article 66) — only the pageview endpoint calls a counting sink Service; give it no route"
     list.append(
       list.filter_map(app.server.routes, fn(route) {
         case route {
           model.OverrideRoute(service: name, method: method, path: path, ..)
             if name == service
-          -> Ok("http: routes の " <> method <> " " <> path <> " " <> tail)
+          -> Ok("http: routes " <> method <> " " <> path <> " " <> tail)
           _ -> Error(Nil)
         }
       }),
@@ -757,7 +765,7 @@ fn counted_route_notes(app: App) -> List(String) {
         case alias {
           model.ServiceAlias(name: name, service: target, ..)
             if target == service
-          -> Ok("http: aliases の " <> name <> " " <> tail)
+          -> Ok("http: aliases " <> name <> " " <> tail)
           _ -> Error(Nil)
         }
       }),
@@ -912,7 +920,7 @@ fn shape_type(
       }
     model.NamedShape(module: None, name: name, ..) ->
       custom_type(app, units, trail, home, name)
-    model.TupleShape(_) -> Error("組")
+    model.TupleShape(_) -> Error("a tuple")
   }
 }
 
@@ -950,7 +958,8 @@ fn custom_type(
   let record = case reader.record_of(units, path, name) {
     Some(#(unit, glance.CustomType(parameters: [], ..), variant)) ->
       Ok(#(unit, variant))
-    Some(_) -> Error(Some(path <> "." <> name <> " は型引数のある record"))
+    Some(_) ->
+      Error(Some(path <> "." <> name <> " is a record with type parameters"))
     None -> Error(None)
   }
   case record {
@@ -959,7 +968,7 @@ fn custom_type(
     Ok(#(unit, variant)) -> {
       let key = path <> "." <> name
       case list.contains(trail, key) {
-        True -> Error(key <> " は自分を欄に持つ record")
+        True -> Error(key <> " is a record that has itself as a field")
         False -> {
           let fields =
             list.try_map(variant.fields, fn(field) {
@@ -1001,17 +1010,18 @@ fn enum_type(
   name: String,
 ) -> Result(#(String, List(String)), String) {
   case list.find(units, fn(unit) { unit.path == path }) {
-    Error(_) -> Error(path <> "." <> name <> " の module が読めない")
+    Error(_) -> Error("cannot read the module of " <> path <> "." <> name)
     Ok(unit) ->
       case g.find_custom_type(unit.module, name) {
-        None -> Error(path <> "." <> name <> " の型が無い")
+        None -> Error("no type " <> path <> "." <> name)
         Some(custom) -> {
           let bare =
             list.all(custom.variants, fn(variant: glance.Variant) {
               variant.fields == []
             })
           case bare {
-            False -> Error(path <> "." <> name <> " は payload を持つ構成子がある")
+            False ->
+              Error(path <> "." <> name <> " has constructors with payloads")
             True -> {
               let values =
                 list.map(custom.variants, fn(variant: glance.Variant) {

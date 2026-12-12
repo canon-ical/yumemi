@@ -52,7 +52,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
       use browser <- result.try(browser_of(module))
       use consents <- result.try(
         items(module, "consents", fn(item) {
-          g.string_value(item) |> option.to_result("String の literal でない")
+          g.string_value(item) |> option.to_result("not a String literal")
         }),
       )
       use media <- result.try(media_of(module))
@@ -70,7 +70,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
       use intake <- result.try(items(module, "intake", intake_of))
       use subject_free <- result.try(
         items(module, "subject_free", fn(item) {
-          g.string_value(item) |> option.to_result("String の literal でない")
+          g.string_value(item) |> option.to_result("not a String literal")
         }),
       )
       Ok(Read(
@@ -139,8 +139,8 @@ fn items(
             each(item)
             |> result.map_error(fn(detail) { name <> ": " <> detail })
           })
-        glance.Public, _ -> Error(name <> " が List の literal でない")
-        glance.Private, _ -> Error(name <> " が pub でない")
+        glance.Public, _ -> Error(name <> " is not a List literal")
+        glance.Private, _ -> Error(name <> " is not pub")
       }
   }
 }
@@ -159,7 +159,7 @@ fn single(
           each(constant.value)
           |> result.map(Some)
           |> result.map_error(fn(detail) { name <> ": " <> detail })
-        glance.Private -> Error(name <> " が pub でない")
+        glance.Private -> Error(name <> " is not pub")
       }
   }
 }
@@ -195,7 +195,7 @@ fn route_of(
       use service <- result.try(text(expression, "service"))
       Ok(model.InternalRoute(service: service))
     }
-    _ -> Error("Route / RouteVia / Internal でない項")
+    _ -> Error("an item that is not Route / RouteVia / Internal")
   }
 }
 
@@ -235,7 +235,7 @@ fn alias_of(
         who: who,
       ))
     }
-    _ -> Error("Alias / AttachedAlias でない項")
+    _ -> Error("an item that is not Alias / AttachedAlias")
   }
 }
 
@@ -255,7 +255,7 @@ fn attached_of(
         who: who,
       ))
     }
-    _ -> Error("Attached でない項")
+    _ -> Error("an item that is not Attached")
   }
 }
 
@@ -270,7 +270,7 @@ fn attached_role_of(
     Some("TailPath") -> Ok("tail_path")
     _ ->
       Error(
-        "Declare / NeedsDeclared / ReadSession / SwitchSubject / TailPath でない項",
+        "an item that is not Declare / NeedsDeclared / ReadSession / SwitchSubject / TailPath",
       )
   })
   use attached <- result.try(text(expression, "attached"))
@@ -300,7 +300,7 @@ fn browser_of(
           use <- bool.guard(
             cookie == "session",
             Error(
-              "browser: cookie の名 \"session\" は session の cookie と同じ名(article 72)",
+              "browser: the cookie name \"session\" is the name of the session cookie (article 72)",
             ),
           )
           use key_binding <- result.try(named("key_binding"))
@@ -313,7 +313,7 @@ fn browser_of(
               Some(glance.List(elements: elements, rest: None, ..)) ->
                 list.try_map(elements, declaration_of)
                 |> result.map_error(fn(e) { "browser.declarations: " <> e })
-              _ -> Error("browser: declarations が List の literal でない")
+              _ -> Error("browser: declarations is not a List literal")
             },
           )
           Ok(
@@ -325,8 +325,8 @@ fn browser_of(
             )),
           )
         }
-        glance.Public, _ -> Error("browser が BrowserCookie でない")
-        glance.Private, _ -> Error("browser が pub でない")
+        glance.Public, _ -> Error("browser is not a BrowserCookie")
+        glance.Private, _ -> Error("browser is not pub")
       }
   }
 }
@@ -358,7 +358,7 @@ fn declaration_of(
         consent: Some(consent),
       ))
     }
-    _ -> Error("Declaration / ConsentDeclaration でない項")
+    _ -> Error("an item that is not Declaration / ConsentDeclaration")
   }
 }
 
@@ -383,7 +383,7 @@ fn media_of(
             Some(glance.List(elements: elements, rest: None, ..)) ->
               list.try_map(elements, variant_of)
               |> result.map_error(fn(e) { "media.variants: " <> e })
-            _ -> Error("media: variants が List の literal でない")
+            _ -> Error("media: variants is not a List literal")
           })
           Ok(
             Some(model.Media(
@@ -393,8 +393,8 @@ fn media_of(
             )),
           )
         }
-        glance.Public, _ -> Error("media が Media でない")
-        glance.Private, _ -> Error("media が pub でない")
+        glance.Public, _ -> Error("media is not a Media")
+        glance.Private, _ -> Error("media is not pub")
       }
   }
 }
@@ -416,24 +416,24 @@ fn variant_of(
                   g.int_value(inner)
                   |> option.then(fn(t) { option.from_result(int.parse(t)) })
                   |> option.map(Some)
-                  |> option.to_result("height は Some(<整数>) / None")
-                _ -> Error("height は Some(<整数>) / None")
+                  |> option.to_result("height must be Some(<integer>) / None")
+                _ -> Error("height must be Some(<integer>) / None")
               }
-            _ -> Error("height は Some(<整数>) / None")
+            _ -> Error("height must be Some(<integer>) / None")
           }
-        None -> Error("height が無い")
+        None -> Error("height is missing")
       })
       use fit <- result.try(
         case option.then(g.labelled(expression, "fit"), g.ctor_name) {
           Some("ScaleDown") -> Ok("scale-down")
           Some("Cover") -> Ok("cover")
           Some("Contain") -> Ok("contain")
-          _ -> Error("fit は ScaleDown / Cover / Contain")
+          _ -> Error("fit must be ScaleDown / Cover / Contain")
         },
       )
       Ok(model.MediaVariant(name: name, width: width, height: height, fit: fit))
     }
-    _ -> Error("ImageVariant でない項")
+    _ -> Error("an item that is not ImageVariant")
   }
 }
 
@@ -444,11 +444,11 @@ fn cron_of(expression: glance.Expression) -> Result(model.Cron, String) {
       use jobs <- result.try(case g.labelled(expression, "jobs") {
         Some(glance.List(elements: elements, rest: None, ..)) ->
           list.try_map(elements, job_of)
-        _ -> Error("Cron.jobs が List の literal でない")
+        _ -> Error("Cron.jobs is not a List literal")
       })
       Ok(model.Cron(schedule: schedule, jobs: jobs))
     }
-    _ -> Error("Cron でない項")
+    _ -> Error("an item that is not Cron")
   }
 }
 
@@ -469,7 +469,7 @@ fn job_of(expression: glance.Expression) -> Result(model.CronJob, String) {
       use windows <- result.try(case g.labelled(expression, "windows") {
         Some(glance.List(elements: elements, rest: None, ..)) ->
           list.try_map(elements, window_of)
-        _ -> Error("windows が List の literal でない")
+        _ -> Error("windows is not a List literal")
       })
       Ok(model.WindowedJob(service: service, windows: windows))
     }
@@ -477,7 +477,7 @@ fn job_of(expression: glance.Expression) -> Result(model.CronJob, String) {
       use seal <- result.try(text(expression, "seal"))
       Ok(model.RekeyJob(seal: seal))
     }
-    _ -> Error("EachDue / Hooked / Windowed / Rekey でない項")
+    _ -> Error("an item that is not EachDue / Hooked / Windowed / Rekey")
   }
 }
 
@@ -511,7 +511,7 @@ fn window_of(expression: glance.Expression) -> Result(model.Window, String) {
     }
     _ ->
       Error(
-        "PreviousDay / PreviousMonth / MonthsBefore / HoursBefore / ScheduledAt でない窓",
+        "a window that is not PreviousDay / PreviousMonth / MonthsBefore / HoursBefore / ScheduledAt",
       )
   }
 }
@@ -523,7 +523,7 @@ fn hook_of(expression: glance.Expression) -> Result(model.Hook, String) {
       use module <- result.try(text(expression, "module"))
       Ok(model.Hook(name: name, module: module))
     }
-    _ -> Error("Hook でない項")
+    _ -> Error("an item that is not Hook")
   }
 }
 
@@ -536,11 +536,11 @@ fn connector_of(
       use ports <- result.try(case g.labelled(expression, "ports") {
         Some(glance.List(elements: elements, rest: None, ..)) ->
           list.try_map(elements, port_of)
-        _ -> Error("ports が List の literal でない")
+        _ -> Error("ports is not a List literal")
       })
       Ok(model.Connector(name: name, ports: ports))
     }
-    _ -> Error("Connector でない項")
+    _ -> Error("an item that is not Connector")
   }
 }
 
@@ -583,7 +583,10 @@ fn port_of(
       use method <- result.try(text(expression, "method"))
       Ok(model.SystemPort(name: name, system: system, method: method))
     }
-    _ -> Error("Call / Send / Enqueue / Fetch / Pure / SystemCall でない口")
+    _ ->
+      Error(
+        "a port that is not Call / Send / Enqueue / Fetch / Pure / SystemCall",
+      )
   }
 }
 
@@ -634,7 +637,7 @@ fn storage_of(expression: glance.Expression) -> Result(model.Storage, String) {
     }
     _ ->
       Error(
-        "InSchema / Derived / ReadFrom / Column / Text / Split / Array でない項",
+        "an item that is not InSchema / Derived / ReadFrom / Column / Text / Split / Array",
       )
   }
 }
@@ -668,7 +671,7 @@ fn root_shape_of(
     }
     _ ->
       Error(
-        "Rootless / OwnRoot / RootOf / WithVersion / Carried / QueueParty でない項",
+        "an item that is not Rootless / OwnRoot / RootOf / WithVersion / Carried / QueueParty",
       )
   }
 }
@@ -715,7 +718,7 @@ fn manual_read_of(expression: glance.Expression) -> Result(ReadRow, String) {
         )),
       )
     }
-    _ -> Error("ManualRead / Read でない項")
+    _ -> Error("an item that is not ManualRead / Read")
   }
 }
 
@@ -728,11 +731,11 @@ fn target_of(expression: glance.Expression) -> Result(model.Target, String) {
       use faces <- result.try(case g.labelled(expression, "faces") {
         Some(glance.List(elements: elements, rest: None, ..)) ->
           list.try_map(elements, face_entry_of)
-        _ -> Error("Lambda.faces が List の literal でない")
+        _ -> Error("Lambda.faces is not a List literal")
       })
       Ok(model.LambdaTarget(faces: faces))
     }
-    _ -> Error("Workers / Lambda でない項")
+    _ -> Error("an item that is not Workers / Lambda")
   }
 }
 
@@ -745,7 +748,7 @@ fn face_entry_of(
       use module <- result.try(text(expression, "module"))
       Ok(model.FaceEntry(face: face, module: module))
     }
-    _ -> Error("FaceEntry でない項")
+    _ -> Error("an item that is not FaceEntry")
   }
 }
 
@@ -769,7 +772,7 @@ fn manual_verb_of(
         checks: checks,
       ))
     }
-    _ -> Error("ManualVerb でない項")
+    _ -> Error("an item that is not ManualVerb")
   }
 }
 
@@ -780,7 +783,7 @@ fn wake_of(expression: glance.Expression) -> Result(model.Wake, String) {
       use query <- result.try(text(expression, "query"))
       Ok(model.Wake(service: service, query: query))
     }
-    _ -> Error("Wake でない項")
+    _ -> Error("an item that is not Wake")
   }
 }
 
@@ -800,14 +803,14 @@ fn quota_of(expression: glance.Expression) -> Result(model.Quota, String) {
         zone: zone,
       ))
     }
-    _ -> Error("Quota でない項")
+    _ -> Error("an item that is not Quota")
   }
 }
 
 fn before_of(expression: glance.Expression) -> Result(String, String) {
   case g.ctor_name(expression) {
     Some("Before") -> text(expression, "hook")
-    _ -> Error("Before でない項")
+    _ -> Error("an item that is not Before")
   }
 }
 
@@ -821,7 +824,7 @@ fn challenge_of(
       use provider <- result.try(text(expression, "provider"))
       Ok(model.Challenge(field: field, secret: secret, provider: provider))
     }
-    _ -> Error("Challenge でない")
+    _ -> Error("not a Challenge")
   }
 }
 
@@ -843,14 +846,14 @@ fn system_of(expression: glance.Expression) -> Result(model.System, String) {
                   fields: fields,
                 ))
               }
-              _ -> Error("SystemMethod でない項")
+              _ -> Error("an item that is not SystemMethod")
             }
           })
-        _ -> Error("methods が List の literal でない")
+        _ -> Error("methods is not a List literal")
       })
       Ok(model.System(name: name, methods: methods))
     }
-    _ -> Error("System でない項")
+    _ -> Error("an item that is not System")
   }
 }
 
@@ -875,10 +878,10 @@ fn blobs_of(expression: glance.Expression) -> Result(model.Blobs, String) {
                   fields: fields,
                 ))
               }
-              _ -> Error("BlobAccess でない項")
+              _ -> Error("an item that is not BlobAccess")
             }
           })
-        _ -> Error("access が List の literal でない")
+        _ -> Error("access is not a List literal")
       })
       Ok(model.Blobs(
         store: store,
@@ -888,7 +891,7 @@ fn blobs_of(expression: glance.Expression) -> Result(model.Blobs, String) {
         access: access,
       ))
     }
-    _ -> Error("Blobs でない")
+    _ -> Error("not a Blobs")
   }
 }
 
@@ -902,10 +905,10 @@ fn edge_of(expression: glance.Expression) -> Result(model.Edge, String) {
             Some("Some"), [inner] ->
               g.string_value(inner)
               |> option.map(Some)
-              |> option.to_result("images は Some(<字>) / None")
-            _, _ -> Error("images は Some(<字>) / None")
+              |> option.to_result("images must be Some(<string>) / None")
+            _, _ -> Error("images must be Some(<string>) / None")
           }
-        None -> Error("images が無い")
+        None -> Error("images is missing")
       })
       use cache <- result.try(case g.labelled(expression, "cache") {
         Some(item) ->
@@ -918,15 +921,15 @@ fn edge_of(expression: glance.Expression) -> Result(model.Edge, String) {
                   use seconds <- result.try(integer(inner, "seconds"))
                   Ok(Some(model.EdgeCache(env: env, seconds: seconds)))
                 }
-                _ -> Error("cache は Some(EdgeCache(..)) / None")
+                _ -> Error("cache must be Some(EdgeCache(..)) / None")
               }
-            _, _ -> Error("cache は Some(EdgeCache(..)) / None")
+            _, _ -> Error("cache must be Some(EdgeCache(..)) / None")
           }
-        None -> Error("cache が無い")
+        None -> Error("cache is missing")
       })
       Ok(model.Edge(images: images, cache: cache))
     }
-    _ -> Error("Edge でない")
+    _ -> Error("not an Edge")
   }
 }
 
@@ -942,10 +945,10 @@ fn seal_of(expression: glance.Expression) -> Result(model.Seal, String) {
             Some("Some"), [inner] ->
               g.string_value(inner)
               |> option.map(Some)
-              |> option.to_result("previous は Some(<字>) / None")
-            _, _ -> Error("previous は Some(<字>) / None")
+              |> option.to_result("previous must be Some(<string>) / None")
+            _, _ -> Error("previous must be Some(<string>) / None")
           }
-        None -> Error("previous が無い")
+        None -> Error("previous is missing")
       })
       use dek <- result.try(case g.labelled(expression, "dek") {
         Some(item) ->
@@ -954,13 +957,13 @@ fn seal_of(expression: glance.Expression) -> Result(model.Seal, String) {
               use entity <- result.try(text(item, "entity"))
               Ok(model.PerOwner(entity: entity))
             }
-            _ -> Error("dek は PerOwner")
+            _ -> Error("dek must be PerOwner")
           }
-        None -> Error("dek が無い")
+        None -> Error("dek is missing")
       })
       Ok(model.Seal(name: name, kek: kek, previous: previous, dek: dek))
     }
-    _ -> Error("Seal でない項")
+    _ -> Error("an item that is not Seal")
   }
 }
 
@@ -986,7 +989,7 @@ fn failure_of(expression: glance.Expression) -> Result(model.Failure, String) {
       use code <- result.try(text(expression, "code"))
       Ok(model.ConstraintFailure(name: name, code: code))
     }
-    _ -> Error("Status / ServiceStatus / Constraint でない項")
+    _ -> Error("an item that is not Status / ServiceStatus / Constraint")
   }
 }
 
@@ -1006,7 +1009,7 @@ fn intake_of(expression: glance.Expression) -> Result(model.Intake, String) {
       use env <- result.try(text(expression, "env"))
       Ok(model.Origins(entry: entry, env: env))
     }
-    _ -> Error("EmptyIsNone / Idempotent / Origins でない項")
+    _ -> Error("an item that is not EmptyIsNone / Idempotent / Origins")
   }
 }
 
@@ -1021,12 +1024,12 @@ fn pairs(
           glance.Tuple(elements: [left, right], ..) ->
             case g.string_value(left), g.string_value(right) {
               Some(a), Some(b) -> Ok(#(a, b))
-              _, _ -> Error(label <> " の組が String の literal でない")
+              _, _ -> Error(label <> ": a tuple is not of String literals")
             }
-          _ -> Error(label <> " の項が 2 つ組でない")
+          _ -> Error(label <> ": an item is not a 2-tuple")
         }
       })
-    _ -> Error(label <> " が List の literal でない")
+    _ -> Error(label <> " is not a List literal")
   }
 }
 
@@ -1038,8 +1041,8 @@ fn integer(
     Some(value) ->
       g.int_value(value)
       |> option.then(fn(found) { option.from_result(int.parse(found)) })
-      |> option.to_result(label <> " が Int の literal でない")
-    None -> Error(label <> " が無い")
+      |> option.to_result(label <> " is not an Int literal")
+    None -> Error(label <> " is missing")
   }
 }
 
@@ -1050,8 +1053,8 @@ fn text(
   case g.labelled(expression, label) {
     Some(value) ->
       g.string_value(value)
-      |> option.to_result(label <> " が String の literal でない")
-    None -> Error(label <> " が無い")
+      |> option.to_result(label <> " is not a String literal")
+    None -> Error(label <> " is missing")
   }
 }
 
@@ -1063,9 +1066,9 @@ fn texts(
     Some(glance.List(elements: elements, rest: None, ..)) ->
       list.try_map(elements, fn(item) {
         g.string_value(item)
-        |> option.to_result(label <> " の項が String の literal でない")
+        |> option.to_result(label <> ": an item is not a String literal")
       })
-    _ -> Error(label <> " が List の literal でない")
+    _ -> Error(label <> " is not a List literal")
   }
 }
 
@@ -1074,8 +1077,10 @@ fn constructor(
   label: String,
 ) -> Result(String, String) {
   case g.labelled(expression, label) {
-    Some(value) -> g.ctor_name(value) |> option.to_result(label <> " の構成子が読めない")
-    None -> Error(label <> " が無い")
+    Some(value) ->
+      g.ctor_name(value)
+      |> option.to_result(label <> ": cannot read the constructor")
+    None -> Error(label <> " is missing")
   }
 }
 
@@ -1083,7 +1088,7 @@ fn method(expression: glance.Expression) -> Result(String, String) {
   use name <- result.try(constructor(expression, "method"))
   case name {
     "Get" | "Post" | "Put" | "Delete" -> Ok(string.uppercase(name))
-    _ -> Error("method が Get / Post / Put / Delete でない: " <> name)
+    _ -> Error("method is not Get / Post / Put / Delete: " <> name)
   }
 }
 
@@ -1092,7 +1097,7 @@ fn credential(expression: glance.Expression) -> Result(String, String) {
   case name {
     "Session" -> Ok("session")
     "ApiKey" -> Ok("api_key")
-    _ -> Error("credential が Session / ApiKey でない: " <> name)
+    _ -> Error("credential is not Session / ApiKey: " <> name)
   }
 }
 
@@ -1101,7 +1106,7 @@ fn who(expression: glance.Expression) -> Result(String, String) {
   case name {
     "Anyone" -> Ok("anyone")
     "Party" -> Ok("party")
-    _ -> Error("who が Anyone / Party でない: " <> name)
+    _ -> Error("who is not Anyone / Party: " <> name)
   }
 }
 
@@ -1113,7 +1118,7 @@ fn boolean(
   case name {
     "True" -> Ok(True)
     "False" -> Ok(False)
-    _ -> Error(label <> " が True / False でない")
+    _ -> Error(label <> " is not True / False")
   }
 }
 
@@ -1131,26 +1136,26 @@ pub fn notes(app: model.App) -> List(stop.Note) {
   let unknown_routes =
     route_names
     |> list.filter(fn(name) { !list.contains(services, name) })
-    |> list.map(fn(name) { "routes に Service が無い: " <> name })
+    |> list.map(fn(name) { "routes: no such Service: " <> name })
   let duplicate_routes =
     route_names
     |> list.filter(fn(name) {
       list.length(list.filter(route_names, fn(other) { other == name })) > 1
     })
     |> list.unique
-    |> list.map(fn(name) { "routes に同じ Service が 2 行: " <> name })
+    |> list.map(fn(name) { "routes: the same Service in 2 rows: " <> name })
   let unknown_aliases =
     list.filter_map(app.server.aliases, fn(alias) {
       case alias {
         model.ServiceAlias(name: name, service: service, ..) ->
           case list.contains(services, service) {
             True -> Error(Nil)
-            False -> Ok("aliases " <> name <> " の Service が無い: " <> service)
+            False -> Ok("aliases " <> name <> ": no such Service: " <> service)
           }
         model.AttachedAlias(name: name, attached: target, ..) ->
           case list.contains(attached, target) {
             True -> Error(Nil)
-            False -> Ok("aliases " <> name <> " の attached が無い: " <> target)
+            False -> Ok("aliases " <> name <> ": no such attached: " <> target)
           }
       }
     })
@@ -1173,7 +1178,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
           Some(service) ->
             case list.contains(services, service), hook {
               False, _ ->
-                Ok("cron " <> cron.schedule <> " の Service が無い: " <> service)
+                Ok("cron " <> cron.schedule <> ": no such Service: " <> service)
               True, Some(name) ->
                 case list.contains(hook_names, name) {
                   True -> Error(Nil)
@@ -1181,7 +1186,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
                     Ok(
                       "cron "
                       <> cron.schedule
-                      <> " の hook が hooks に無い: "
+                      <> ": the hook is not in hooks: "
                       <> name,
                     )
                 }
@@ -1194,13 +1199,14 @@ pub fn notes(app: model.App) -> List(stop.Note) {
     list.filter_map(app.server.storage, fn(row) {
       let #(entity, property) = storage_target(row)
       case list.find(app.entities, fn(found) { found.module == entity }) {
-        Error(_) -> Ok("storage の Entity が無い: " <> entity)
+        Error(_) -> Ok("storage: no such Entity: " <> entity)
         Ok(found) ->
           case property {
             Some(name) ->
               case list.any(found.props, fn(prop) { prop.name == name }) {
                 True -> Error(Nil)
-                False -> Ok("storage " <> entity <> " に Property が無い: " <> name)
+                False ->
+                  Ok("storage " <> entity <> ": no such Property: " <> name)
               }
             None -> Error(Nil)
           }
@@ -1213,18 +1219,18 @@ pub fn notes(app: model.App) -> List(stop.Note) {
       list.flatten([
         case list.contains(services, read.service) {
           True -> []
-          False -> [label <> " の Service が無い"]
+          False -> [label <> ": no such Service"]
         },
         case list.contains(hook_names, read.hook) {
           True -> []
-          False -> [label <> " の hook が hooks に無い: " <> read.hook]
+          False -> [label <> ": the hook is not in hooks: " <> read.hook]
         },
         case
           list.find(app.services, fn(service) { service.module == read.service })
         {
           Ok(service) ->
             case list.any(service.queries, fn(q) { q.name == read.query }) {
-              True -> [label <> " は Service の query と同じ名"]
+              True -> [label <> " has the same name as a query of the Service"]
               False -> []
             }
           Error(_) -> []
@@ -1235,13 +1241,13 @@ pub fn notes(app: model.App) -> List(stop.Note) {
     list.filter_map(app.server.roots, fn(shape) {
       case list.contains(services, shape.service) {
         True -> Error(Nil)
-        False -> Ok("roots の Service が無い: " <> shape.service)
+        False -> Ok("roots: no such Service: " <> shape.service)
       }
     })
   let unknown_roles =
     list.filter_map(app.server.attached_roles, fn(row) {
       case list.contains(attached, row.attached) {
-        False -> Ok("attached_roles の attached が無い: " <> row.attached)
+        False -> Ok("attached_roles: no such attached: " <> row.attached)
         True -> Error(Nil)
       }
     })
@@ -1249,7 +1255,7 @@ pub fn notes(app: model.App) -> List(stop.Note) {
     list.filter_map(app.server.subject_free, fn(name) {
       case list.contains(services, name) {
         True -> Error(Nil)
-        False -> Ok("subject_free の Service が無い: " <> name)
+        False -> Ok("subject_free: no such Service: " <> name)
       }
     })
   list.flatten([
@@ -1296,11 +1302,11 @@ pub fn counted_call_notes(
       stop.Note(
         class: stop.Conflict,
         text: name
-          <> ": 面が門の pageview("
-          <> row.0
-          <> ")の数える口の Service "
+          <> ": the face calls "
           <> row.1
-          <> " を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404)(article 67)",
+          <> ", the counting sink Service of the gate's pageview ("
+          <> row.0
+          <> "), which has no api route (404 at run time) (article 67) — do not call it from a face; only the pageview endpoint calls a counting sink Service",
       )
     })
   })
@@ -1326,7 +1332,9 @@ pub fn pending_notes(_app: model.App) -> List(stop.Note) {
 pub fn pending_note(where: String, flight: String) -> stop.Note {
   stop.Note(
     class: stop.NotImplemented,
-    text: where <> " を宣言した ── 生成器の不足:0.16.0 の便 " <> flight <> " で入る",
+    text: where
+      <> ": the generator cannot write it yet; it comes in 0.16.0 flight "
+      <> flight,
   )
 }
 
@@ -1361,22 +1369,22 @@ fn storage_notes(app: model.App) -> List(String) {
               Ok(
                 "storage "
                 <> module
-                <> " の InSchema の schema が SQL の素の識別子でない: "
+                <> ": the InSchema schema is not a plain SQL identifier: "
                 <> name,
               )
             True, True ->
               Ok(
                 "storage "
                 <> module
-                <> " の InSchema の schema "
+                <> ": InSchema schema "
                 <> name
-                <> " は framework の持ち物",
+                <> " belongs to the framework",
               )
             True, False -> Error(Nil)
           }
         }),
         case schemas {
-          [_, _, ..] -> ["storage " <> module <> " に InSchema が 2 つ以上"]
+          [_, _, ..] -> ["storage " <> module <> " has more than one InSchema"]
           _ -> []
         },
       ])
@@ -1391,7 +1399,7 @@ fn storage_notes(app: model.App) -> List(String) {
       })
     let derived_notes =
       list.flat_map(list.unique(derived), fn(property) {
-        let label = "storage " <> module <> " の Derived " <> property
+        let label = "storage " <> module <> " Derived " <> property
         let others =
           list.filter(rows, fn(row) {
             case row {
@@ -1409,11 +1417,11 @@ fn storage_notes(app: model.App) -> List(String) {
             case rule {
               model.UpdateRule(name: verb, fields: fields, ..) ->
                 case list.contains(fields, property) {
-                  True -> Ok("verb の Update " <> verb)
+                  True -> Ok("verb Update " <> verb)
                   False -> Error(Nil)
                 }
               model.DeleteWhereRule(field: field) if field == property ->
-                Ok("verb の DeleteWhere")
+                Ok("verb DeleteWhere")
               _ -> Error(Nil)
             }
           })
@@ -1435,13 +1443,16 @@ fn storage_notes(app: model.App) -> List(String) {
           case others {
             [_, _, ..] -> [
               label
-              <> " に Column / Text / Split / Array / Derived を重ねている(表の列に持たない Property に列の写像は無い)",
+              <> " overlaps Column / Text / Split / Array / Derived (a Property without a table column has no column mapping)",
             ]
             _ -> []
           },
           case relation {
             True -> [
-              label <> " は関係の Property(列 " <> property <> "_id を生成の読みが辿る)",
+              label
+              <> " is a relation Property (generated reads follow column "
+              <> property
+              <> "_id)",
             ]
             False -> []
           },
@@ -1449,23 +1460,29 @@ fn storage_notes(app: model.App) -> List(String) {
             list.contains(entity.key_props, property)
             || list.contains(entity.auto_key, property)
           {
-            True -> [label <> " は key(表の列に要る)"]
+            True -> [label <> " is a key (it needs a table column)"]
             False -> []
           },
           case list.contains(entity.upsert_key, property) {
-            True -> [label <> " は put の鍵(表の列に要る)"]
+            True -> [label <> " is a put key (it needs a table column)"]
             False -> []
           },
           case ordered {
-            True -> [label <> " は並び(OrderedBy)の列"]
+            True -> [label <> " is an ordering (OrderedBy) column"]
             False -> []
           },
           case property == "version" || phase {
-            True -> [label <> " は verb が書く列(version / Lifecycle の相)"]
+            True -> [
+              label
+              <> " is a column the verb writes (version / Lifecycle phase)",
+            ]
             False -> []
           },
           list.map(written, fn(by) {
-            label <> " を " <> by <> " で書こうとしている(表の列に持たない Property は verb で書けない)"
+            label
+            <> " is written by "
+            <> by
+            <> " (a verb cannot write a Property without a table column)"
           }),
         ])
       })
@@ -1485,14 +1502,14 @@ fn storage_notes(app: model.App) -> List(String) {
               Ok(
                 "storage "
                 <> module
-                <> " の ReadFrom の relation が SQL の素の識別子でない: "
+                <> ": the ReadFrom relation is not a plain SQL identifier: "
                 <> name,
               )
             True -> Error(Nil)
           }
         }),
         case relations {
-          [_, _, ..] -> ["storage " <> module <> " に ReadFrom が 2 つ以上"]
+          [_, _, ..] -> ["storage " <> module <> " has more than one ReadFrom"]
           _ -> []
         },
       ])

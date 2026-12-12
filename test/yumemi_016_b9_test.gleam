@@ -178,13 +178,13 @@ pub fn face_calling_a_counted_service_stops_test() {
   code |> should.equal(4)
   says(
     lines,
-    "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404)(article 67)",
+    "public: the face calls page_resolve, the counting sink Service of the gate's pageview (public), which has no api route (404 at run time) (article 67) — do not call it from a face; only the pageview endpoint calls a counting sink Service",
   )
   |> should.be_true
 }
 
 const counted_stop =
-  "public: 面が門の pageview(public)の数える口の Service page_resolve を呼んでいる ── 数える口の Service は受け口だけが呼び、api の route を持たない(実行時に 404)(article 67)"
+  "public: the face calls page_resolve, the counting sink Service of the gate's pageview (public), which has no api route (404 at run time) (article 67) — do not call it from a face; only the pageview endpoint calls a counting sink Service"
 
 /// 面の Layout の Widget が数える口の Service を `of` に置く(ゲート 2 の P2-2)。
 pub fn widget_calling_a_counted_service_stops_test() {

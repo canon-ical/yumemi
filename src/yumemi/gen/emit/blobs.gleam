@@ -225,9 +225,9 @@ pub fn columns(
       })
       |> list.map(fn(item) {
         let #(entity, prop, shape) = item
-        let where = path <> " の欄 " <> prop.name
+        let where = path <> " field " <> prop.name
         case templates(units, path, [], shape) {
-          Error(reason) -> #([], [where <> " の " <> reason])
+          Error(reason) -> #([], [where <> ": " <> reason])
           Ok([]) -> #([], [])
           Ok(found) -> placed(app, entity, prop, where, found)
         }
@@ -264,7 +264,7 @@ fn placed(
     })
   case row, field, prop.kind {
     _, _, model.SumProp(..) -> #([], [
-      where <> " の Blob(構成子が 2 つ以上の型の中)",
+      where <> ": a Blob inside a type with 2 or more constructors",
     ])
     Ok(model.SplitColumns(columns: split, ..)), _, _ ->
       list.map(found, fn(template) {
@@ -277,12 +277,13 @@ fn placed(
             }
           Member(label: label, ..) -> #([], [
             where
-            <> " の欄 "
+            <> ", field "
             <> label
-            <> " の Blob(storage の Split の列には JSON の字で入る)",
+            <> ": a Blob in a storage Split column (it holds JSON text)",
           ])
           _ -> #([], [
-            where <> " の Blob(storage の Split が 1 構成子の record の欄でない)",
+            where
+            <> ": a Blob where the storage Split is not on a field of a one-constructor record",
           ])
         }
       })
@@ -296,10 +297,11 @@ fn placed(
           [],
         )
         _, _ -> #([], [
-          where <> " の Blob(storage の Array の列が text[] の key の並びでない)",
+          where
+          <> ": a Blob where the storage Array column is not a text[] of keys",
         ])
       }
-    Ok(_), _, _ -> #([], [where <> " の Blob(storage の Text の列)"])
+    Ok(_), _, _ -> #([], [where <> ": a Blob in a storage Text column"])
     Error(_), Ok(field), _ ->
       case verb.sql_type_field(app, field), found {
         "text", [Key] -> #([BlobColumn(table, field.column, Single)], [])
@@ -320,7 +322,8 @@ fn placed(
               [],
             )
             False -> #([], [
-              where <> " の Blob(text の列に key の字でも JSON の object でもなく入る)",
+              where
+              <> ": a Blob that goes into a text column as neither a key string nor a JSON object",
             ])
           }
         "jsonb", _ -> #(
@@ -330,10 +333,13 @@ fn placed(
           [],
         )
         kind, _ -> #([], [
-          where <> " の Blob(" <> kind <> " の列に key の字そのものでなく入る)",
+          where
+          <> ": a Blob that goes into a "
+          <> kind
+          <> " column other than as the key string itself",
         ])
       }
-    _, Error(_), _ -> #([], [where <> " の Blob(列が無い)"])
+    _, Error(_), _ -> #([], [where <> ": a Blob with no column"])
   }
 }
 
@@ -357,7 +363,7 @@ fn templates(
     model.NamedShape(module: None, name: "List", parameters: [inner]) ->
       templates(units, home, trail, inner)
       |> result_map(list.map(_, Each))
-    model.TupleShape(_) -> blobless(units, home, shape, "組の中の Blob")
+    model.TupleShape(_) -> blobless(units, home, shape, "a Blob inside a tuple")
     model.NamedShape(module: module, name: name, parameters: parameters) -> {
       let path = option.unwrap(module, home)
       let key = path <> "." <> name
@@ -372,7 +378,12 @@ fn templates(
           _
         -> templates(units, path, trail, reader.shape_in(unit.module, aliased))
         _, Some(_), _ ->
-          blobless(units, home, shape, "型引数のある alias " <> key <> " の中の Blob")
+          blobless(
+            units,
+            home,
+            shape,
+            "a Blob inside alias " <> key <> ", which has type parameters",
+          )
         _, None, Some(#(unit, glance.CustomType(parameters: [], ..), variant))
         ->
           case list.contains(trail, key) {
@@ -381,7 +392,9 @@ fn templates(
                 units,
                 home,
                 shape,
-                "自分を欄に持つ record " <> key <> " の中の Blob",
+                "a Blob inside record "
+                  <> key
+                  <> ", which has itself as a field",
               )
             False -> {
               let fields =
@@ -417,7 +430,9 @@ fn templates(
               name: name,
               parameters: parameters,
             ),
-            "record でない型 " <> key <> "(構成子が 2 つ以上・欄に名の無い・opaque・型引数)の中の Blob",
+            "a Blob inside "
+              <> key
+              <> ", which is not a record (2 or more constructors, unlabelled fields, opaque or type parameters)",
           )
       }
     }
@@ -552,9 +567,9 @@ pub fn ddl() -> String {
 fn ddl_body() -> String {
   let f = schema.framework
   "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
--- 上げた媒体 1 つに 1 行(key・上げた party・上げた時刻・付いた時刻)。
--- ★ の口の `x.blobs.put` が置き場より先に書き、`Blob` の Args を持つ書きの Service が付いた印を立て、cron が付かないまま
--- `orphan_hours` を過ぎた行と媒体を消す。`blobs` を宣言した app を deploy する前に当てる。
+-- One row per uploaded media (key, uploading party, upload time, attach time).
+-- `x.blobs.put` of ★ writes it before media storage, a write Service with `Blob` Args sets the attached mark, and cron deletes
+-- rows and media still unattached after `orphan_hours`. Apply before you deploy an app that declares `blobs`.
 CREATE SCHEMA IF NOT EXISTS "
   <> f
   <> ";
@@ -568,7 +583,7 @@ CREATE TABLE IF NOT EXISTS "
   attached_at timestamptz,
   CONSTRAINT blob_pkey PRIMARY KEY (key)
 );
--- 付かない行を古い順に引く(`framework/blob_sweep`)
+-- Looks up unattached rows, oldest first (`framework/blob_sweep`)
 CREATE INDEX IF NOT EXISTS blob_unattached ON "
   <> f
   <> ".blob (created_at) WHERE attached_at IS NULL;
@@ -671,24 +686,24 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
       [
         // 出どころの字は第 69 条の重なりの文にも出る(「blobs の store の env・binding の名と重なる」)。Workers は R2 の binding、
         // Lambda は S3 の bucket の名
-        #("blobs の store", store, "vars"),
+        #("blobs store", store, "vars"),
         #(
-          "blobs の endpoint(Lambda、任意 ── R2 の S3 互換の口 https://<account>.r2.cloudflarestorage.com ほか、無ければ AWS の S3)",
+          "blobs endpoint (Lambda, optional — the S3-compatible endpoint of R2 https://<account>.r2.cloudflarestorage.com or another; AWS S3 if absent)",
           store <> "_ENDPOINT",
           "vars",
         ),
         #(
-          "blobs の署名の region(Lambda、任意 ── 既定は AWS_REGION、R2 は auto)",
+          "blobs signing region (Lambda, optional — AWS_REGION by default; auto for R2)",
           store <> "_REGION",
           "vars",
         ),
         #(
-          "blobs の鍵の id(Lambda、任意 ── R2 の API token の鍵。無ければ実行ロールの鍵)",
+          "blobs key id (Lambda, optional — the key of an R2 API token; the execution role's key if absent)",
           store <> "_ACCESS_KEY_ID",
           "secret",
         ),
         #(
-          "blobs の鍵の秘密(Lambda、任意 ── 鍵の id と対で置く)",
+          "blobs key secret (Lambda, optional — set it together with the key id)",
           store <> "_SECRET_ACCESS_KEY",
           "secret",
         ),
@@ -698,7 +713,7 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
         // Images の binding は Lambda の env に要らないので表に出さない
         Some(model.Edge(cache: Some(cache), ..)) -> [
           #(
-            "edge の cache の distribution(Lambda、任意 ── CloudFront の distribution の ID。無ければ縁に置かない)",
+            "edge cache distribution (Lambda, optional — the ID of the CloudFront distribution; nothing is kept at the edge if absent)",
             cache.env <> "_DISTRIBUTION",
             "vars",
           ),
@@ -730,19 +745,21 @@ fn edge_notes(app: App) -> List(Note) {
             None -> []
           },
           case edge.cache {
-            Some(cache) -> [#("cache の env", cache.env)]
+            Some(cache) -> [#("cache env", cache.env)]
             None -> []
           },
         ])
       let conflicts =
         list.flatten([
           case app.server.blobs {
-            None -> ["blobs が無い(edge は blobs の媒体の読みの口に足す)"]
+            None -> [
+              "blobs is not declared (edge adds to the media reads of blobs)",
+            ]
             Some(_) -> []
           },
           case edge.images, variants {
             Some(_), [] -> [
-              "images を書いたのに media の variant が無い(変換する形が無い)",
+              "images is written but media has no variants (nothing to transform to)",
             ]
             _, _ -> []
           },
@@ -750,12 +767,12 @@ fn edge_notes(app: App) -> List(Note) {
             case env_name(item.1) {
               True -> Error(Nil)
               False ->
-                Ok(item.0 <> " \"" <> item.1 <> "\" が [A-Z][A-Z0-9_]* でない")
+                Ok(item.0 <> " \"" <> item.1 <> "\" is not [A-Z][A-Z0-9_]*")
             }
           }),
           case edge.cache {
             Some(cache) if cache.seconds < 60 || cache.seconds > 2_592_000 -> [
-              "cache の seconds が 60〜2592000(30 日)の外",
+              "cache seconds is outside 60–2592000 (30 days)",
             ]
             _ -> []
           },
@@ -763,7 +780,7 @@ fn edge_notes(app: App) -> List(Note) {
         |> list.map(fn(text) {
           Note(
             class: stop.Conflict,
-            text: "server.gleam: (article 83) edge の " <> text,
+            text: "server.gleam: edge: " <> text <> " (article 83)",
           )
         })
       let lambda =
@@ -777,15 +794,15 @@ fn edge_notes(app: App) -> List(Note) {
         list.flatten([
           case edge.images {
             Some(_) -> [
-              "媒体の変換(Images)── 変換済みの variant(置き場の <key>/<name>)だけを配り、無ければ原本を配る",
+              "media transforms (Images): only transformed variants (<key>/<name> in media storage) are served, otherwise the original",
             ]
             None -> []
           },
           case edge.cache {
             Some(cache) -> [
-              "関数の中の縁のキャッシュ(Cache API)── 公開の媒体は応答の s-maxage で CloudFront に持たせ、purge は CreateInvalidation(env "
+              "the edge cache in the function (Cache API): public media is kept in CloudFront by the response's s-maxage, and purge is CreateInvalidation (env "
               <> cache.env
-              <> "_DISTRIBUTION、無ければ縁に置かない)",
+              <> "_DISTRIBUTION; nothing is kept at the edge if absent)",
             ]
             None -> []
           },
@@ -794,9 +811,9 @@ fn edge_notes(app: App) -> List(Note) {
         True, [_, ..] -> [
           Note(
             class: stop.Warning,
-            text: "server.gleam: edge ── Lambda では "
-              <> string.join(dropped, "、")
-              <> " を落とす(health の dropped にも出る)",
+            text: "server.gleam: edge: Lambda drops "
+              <> string.join(dropped, "; ")
+              <> " (also listed in dropped of health)",
           ),
         ]
         _, _ -> []
@@ -824,7 +841,7 @@ fn store_notes(app: App, units: List(Unit)) -> List(Note) {
     Some(blobs) -> {
       let hours = case blobs.orphan_hours < 1 {
         True -> [
-          "orphan_hours が 1 未満(付かない媒体を消すまでの時間は 1 時間以上)",
+          "orphan_hours is less than 1 (unattached media are kept at least 1 hour before deletion)",
         ]
         False -> []
       }
@@ -843,17 +860,17 @@ fn store_notes(app: App, units: List(Unit)) -> List(Note) {
       |> list.map(fn(text) {
         Note(
           class: stop.Conflict,
-          text: "server.gleam: (article 73) blobs の " <> text,
+          text: "server.gleam: blobs: " <> text <> " (article 73)",
         )
       })
       |> list.append(
         list.map(list.unique(reclaim), fn(text) {
           Note(
             class: stop.Conflict,
-            text: "server.gleam: (article 78) blobs の reclaim: "
+            text: "server.gleam: blobs reclaim: "
               <> text
-              <> " ── 外れた媒体の述語が見られないので、付いた媒体を戻して消してしまう(型を record・List・Option・alias に"
-              <> "直すか、reclaim: False)",
+              <> " (the predicate for detached media cannot be seen, so attached media would be reclaimed and deleted) (article 78)"
+              <> " — change the type to a record, List, Option or alias, or set reclaim: False",
           )
         }),
       )
@@ -867,35 +884,40 @@ fn access_notes(
   access: model.BlobAccess,
   kinds: List(String),
 ) -> List(String) {
-  let where = "access の \"" <> access.kind <> "\""
+  let where = "access \"" <> access.kind <> "\""
   list.flatten([
     case lower_name(access.kind) {
       True -> []
-      False -> [where <> " の kind が [a-z][a-z0-9_]* でない"]
+      False -> [where <> ": kind is not [a-z][a-z0-9_]*"]
     },
     case list.count(kinds, fn(kind) { kind == access.kind }) > 1 {
-      True -> [where <> " の kind が 2 つ以上ある"]
+      True -> [where <> ": kind appears more than once"]
       False -> []
     },
     case access.fields {
-      [] -> [where <> " の fields が空"]
+      [] -> [where <> ": fields is empty"]
       fields ->
         list.filter(fields, fn(field) {
           list.count(fields, fn(other) { other == field }) > 1
         })
         |> list.unique
-        |> list.map(fn(field) { where <> " の欄 " <> field <> " が 2 つ以上ある" })
+        |> list.map(fn(field) {
+          where <> ": field " <> field <> " appears more than once"
+        })
     },
     case
       list.find(app.services, fn(service) { service.module == access.service })
     {
-      Error(_) -> [where <> " の Service " <> access.service <> " が無い"]
+      Error(_) -> [where <> ": Service " <> access.service <> " does not exist"]
       Ok(service) ->
         list.flatten([
           case service.effect {
             model.ReadEffect -> []
             model.WriteEffect -> [
-              where <> " の Service " <> access.service <> " が読みの Service でない",
+              where
+              <> ": Service "
+              <> access.service
+              <> " is not a read Service",
             ]
           },
           // 媒体の口は Service の record を入口の口の表から引く(B11a r2)ので、口を持たない Service・allow が System
@@ -908,9 +930,9 @@ fn access_notes(
           {
             True -> [
               where
-              <> " の Service "
+              <> ": the allow of Service "
               <> access.service
-              <> " の allow が System だけ(媒体の口は閲覧者として呼ぶ)",
+              <> " is System only (the media endpoint calls it as the viewer)",
             ]
             False ->
               case
@@ -921,9 +943,9 @@ fn access_notes(
                 True -> []
                 False -> [
                   where
-                  <> " の Service "
+                  <> ": Service "
                   <> access.service
-                  <> " がどの入口にも口を持たない(媒体の口は入口の口の Service を引く)",
+                  <> " has no route on any entry (the media endpoint looks the Service up among the entries' routes)",
                 ]
               }
           },
@@ -931,17 +953,17 @@ fn access_notes(
             True -> []
             False -> [
               where
-              <> " の Service "
+              <> ": the Args of Service "
               <> access.service
-              <> " の Args が欄を持たない(1 つ目の欄に URL の id を入れる)",
+              <> " has no fields (the first field takes the id from the URL)",
             ]
           },
           case out_fields(units, access.service) {
             None -> [
               where
-              <> " の Service "
+              <> ": the Out of Service "
               <> access.service
-              <> " の Out が欄を持つ 1 構成子の record でない(key の欄を引けない)",
+              <> " is not a one-constructor record with fields (the key fields cannot be looked up)",
             ]
             Some(labelled) ->
               list.filter_map(access.fields, fn(field) {
@@ -949,11 +971,10 @@ fn access_notes(
                   Error(_) ->
                     Ok(
                       where
-                      <> " の欄 "
+                      <> ": field "
                       <> field
-                      <> " が Service "
-                      <> access.service
-                      <> " の Out に無い",
+                      <> " is not in the Out of Service "
+                      <> access.service,
                     )
                   Ok(shape) ->
                     case blob_field(shape) {
@@ -961,11 +982,11 @@ fn access_notes(
                       False ->
                         Ok(
                           where
-                          <> " の欄 "
+                          <> ": the type of field "
                           <> field
-                          <> " の型が Blob・List(Blob)・Option(Blob) でない(Service "
+                          <> " is not Blob, List(Blob) or Option(Blob) (the Out of Service "
                           <> access.service
-                          <> " の Out)",
+                          <> ")",
                         )
                     }
                 }

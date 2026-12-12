@@ -21,7 +21,7 @@ export function front(hooks) {
    const out=await hook(current,x);
    if(out instanceof Response) return {response:out};
    if(out instanceof Request) { current=out; continue; }
-   throw new TypeError('入口の前段 '+name+' が Request でも Response でもない値を返した');
+   throw new TypeError('before step '+name+' returned a value that is neither a Request nor a Response');
   }
   return {request:current};
  };

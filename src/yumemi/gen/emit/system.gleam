@@ -48,11 +48,13 @@ const app_system = "app"
 pub const app_key = "YUMEMI_APP_SYSTEM_KEY"
 
 /// 鍵の行の注(`targets.json` の env の表)
-pub const key_note = "入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える"
+pub const key_note =
+  "a different value per entry; the caller and the callee share only that entry's value"
 
 /// `AppSystem` の鍵の行の注(r3 ── 名は全部の app で同じ `YUMEMI_APP_SYSTEM_KEY` だが、値は揃えない。揃えると、その値を
 /// 確かめに持つ app のどれでも他の app の `app/session` を発行できる)
-pub const app_key_note = "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
+pub const app_key_note =
+  "a different value per app (the IdP keeps a key for each calling app)"
 
 /// 入口の鍵の名(`server/system.mjs` の `keyNames`)
 pub fn key_name(system: String) -> String {
@@ -98,9 +100,15 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
     list.flat_map(app.server.systems, fn(system) {
       let key = key_name(system.name)
       [
-        #("systems の " <> system.name <> " の署名の鍵(32 字以上)", key, "secret"),
         #(
-          "systems の " <> system.name <> " の前の鍵(任意、差し替えの間だけ受ける)",
+          "systems " <> system.name <> " signing key (32 characters or more)",
+          key,
+          "secret",
+        ),
+        #(
+          "systems "
+            <> system.name
+            <> " previous key (optional, accepted only during rotation)",
           key <> "_PREVIOUS",
           "secret",
         ),
@@ -109,14 +117,16 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
     list.flat_map(called(app), fn(system) {
       [
         #(
-          "connectors の SystemCall("
+          "connectors SystemCall("
             <> system
-            <> ")の呼ぶ先の入口の prefix までの https の URL",
+            <> ") https URL of the called entry up to its prefix",
           string.uppercase(system) <> "_URL",
           "vars",
         ),
         #(
-          "connectors の SystemCall(" <> system <> ")の署名の鍵(32 字以上)",
+          "connectors SystemCall("
+            <> system
+            <> ") signing key (32 characters or more)",
           key_name(system),
           "secret",
         ),
@@ -378,33 +388,31 @@ pub fn notes(
       list.flat_map(
         list.filter(list.unique(names), fn(name) { name != app_system }),
         fn(name) {
-          list.map(derived(name, False), fn(env) {
-            #(env, "systems の " <> name)
-          })
+          list.map(derived(name, False), fn(env) { #(env, "systems " <> name) })
         },
       ),
       list.flat_map(
         list.filter(called(app), fn(name) { name != app_system }),
         fn(name) {
           list.map(derived(name, True), fn(env) {
-            #(env, "SystemCall の " <> name)
+            #(env, "SystemCall " <> name)
           })
         },
       ),
     )
   list.flatten([
     list.flat_map(systems, fn(system) {
-      let where = "systems の " <> system.name
+      let where = "systems " <> system.name
       let method_names = list.map(system.methods, fn(method) { method.name })
       list.flatten([
         case lower_name(system.name) {
           True -> []
-          False -> [where <> " の名が [a-z][a-z0-9_]* でない"]
+          False -> [where <> ": the name is not [a-z][a-z0-9_]*"]
         },
         case system.name == app_system {
           True -> [
             where
-            <> " の名 app は AppSystem の HTTP の名(<prefix>/_yumemi/system/app/…)── 別の名に書き直す",
+            <> ": the name app is the HTTP name of AppSystem (<prefix>/_yumemi/system/app/…) — rename it",
           ]
           False -> []
         },
@@ -417,39 +425,42 @@ pub fn notes(
         {
           True -> [
             where
-            <> " の class の名 "
+            <> ": the class name "
             <> naming.pascal(system.name)
-            <> " が shell の他の export と重なる ── 別の名に書き直す",
+            <> " overlaps another export of the shell — rename it",
           ]
           False -> []
         },
         case system.methods {
-          [] -> [where <> " に口が無い"]
+          [] -> [where <> " has no methods"]
           _ -> []
         },
         list.map(repeated(method_names), fn(name) {
-          where <> " の口 " <> name <> " が 2 つ以上ある"
+          where <> ": method " <> name <> " appears more than once"
         }),
         list.filter(method_names, fn(name) {
           list.contains(reserved_methods, name)
         })
           |> list.unique
           |> list.map(fn(name) {
-            where <> " の口の名 " <> name <> " は WorkerEntrypoint の予約の名 ── 別の名に書き直す"
+            where
+            <> ": method name "
+            <> name
+            <> " is a reserved name of WorkerEntrypoint — rename it"
           }),
         list.flat_map(system.methods, fn(method) {
-          method_notes(app, units, where <> " の口 " <> method.name, method)
+          method_notes(app, units, where <> " method " <> method.name, method)
         }),
       ])
     }),
     list.map(repeated(names), fn(name) {
-      "systems の入口 " <> name <> " が 2 つ以上ある"
+      "systems entry " <> name <> " appears more than once"
     }),
     list.flat_map(calls(app), fn(call) {
       let where =
-        "connectors の "
+        "connectors "
         <> call.2
-        <> " の SystemCall("
+        <> " SystemCall("
         <> call.0
         <> ", "
         <> call.1
@@ -457,12 +468,12 @@ pub fn notes(
       list.flatten([
         case lower_name(call.0) && lower_name(call.1) {
           True -> []
-          False -> [where <> " の system・method が [a-z][a-z0-9_]* でない"]
+          False -> [where <> ": system or method is not [a-z][a-z0-9_]*"]
         },
         case call.0 == app_system {
           True -> [
             where
-            <> " の system の app は AppSystem(別の app の session の発行の口)── 読みの入口だけを呼べる",
+            <> ": system app is AppSystem (the session issuing endpoint of another app) — only read entries can be called",
           ]
           False -> []
         },
@@ -470,9 +481,9 @@ pub fn notes(
         case list.contains(reserved_methods, call.1) {
           True -> [
             where
-            <> " の method "
+            <> ": method "
             <> call.1
-            <> " は WorkerEntrypoint の予約の名(呼ばれる側が宣言できない)── 別の名に書き直す",
+            <> " is a reserved name of WorkerEntrypoint (the callee cannot declare it) — rename it",
           ]
           False -> []
         },
@@ -483,9 +494,9 @@ pub fn notes(
         True ->
           Ok(
             owner.1
-            <> " の名から作る "
+            <> ": the name makes "
             <> owner.0
-            <> " が framework の env・binding の名と重なる ── 別の名に書き直す",
+            <> ", which overlaps a framework env or binding name — rename it",
           )
         False -> Error(Nil)
       }
@@ -498,11 +509,11 @@ pub fn notes(
           True ->
             Ok(
               owner.1
-              <> " の名から作る "
+              <> ": the name makes "
               <> owner.0
-              <> " が "
+              <> ", which overlaps the env or binding name of "
               <> row.0
-              <> " の env・binding の名と重なる ── どちらかの名を書き直す",
+              <> " — rename one of them",
             )
           False -> Error(Nil)
         }
@@ -512,20 +523,24 @@ pub fn notes(
     list.map(owners, fn(owner) { owner.0 })
       |> repeated
       |> list.map(fn(env) {
-        "env・binding の名 "
+        "env or binding name "
         <> env
-        <> " を "
+        <> " is made by both "
         <> string.join(
           list.filter(owners, fn(owner) { owner.0 == env })
             |> list.map(fn(owner) { owner.1 })
             |> list.unique,
-          " と ",
+          " and ",
         )
-        <> " の両方が作る ── どちらかの名を書き直す"
+        <> " — rename one of them"
       }),
   ])
   |> list.map(fn(text) {
-    Note(class: stop.Conflict, text: "server.gleam: (article 69) " <> text)
+    let text = case string.split_once(text, " — ") {
+      Ok(#(why, fix)) -> why <> " (article 69) — " <> fix
+      Error(_) -> text <> " (article 69)"
+    }
+    Note(class: stop.Conflict, text: "server.gleam: " <> text)
   })
 }
 
@@ -537,25 +552,25 @@ fn method_notes(
 ) -> List(String) {
   let name = case lower_name(method.name) {
     True -> []
-    False -> [where <> " の名が [a-z][a-z0-9_]* でない"]
+    False -> [where <> ": the name is not [a-z][a-z0-9_]*"]
   }
   let fields = case method.fields {
-    [] -> [where <> " に返す欄が無い"]
+    [] -> [where <> " returns no fields"]
     _ ->
       list.map(repeated(method.fields), fn(field) {
-        where <> " の返す欄 " <> field <> " が 2 つ以上ある"
+        where <> ": returned field " <> field <> " appears more than once"
       })
   }
   let service = case
     list.find(app.services, fn(service) { service.module == method.service })
   {
-    Error(_) -> [where <> " の Service " <> method.service <> " が無い"]
+    Error(_) -> [where <> ": Service " <> method.service <> " does not exist"]
     Ok(service) ->
       list.flatten([
         case service.effect {
           model.ReadEffect -> []
           model.WriteEffect -> [
-            where <> " の Service " <> method.service <> " が読みの Service でない",
+            where <> ": Service " <> method.service <> " is not a read Service",
           ]
         },
         // 主体は入口そのもの:runtime は actor の表の `system`(`SystemActor`)で呼ぶので、allow は System の句だけ
@@ -563,17 +578,17 @@ fn method_notes(
           True -> []
           False -> [
             where
-            <> " の Service "
+            <> ": the allow of Service "
             <> method.service
-            <> " の allow が System の句だけでない(主体は入口そのもの ── 入口に出す読みは System だけの Service に分ける)",
+            <> " is not only System clauses (the subject is the entry itself) — move a read the entry exposes into a Service allowed to System only",
           ]
         },
         case out_fields(units, method.service) {
           None -> [
             where
-            <> " の Service "
+            <> ": the Out of Service "
             <> method.service
-            <> " の Out が欄を持つ 1 構成子の record でない(返す欄を引けない)",
+            <> " is not a one-constructor record with fields (the returned fields cannot be looked up)",
           ]
           Some(labels) ->
             list.filter(method.fields, fn(field) {
@@ -581,11 +596,10 @@ fn method_notes(
             })
             |> list.map(fn(field) {
               where
-              <> " の返す欄 "
+              <> ": returned field "
               <> field
-              <> " が Service "
+              <> " is not in the Out of Service "
               <> method.service
-              <> " の Out に無い"
             })
         },
       ])

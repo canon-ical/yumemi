@@ -107,18 +107,18 @@ fn clause(notes: List(Note), number: String) -> List(String) {
 
 fn waiting(notes: List(Note)) -> List(String) {
   notes
-  |> list.filter(fn(note) { string.contains(note.text, "0.16.0 の便 B1") })
+  |> list.filter(fn(note) { string.contains(note.text, "0.16.0 flight B1") })
   |> list.map(fn(note) { stop.line(note) })
 }
 
-const c68 = "[exit 4 contradiction] server.gleam: (article 68) "
+const c68 = "[exit 4 contradiction] server.gleam: "
 
 fn label(query: String) -> String {
-  "reads の Read(service: \"note_pairs\", query: \"" <> query <> "\")"
+  "reads Read(service: \"note_pairs\", query: \"" <> query <> "\")"
 }
 
 fn back(query: String, returns: String, imports: String) -> String {
-  "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \"note_pairs\", query: \""
+  "move the mapping to ★ with a one-line rewrite: server.ManualRead(service: \"note_pairs\", query: \""
   <> query
   <> "\", args: [], returns: \""
   <> returns
@@ -126,9 +126,9 @@ fn back(query: String, returns: String, imports: String) -> String {
   <> imports
   <> "], hook: \"read_note_pairs_"
   <> query
-  <> "\")(hooks に Hook(name: \"read_note_pairs_"
+  <> "\") (add Hook(name: \"read_note_pairs_"
   <> query
-  <> "\", …) を足し ★ に書く)"
+  <> "\", …) to hooks and write it in ★)"
 }
 
 pub fn fixture_passes_test() {
@@ -172,23 +172,35 @@ pub fn unwritable_elements_test() {
   let element = fn(at, type_, reason) {
     c68
     <> label("bad")
-    <> " の returns の組の "
-    <> at
-    <> " 番目の欄の型 "
+    <> ": in returns, the type "
     <> type_
-    <> " は写せない: "
+    <> " of tuple field "
+    <> at
+    <> " cannot be mapped: "
     <> reason
-    <> "(写すのは値型・yumemi の時刻と party・Key(<Entity>) と、その Option(…)・List(…)・Option(List(…)) ── 入れ子の組・record・sum・Entity は写さない)── "
+    <> " (mapped are value types, yumemi time and party, Key(<Entity>), and their Option(…), List(…) and Option(List(…)); nested tuples, records, sums and Entities are not) (article 68) — "
     <> back("bad", returns, "\"odd\", \"entity/note.{type Note}\"")
   }
   clause(notes, "68")
   |> should.equal([
-    element("2", "#(Int, Int)", "入れ子の組"),
-    element("3", "odd.Inner", "入れ子の record"),
-    element("4", "odd.Kind", "Kind は構成子が 2 つ以上の sum"),
-    element("5", "Note", "Entity Note を包む別名・欄は写せない(Entity は returns に e.E と書く)"),
-    element("6", "List(List(Int))", "包みは Option(…)・List(…)・Option(List(…)) まで"),
-    element("7", "gone.Thing", "型 gone.Thing の module が imports に無い"),
+    element("2", "#(Int, Int)", "a nested tuple"),
+    element("3", "odd.Inner", "a nested record"),
+    element("4", "odd.Kind", "Kind is a sum with 2 or more constructors"),
+    element(
+      "5",
+      "Note",
+      "an alias or field that wraps Entity Note cannot be mapped (write an Entity as e.E in returns)",
+    ),
+    element(
+      "6",
+      "List(List(Int))",
+      "wrappers go up to Option(…), List(…) and Option(List(…))",
+    ),
+    element(
+      "7",
+      "gone.Thing",
+      "the module of type gone.Thing is not in imports",
+    ),
   ])
   stop.worst(notes) |> should.equal(4)
 }
@@ -209,11 +221,11 @@ pub fn aliased_tuples_test() {
   |> should.equal([
     c68
       <> label("rows")
-      <> " の returns \"odd.Rows\" を型から写せない: 包みの中の組 #(Int, Int) は写せない(組は外の List(…)・Option(…) の中だけ) ── "
+      <> ": returns \"odd.Rows\" cannot be mapped from its type: tuple #(Int, Int) inside a wrapper cannot be mapped (a tuple goes only inside an outer List(…) or Option(…)) (article 68) — "
       <> back("rows", "odd.Rows", "\"odd\""),
     c68
       <> label("nested")
-      <> " の returns の組の 2 番目の欄の型 #(Int, Int) は写せない: 入れ子の組(写すのは値型・yumemi の時刻と party・Key(<Entity>) と、その Option(…)・List(…)・Option(List(…)) ── 入れ子の組・record・sum・Entity は写さない)── "
+      <> ": in returns, the type #(Int, Int) of tuple field 2 cannot be mapped: a nested tuple (mapped are value types, yumemi time and party, Key(<Entity>), and their Option(…), List(…) and Option(List(…)); nested tuples, records, sums and Entities are not) (article 68) — "
       <> back(
       "nested",
       "Option(odd.Nested)",
@@ -236,8 +248,8 @@ pub fn column_count_test() {
   |> should.equal([
     c68
     <> label("counts")
-    <> " の db/queries/note_pairs/counts.sql の SELECT の列が 2 個 ── 組の returns \"List(#(NoteId, NoteTitle, Int))\" は 3 個の欄を列の位置で写す。列の数を揃えるか、"
-    <> "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \"note_pairs\", query: \"counts\", args: [#(\"title\", \"Option(NoteTitle)\")], returns: \"List(#(NoteId, NoteTitle, Int))\", imports: [\"gen/types/note_id.{type NoteId}\", \"gen/types/note_title.{type NoteTitle}\", \"gleam/option.{type Option}\"], hook: \"read_note_pairs_counts\")(hooks に Hook(name: \"read_note_pairs_counts\", …) を足し ★ に書く)",
+    <> ": db/queries/note_pairs/counts.sql SELECTs 2 columns (article 68) — tuple returns \"List(#(NoteId, NoteTitle, Int))\" maps 3 fields by column position; match the number of columns, or "
+    <> "move the mapping to ★ with a one-line rewrite: server.ManualRead(service: \"note_pairs\", query: \"counts\", args: [#(\"title\", \"Option(NoteTitle)\")], returns: \"List(#(NoteId, NoteTitle, Int))\", imports: [\"gen/types/note_id.{type NoteId}\", \"gen/types/note_title.{type NoteTitle}\", \"gleam/option.{type Option}\"], hook: \"read_note_pairs_counts\") (add Hook(name: \"read_note_pairs_counts\", …) to hooks and write it in ★)",
   ])
 }
 
@@ -260,11 +272,11 @@ pub fn duplicate_column_names_test() {
   let twice = fn(query, names, returns) {
     c68
     <> label(query)
-    <> " の db/queries/note_pairs/"
-    <> query
-    <> ".sql の SELECT の列の名 "
+    <> ": column names "
     <> names
-    <> " が重なる ── 行は列の名で引くので同じ名の列は 1 つに潰れる。`AS <別の名>` を付けるか、"
+    <> " in the SELECT of db/queries/note_pairs/"
+    <> query
+    <> ".sql overlap (article 68) — rows are looked up by column name, so columns with the same name collapse into one; add `AS <another name>`, or "
     <> back(query, returns, "")
   }
   clause(notes, "68")
@@ -306,11 +318,11 @@ pub fn unknown_names_are_not_compared_test() {
   let twice = fn(query, names, returns) {
     c68
     <> label(query)
-    <> " の db/queries/note_pairs/"
-    <> query
-    <> ".sql の SELECT の列の名 "
+    <> ": column names "
     <> names
-    <> " が重なる ── 行は列の名で引くので同じ名の列は 1 つに潰れる。`AS <別の名>` を付けるか、"
+    <> " in the SELECT of db/queries/note_pairs/"
+    <> query
+    <> ".sql overlap (article 68) — rows are looked up by column name, so columns with the same name collapse into one; add `AS <another name>`, or "
     <> back(query, returns, "")
   }
   clause(notes, "68")
@@ -336,7 +348,7 @@ pub fn digit_column_names_test() {
   |> should.equal([
     c68
     <> label("digits")
-    <> " の db/queries/note_pairs/digits.sql の SELECT の列の名 2・1 が数字だけ ── 行の object は数字の鍵を数の順に並べ替えるので、列の位置で写すと欄がずれる。`AS <字で始まる名>` を付けるか、"
+    <> ": column names 2, 1 in the SELECT of db/queries/note_pairs/digits.sql are only digits (article 68) — a row object reorders digit keys by number, so mapping by column position shifts the fields; add `AS <a name starting with a letter>`, or "
     <> back("digits", "List(#(Int, Int))", ""),
   ])
 }
@@ -403,7 +415,7 @@ pub fn entity_named_record_and_entity_module_types_test() {
   |> should.equal([
     c68
     <> label("mood")
-    <> " の returns \"note.Mood\" を型から写せない: Mood は構成子が 2 つ以上の sum ── "
+    <> ": returns \"note.Mood\" cannot be mapped from its type: Mood is a sum with 2 or more constructors (article 68) — "
     <> back("mood", "note.Mood", "\"entity/note\""),
   ])
 }

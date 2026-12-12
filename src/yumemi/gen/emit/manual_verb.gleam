@@ -172,7 +172,7 @@ fn base(
 
 /// 写しの表の型の字(第 63 条の文言に並べる)。`keyed` は生成の key の在る Entity の型名
 fn table_text(app: App, keyed: List(String)) -> String {
-  type_names(app, keyed) <> "。ほかに yumemi.At・yumemi.NewKey"
+  type_names(app, keyed) <> "; also yumemi.At and yumemi.NewKey"
 }
 
 /// 写しの表の型の字と包み(B1a の `Read` の args も同じ表を引く)
@@ -183,8 +183,8 @@ pub fn type_names(app: App, keyed: List(String)) -> String {
     list.map(app.value_types, fn(value) { value.type_name }),
     list.map(keyed, fn(name) { "Key(" <> name <> ")" }),
   ])
-  |> string.join("・")
-  <> " ── Option(…)・List(…)・Option(List(…)) で包んでよい"
+  |> string.join(", ")
+  <> "; each may be wrapped in Option(…), List(…) or Option(List(…))"
 }
 
 /// 型の字に出る `Key(<Entity>)` の Entity がどれも生成の key の在る Entity か(B1a の `Read` の args も引く)
@@ -568,7 +568,7 @@ pub fn notes(
   let per_verb =
     list.flat_map(app.server.verbs, fn(verb) {
       let label =
-        "verbs の ManualVerb(service: \""
+        "verbs ManualVerb(service: \""
         <> verb.service
         <> "\", name: \""
         <> verb.name
@@ -586,13 +586,16 @@ pub fn notes(
           False -> [
             conflict(
               label
-              <> " の Service が宣言に無い ── service は src/service/ の module の名で書く",
+              <> " names a Service that is not declared — write service as the name of a module in src/service/",
             ),
           ]
         },
         case twice {
           True -> [
-            conflict(label <> " が同じ Service に 2 つある ── 口の名は Service の中で 1 つ"),
+            conflict(
+              label
+              <> " appears twice in the same Service — a verb name is unique within its Service",
+            ),
           ]
           False -> []
         },
@@ -601,7 +604,7 @@ pub fn notes(
           False -> [
             conflict(
               label
-              <> " の name が口の名に使えない ── 小文字・数字・_ の Gleam の名で、Gleam の予約語と ctx・stage・verb でないもの",
+              <> ": the name cannot be a verb name — use a Gleam name of lower-case letters, digits and _ that is not a Gleam keyword, ctx, stage or verb",
             ),
           ]
         },
@@ -614,13 +617,14 @@ pub fn notes(
           True -> [
             Note(
               class: stop.Missing,
-              text: clause()
-                <> label
-                <> " の SQL が無い: db/queries/"
+              text: located(
+                label
+                <> " has no SQL: db/queries/"
                 <> verb.service
                 <> "/"
                 <> verb.query
-                <> ".sql ── $1 から args の並びの順に穴を書いて置く",
+                <> ".sql — write it with holes from $1 in the order of args",
+              ),
             ),
           ]
           False -> []
@@ -631,11 +635,11 @@ pub fn notes(
             _, _ ->
               Ok(conflict(
                 label
-                <> " の args の "
-                <> arg.0
-                <> " の型 \""
+                <> ": the type \""
                 <> arg.1
-                <> "\" が写しの表に無い ── 書ける型: "
+                <> "\" of args "
+                <> arg.0
+                <> " is not in the type table — types you can write: "
                 <> table_text(app, keyed),
               ))
           }
@@ -648,9 +652,9 @@ pub fn notes(
             False ->
               Ok(conflict(
                 label
-                <> " の args の名 "
+                <> ": the args name "
                 <> arg.0
-                <> " が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・stage・verb でないもの",
+                <> " cannot be used — use a Gleam name of lower-case letters, digits and _, once per verb, that is not a Gleam keyword, ctx, stage or verb",
               ))
           }
         })
@@ -666,14 +670,14 @@ pub fn notes(
           True -> [
             conflict(
               label
-              <> " の lock: True が同じ Service に 2 つある ── transaction の先頭に置く文は Service の中で 1 つ",
+              <> " has lock: True twice in the same Service — a Service has one statement at the head of its transaction",
             ),
           ]
           False -> []
         },
         case known {
           True ->
-            foreign(label <> " の query", verb.service, verb.query, app_queries)
+            foreign(label <> " query", verb.service, verb.query, app_queries)
           False -> []
         },
         list.flat_map(verb.checks, fn(name) {
@@ -682,15 +686,15 @@ pub fn notes(
             False, _ if name == conflict_code -> [
               conflict(
                 label
-                <> " の checks の名 \"conflict\" は使えない ── verb の CAS の負けの符号と同じ字で、確かめが落ちても業務の失敗に数えられず retry され続ける。別の名にする",
+                <> ": the checks name \"conflict\" cannot be used (it is the code of a lost CAS of the verb, so a failed check is not counted as a business failure and is retried forever) — use another name",
               ),
             ]
             False, _ -> [
               conflict(
                 label
-                <> " の checks の名 \""
+                <> ": the checks name \""
                 <> name
-                <> "\" が失敗の符号にならない ── 小文字・数字・_ の名(確かめが落ちたときの業務の失敗の符号になる)",
+                <> "\" cannot be a failure code — use a name of lower-case letters, digits and _ (it becomes the business failure code when the check fails)",
               ),
             ]
             True, False -> []
@@ -699,32 +703,28 @@ pub fn notes(
                 Error(_) -> [
                   Note(
                     class: stop.Missing,
-                    text: clause()
-                      <> label
-                      <> " の checks の SQL が無い: "
+                    text: located(
+                      label
+                      <> " checks has no SQL: "
                       <> place
-                      <> " ── 口と同じ $1… を先頭から使い、確かめる行を返す文を置く",
+                      <> " — write a statement that uses the verb's $1… from the start and returns the rows to check",
+                    ),
                   ),
                 ]
                 Ok(text) ->
                   list.append(
-                    foreign(
-                      label <> " の checks",
-                      verb.service,
-                      name,
-                      app_queries,
-                    ),
+                    foreign(label <> " checks", verb.service, name, app_queries),
                     case placeholders(text) > list.length(verb.args) {
                       True -> [
                         conflict(
                           label
-                          <> " の checks の "
+                          <> ": checks "
                           <> place
-                          <> " が $"
+                          <> " uses $"
                           <> int.to_string(placeholders(text))
-                          <> " を使う ── 確かめの穴は口の args の並び("
+                          <> " — the holes of a check start from the head of the verb's args ("
                           <> int.to_string(list.length(verb.args))
-                          <> " 個)の先頭から",
+                          <> " of them)",
                         ),
                       ]
                       False -> []
@@ -755,9 +755,9 @@ fn foreign(
         what
         <> " \""
         <> query
-        <> "\" が root の 1 文(db/queries/"
+        <> "\" points at the root statement (db/queries/"
         <> service
-        <> "/root.sql)を指す ── 手書きの verb の文は別の file に書く",
+        <> "/root.sql) — write the hand-written verb's statement in another file",
       ),
     ]
     False, True -> [
@@ -765,11 +765,11 @@ fn foreign(
         what
         <> " \""
         <> query
-        <> "\" が生成の SQL(db/queries/"
+        <> "\" points at generated SQL (the first line of db/queries/"
         <> service
         <> "/"
         <> query
-        <> ".sql の 1 行目が -- GENERATED)を指す ── 生成の SQL は生成器が書き替える。★ の file に書く",
+        <> ".sql is -- GENERATED) — the generator rewrites generated SQL; write it in a ★ file",
       ),
     ]
     False, False -> []
@@ -808,27 +808,27 @@ fn clashes(app: App, services: List(String)) -> List(Note) {
         case owners {
           [_, _, ..] ->
             Ok(conflict(
-              "verbs の Service \""
+              "verbs Service \""
               <> service
-              <> "\" の生成の口 src/gen/verbs/"
+              <> "\": the generated module src/gen/verbs/"
               <> service
-              <> ".gleam で"
+              <> ".gleam has overlapping "
               <> word
               <> " "
               <> name
-              <> " が重なる("
-              <> string.join(owners, "・")
-              <> ")── 値型・Entity の名を替えるか、重なる型を別の Service の口に分ける",
+              <> " ("
+              <> string.join(owners, ", ")
+              <> ") — rename the value type or Entity, or move the overlapping types to another Service's verbs",
             ))
           _ -> Error(Nil)
         }
       })
     }
     list.append(
-      overlap(list.map(imports, fn(pair) { #(pair.1, pair.0) }), "型の名"),
+      overlap(list.map(imports, fn(pair) { #(pair.1, pair.0) }), "type name"),
       overlap(
         list.map(modules, fn(module) { #(last(module), module) }),
-        "module の名",
+        "module name",
       ),
     )
   })
@@ -857,9 +857,14 @@ fn gleam_name(text: String) -> Bool {
 }
 
 fn conflict(text: String) -> Note {
-  Note(class: stop.Conflict, text: clause() <> text)
+  Note(class: stop.Conflict, text: located(text))
 }
 
-fn clause() -> String {
-  "server.gleam: (article 63) "
+/// 止めの字:条を「なぜ」の後ろ、直し方(` — ` の後)の前に置く
+fn located(text: String) -> String {
+  "server.gleam: "
+  <> case string.split_once(text, " — ") {
+    Ok(#(why, fix)) -> why <> " (article 63) — " <> fix
+    Error(_) -> text <> " (article 63)"
+  }
 }

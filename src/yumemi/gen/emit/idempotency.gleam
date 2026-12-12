@@ -62,9 +62,9 @@ pub fn ddl() -> String {
 fn ddl_body() -> String {
   let f = schema.framework
   "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
--- 書きの要求の `Idempotency-Key` ごとに、結果の応答を 1 行。
--- party は session・API key の party、無ければ browser の印(`browser:<id>`)か `anonymous`。
--- request_hash は Service の名と欄の SHA-256(同じキーで違う本文は 409)。result は応答の status・型・本文。
+-- One row with the resulting response per `Idempotency-Key` of a write request.
+-- party is the party of the session or API key; otherwise the browser mark (`browser:<id>`) or `anonymous`.
+-- request_hash is the SHA-256 of the Service name and fields (a different body with the same key is 409). result is the response status, type and body.
 CREATE SCHEMA IF NOT EXISTS "
   <> f
   <> ";
@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS "
   created_at timestamptz NOT NULL,
   CONSTRAINT idempotency_pkey PRIMARY KEY (party, key)
 );
--- 保持期間を過ぎた行を cron が消す(`framework/idempotency_sweep`)
+-- cron deletes rows past the retention period (`framework/idempotency_sweep`)
 CREATE INDEX IF NOT EXISTS idempotency_created_at ON "
   <> f
   <> ".idempotency (created_at);

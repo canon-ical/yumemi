@@ -504,7 +504,7 @@ pub fn target(
   inner: String,
 ) -> Result(Target, Problem) {
   case parse_type(inner) {
-    Error(_) -> Error(Unwritable("型の字が読めない"))
+    Error(_) -> Error(Unwritable("cannot parse the type text"))
     Ok(parsed) ->
       case resolve(app, units, Scope(None, read_imports(app, read)), parsed, 0) {
         Error(problem) -> Error(problem)
@@ -513,7 +513,7 @@ pub fn target(
             Leaf(_) | ValueOf(..) -> Ok(Single(copy))
             _ ->
               Error(Unwritable(
-                "包みは外の List(…)・Option(…) の 1 段だけ(中の Option・List は写さない)",
+                "only one outer List(…) or Option(…) wrapper (an inner Option or List is not mapped)",
               ))
           }
         Ok(RecordType(path, name, fields, scope)) ->
@@ -552,10 +552,10 @@ fn slot(
     Ok(Value(copy)) ->
       case allowed(copy) {
         True -> Ok(copy)
-        False -> Error("包みは Option(…)・List(…)・Option(List(…)) まで")
+        False -> Error("wrappers go up to Option(…), List(…) and Option(List(…))")
       }
-    Ok(RecordType(..)) -> Error("入れ子の record")
-    Ok(Elements(..)) -> Error("入れ子の組")
+    Ok(RecordType(..)) -> Error("a nested record")
+    Ok(Elements(..)) -> Error("a nested tuple")
     Error(Unwritable(reason)) -> Error(reason)
   }
 }
@@ -586,14 +586,14 @@ fn resolve(
   depth: Int,
 ) -> Result(Resolved, Problem) {
   case type_, depth > 16 {
-    _, True -> Error(Unwritable("型の別名が深すぎる"))
+    _, True -> Error(Unwritable("the type alias is too deep"))
     glance.TupleType(elements: elements, ..), _ -> Ok(Elements(elements, scope))
     glance.NamedType(name: name, module: None, parameters: parameters, ..), _
       if name == "String" || name == "Int" || name == "Float" || name == "Bool"
     ->
       case parameters {
         [] -> Ok(Value(Leaf(name)))
-        _ -> Error(Unwritable(name <> " に型の引数"))
+        _ -> Error(Unwritable(name <> " with type arguments"))
       }
     glance.NamedType(name: "List", module: None, parameters: [inner], ..), _ ->
       wrap_value(app, units, scope, inner, depth, Listed)
@@ -602,12 +602,12 @@ fn resolve(
       case lookup(scope, module, name) {
         Error(_) ->
           Error(Unwritable(
-            "型 " <> type_text(type_) <> " の module が imports に無い",
+            "the module of type " <> type_text(type_) <> " is not in imports",
           ))
         Ok(#(path, real)) ->
           named(app, units, scope, path, real, parameters, type_, depth)
       }
-    _, _ -> Error(Unwritable("型 " <> type_text(type_) <> " は写せない"))
+    _, _ -> Error(Unwritable("type " <> type_text(type_) <> " cannot be mapped"))
   }
 }
 
@@ -622,10 +622,14 @@ fn wrap_value(
   case resolve(app, units, scope, inner, depth + 1) {
     Ok(Value(copy)) -> Ok(Value(wrap(copy)))
     Ok(RecordType(..)) ->
-      Error(Unwritable("包みの中の record " <> type_text(inner) <> " は写せない"))
+      Error(Unwritable(
+        "record " <> type_text(inner) <> " inside a wrapper cannot be mapped",
+      ))
     Ok(Elements(..)) ->
       Error(Unwritable(
-        "包みの中の組 " <> type_text(inner) <> " は写せない(組は外の List(…)・Option(…) の中だけ)",
+        "tuple "
+        <> type_text(inner)
+        <> " inside a wrapper cannot be mapped (a tuple goes only inside an outer List(…) or Option(…))",
       ))
     Error(problem) -> Error(problem)
   }
@@ -652,18 +656,18 @@ fn named(
         Ok(#("entity/" <> _, real)) ->
           case list.any(app.entities, fn(entity) { entity.type_name == real }) {
             True -> Ok(Value(Leaf("Key")))
-            False -> Error(Unwritable("Key の中の " <> real <> " が Entity でない"))
+            False -> Error(Unwritable(real <> " inside Key is not an Entity"))
           }
         _ ->
           Error(Unwritable(
-            "Key の中の " <> type_text(written) <> " が entity/ の型でない",
+            type_text(written) <> " inside Key is not a type of entity/",
           ))
       }
     "gen/types/" <> _, _, [] ->
       case model.value_type_by_name(app.value_types, name) {
         Some(value) ->
           Ok(Value(ValueOf(value.name, value.backing == model.IntValue)))
-        None -> Error(Unwritable("値型 " <> name <> " が types.gleam に無い"))
+        None -> Error(Unwritable("value type " <> name <> " is not in types.gleam"))
       }
     "entity/" <> module, _, _ if module != "" ->
       case
@@ -673,7 +677,9 @@ fn named(
       {
         True ->
           Error(Unwritable(
-            "Entity " <> name <> " を包む別名・欄は写せない(Entity は returns に e.E と書く)",
+            "an alias or field that wraps Entity "
+            <> name
+            <> " cannot be mapped (write an Entity as e.E in returns)",
           ))
         // `entity/` の下の Entity でない型は app の型と同じに引く(B1b のゲート 2 の P1-2)
         False -> local_type(app, units, path, name, parameters, written, depth)
@@ -693,7 +699,8 @@ fn local_type(
   depth: Int,
 ) -> Result(Resolved, Problem) {
   case list.find(units, fn(unit) { unit.path == path }) {
-    Error(_) -> Error(Unwritable("型 " <> type_text(written) <> " が src/ に無い"))
+    Error(_) ->
+      Error(Unwritable("type " <> type_text(written) <> " is not in src/"))
     Ok(unit) -> {
       let local =
         Scope(
@@ -707,10 +714,14 @@ fn local_type(
         Some(alias), _ ->
           case alias.parameters, parameters {
             [], [] -> resolve(app, units, local, alias.aliased, depth + 1)
-            _, _ -> Error(Unwritable("型の引数を持つ別名 " <> name <> " は写せない"))
+            _, _ ->
+              Error(Unwritable(
+                "alias " <> name <> " with type parameters cannot be mapped",
+              ))
           }
         None, Some(custom) -> record_type(path, custom, local)
-        None, None -> Error(Unwritable("型 " <> name <> " が " <> path <> " に無い"))
+        None, None ->
+          Error(Unwritable("type " <> name <> " is not in " <> path))
       }
     }
   }
@@ -724,11 +735,11 @@ fn record_type(
 ) -> Result(Resolved, Problem) {
   case custom {
     glance.CustomType(publicity: glance.Private, ..) ->
-      Error(Unwritable(custom.name <> " が pub でない"))
+      Error(Unwritable(custom.name <> " is not pub"))
     glance.CustomType(opaque_: True, ..) ->
-      Error(Unwritable(custom.name <> " が opaque"))
+      Error(Unwritable(custom.name <> " is opaque"))
     glance.CustomType(parameters: [_, ..], ..) ->
-      Error(Unwritable(custom.name <> " が型の引数を持つ"))
+      Error(Unwritable(custom.name <> " has type parameters"))
     glance.CustomType(variants: [variant], ..) -> {
       let fields =
         list.filter_map(variant.fields, fn(field) {
@@ -744,13 +755,17 @@ fn record_type(
             True -> Ok(RecordType(path, variant.name, fields, scope))
             False ->
               Error(Unwritable(
-                custom.name <> " の構成子の名 " <> variant.name <> " が型の名と違う",
+                "the constructor name "
+                <> variant.name
+                <> " of "
+                <> custom.name
+                <> " differs from the type name",
               ))
           }
-        False -> Error(Unwritable(custom.name <> " に名の無い欄がある"))
+        False -> Error(Unwritable(custom.name <> " has unlabelled fields"))
       }
     }
-    _ -> Error(Unwritable(custom.name <> " は構成子が 2 つ以上の sum"))
+    _ -> Error(Unwritable(custom.name <> " is a sum with 2 or more constructors"))
   }
 }
 
@@ -1438,7 +1453,7 @@ pub fn notes(
   let services = list.map(app.services, fn(service) { service.module })
   list.flat_map(app.server.generated_reads, fn(read) {
     let label =
-      "reads の Read(service: \""
+      "reads Read(service: \""
       <> read.service
       <> "\", query: \""
       <> read.query
@@ -1462,7 +1477,7 @@ pub fn notes(
           False -> [
             conflict(
               label
-              <> " の Service が宣言に無い ── service は src/service/ の module の名で書く",
+              <> " names a Service that is not declared — write service as the name of a module in src/service/",
             ),
           ]
         },
@@ -1475,7 +1490,8 @@ pub fn notes(
             {
               True -> [
                 conflict(
-                  label <> " は Service の query と同じ名 ── 読みの口の名は Service の中で 1 つ",
+                  label
+                  <> " has the same name as a query of the Service — a read name is unique within its Service",
                 ),
               ]
               False -> []
@@ -1486,7 +1502,7 @@ pub fn notes(
           True -> [
             conflict(
               label
-              <> " が同じ Service の reads に 2 つある(ManualRead を含む)── 読みの口の名は Service の中で 1 つ",
+              <> " appears twice in the Service's reads (including ManualRead) — a read name is unique within its Service",
             ),
           ]
           False -> []
@@ -1496,7 +1512,7 @@ pub fn notes(
           False -> [
             conflict(
               label
-              <> " の query が口の名に使えない ── 小文字・数字・_ の Gleam の名で、Gleam の予約語と ctx・query・step・then でないもの",
+              <> ": the query cannot be a read name — use a Gleam name of lower-case letters, digits and _ that is not a Gleam keyword, ctx, query, step or then",
             ),
           ]
         },
@@ -1518,9 +1534,9 @@ pub fn notes(
             False ->
               Ok(conflict(
                 label
-                <> " の args の名 "
+                <> ": the args name "
                 <> arg.0
-                <> " が使えない ── 小文字・数字・_ の Gleam の名で、1 つの口に 1 回、Gleam の予約語と ctx・query・step・then でないもの",
+                <> " cannot be used — use a Gleam name of lower-case letters, digits and _, once per read, that is not a Gleam keyword, ctx, query, step or then",
               ))
           }
         })
@@ -1529,16 +1545,16 @@ pub fn notes(
           True, Error(_) -> [
             Note(
               class: stop.Missing,
-              text: clause()
-                <> label
-                <> " の SQL が無い: "
+              text: located(
+                label
+                <> " has no SQL: "
                 <> place
-                <> " ── $1 から args の並びの順に穴を書き、"
+                <> " — write a statement with holes from $1 in the order of args that SELECTs "
                 <> case returns_of(app, read) {
-                Rows(..) | Unimported(..) -> "Entity の欄の列"
-                _ -> "returns の列"
-              }
-                <> "を SELECT する文を置く",
+                  Rows(..) | Unimported(..) -> "the columns of the Entity's fields"
+                  _ -> "the columns of returns"
+                },
+              ),
             ),
           ]
           True, Ok(text) ->
@@ -1548,13 +1564,13 @@ pub fn notes(
                 True -> [
                   conflict(
                     label
-                    <> " の "
+                    <> ": "
                     <> place
-                    <> " が $"
+                    <> " uses $"
                     <> int.to_string(manual_verb.placeholders(text))
-                    <> " を使う ── 読みの穴は args の並び("
+                    <> " — the holes of a read follow the order of args ("
                     <> int.to_string(list.length(read.args))
-                    <> " 個)の順",
+                    <> " of them)",
                   ),
                 ]
                 False -> []
@@ -1569,11 +1585,11 @@ pub fn notes(
           Error(Unwritable(reason)) -> [
             conflict(
               label
-              <> " の returns \""
+              <> ": returns \""
               <> read.returns
-              <> "\" を型から写せない: "
+              <> "\" cannot be mapped from its type: "
               <> reason
-              <> " ── "
+              <> " — "
               <> back(app, read),
             ),
           ]
@@ -1586,13 +1602,13 @@ pub fn notes(
                   Error(text) ->
                     Ok(conflict(
                       label
-                      <> " の returns の "
-                      <> owner
-                      <> " の欄 "
-                      <> field.0
-                      <> " の型 "
+                      <> ": in returns, the type "
                       <> text
-                      <> " は写せない(写すのは値型・yumemi の時刻と party・Key(<Entity>) と、その Option(…)・List(…)・Option(List(…)) ── 入れ子の record・sum・組・Entity は写さない)── "
+                      <> " of field "
+                      <> field.0
+                      <> " of "
+                      <> owner
+                      <> " cannot be mapped (mapped are value types, yumemi time and party, Key(<Entity>), and their Option(…), List(…) and Option(List(…)); nested records, sums, tuples and Entities are not) — "
                       <> back(app, read),
                     ))
                 }
@@ -1603,7 +1619,7 @@ pub fn notes(
                   label,
                   place,
                   owner,
-                  "record の欄の名",
+                  "the record's field name",
                   back(app, read),
                   text,
                   list.map(fields, fn(field) { #(field.0, field.0) }),
@@ -1620,13 +1636,13 @@ pub fn notes(
                   Error(#(text, reason)) ->
                     Ok(conflict(
                       label
-                      <> " の returns の組の "
-                      <> int.to_string(pair.0 + 1)
-                      <> " 番目の欄の型 "
+                      <> ": in returns, the type "
                       <> text
-                      <> " は写せない: "
+                      <> " of tuple field "
+                      <> int.to_string(pair.0 + 1)
+                      <> " cannot be mapped: "
                       <> reason
-                      <> "(写すのは値型・yumemi の時刻と party・Key(<Entity>) と、その Option(…)・List(…)・Option(List(…)) ── 入れ子の組・record・sum・Entity は写さない)── "
+                      <> " (mapped are value types, yumemi time and party, Key(<Entity>), and their Option(…), List(…) and Option(List(…)); nested tuples, records, sums and Entities are not) — "
                       <> back(app, read),
                     ))
                 }
@@ -1647,13 +1663,13 @@ pub fn notes(
                       False -> [
                         conflict(
                           label
-                          <> " の "
+                          <> ": "
                           <> place
-                          <> " の SELECT の列が "
+                          <> " SELECTs "
                           <> int.to_string(list.length(columns))
-                          <> " 個 ── 値型の returns \""
+                          <> " columns — value type returns \""
                           <> read.returns
-                          <> "\" は 1 列で写す。列を 1 つにするか、"
+                          <> "\" is mapped from one column; use one column, or "
                           <> back(app, read),
                         ),
                       ]
@@ -1666,11 +1682,11 @@ pub fn notes(
       Unimported(entity, written) -> [
         conflict(
           label
-          <> " の returns の "
+          <> ": the module of "
           <> written
-          <> " の module が imports に無い ── imports に \""
+          <> " in returns is not in imports — write \""
           <> layout.real_of(app.moved, "entity/" <> entity.module)
-          <> "\" を書く",
+          <> "\" in imports",
         ),
       ]
       Rows(entity, _) ->
@@ -1680,11 +1696,11 @@ pub fn notes(
             False -> [
               conflict(
                 label
-                <> " の Entity "
+                <> ": the decoder of Entity "
                 <> entity.type_name
-                <> " の decoder が宣言から導けない(codec.mjs の頭に名指し)── hooks に decode_"
+                <> " cannot be derived from the declarations (named at the top of codec.mjs) — declare decode_"
                 <> entity.module
-                <> " を宣言するか、"
+                <> " in hooks, or "
                 <> back(app, read),
               ),
             ]
@@ -1695,7 +1711,7 @@ pub fn notes(
                 label,
                 place,
                 "Entity " <> entity.type_name,
-                "Entity の欄の列",
+                "the Entity's field column",
                 back(app, read),
                 text,
                 expected,
@@ -1716,13 +1732,13 @@ fn type_note(
 ) -> Note {
   conflict(
     label
-    <> " の args の "
-    <> arg.0
-    <> " の型 \""
+    <> ": the type \""
     <> arg.1
-    <> "\" が写しの表に無い ── 書ける型: "
+    <> "\" of args "
+    <> arg.0
+    <> " is not in the type table — types you can write: "
     <> manual_verb.type_names(app, keyed)
-    <> "(yumemi.At・yumemi.NewKey は読みに書けない)",
+    <> " (yumemi.At and yumemi.NewKey cannot be written in a read)",
   )
 }
 
@@ -1745,11 +1761,11 @@ fn positions(
         [_, ..] as digits -> [
           conflict(
             label
-            <> " の "
+            <> ": column names "
+            <> string.join(digits, ", ")
+            <> " in the SELECT of "
             <> place
-            <> " の SELECT の列の名 "
-            <> string.join(digits, "・")
-            <> " が数字だけ ── 行の object は数字の鍵を数の順に並べ替えるので、列の位置で写すと欄がずれる。`AS <字で始まる名>` を付けるか、"
+            <> " are only digits — a row object reorders digit keys by number, so mapping by column position shifts the fields; add `AS <a name starting with a letter>`, or "
             <> back(app, read),
           ),
         ]
@@ -1787,15 +1803,15 @@ fn sized(
     False, False -> [
       conflict(
         label
-        <> " の "
+        <> ": "
         <> place
-        <> " の SELECT の列が "
+        <> " SELECTs "
         <> int.to_string(list.length(columns))
-        <> " 個 ── 組の returns \""
+        <> " columns — tuple returns \""
         <> read.returns
-        <> "\" は "
+        <> "\" maps "
         <> int.to_string(size)
-        <> " 個の欄を列の位置で写す。列の数を揃えるか、"
+        <> " fields by column position; match the number of columns, or "
         <> back(app, read),
       ),
     ]
@@ -1810,11 +1826,11 @@ fn sized(
         twice -> [
           conflict(
             label
-            <> " の "
+            <> ": column names "
+            <> string.join(twice, ", ")
+            <> " in the SELECT of "
             <> place
-            <> " の SELECT の列の名 "
-            <> string.join(twice, "・")
-            <> " が重なる ── 行は列の名で引くので同じ名の列は 1 つに潰れる。`AS <別の名>` を付けるか、"
+            <> " overlap — rows are looked up by column name, so columns with the same name collapse into one; add `AS <another name>`, or "
             <> back(app, read),
           ),
         ]
@@ -1945,16 +1961,16 @@ fn compare(
             [_, ..] -> [
               conflict(
                 label
-                <> " の "
-                <> place
-                <> " の SELECT の列 "
+                <> ": the names of columns "
                 <> string.join(
                   list.map(unnamed, fn(text) { "`" <> text <> "`" }),
-                  "・",
+                  ", ",
                 )
-                <> " の名が字から分からない ── `AS <"
+                <> " in the SELECT of "
+                <> place
+                <> " cannot be told from the text — add `AS <"
                 <> hint
-                <> ">` を付ける",
+                <> ">`",
               ),
             ]
             [] -> {
@@ -1970,21 +1986,21 @@ fn compare(
                   _ -> [
                     conflict(
                       label
-                      <> " の "
+                      <> ": the SELECT of "
                       <> place
-                      <> " の SELECT に "
+                      <> " lacks columns for the fields of "
                       <> owner
-                      <> " の欄の列が無い: "
+                      <> ": "
                       <> string.join(
                         list.map(missing, fn(pair) {
                           case pair.0 == pair.1 {
                             True -> pair.1
-                            False -> pair.1 <> "(欄 " <> pair.0 <> ")"
+                            False -> pair.1 <> " (field " <> pair.0 <> ")"
                           }
                         }),
-                        "・",
+                        ", ",
                       )
-                      <> " ── 列を足すか、"
+                      <> " — add the columns, or "
                       <> back,
                     ),
                   ]
@@ -1994,13 +2010,13 @@ fn compare(
                   _ -> [
                     conflict(
                       label
-                      <> " の "
+                      <> ": the SELECT of "
                       <> place
-                      <> " の SELECT に "
+                      <> " has columns that are not fields of "
                       <> owner
-                      <> " の欄でない列がある: "
-                      <> string.join(extra, "・")
-                      <> " ── 列を外すか、"
+                      <> ": "
+                      <> string.join(extra, ", ")
+                      <> " — remove the columns, or "
                       <> back,
                     ),
                   ]
@@ -2041,7 +2057,7 @@ fn back(app: App, read: model.Read) -> String {
       ),
     )
     |> merge_imports
-  "行の写しを ★ に戻すなら 1 行の書き替え: server.ManualRead(service: \""
+  "move the mapping to ★ with a one-line rewrite: server.ManualRead(service: \""
   <> read.service
   <> "\", query: \""
   <> read.query
@@ -2058,9 +2074,9 @@ fn back(app: App, read: model.Read) -> String {
   <> string.join(list.map(imports, fn(line) { "\"" <> line <> "\"" }), ", ")
   <> "], hook: \""
   <> hook
-  <> "\")(hooks に Hook(name: \""
+  <> "\") (add Hook(name: \""
   <> hook
-  <> "\", …) を足し ★ に書く)"
+  <> "\", …) to hooks and write it in ★)"
 }
 
 /// import の行の中身(`<module>[.{…}][ as <名>]`)を、module と入る名(別名か道の末尾)の組ごとに 1 行へ(最初に出た順、
@@ -2123,19 +2139,19 @@ fn foreign(label: String, read: model.Read, text: String) -> List(Note) {
     True, _ -> [
       conflict(
         label
-        <> " の query が root の 1 文(db/queries/"
+        <> ": the query points at the root statement (db/queries/"
         <> read.service
-        <> "/root.sql)を指す ── 読みの文は別の file に書く",
+        <> "/root.sql) — write the read's statement in another file",
       ),
     ]
     False, True -> [
       conflict(
         label
-        <> " の query が生成の SQL(db/queries/"
+        <> ": the query points at generated SQL (the first line of db/queries/"
         <> read.service
         <> "/"
         <> read.query
-        <> ".sql の 1 行目が -- GENERATED)を指す ── 生成の SQL は生成器が書き替える。★ の file に書く",
+        <> ".sql is -- GENERATED) — the generator rewrites generated SQL; write it in a ★ file",
       ),
     ]
     False, False -> []
@@ -2155,9 +2171,14 @@ fn usable(text: String) -> Bool {
 }
 
 fn conflict(text: String) -> Note {
-  Note(class: stop.Conflict, text: clause() <> text)
+  Note(class: stop.Conflict, text: located(text))
 }
 
-fn clause() -> String {
-  "server.gleam: (article 68) "
+/// 止めの字:条を「なぜ」の後ろ、直し方(` — ` の後)の前に置く
+fn located(text: String) -> String {
+  "server.gleam: "
+  <> case string.split_once(text, " — ") {
+    Ok(#(why, fix)) -> why <> " (article 68) — " <> fix
+    Error(_) -> text <> " (article 68)"
+  }
 }

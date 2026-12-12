@@ -230,9 +230,9 @@ fn root_sql_notes(
                 <> service.module
                 <> ": root("
                 <> entity.module
-                <> ")を読む db/queries/"
+                <> ") has no db/queries/"
                 <> service.module
-                <> "/root.sql が無い(実行時に 503)",
+                <> "/root.sql to read it (503 at run time)",
             ))
         }
       None -> Error(Nil)
@@ -634,7 +634,10 @@ fn names_text(
     |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
   // `$` は Gleam の module の名に現れないので、`named` とも module どうしとも重ならない
   let alias = fn(module: String) { "$" <> string.replace(module, "/", "$") }
-  js_header("entity / service / entry.gleam の import と src/gen の型", input)
+  js_header(
+    "imports of entity / service / entry.gleam and the types of src/gen",
+    input,
+  )
   <> string.concat(
     list.map(modules, fn(module) {
       "import * as " <> alias(module.0) <> " from '" <> module.1 <> "';\n"
@@ -721,7 +724,7 @@ fn live_text(app: App, services: List(Service)) -> String {
         _ -> Error(Nil)
       }
     })
-  "// 合図の宛先(0.14):Service -> [root の Entity, root の行の id の列]。読みは面の Live の Block の読みだけ(0.14.1)\n"
+  "// Signal targets (0.14): Service -> [root Entity, id column of the root row]. Only the reads of the face's Live Blocks (0.14.1).\n"
   <> case rows {
     [] -> "export const live = {};\n\n"
     _ -> "export const live = {\n" <> string.concat(rows) <> "};\n\n"
@@ -1314,9 +1317,9 @@ fn consumer_of(
     }
     _, _, _ ->
       Error(
-        "queue の consumer "
+        "queue consumer "
         <> service.module
-        <> " の root を借りる Service が無い(root の 1 文を持ち、自分を queue で呼ぶ Service)",
+        <> " has no Service to borrow a root from (a Service that has a root statement and calls it by queue)",
       )
   }
 }
@@ -1331,14 +1334,14 @@ pub fn consumer_roots_conflict(
     [] | [_] -> None
     _ ->
       Some(
-        "queue の consumer "
+        "the Services that queue consumer "
         <> consumer
-        <> " を積む Service の root の Entity が食い違う(どの root を借りるか決まらない): "
+        <> " disagree on the root Entity (which root to borrow is undecided): "
         <> string.join(
           list.map(entities, fn(pair) { pair.0 <> " → " <> pair.1 }),
-          "、",
+          ", ",
         )
-        <> "。consumer を積む Service を同じ root の Entity に揃えるか、consumer に root の 1 文を持たせる",
+        <> " — give the Services that queue the consumer the same root Entity, or give the consumer its own root statement",
       )
   }
 }

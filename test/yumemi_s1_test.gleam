@@ -241,7 +241,7 @@ pub fn missing_root_sql_stops_generation_test() {
   |> should.equal([
     stop.Note(
       class: stop.Missing,
-      text: "service.article_read: root(article)を読む db/queries/article_read/root.sql が無い(実行時に 503)",
+      text: "service.article_read: root(article) has no db/queries/article_read/root.sql to read it (503 at run time)",
     ),
   ])
   stop.worst(notes) |> should.equal(3)

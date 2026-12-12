@@ -45,9 +45,8 @@ fn pending(units: List(source.Unit)) -> List(String) {
 fn line(word: String, flight: String) -> String {
   "[exit 1 cannot write yet] server.gleam: "
   <> word
-  <> " を宣言した ── 生成器の不足:0.16.0 の便 "
+  <> ": the generator cannot write it yet; it comes in 0.16.0 flight "
   <> flight
-  <> " で入る"
 }
 
 // ── 全部の語を 1 つの宣言で ──────────────────────────────────────────────────
@@ -353,7 +352,10 @@ pub fn unreadable_new_word_is_named_test() {
     "import yumemi/server\n\npub const targets: List(server.Target) = [server.Fargate]\n",
   ))
   |> should.equal(
-    Error(reader.Unsupported("server", "targets: Workers / Lambda でない項")),
+    Error(reader.Unsupported(
+      "server",
+      "targets: an item that is not Workers / Lambda",
+    )),
   )
   reader.read(with_server(
     "import yumemi/server\n\npub const cron: List(server.Cron) = [server.Cron(schedule: \"* * * * *\", jobs: [server.Windowed(service: \"note_edit\", windows: [server.Yesterday(arg: \"d\")])])]\n",
@@ -361,7 +363,7 @@ pub fn unreadable_new_word_is_named_test() {
   |> should.equal(
     Error(reader.Unsupported(
       "server",
-      "cron: PreviousDay / PreviousMonth / MonthsBefore / HoursBefore / ScheduledAt でない窓",
+      "cron: a window that is not PreviousDay / PreviousMonth / MonthsBefore / HoursBefore / ScheduledAt",
     )),
   )
 }

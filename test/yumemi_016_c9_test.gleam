@@ -116,7 +116,7 @@ fn calls(system: String, method: String) -> String {
 const good =
   "  server.System(name: \"crm_read\", methods: [server.SystemMethod(name: \"digest\", service: \"article_digest\", fields: [\"title\"])]),\n"
 
-const c69 = "[exit 4 contradiction] server.gleam: (article 69) "
+const c69 = "[exit 4 contradiction] server.gleam: "
 
 fn clause(notes: List(String)) -> List(String) {
   list.filter(notes, fn(line) { string.contains(line, "(article 69)") })
@@ -221,10 +221,16 @@ pub fn declared_app_writes_both_mouths_test() {
     },
   )
   |> should.be_true
-  string.contains(json, "\"note\": \"入口ごとに別の値、呼ぶ側と呼ばれる側でその入口の値だけを揃える\"")
+  string.contains(
+    json,
+    "\"note\": \"a different value per entry; the caller and the callee share only that entry's value\"",
+  )
   |> should.be_true
   // r3(P2-4):AppSystem の鍵は app ごとに別の値
-  string.contains(json, "\"note\": \"app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)\"")
+  string.contains(
+    json,
+    "\"note\": \"a different value per app (the IdP keeps a key for each calling app)\"",
+  )
   |> should.be_true
   string.contains(json, "\"YUMEMI_SYSTEM_KEY") |> should.be_false
 }
@@ -283,26 +289,34 @@ pub fn clause_69_stops_test() {
     list.any(lines, fn(line) { line == c69 <> text }) |> should.be_true
   }
   has(
-    "systems の app の名 app は AppSystem の HTTP の名(<prefix>/_yumemi/system/app/…)── 別の名に書き直す",
+    "systems app: the name app is the HTTP name of AppSystem (<prefix>/_yumemi/system/app/…) (article 69) — rename it",
   )
-  has("systems の Crm の名が [a-z][a-z0-9_]* でない")
-  has("systems の入口 crm_read が 2 つ以上ある")
+  has("systems Crm: the name is not [a-z][a-z0-9_]* (article 69)")
+  has("systems entry crm_read appears more than once (article 69)")
   has(
-    "systems の app_system の class の名 AppSystem が shell の他の export と重なる ── 別の名に書き直す",
+    "systems app_system: the class name AppSystem overlaps another export of the shell (article 69) — rename it",
   )
-  has("systems の empty に口が無い")
-  has("systems の bad の口 twice が 2 つ以上ある")
-  has("systems の bad の口 ghost の Service article_nothing が無い")
-  has("systems の bad の口 writes の Service article_create が読みの Service でない")
+  has("systems empty has no methods (article 69)")
+  has("systems bad: method twice appears more than once (article 69)")
   has(
-    "systems の bad の口 shared の Service article_title の allow が System の句だけでない(主体は入口そのもの ── 入口に出す読みは System だけの Service に分ける)",
+    "systems bad method ghost: Service article_nothing does not exist (article 69)",
   )
-  has("systems の bad の口 field の返す欄 body が Service article_digest の Out に無い")
-  has("systems の bad の口 nofield に返す欄が無い")
-  has("systems の bad の口 Upper の名が [a-z][a-z0-9_]* でない")
-  has("systems の bad の口 Upper の返す欄 title が 2 つ以上ある")
   has(
-    "connectors の crm の SystemCall(news_read, Digest) の system・method が [a-z][a-z0-9_]* でない",
+    "systems bad method writes: Service article_create is not a read Service (article 69)",
+  )
+  has(
+    "systems bad method shared: the allow of Service article_title is not only System clauses (the subject is the entry itself) (article 69) — move a read the entry exposes into a Service allowed to System only",
+  )
+  has(
+    "systems bad method field: returned field body is not in the Out of Service article_digest (article 69)",
+  )
+  has("systems bad method nofield returns no fields (article 69)")
+  has("systems bad method Upper: the name is not [a-z][a-z0-9_]* (article 69)")
+  has(
+    "systems bad method Upper: returned field title appears more than once (article 69)",
+  )
+  has(
+    "connectors crm SystemCall(news_read, Digest): system or method is not [a-z][a-z0-9_]* (article 69)",
   )
   // writes(article_create)は書きの Service で、allow も System だけでなく Out に title も無いので 3 行。計 16
   list.length(lines) |> should.equal(16)
@@ -355,33 +369,37 @@ pub fn clause_69_keys_and_names_test() {
     list.any(lines, fn(line) { line == c69 <> text }) |> should.be_true
   }
   has(
-    "systems の crm_read の class の名 CrmRead が shell の他の export と重なる ── 別の名に書き直す",
+    "systems crm_read: the class name CrmRead overlaps another export of the shell (article 69) — rename it",
   )
   has(
-    "systems の crm__read の class の名 CrmRead が shell の他の export と重なる ── 別の名に書き直す",
-  )
-  has("systems の reserved の口の名 fetch は WorkerEntrypoint の予約の名 ── 別の名に書き直す")
-  has("systems の reserved の口の名 then は WorkerEntrypoint の予約の名 ── 別の名に書き直す")
-  has(
-    "connectors の crm の SystemCall(app, session) の system の app は AppSystem(別の app の session の発行の口)── 読みの入口だけを呼べる",
+    "systems crm__read: the class name CrmRead overlaps another export of the shell (article 69) — rename it",
   )
   has(
-    "SystemCall の database の名から作る DATABASE_URL が framework の env・binding の名と重なる ── 別の名に書き直す",
+    "systems reserved: method name fetch is a reserved name of WorkerEntrypoint (article 69) — rename it",
   )
   has(
-    "SystemCall の outbox の名から作る OUTBOX が framework の env・binding の名と重なる ── 別の名に書き直す",
+    "systems reserved: method name then is a reserved name of WorkerEntrypoint (article 69) — rename it",
   )
   has(
-    "SystemCall の yumemi_app の名から作る YUMEMI_APP が framework の env・binding の名と重なる ── 別の名に書き直す",
+    "connectors crm SystemCall(app, session): system app is AppSystem (the session issuing endpoint of another app) (article 69) — only read entries can be called",
   )
   has(
-    "SystemCall の yumemi_app の名から作る YUMEMI_APP_SYSTEM_KEY が framework の env・binding の名と重なる ── 別の名に書き直す",
+    "SystemCall database: the name makes DATABASE_URL, which overlaps a framework env or binding name (article 69) — rename it",
   )
   has(
-    "env・binding の名 CRM_READ_SYSTEM_KEY を systems の crm_read と SystemCall の crm_read の両方が作る ── どちらかの名を書き直す",
+    "SystemCall outbox: the name makes OUTBOX, which overlaps a framework env or binding name (article 69) — rename it",
   )
   has(
-    "env・binding の名 NEWS_URL を SystemCall の news と SystemCall の news_url の両方が作る ── どちらかの名を書き直す",
+    "SystemCall yumemi_app: the name makes YUMEMI_APP, which overlaps a framework env or binding name (article 69) — rename it",
+  )
+  has(
+    "SystemCall yumemi_app: the name makes YUMEMI_APP_SYSTEM_KEY, which overlaps a framework env or binding name (article 69) — rename it",
+  )
+  has(
+    "env or binding name CRM_READ_SYSTEM_KEY is made by both systems crm_read and SystemCall crm_read (article 69) — rename one of them",
+  )
+  has(
+    "env or binding name NEWS_URL is made by both SystemCall news and SystemCall news_url (article 69) — rename one of them",
   )
   // yumemi_app は YUMEMI_APP・YUMEMI_APP_URL・YUMEMI_APP_SYSTEM_KEY の 3 行。計 12
   list.length(lines) |> should.equal(12)
@@ -401,10 +419,10 @@ pub fn clause_69_declared_names_test() {
     list.any(lines, fn(line) { line == c69 <> text }) |> should.be_true
   }
   has(
-    "SystemCall の files の名から作る FILES が blobs の store の env・binding の名と重なる ── どちらかの名を書き直す",
+    "SystemCall files: the name makes FILES, which overlaps the env or binding name of blobs store (article 69) — rename one of them",
   )
   has(
-    "connectors の crm の SystemCall(news, fetch) の method fetch は WorkerEntrypoint の予約の名(呼ばれる側が宣言できない)── 別の名に書き直す",
+    "connectors crm SystemCall(news, fetch): method fetch is a reserved name of WorkerEntrypoint (the callee cannot declare it) (article 69) — rename it",
   )
   list.length(lines) |> should.equal(2)
 }
