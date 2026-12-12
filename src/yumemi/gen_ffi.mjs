@@ -1047,7 +1047,7 @@ export function home_kits(home) {
   }
 }
 
-/** JS の comment(`//` と `/* */`)を空白に替えた字(字の literal の中の `//` は残す)。 */
+// JS の comment(`//` と `/*` から `*/` まで)を空白に替えた字(字の literal の中の `//` は残す)。
 function withoutComments(text) {
   let result = "";
   let i = 0;

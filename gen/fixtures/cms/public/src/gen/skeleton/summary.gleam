@@ -1,4 +1,4 @@
-//// GENERATED from public/src/blocks/summary.gleam [sha256:81e5d351429a] — 手で編集しない
+//// GENERATED from public/src/blocks/summary.gleam [sha256:81e5d351429a] — do not edit
 
 import gen/out/article_read
 import gleam/string

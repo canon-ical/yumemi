@@ -1,4 +1,4 @@
-//// GENERATED from public/src/pages/status/page.gleam [sha256:540a7041c046] — 手で編集しない
+//// GENERATED from public/src/pages/status/page.gleam [sha256:540a7041c046] — do not edit
 
 import blocks/status
 import gen/load/layout
@@ -111,7 +111,7 @@ pub type BlockStatus {
   BlockStatus(vars: Vars)
 }
 
-/// `Fixed` の Block Status の断片(shell の `x-yumemi-block: status` の口)。
+/// The fragment of the `Fixed` Block Status (the shell's `x-yumemi-block: status`).
 pub fn block_status(vars: Vars) -> el.Element {
   el.styled(
     fn() { el.fragment(block_status_view(BlockStatus(vars: vars))) },

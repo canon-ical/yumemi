@@ -1,4 +1,4 @@
-//// GENERATED from service declarations / entry.gleam / server.gleam [sha256:c10fcd05edb3] — 手で編集しない
+//// GENERATED from service declarations / entry.gleam / server.gleam [sha256:c10fcd05edb3] — do not edit
 import { validateWho } from '../../yumemi/yumemi/server/contracts.mjs';
 import { named as $named } from '../../yumemi/yumemi/server/codec.mjs';
 import { modules as $modules } from './names.mjs';
@@ -23,7 +23,7 @@ export const registry = [
 
 export const byName = Object.fromEntries(registry.filter((record) => !record.target && record.module).map((record) => [record.name, record]));
 
-// 合図の宛先(0.14):Service -> [root の Entity, root の行の id の列]。読みは面の Live の Block の読みだけ(0.14.1)
+// Signal targets (0.14): Service -> [root Entity, id column of the root row]. Only the reads of the face's Live Blocks (0.14.1).
 export const live = {
   note_wake: ['note', 'id'],
 };

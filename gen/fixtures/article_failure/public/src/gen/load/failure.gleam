@@ -1,4 +1,4 @@
-//// GENERATED from public/src/failure.gleam [sha256:195d081ce050] — 手で編集しない
+//// GENERATED from public/src/failure.gleam [sha256:195d081ce050] — do not edit
 
 import blocks/failure_note
 import blocks/feed

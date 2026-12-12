@@ -1,4 +1,4 @@
-//// GENERATED from src/components/title_lookup.gleam [sha256:47723a0573ed] — 手で編集しない
+//// GENERATED from src/components/title_lookup.gleam [sha256:47723a0573ed] — do not edit
 
 import yumemi/front/css
 import yumemi/front/el
@@ -27,7 +27,7 @@ pub type Slot {
   OutVersion
 }
 
-/// name="article_title.<field>" と、Spec から写せる制約検証の属性と value。
+/// name="article_title.<field>", the constraint attributes copied from the Spec, and the value.
 pub fn bind(field: Field, value: String) -> el.Attribute {
   case field {
     Slug ->
@@ -40,40 +40,40 @@ pub fn bind(field: Field, value: String) -> el.Attribute {
   }
 }
 
-/// checkbox。
+/// A checkbox.
 pub fn bind_check(field: Field, checked: Bool) -> el.Attribute {
   live.bind_check("article_title", field_name(field), checked)
 }
 
-/// select と radio の name(選択肢は attr.value / attr.selected)。
+/// The name of a select or radio (choices take attr.value / attr.selected).
 pub fn bind_choice(field: Field) -> el.Attribute {
   live.bind_choice("article_title", field_name(field))
 }
 
-/// file の control(Blob の欄)。送る前に runtime が上げ、key を Args に入れる。
+/// A file control (a Blob field). The runtime uploads it before sending and puts the key in the Args.
 pub fn bind_file(field: Field) -> el.Attribute {
   live.bind_file("article_title", field_name(field))
 }
 
-/// data-yumemi-when="article_title.<state>" の枝。
+/// data-yumemi-when="article_title.<state>" branch.
 pub fn when(state: When, children: List(el.Element)) -> el.Element {
   live.when("article_title", state_name(state), children)
 }
 
-/// data-yumemi-out="article_title.<slot>" の空の span。
+/// data-yumemi-out="article_title.<slot>" empty span.
 pub fn out(slot: Slot) -> el.Element {
   live.out("article_title", slot_name(slot))
 }
 
-/// この Service の最後の送りが通った間(`css.State(succeeded, [css.Hide])`)。
+/// While the last send of this Service has succeeded (`css.State(succeeded, [css.Hide])`).
 pub const succeeded: css.Interaction = css.SentOk("article_title")
 
-/// 送りのボタン。叩くのはこの Service 1 本。
+/// The send button. It calls this one Service.
 pub fn send(class: css.Class, children: List(el.Element)) -> el.Element {
   live.send("article_title", class, children)
 }
 
-/// `data-yumemi-args` の JSON(生成物の `gen/interactive` が使う)。
+/// The JSON of `data-yumemi-args` (used by the generated `gen/interactive`).
 @internal
 pub fn args_json(args: Args) -> String {
   live.json_object([

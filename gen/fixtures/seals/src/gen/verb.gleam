@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations [sha256:6d2c87e680a0] — 手で編集しない
+//// GENERATED from entity declarations [sha256:6d2c87e680a0] — do not edit
 
 import entity/category as entity_category
 import gen/draft/article as draft_article

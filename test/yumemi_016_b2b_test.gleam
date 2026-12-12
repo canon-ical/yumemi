@@ -342,7 +342,7 @@ pub fn unqualified_names_overlap_test() {
   stop.worst(notes) |> should.equal(4)
 }
 
-const c64 = "[exit 4 contradiction] src/gen/key.gleam: (article 64) "
+const c64 = "[exit 4 contradiction] src/gen/key.gleam: "
 
 /// key の値型の型名が `yumemi/er` の `Key`・`yumemi/io` の `Context`(Uuid の key があるとき)と重なる
 pub fn key_type_names_overlap_test() {
@@ -368,8 +368,10 @@ pub const context: Spec = Uuid
     ])
   clause(notes, "64")
   |> should.equal([
-    c64 <> "型の名 Key が重なる(yumemi/er・gen/types/key)── key の値型の名を替える",
-    c64 <> "型の名 Context が重なる(yumemi/io・gen/types/context)── key の値型の名を替える",
+    c64
+      <> "the type name Key is shared by yumemi/er, gen/types/key (article 64) — rename the value type of the key",
+    c64
+      <> "the type name Context is shared by yumemi/io, gen/types/context (article 64) — rename the value type of the key",
   ])
 }
 
@@ -379,7 +381,8 @@ pub fn key_names_only_for_declared_apps_test() {
   generate("new_x_declared", clash)
   |> clause("64")
   |> should.equal([
-    c64 <> "関数の名 new_note が重なる(new_note・note)── Entity の module の名を替える",
+    c64
+    <> "the function name new_note is shared by new_note, note (article 64) — rename the Entity module",
   ])
   generate_without("new_x_undeclared", clash, ["src/server.gleam"])
   |> clause("64")

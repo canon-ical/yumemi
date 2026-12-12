@@ -184,7 +184,7 @@ pub fn derived_stops_whole_row_reads_test() {
     string.contains(note.text, "article_list/items")
     && string.contains(
       note.text,
-      "Article の行を生成の読みで渡せない ── Derived の Property(body)は表の列に無い",
+      "Article: a generated read cannot hand its rows — the Derived Properties (body) are not table columns",
     )
   })
   |> should.be_true
@@ -333,7 +333,7 @@ pub const collection: String = \"memos\"
   read_sql(declared, "db/queries/memo_count/items.sql") |> should.be_error
   sql_note(
     declared,
-    "allow 句の owner ViaMemoParty の Memo の party は Derived(表の列に持たない Property)",
+    "the party of Memo for the allow clause owner ViaMemoParty is Derived (a Property without a table column)",
   )
   |> should.be_true
 }
@@ -368,7 +368,10 @@ pub fn derived_order_stops_the_with_child_order_test() {
     )
   notes_of(declared) |> should.equal([])
   read_sql(declared, "db/queries/album_pick/items.sql") |> should.be_error
-  sql_note(declared, "with の子 Photo の order は Derived(表の列に持たない Property)")
+  sql_note(
+    declared,
+    "the order of the with child Photo is Derived (a Property without a table column)",
+  )
   |> should.be_true
 }
 

@@ -1,4 +1,4 @@
-//// GENERATED from framework session contract [sha256:9dbc32404a61] — 手で編集しない
+//// GENERATED from framework session contract [sha256:9dbc32404a61] — do not edit
 
 import yumemi/io.{type Promise}
 

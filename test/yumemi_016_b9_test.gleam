@@ -104,7 +104,7 @@ pub fn consent_declaration_names_a_declared_consent_test() {
   code |> should.equal(4)
   says(
     lines,
-    "server.gleam: browser.declarations の ConsentDeclaration(kind: \"adult\") の同意 \"adulthood\" が src/server.gleam の `consents` に無い",
+    "server.gleam: ConsentDeclaration(kind: \"adult\") in browser.declarations: the consent \"adulthood\" is not in `consents` of src/server.gleam",
   )
   |> should.be_true
 }

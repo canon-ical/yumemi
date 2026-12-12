@@ -1,4 +1,4 @@
-//// GENERATED from server.cron / framework cron [sha256:c10fcd05edb3] — 手で編集しない
+//// GENERATED from server.cron / framework cron [sha256:c10fcd05edb3] — do not edit
 import * as cron from '../../yumemi/yumemi/server/cron.mjs';
 import { byName } from './registry.mjs';
 import * as c from './codec.mjs';

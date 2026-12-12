@@ -1,4 +1,4 @@
-//// GENERATED from public/src/pages/article/arg_slug/page.gleam [sha256:1ffbb352c48f] — 手で編集しない
+//// GENERATED from public/src/pages/article/arg_slug/page.gleam [sha256:1ffbb352c48f] — do not edit
 
 import blocks/article
 import blocks/feed
@@ -227,7 +227,7 @@ pub type BlockArticle {
   BlockArticle(vars: Vars, article_read: article_read.Out)
 }
 
-/// `Fixed` の Block Article の断片(shell の `x-yumemi-block: article` の口)。
+/// The fragment of the `Fixed` Block Article (the shell's `x-yumemi-block: article`).
 pub fn block_article(vars: Vars, article_read: article_read.Out) -> el.Element {
   el.styled(
     fn() {
@@ -268,7 +268,7 @@ pub type BlockSummary {
   BlockSummary(vars: Vars, article_read: article_read.Out)
 }
 
-/// `Fixed` の Block Summary の断片(shell の `x-yumemi-block: summary` の口)。
+/// The fragment of the `Fixed` Block Summary (the shell's `x-yumemi-block: summary`).
 pub fn block_summary(vars: Vars, article_read: article_read.Out) -> el.Element {
   el.styled(
     fn() {
@@ -297,7 +297,7 @@ pub type BlockNotice {
   BlockNotice(vars: Vars)
 }
 
-/// `Fixed` の Block Notice の断片(shell の `x-yumemi-block: notice` の口)。
+/// The fragment of the `Fixed` Block Notice (the shell's `x-yumemi-block: notice`).
 pub fn block_notice(vars: Vars) -> el.Element {
   el.styled(
     fn() { el.fragment(block_notice_view(BlockNotice(vars: vars))) },

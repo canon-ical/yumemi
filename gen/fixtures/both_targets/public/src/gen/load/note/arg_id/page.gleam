@@ -1,4 +1,4 @@
-//// GENERATED from public/src/pages/note/arg_id/page.gleam [sha256:4d04ffe476de] — 手で編集しない
+//// GENERATED from public/src/pages/note/arg_id/page.gleam [sha256:4d04ffe476de] — do not edit
 
 import blocks/note
 import gen/load/layout
@@ -112,7 +112,7 @@ pub type BlockNote {
   BlockNote(vars: Vars, note_read: note_read.Out)
 }
 
-/// `Fixed` の Block Note の断片(shell の `x-yumemi-block: note` の口)。
+/// The fragment of the `Fixed` Block Note (the shell's `x-yumemi-block: note`).
 pub fn block_note(vars: Vars, note_read: note_read.Out) -> el.Element {
   el.styled(
     fn() {

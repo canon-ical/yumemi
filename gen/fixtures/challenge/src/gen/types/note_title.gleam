@@ -1,4 +1,4 @@
-//// GENERATED from types.note_title [sha256:b12ef82a04e6] — 手で編集しない
+//// GENERATED from types.note_title [sha256:b12ef82a04e6] — do not edit
 
 import gleam/result
 import types

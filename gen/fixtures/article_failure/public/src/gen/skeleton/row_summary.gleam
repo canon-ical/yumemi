@@ -1,4 +1,4 @@
-//// GENERATED from public/src/blocks/row_summary.gleam [sha256:345c7bd37360] — 手で編集しない
+//// GENERATED from public/src/blocks/row_summary.gleam [sha256:345c7bd37360] — do not edit
 
 import gen/out/widget_list
 import gleam/string

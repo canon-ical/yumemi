@@ -1,4 +1,4 @@
-//// GENERATED from public/src/components/*.gleam [sha256:4b5b6b6d050b] — 手で編集しない
+//// GENERATED from public/src/components/*.gleam [sha256:4b5b6b6d050b] — do not edit
 
 import components/article_blob_copy as article_blob_copy_component
 import components/article_manage as article_manage_component

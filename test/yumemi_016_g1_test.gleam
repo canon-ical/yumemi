@@ -149,7 +149,7 @@ pub fn article_53_stops_an_unreadable_lock_row_test() {
       [],
     )
   expect(gear.check(dir, ["workers"]), [
-    "manifest.toml: weird: cannot read it", "source が未知の字", "(article 53)",
+    "manifest.toml: weird: cannot read it", "unknown source", "(article 53)",
   ])
 }
 

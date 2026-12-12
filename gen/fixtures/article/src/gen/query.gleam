@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations / named Select values [sha256:4d63034cce6e] — 手で編集しない
+//// GENERATED from entity declarations / named Select values [sha256:4d63034cce6e] — do not edit
 
 import entity/article
 import entity/category
@@ -10,16 +10,16 @@ import gleam/option.{type Option}
 import yumemi/er.{type Key}
 import yumemi/time.{type Datetime}
 
-/// From の実体は gen/query/from。名前空間を割るためだけに別 module にしてある。
+/// From lives in gen/query/from. It is a separate module only to split the namespace.
 pub type From =
   from.From
 
-/// Field の実体は gen/query/field。
+/// Field lives in gen/query/field.
 pub type Field =
   field.Field
 
-/// 順向き(子 -> 親)は関係 Property 1 つにつき 1 本。末尾は `with:` に書かれた
-/// Held の逆向き(親 -> 子の List)。
+/// One forward arrow (child -> parent) per relation Property. At the end come the reverse arrows of Held
+/// written in `with:` (parent -> a List of children).
 pub type Arrow {
   ArticleToCategory
   ArticleToTags
@@ -105,8 +105,8 @@ pub type Limit(p) {
   FirstPerGroup(Int, Group)
 }
 
-/// `Pick` は返す列を選ぶ口。`select` は `Select` を直に書き、行は選んだ列の record になる。
-/// `columns` に with の子の列を混ぜると、その子も選んだ列だけの record になる。
+/// `Pick` picks the columns to return. Write `Select` directly in `select`; a row becomes a record of the picked columns.
+/// Mixing columns of a with child into `columns` makes that child a record of only the picked columns too.
 pub type Select(p) {
   Select(
     from: From,

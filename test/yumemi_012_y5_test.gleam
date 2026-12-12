@@ -258,7 +258,7 @@ pub fn to_service_is_counted_as_escape_with_warning_test() {
   lines
   |> should.equal([
     // 0.12 段 C:ToService の数は面ごとの逃げ道の 1 行に入った(期待を別の警告の行から替えた)
-    "[exit 0 warning] public: 逃げ道 ── escape 0 種 0 か所(うち interactive Component の中 0)、生の CSS 0 file 0 規則、数える口の送り先 ToService 1",
+    "[exit 0 warning] public: escape hatches — 0 escape kinds at 0 places (0 inside interactive Components), raw CSS in 0 files with 0 rules, 1 ToService counting sinks",
   ])
   // 載らないことがある欄(source_key)を Option で受けなければ止まる
   let #(code, lines) =

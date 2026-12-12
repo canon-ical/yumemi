@@ -1,4 +1,4 @@
-//// GENERATED from types.title [sha256:f2f33ff2c712] — 手で編集しない
+//// GENERATED from types.title [sha256:f2f33ff2c712] — do not edit
 
 import gleam/result
 import types

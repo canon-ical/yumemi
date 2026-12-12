@@ -1,5 +1,5 @@
-//// GENERATED from src/server.gleam (media) [sha256:56828866d30c] — 手で編集しない
-//// 画像の variant と URL(`/media/<key>?v=<name>`)。頁の色の地の画像は `w1600`。
+//// GENERATED from src/server.gleam (media) [sha256:56828866d30c] — do not edit
+//// Image variants and their URLs (`/media/<key>?v=<name>`). The page's theme background image is `w1600`.
 
 import gleam/list
 import gleam/string
@@ -8,11 +8,11 @@ import yumemi/blob.{type Blob}
 import yumemi/front/el
 
 pub type Variant {
-  /// 1600、scale-down
+  /// 1600, scale-down
   W1600
 }
 
-/// 頁の色の地の画像に使う variant。
+/// The variant used for the page's theme background image.
 pub const theme_background: Variant = W1600
 
 pub fn name(variant: Variant) -> String {
@@ -21,12 +21,12 @@ pub fn name(variant: Variant) -> String {
   }
 }
 
-/// `el.img` の src(0.12 段 C、51 v6「media の variant」)。
+/// The src of `el.img`.
 pub fn src(blob: Blob, variant: Variant) -> el.Src {
   el.media_src(url(blob, variant))
 }
 
-/// blob の key を `/` で割り、各節を百分率符号化する(`+` も `%2B`)。
+/// Splits the blob key on `/` and percent-encodes each segment (`+` too, as `%2B`).
 pub fn url(blob: Blob, variant: Variant) -> String {
   let key =
     blob.to_string(blob)

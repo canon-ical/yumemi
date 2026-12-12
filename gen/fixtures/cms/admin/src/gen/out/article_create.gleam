@@ -1,4 +1,4 @@
-//// GENERATED from src/service/article_create.gleam [sha256:d8788e77830b] — 手で編集しない
+//// GENERATED from src/service/article_create.gleam [sha256:d8788e77830b] — do not edit
 
 pub type Slug =
   String

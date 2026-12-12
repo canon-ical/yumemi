@@ -230,7 +230,10 @@ pub fn codec_derives_decoders_and_reexports_hooks_test() {
   string.contains(codec, "export function decodeCategory(r) {")
   |> should.be_true
   // 規則で導けない Property(Multi)を持つ Entity は出さず、頭に名指しする。
-  string.contains(codec, "宣言から導けない decoder(hook も無い): article(tags が Multi)")
+  string.contains(
+    codec,
+    "Decoders the declarations do not give (and no hook): article(tags is Multi)",
+  )
   |> should.be_true
   string.contains(codec, "export function decodeStaff(r) {") |> should.be_false
   string.contains(codec, "export { decodeStaff } from '../hooks.mjs';")
@@ -770,7 +773,7 @@ pub fn attached_roles_without_their_attached_are_exit_four_test() {
   |> should.be_true
   [
     "attached_roles: no such attached: ghost",
-    "attached_roles の adult の申告 \"adult\" に src/server.gleam の `browser` の宣言が無い",
+    "attached_roles adult: the browser declaration \"adult\" has no `browser` declaration in src/server.gleam",
   ]
   |> list.each(fn(text) {
     list.any(notes, fn(note) { string.contains(note.text, text) })

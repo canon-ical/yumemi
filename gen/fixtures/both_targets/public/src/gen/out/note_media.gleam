@@ -1,4 +1,4 @@
-//// GENERATED from src/service/note_media.gleam [sha256:29343a6d9251] — 手で編集しない
+//// GENERATED from src/service/note_media.gleam [sha256:29343a6d9251] — do not edit
 
 import yumemi/blob.{type Blob}
 

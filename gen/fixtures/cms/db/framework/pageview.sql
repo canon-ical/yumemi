@@ -1,15 +1,16 @@
--- GENERATED from yumemi(数える口の器 Store)— 手で編集しない
--- ▲ app の DB に当てるのは DDL の便。表は印・訪問・event・集計の 4 つ、関数は記録と集計の 3 つ。
+-- GENERATED from yumemi (the Store of the counting sink) — do not edit
+-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- Four tables (mark, visit, event, rollup) and three functions (record and rollup).
 CREATE SCHEMA IF NOT EXISTS framework;
 
--- 印(ユニークの単位):browser の署名 cookie の id(32 桁の hex)
+-- Mark (the unit of uniques): the id of the browser's signed cookie (32 hex digits).
 CREATE TABLE IF NOT EXISTS framework.pageview_mark (
   id text PRIMARY KEY CHECK (id ~ '^[0-9a-f]{32}$'),
   first_at timestamptz NOT NULL,
   last_at timestamptz NOT NULL
 );
 
--- 訪問:同じ印の event が 30 分以内に続く並び
+-- Visit: a run of events of the same mark, each within 30 minutes of the last.
 CREATE TABLE IF NOT EXISTS framework.pageview_visit (
   id uuid PRIMARY KEY,
   mark text NOT NULL REFERENCES framework.pageview_mark (id),
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS framework.pageview_visit (
 );
 CREATE INDEX IF NOT EXISTS pageview_visit_mark_last ON framework.pageview_visit (mark, last_at DESC);
 
--- event:受け口が受けた 1 回の表示。excluded は app の exclude_when が真の event(行は作り、数字から除く)
+-- Event: one view the receiver took. excluded marks an event for which the app's exclude_when is true (the row is written, but left out of the numbers).
 CREATE TABLE IF NOT EXISTS framework.pageview_event (
   id uuid PRIMARY KEY,
   mark text NOT NULL REFERENCES framework.pageview_mark (id),
@@ -41,7 +42,7 @@ CREATE TABLE IF NOT EXISTS framework.pageview_event (
 CREATE INDEX IF NOT EXISTS pageview_event_mark_at ON framework.pageview_event (mark, at);
 CREATE INDEX IF NOT EXISTS pageview_event_at ON framework.pageview_event (at);
 
--- 集計:面 × 日・月 × 次元('site' は value ''、'path'、rollup_by の欄の名)。UTC の日の境
+-- Rollup: face × day or month × dimension ('site' with value '', 'path', and the field names of rollup_by). Days break at UTC.
 CREATE TABLE IF NOT EXISTS framework.pageview_rollup (
   face text NOT NULL,
   period text NOT NULL CHECK (period IN ('day', 'month')),
@@ -55,9 +56,9 @@ CREATE TABLE IF NOT EXISTS framework.pageview_rollup (
   PRIMARY KEY (face, period, starts, dimension, value)
 );
 
--- 1 event を記録する。印の行を upsert して行ロックを取り(同じ印の 2 tab の同時を直列に)、その下で
--- 同じ id の再送は何もしない('duplicate')、直前 1 分に 60 件あれば書かない('limited')、
--- 最新の訪問が 30 分以内なら続き、無ければ訪問を作る
+-- Record one event. Upsert the mark's row and take its row lock (two tabs of the same mark at once run in turn); under it,
+-- a resend of the same id does nothing ('duplicate'), 60 events in the last minute are not written ('limited'),
+-- and the latest visit continues if it is within 30 minutes, or a new visit is made.
 CREATE OR REPLACE FUNCTION framework.pageview_record(
   p_id uuid, p_mark text, p_face text, p_at timestamptz, p_kind text, p_path text, p_prev uuid,
   p_referrer_path text, p_referrer_host text, p_client_at timestamptz, p_party text,
@@ -95,8 +96,8 @@ BEGIN
 END;
 $$;
 
--- 1 つの期間 [p_from, p_to)(UTC の日)を畳み直す。PV・ユニーク(印の数)・訪問数・回遊訪問数(その面で
--- PV が 2 以上の訪問)を、site・path・rollup_by の欄(dims)の次元ごとに
+-- Roll up one period [p_from, p_to) (UTC days) again: PV, uniques (the number of marks), visits and roaming visits
+-- (visits with 2 or more PV on that face), for each dimension of site, path and the rollup_by fields (dims).
 CREATE OR REPLACE FUNCTION framework.pageview_rollup_period(p_period text, p_from date, p_to date)
 RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -121,7 +122,7 @@ BEGIN
 END;
 $$;
 
--- 集計の仕事(cron):p_at の前の日と当日(UTC)の日と、その月を畳み直す。何度回しても同じ値
+-- The rollup job (cron): roll up the day before p_at, the day of p_at (UTC) and their months again. Running it again gives the same values.
 CREATE OR REPLACE FUNCTION framework.pageview_rollup(p_at timestamptz)
 RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE

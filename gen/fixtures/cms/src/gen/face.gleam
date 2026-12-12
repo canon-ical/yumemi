@@ -1,4 +1,4 @@
-//// GENERATED from entry.gleam [sha256:fadd63efc076] — 手で編集しない
+//// GENERATED from entry.gleam [sha256:fadd63efc076] — do not edit
 
 pub type Face {
   Public

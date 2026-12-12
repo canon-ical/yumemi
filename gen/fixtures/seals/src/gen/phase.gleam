@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations / edges [sha256:6d2c87e680a0] — 手で編集しない
+//// GENERATED from entity declarations / edges [sha256:6d2c87e680a0] — do not edit
 
 import entity/article
 

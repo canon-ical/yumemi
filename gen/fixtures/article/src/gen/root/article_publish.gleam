@@ -1,4 +1,4 @@
-//// GENERATED from service.article_publish [sha256:3fa1af53a360] — 手で編集しない
+//// GENERATED from service.article_publish [sha256:3fa1af53a360] — do not edit
 
 import entity/article
 import entity/staff

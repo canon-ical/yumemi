@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / service declarations / framework dispatch [sha256:b83eee1d76a6] — 手で編集しない
+//// GENERATED from entry.entries / service declarations / framework dispatch [sha256:b83eee1d76a6] — do not edit
 import { Ok, Error } from '../gleam.mjs';
 import { registry, live } from './registry.mjs';
 import { attached } from './attached.mjs';

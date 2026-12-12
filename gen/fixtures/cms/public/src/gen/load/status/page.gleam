@@ -1,4 +1,4 @@
-//// GENERATED from public/src/pages/status/page.gleam [sha256:0dbff569d9d9] — 手で編集しない
+//// GENERATED from public/src/pages/status/page.gleam [sha256:0dbff569d9d9] — do not edit
 
 import blocks/feed
 import blocks/site_header
@@ -122,7 +122,7 @@ pub type BlockSiteHeader {
   BlockSiteHeader(vars: Vars)
 }
 
-/// `Fixed` の Block SiteHeader の断片(shell の `x-yumemi-block: site_header` の口)。
+/// The fragment of the `Fixed` Block SiteHeader (the shell's `x-yumemi-block: site_header`).
 pub fn block_site_header(vars: Vars) -> el.Element {
   el.styled(
     fn() { el.fragment(block_site_header_view(BlockSiteHeader(vars: vars))) },

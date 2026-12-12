@@ -1,4 +1,4 @@
-// GENERATED from public/src/{gen/route.gleam,gen/load/**,pages/**,layout.gleam,shell.gleam,failure.gleam} [sha256:4cc2b921ccb2] — 手で編集しない
+// GENERATED from public/src/{gen/route.gleam,gen/load/**,pages/**,layout.gleam,shell.gleam,failure.gleam} [sha256:4cc2b921ccb2] — do not edit
 
 import * as api from "./api.mjs";
 import * as blocksPreview from "./blocks_preview.mjs";
@@ -73,7 +73,7 @@ const pageSpecs = new Map([
     },
   }],
 ]);
-// 0.14.3:失敗の頁(`src/failure.gleam` の `page`)
+// 0.14.3: the failure page (`page` of `src/failure.gleam`).
 const failureSpec = {
   definition: failureDefinition.page,
   loader: failureLoader,
@@ -268,7 +268,7 @@ async function renderPage(request, env, matched, gateSession) {
     } else if (source.type === "session") {
       if (!sessionLoaded) {
         sessionLoaded = true;
-        // 読みの 5xx と例外は匿名に畳まず 503 の unavailable、元の status と原因は log へ(0.12)
+        // A 5xx or exception from a read is not folded into anonymous; it is a 503 unavailable, and the original status and cause go to the log (0.12).
         let response;
         try {
           const target = new URL("/api/session", request.url);
@@ -311,7 +311,7 @@ async function renderPage(request, env, matched, gateSession) {
       if (response.status === 403) return failure(403, "forbidden");
       if (response.status === 404 && !source.root) { values.push(Option$None$const); continue; }
       if (response.status === 404) return failure(404, "not found");
-      // 読みの 5xx は門と同じ 503 の unavailable、元の status と原因は log へ(0.12)
+      // A 5xx from a read is a 503 unavailable, as at the gate; the original status and cause go to the log (0.12).
       if (response.status >= 500) {
         console.error(source.root ? "yumemi shell: root read error" : "yumemi shell: widget read error", response.status, await response.text().catch(() => ""));
         return failure(503, "unavailable");
@@ -364,7 +364,7 @@ async function renderBlock(request, env, matched, gateSession, name) {
     } else if (source.type === "session") {
       if (!sessionLoaded) {
         sessionLoaded = true;
-        // 読みの 5xx と例外は匿名に畳まず 503 の unavailable、元の status と原因は log へ(0.12)
+        // A 5xx or exception from a read is not folded into anonymous; it is a 503 unavailable, and the original status and cause go to the log (0.12).
         let response;
         try {
           const target = new URL("/api/session", request.url);
@@ -422,15 +422,15 @@ async function renderBlock(request, env, matched, gateSession, name) {
   return new Response(html, {status: 200, headers: {"content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-yumemi-block"}});
 }
 
-// 0.14.3:失敗の種類(`Failure` の値)。401・403 は forbidden、5xx は unavailable、それ以外の 4xx は not_found
+// 0.14.3: the kind of failure (the `Failure` value). 401 and 403 are forbidden, 5xx is unavailable, other 4xx are not_found.
 function failureKind(status) {
   if (status === 401 || status === 403) return "forbidden";
   if (status >= 500) return "unavailable";
   return "not_found";
 }
 
-// 失敗の頁の Vars。置けるのは Failure・CurrentRoute(空の字)と Layout の Origin・AuthOrigin(第 45 条)。
-// Origin の env が無ければ null(平文に落とす。env の名を頁に出さない)
+// The Vars of the failure page: Failure, CurrentRoute (an empty string) and the Layout's Origin and AuthOrigin (article 45).
+// Without the Origin env it is null (fall back to plain text; the env name is not shown on the page).
 function failureVars(env, status) {
   const vars = {};
   for (const field of failureSpec.vars) {
@@ -447,8 +447,8 @@ function failureVars(env, status) {
   return vars;
 }
 
-// 失敗の頁を描く。Layout の Widget は読み、読めない(4xx・5xx・例外・decode の失敗)ならその Widget を描かない。
-// framed が false(門が返す失敗)なら Layout を付けず中身の Block だけで描き、Widget も読まない
+// Draw the failure page. The Layout's Widgets read; a Widget whose read fails (4xx, 5xx, an exception, a decode failure) is not drawn.
+// When framed is false (a failure the gate returns), draw only the inner Blocks without the Layout, and read no Widgets.
 async function renderFailure(request, env, status, framed) {
   const vars = failureVars(env, status);
   if (vars === null) return null;
@@ -475,7 +475,7 @@ async function renderFailure(request, env, status, framed) {
   return htmlWithGridCss(html, failureSpec.layout);
 }
 
-// 平文の失敗を、頁を求める要求なら失敗の頁に替える。門を通った後の失敗は Layout つき
+// For a request that asks for a page, a plain-text failure becomes the failure page. A failure after the gate gets the Layout.
 async function failurePage(request, env, response, framed = true) {
   if (!gate.isPlain(response) || !gate.wantsPage(request)) return response;
   let html;
@@ -490,7 +490,7 @@ async function failurePage(request, env, response, framed = true) {
   return new Response(html, {status: response.status, headers: {"content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-yumemi-failure": String(response.status)}});
 }
 
-// 門で止めた失敗(`gate.serve` の 2 つ目の引数):門がまだ通していない人には外枠(Layout)を見せない
+// A failure stopped at the gate (the second argument of `gate.serve`): someone the gate has not let through does not see the frame (Layout).
 function gateFailurePage(request, env, response) {
   return failurePage(request, env, response, false);
 }
@@ -500,7 +500,7 @@ async function failureFor(request, env, status) {
   return failurePage(request, env, failure(status, kind === "not_found" ? "not found" : kind));
 }
 
-// 描画の例外(読みの decode・givens・render)は log に出して 500 の unavailable(Cloudflare の例外の頁を出さない)
+// A rendering exception (read decode, givens, render) goes to the log as a 500 unavailable (no Cloudflare exception page).
 async function guarded(render) {
   try {
     return await render();
@@ -562,12 +562,12 @@ export default gate.serve(async (request, env, before) => {
     if (env.SVELTE) return env.SVELTE.fetch(request);
     return failurePage(request, env, failure(404, "not found"));
   }
-  // 0.14:Block の断片の口(0.14.1 から `Fixed` の Block も)。門は頁と同じ道を通った後(数える印は差さない)
-  // 断片の口は頁を求める要求でないので、失敗は平文のまま(0.14.3)
+  // 0.14: Block fragments (`Fixed` Blocks too since 0.14.1). They come after the gate, on the same path as pages (no counting mark).
+  // A fragment request does not ask for a page, so its failure stays plain text (0.14.3).
   const block = request.headers.get("x-yumemi-block");
   if (block !== null) return guarded(() => renderBlock(request, env, matched, before.session, block));
   return failurePage(request, env, await guarded(() => renderPage(request, env, matched, before.session)));
 }, gateFailurePage);
 
-// 0.14.3:面の入口が自分の平文の代わりに呼ぶ口(`failure(request, env, status)`)
+// 0.14.3: what the face's entry calls instead of its own plain text (`failure(request, env, status)`).
 export {failureFor as failure};

@@ -1,4 +1,4 @@
-//// GENERATED from service.note_create [sha256:cdab9e4fc9a9] — 手で編集しない
+//// GENERATED from service.note_create [sha256:cdab9e4fc9a9] — do not edit
 
 import gen/allow/note as allow
 import yumemi/step

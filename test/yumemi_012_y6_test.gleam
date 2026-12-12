@@ -151,7 +151,7 @@ pub fn to_service_args_take_app_types_test() {
   code |> should.equal(0)
   lines
   // 0.12 段 C:ToService は警告の 1 行でなく面の逃げ道の数えの 1 行(Y3)に入る
-  |> list.filter(fn(line) { !string.contains(line, "数える口の送り先 ToService") })
+  |> list.filter(fn(line) { !string.contains(line, "ToService counting sinks") })
   |> should.equal([])
 }
 
@@ -235,7 +235,7 @@ pub fn service_args_take_color_test() {
       ),
     ])
   code |> should.equal(0)
-  names(lines, "decode を導けない") |> should.be_false
+  names(lines, "cannot derive a decoder from its type") |> should.be_false
   let assert Ok(runtime) = list.key_find(files, "src/gen/http_runtime.mjs")
   string.contains(runtime, "['accent',['color']]") |> should.be_true
 }

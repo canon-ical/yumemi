@@ -1,4 +1,4 @@
-//// GENERATED from service.article_retract [sha256:ecfdff7b39a2] — 手で編集しない
+//// GENERATED from service.article_retract [sha256:ecfdff7b39a2] — do not edit
 
 import entity/article
 import entity/staff

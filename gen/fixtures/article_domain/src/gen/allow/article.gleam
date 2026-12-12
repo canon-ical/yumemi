@@ -1,4 +1,4 @@
-//// GENERATED from allow.article [sha256:8bfc73aa2f61] — 手で編集しない
+//// GENERATED from allow.article [sha256:8bfc73aa2f61] — do not edit
 
 import article
 import staff

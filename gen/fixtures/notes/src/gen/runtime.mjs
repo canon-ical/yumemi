@@ -1,4 +1,4 @@
-//// GENERATED from service Logic / verb / reads / outbox contracts [sha256:54f6b8da8abb] — 手で編集しない
+//// GENERATED from service Logic / verb / reads / outbox contracts [sha256:54f6b8da8abb] — do not edit
 import { SQL } from './sql.mjs';
 import * as c from './codec.mjs';
 import { runtime } from '../../yumemi/yumemi/server/runtime.mjs';

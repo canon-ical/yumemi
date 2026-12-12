@@ -1,4 +1,4 @@
-//// GENERATED from admin/src/pages/home/page.gleam [sha256:a2a327ea7269] — 手で編集しない
+//// GENERATED from admin/src/pages/home/page.gleam [sha256:a2a327ea7269] — do not edit
 
 import blocks/admin_header
 import gen/load/layout
@@ -103,7 +103,7 @@ pub type BlockAdminHeader {
   BlockAdminHeader(vars: Vars)
 }
 
-/// `Fixed` の Block AdminHeader の断片(shell の `x-yumemi-block: admin_header` の口)。
+/// The fragment of the `Fixed` Block AdminHeader (the shell's `x-yumemi-block: admin_header`).
 pub fn block_admin_header(vars: Vars) -> el.Element {
   el.styled(
     fn() { el.fragment(block_admin_header_view(BlockAdminHeader(vars: vars))) },

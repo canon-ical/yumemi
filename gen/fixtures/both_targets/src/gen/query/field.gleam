@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations / named Select values [sha256:ee800727ee5e] — 手で編集しない
+//// GENERATED from entity declarations / named Select values [sha256:ee800727ee5e] — do not edit
 
 pub type Field {
   NoteId

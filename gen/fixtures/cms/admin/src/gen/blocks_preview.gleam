@@ -1,4 +1,4 @@
-//// GENERATED from admin/src/{layout.gleam,pages/**/page.gleam,blocks/*.gleam} [sha256:7f6357aeb2b8] — 手で編集しない
+//// GENERATED from admin/src/{layout.gleam,pages/**/page.gleam,blocks/*.gleam} [sha256:7f6357aeb2b8] — do not edit
 
 import blocks/admin_header
 import yumemi/front/el
