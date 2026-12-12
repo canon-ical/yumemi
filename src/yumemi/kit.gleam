@@ -23,6 +23,8 @@ import gleam/list
 import gleam/result
 import gleam/string
 import simplifile
+import yumemi/new
+import yumemi/new/template
 
 /// コマンドの種。
 pub type Kind {
@@ -32,6 +34,7 @@ pub type Kind {
 
 pub fn main() {
   case argv.load().arguments {
+    [cwd, "new", ..rest] -> halt(new.run(absolute(cwd), home(), rest))
     [cwd, "kit", ..rest] -> halt(run(Kit, absolute(cwd), home(), rest))
     [cwd, "gear", ..rest] -> halt(run(Gear, absolute(cwd), home(), rest))
     _ -> {
@@ -65,7 +68,7 @@ pub fn init_steps(minor: String) -> String {
 }
 
 pub fn usage() -> String {
-  verbs(Kit) <> verbs(Gear) <> wrapper_usage()
+  new.usage() <> verbs(Kit) <> verbs(Gear) <> wrapper_usage()
 }
 
 fn usage_of(kind: Kind) -> String {
@@ -967,17 +970,7 @@ fn package_toml(kind: Kind, name: String, requirement: String) -> String {
 
 /// lock の版(`0.16.2`)から、その minor 1 つの要求(`>= 0.16.0 and < 0.17.0`)。
 pub fn minor_requirement(version: String) -> Result(String, Nil) {
-  case string.split(version, ".") {
-    [major, minor, ..] -> {
-      use major <- result.try(int.parse(major))
-      use minor <- result.try(int.parse(minor))
-      let at = fn(minor) {
-        int.to_string(major) <> "." <> int.to_string(minor) <> ".0"
-      }
-      Ok(">= " <> at(minor) <> " and < " <> at(minor + 1))
-    }
-    _ -> Error(Nil)
-  }
+  new.minor_requirement(version)
 }
 
 fn home_requirement(home: String) -> Result(String, String) {
@@ -1177,16 +1170,9 @@ fn kit_dir(kind: Kind, home: String, name: String) -> String {
   home <> "/" <> folder(kind) <> "/" <> name
 }
 
-/// Gleam の package の名(英小文字で始まり、英小文字・数字・`_`)。
+/// Gleam の package の名(英小文字で始まり、英小文字・数字・`_`)。規則の置き場は `yumemi/new/template.package_name`。
 pub fn valid_name(name: String) -> Bool {
-  case string.to_graphemes(name) {
-    [first, ..rest] ->
-      string.contains("abcdefghijklmnopqrstuvwxyz", first)
-      && list.all(rest, fn(c) {
-        string.contains("abcdefghijklmnopqrstuvwxyz0123456789_", c)
-      })
-    [] -> False
-  }
+  template.package_name(name)
 }
 
 fn bad_name(kind: Kind, name: String) -> String {

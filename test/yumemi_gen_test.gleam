@@ -1918,6 +1918,63 @@ pub fn face_selection_requires_package_and_layout_and_is_shallow_test() {
   selected.notes |> should.equal([])
 }
 
+/// 0.19.0 Y2r2:app の dir の中に面があれば、親の dir(人が project を並べる dir)は見ない。
+/// 隣の同じ名の面(`www/`)も、隣の Gleam の project(`src/layout.gleam` を持つ)も拾わない。
+pub fn face_inside_the_app_hides_the_parent_dir_test() {
+  let candidate = fn(name, path, layout) {
+    face.Candidate(
+      name: name,
+      path: path,
+      has_package: True,
+      has_layout: layout,
+    )
+  }
+  let inside = [
+    candidate("www", "/p/hello/www", True),
+    candidate("src", "/p/hello/src", False),
+  ]
+  let beside = [
+    candidate("hello", "/p/hello", False),
+    candidate("other", "/p/other", True),
+    candidate("www", "/p/www", True),
+  ]
+  let picked = face.nearest(inside: inside, beside: beside)
+  picked |> should.equal(inside)
+  let selected =
+    face.select([face.HttpEntry(name: "www", pages: face.AllPages)], picked)
+  selected.notes |> should.equal([])
+  let assert [only] = selected.packages
+  only.path |> should.equal("/p/hello/www")
+}
+
+/// 中に面が無い app(`api/` の隣に面を並べるリポ)は、今までどおり親の dir の面を取る。
+pub fn face_beside_the_app_when_none_inside_test() {
+  let inside = [
+    face.Candidate(
+      name: "src",
+      path: "/r/api/src",
+      has_package: False,
+      has_layout: False,
+    ),
+  ]
+  let beside = [
+    face.Candidate(
+      name: "api",
+      path: "/r/api",
+      has_package: True,
+      has_layout: False,
+    ),
+    face.Candidate(
+      name: "www",
+      path: "/r/www",
+      has_package: True,
+      has_layout: True,
+    ),
+  ]
+  face.nearest(inside: inside, beside: beside)
+  |> should.equal(list.append(beside, inside))
+}
+
 pub fn http_api_does_not_create_a_face_test() {
   let unit =
     source_unit(
@@ -5118,7 +5175,8 @@ fn shell_with_head(extra: String) -> List(source.Unit) {
   })
 }
 
-const shell_head_consts = "\npub const manifest: String = \"/manifest.webmanifest\"\n"
+const shell_head_consts =
+  "\npub const manifest: String = \"/manifest.webmanifest\"\n"
   <> "pub const theme_color: String = \"#A93632\"\n"
   <> "pub const icon: String = \"/favicon.ico\"\n"
   <> "pub const apple_touch_icon: String = \"/apple-touch-icon.png\"\n"
