@@ -83,7 +83,7 @@ gleam run -m yumemi/gen -- <app dir> <out dir>
 
 For example, in a repository with `api/` and faces beside it, `cd api && gleam run -m yumemi/gen -- . ..` writes the back under `api/` and each face's files under the face's package. It exits non-zero when the output is incomplete; the exit code says who fixes it (`yumemi/gen/stop`).
 
-**Exit codes (`yumemi/gen/stop`).** A stop names where (a file or a declaration) and why; a stop for an article also names the article. The messages are in English, one line each: `[exit <N> <class>] <where>: <why> (article <N>) — <how to fix>`, where the article and the fix appear only when there is one; the class names the row of the table below.
+**Exit codes (`yumemi/gen/stop`).** A stop names where (a file or a declaration) and why; a stop for an article also names the article. The messages are in English, one line each: `[exit <N> <class>] <where>: <why> (article <N>) — <how to fix>`, where the article and the fix appear only when there is one; the class names the row of the table below. Each article is explained in Japanese at `https://gleam.yumemi.dev/articles/<N>` (the list: [gleam.yumemi.dev/articles](https://gleam.yumemi.dev/articles)).
 
 | Exit | Class | Meaning | Who fixes it |
 |---|---|---|---|
