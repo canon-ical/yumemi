@@ -2,6 +2,31 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.19.0 (unreleased)
+
+A face that does not write `src/failure.gleam` shows yumemi's standard failure page instead of plain text when a page fails. **A face with `src/failure.gleam`, and every request that does not want a page, gets the same answer as 0.18.0, byte for byte.** See "The standard failure page (0.19.0)" in the README.
+
+### Added
+
+- **The standard failure page** (`yumemi/front/standard_failure.mjs`, `standardFailurePage(status)`). On a face without `src/failure.gleam`, a request that wants a page (`GET` / `HEAD` without `x-yumemi-block`, with `sec-fetch-dest: document`, `text/html` in `accept`, or `x-yumemi-navigate`) and fails — at the gate (the session read's 503 / 404 / 403, `Admitted`, `Deny`) or after it (the root read's 403 / 404 / other 4xx / 5xx, a path no Page matches, an exception) — gets one dark English page with the yumemi logo, the status code and its reason, and one sentence by kind, with the original status. The page loads nothing from outside: inline CSS, inline SVG, the system font, no script, and `content-security-policy: default-src 'none'; style-src 'unsafe-inline'` (a route's own `Csp` replaces it after the gate). It shows no path, no env var name, no `Deny` body and no link.
+- **`failure(request, env, status)` on every face.** The generated `src/gen/shell.mjs` of a face without `src/failure.gleam` exports it too: the standard page for a page request, the plain text otherwise.
+
+### Changed
+
+- **A face without `src/failure.gleam`**: its generated `src/gen/shell.mjs` and `src/gen/gate.mjs` change (the shell imports the standard page and passes its plain failures through it; the gate exports `plain`, `isPlain`, `wantsPage` and takes `serve(dispatch, failure)`). Their first lines' hashes do not change. No other generated file changes: the route table, the gate's tables, the fragment answer, `client.mjs` (the standard page is server-side only), `style.css` and the back are the same as 0.18.0.
+- **Exceptions become a 500 on every face.** `renderPage`, `renderBlock` and the reads' decoders now run inside a `try` on faces without a failure page too: the exception is logged (`yumemi shell: render error`) and the answer is a 500 — the standard page for a page request, the plain text `unavailable` otherwise — instead of the Worker's exception page (Cloudflare's 1101).
+- **Unchanged:** a path no Page matches still skips the gate on a face without a failure page; redirects stay redirects; a request that does not want a page gets 0.18's plain text (`forbidden`, `not found`, `unavailable`, `root read failed`, a `Deny`'s body) with 0.18's status.
+
+### Fixed
+
+- **A Layout `Area` with `style: []` no longer breaks the face's build.** The generated `src/gen/load/<page>.gleam` called `plain_area` without defining it when the Layout's `page` Area (or another Layout Area, or the `page` Area of a Page with an explicit grid) had no style, and `gleam build` stopped on the unknown name. The definition is now written whenever it is called; faces that built before generate the same files.
+
+### Upgrading from 0.18
+
+- **A face that should keep plain text, or needs its own words or another language**, writes `src/failure.gleam` (0.14.3, see "The failure page" in the README). Its generated files are the same as 0.18.0. The standard page is English only.
+- **A face's own entry that rewrites HTML responses** (adds `<link>`s, fonts or meta to every `text/html`) now meets the standard page on failures too. Look at the status (or at `content-type` together with the status) before adding external resources, or the page loads them and its `content-security-policy` blocks them.
+- **Tests that expect plain text from a page request** (an `accept: text/html` or `sec-fetch-dest: document` request to a missing path) now get the standard page with the same status. Requests without those headers get the same text as before.
+
 ## 0.18.0 (2026-12-02)
 
 The removals announced in 0.16.0 are done, and a gear declares its Durable Objects in its own `gleam.toml`. **An app that declares no `InObject` and no `durable_objects` generates the same files as 0.17.1, byte for byte.** See "Gears" in the README.

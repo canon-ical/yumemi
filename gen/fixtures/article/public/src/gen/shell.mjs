@@ -17,6 +17,7 @@ import * as pageLoader0 from "./load/article/arg_slug/page.mjs";
 import * as pageLoader1 from "./load/status/page.mjs";
 import * as route from "./route.mjs";
 import * as service from "./service.mjs";
+import * as standardFailure from "../../yumemi/yumemi/front/standard_failure.mjs";
 import {Ok} from "../gleam.mjs";
 import {Some, Option$None$const} from "../../gleam_stdlib/gleam/option.mjs";
 import {run as decodeRun} from "../../gleam_stdlib/gleam/dynamic/decode.mjs";
@@ -222,7 +223,7 @@ function pageTheme(path, value) {
 }
 
 function failure(status, body) {
-  return new Response(body, {status, headers: {"content-type": "text/plain; charset=utf-8"}});
+  return gate.plain(status, body);
 }
 
 async function renderPage(request, env, matched, gateSession) {
@@ -405,6 +406,33 @@ async function renderBlock(request, env, matched, gateSession, name) {
   return new Response(html, {status: 200, headers: {"content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-yumemi-block"}});
 }
 
+// 0.19.0:字の失敗を、ページを求める要求なら yumemi の標準の失敗のページに替える(status は元のまま)
+async function standardPage(request, response) {
+  if (!gate.isPlain(response) || !gate.wantsPage(request)) return response;
+  await response.body?.cancel();
+  return standardFailure.standardFailurePage(response.status);
+}
+
+// 門で止めた失敗(`gate.serve` の 2 つ目の引数)も同じ 1 枚
+function standardGateFailure(request, env, response) {
+  return standardPage(request, response);
+}
+
+async function failureFor(request, env, status) {
+  const body = status === 401 || status === 403 ? "forbidden" : status >= 500 ? "unavailable" : "not found";
+  return standardPage(request, failure(status, body));
+}
+
+// 描画の例外(読みの decode・givens・render)は log に出して 500 の unavailable(Cloudflare の例外の頁を出さない)
+async function guarded(render) {
+  try {
+    return await render();
+  } catch (error) {
+    console.error("yumemi shell: render error", error);
+    return failure(500, "unavailable");
+  }
+}
+
 function addGivenAttributes(html, givens) {
   let output = html;
   for (const given of givens) {
@@ -455,10 +483,14 @@ export default gate.serve(async (request, env, before) => {
   const matched = matchPage(new URL(request.url).pathname);
   if (!matched) {
     if (env.SVELTE) return env.SVELTE.fetch(request);
-    return failure(404, "not found");
+    return standardPage(request, failure(404, "not found"));
   }
   // 0.14:Block の断片の口(0.14.1 から `Fixed` の Block も)。門は頁と同じ道を通った後(数える印は差さない)
+  // 断片の口は頁を求める要求でないので、失敗は平文のまま(0.14.3)
   const block = request.headers.get("x-yumemi-block");
-  if (block !== null) return renderBlock(request, env, matched, before.session, block);
-  return renderPage(request, env, matched, before.session);
-});
+  if (block !== null) return guarded(() => renderBlock(request, env, matched, before.session, block));
+  return standardPage(request, await guarded(() => renderPage(request, env, matched, before.session)));
+}, standardGateFailure);
+
+// 0.19.0:面の入口が自分の字の失敗の代わりに呼ぶ口(`failure(request, env, status)`、0.14.3 の失敗の頁と同じ名と引数)
+export {failureFor as failure};

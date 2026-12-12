@@ -231,6 +231,8 @@ export function shell_checks() {
 const to_document_string = () => "<html><head><style></style></head><body></body></html>";
 const addGivenAttributes = (html) => html;
 const htmlWithGridCss = (html) => html;
+// 0.19.0 から失敗の頁の無い面の \`failure\` も門の \`plain\`(字は同じ \`text/plain\`)
+const gate = { plain: (status, body) => new Response(body, {status, headers: {"content-type": "text/plain; charset=utf-8"}}) };
 ${failure[0]}
 export ${render[0]}`);
   const out = node(`
