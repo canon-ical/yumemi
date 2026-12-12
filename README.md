@@ -39,15 +39,15 @@ Next:
   npm install && npx wrangler dev
 ```
 
-It creates `hello/` in the current directory, as `gleam new` does, and runs `git init -q -b main` there unless the current directory is already inside a git work tree. The yumemi requirement of both packages is one minor of the version `~/.yumemi` locks. A name starts with a lower-case letter and uses lower-case letters, digits and `_`; `yumemi`, `gleam` and names starting with `gleam_` are refused. An existing `hello/` stops the command (exit 1); a missing or extra argument is exit 2.
+It creates `hello/` in the current directory, as `gleam new` does, and once every file is written runs `git init -q -b main` there, unless the current directory is already inside a git work tree. Other projects in the directory are left alone: the generator reads the faces inside `hello/` only (see "Faces: folder and entry"). The yumemi requirement of both packages is one minor of the version `~/.yumemi` locks. A name starts with a lower-case letter and uses lower-case letters, digits and `_`; `yumemi`, `gleam` and names starting with `gleam_` are refused. An existing `hello/` stops the command (exit 1); a missing or extra argument is exit 2.
 
-**3. Generate, test, run.** Run the commands it printed. The generator goes first: the frontend's test imports generated modules. `gleam test` runs the frontend's one test (the hello block says "Hello, world!"), and `npx wrangler dev` builds the frontend with `gleam build` and serves it, by default on `http://localhost:8787`.
+**3. Generate, test, run.** Run the commands it printed. The generator goes first: the frontend's test imports generated modules; run it again after each change of the declarations or pages (from `hello/`, `gleam run -m yumemi/gen -- . .`). `gleam test` runs the frontend's one test (the hello block says "Hello, world!"), and `npx wrangler dev` builds the frontend with `gleam build` and serves it, by default on `http://localhost:8787`.
 
 **What it made (14 files):**
 
 | Path | What |
 |---|---|
-| `gleam.toml`, `src/entry.gleam`, `src/types.gleam` | The app package: the entry `www` (`Http(.., pages: AllPages)`) and the value types (none yet) |
+| `gleam.toml`, `src/entry.gleam`, `src/types.gleam` | The app package: the entry `www` (`Http(.., pages: AllPages)`) and the value types (none yet: `pub type NoValueTypesYet` keeps the module from being empty, which Gleam warns about; delete it with the first value type) |
 | `www/gleam.toml` | The frontend package `hello_www`, named after the entry `www` |
 | `www/src/shell.gleam`, `style.gleam`, `layout.gleam` | Language, title and colours of every page; shared styles; the frame (`pub const www`) |
 | `www/src/pages/page.gleam`, `www/src/blocks/hello.gleam` | The page at `/` and the block it shows (`In = Nil`: it reads no data, so no backend is needed) |
@@ -55,7 +55,7 @@ It creates `hello/` in the current directory, as `gleam new` does, and runs `git
 | `www/package.json`, `www/wrangler.jsonc` | Wrangler, and the Worker: `main` is `build/dev/javascript/hello_www/gen/shell.mjs`, `assets` is `priv/static`, `build` runs `gleam build` |
 | `.gitignore`, `README.md` | `build/`, `node_modules/` and `.wrangler/`; the commands above |
 
-The generator writes `src/gen/`, `www/src/gen/` and `www/priv/static/_yumemi/`; they are not ignored, so a review shows what a change of declarations did. Neither `gleam.toml` has a `[yumemi]` table. The text of every file comes from `yumemi/new/template.files(name, requirement)`, a pure function the getting-started page and the demo call too; `yumemi/new/template.next_steps(name)` gives the commands. The next sections say how the pieces fit when you add more.
+The generator writes `src/gen/`, `www/src/gen/` and `www/priv/static/_yumemi/`; they are not ignored, so a review shows what a change of declarations did. Neither `gleam.toml` has a `[yumemi]` table. The text of every file comes from `yumemi/new/template.files(name, requirement)`, a pure function the getting-started page and the demo call too; `yumemi/new/template.next_steps(name)` gives the commands, and `yumemi/new/template.package_name(name)` is the name rule (`yumemi kit new` and `yumemi gear new` use it too). Nothing else in the module is public. The next sections say how the pieces fit when you add more.
 
 ## Layout
 
@@ -119,7 +119,7 @@ These rules hold since earlier versions; 0.19.0 writes them down.
 
 ### Faces: folder and entry
 
-A face is a Gleam package in a folder named after its entry, with a `gleam.toml` and a `src/layout.gleam`. The generator looks for it next to the app package and directly inside it, nowhere deeper (`yumemi new` puts `www/` inside the app; a repository with `api/` keeps the faces beside it). An `AllPages` entry without its folder stops with exit 3 (`フォルダの無い Http 入口`), and a face folder without an entry stops with exit 3 (`入口の無いフォルダ`). The Layout constant is named after the face (`pub const www`), or the generator stops with exit 4. The package name may differ from the folder (`hello_www` in `www/`); the folder is what ties it to the entry.
+A face is a Gleam package in a folder named after its entry, with a `gleam.toml` and a `src/layout.gleam`. The generator looks for it directly inside the app package; only when the app holds no face does it also look next to the app (in the parent directory), and never deeper. `yumemi new` puts `www/` inside the app, so faces and Gleam projects beside `hello/` are not read; a repository with `api/` keeps the faces beside it. An `AllPages` entry without its folder stops with exit 3 (`フォルダの無い Http 入口`), and a face folder without an entry stops with exit 3 (`入口の無いフォルダ`). The Layout constant is named after the face (`pub const www`), or the generator stops with exit 4. The package name may differ from the folder (`hello_www` in `www/`); the folder is what ties it to the entry.
 
 ### Pages: the path comes from the folder
 

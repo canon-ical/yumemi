@@ -8,6 +8,9 @@
 //   面の lock は生成の後に書く(人の手と同じく、生成器は面の lock が無い所で走る)
 // - 生成器(`gleam run -m yumemi/gen -- . .`)が exit 0、root の `gleam build` が rc 0(`pages: AllPages`、K7)、
 //   面の `gleam test` が rc 0。`wrangler dev` は流さず、`wrangler.jsonc` の形を見る
+// - 0.19.0 Y2r2:`apps` には app の隣に面の `www/` と、`src/layout.gleam` を持つ Gleam の project `other/` を先に置く
+//   (人が project を並べる dir の形)。生成器は app の中の `www/` だけを取り、隣へ書かず、`other/` で止まらない。
+//   面の lock ができた後の 2 回目の生成も exit 0、面の test も rc 0(始め方の「生成器を流し直す」)
 // - 全部 ok なら `build/new-test` を消す。NG が 1 つでもあれば、log(`build/new-test/NN-*.txt`)ごと残す
 import fs from "node:fs";
 import path from "node:path";
@@ -73,6 +76,33 @@ function run() {
   /** `yumemi <args>` を `cwd` で打った形(置き場で kit の main を呼ぶ)。 */
   const yumemi = (cwd, args, at = home) =>
     exec(process.execPath, [runner, cwd, ...args], at, `yumemi-${args.join("-").replace(/[^a-z0-9_-]/gi, "_") || "none"}`, 120000);
+
+  // ── 隣の dir(人が project を並べる dir に、面と Gleam の project が既にある形) ─────────────
+  const neighbours = {
+    "www/gleam.toml": 'name = "site_www"\nversion = "0.1.0"\ntarget = "javascript"\n',
+    "www/src/layout.gleam": "// another repo's face\n",
+    "other/gleam.toml": 'name = "other"\nversion = "0.1.0"\ntarget = "javascript"\n',
+    "other/src/layout.gleam": "// a Gleam project with a layout module\n",
+  };
+  for (const [rel, text] of Object.entries(neighbours)) {
+    fs.mkdirSync(path.dirname(path.join(apps, rel)), { recursive: true });
+    fs.writeFileSync(path.join(apps, rel), text);
+  }
+  const neighboursUntouched = () => {
+    const listed = [];
+    const walkAll = (dir, prefix) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const rel = prefix + entry.name;
+        if (entry.isDirectory()) walkAll(path.join(dir, entry.name), `${rel}/`);
+        else listed.push(rel);
+      }
+    };
+    for (const top of ["www", "other"]) walkAll(path.join(apps, top), `${top}/`);
+    return (
+      JSON.stringify(listed.sort()) === JSON.stringify(Object.keys(neighbours).sort()) &&
+      Object.entries(neighbours).every(([rel, text]) => read(path.join(apps, rel)) === text)
+    );
+  };
 
   // ── 作る ───────────────────────────────────────────────────────────────────
   const made = yumemi(apps, ["new", "hello"]);
@@ -200,12 +230,26 @@ function run() {
         fs.existsSync(path.join(app, "www/priv/static/_yumemi/style.css")) &&
         !fs.existsSync(path.join(app, "src/gen/shell.mjs")),
     );
+    check(
+      "run: generator takes the face inside the app, not the neighbouring www/ or other/",
+      !gen.text.includes("face.other") && neighboursUntouched(),
+      gen.text,
+    );
     const build = exec("gleam", ["build"], app, "root-build");
     check("run: root gleam build rc 0", build.status === 0, build.text);
+    check(
+      "run: root gleam build has no warning for src/types.gleam",
+      build.text.includes("Compiling hello") && !build.text.includes("Module 'types'"),
+      build.text,
+    );
     fs.writeFileSync(path.join(app, "www/manifest.toml"), lockFor(path.join(app, "www")));
     const test = exec("gleam", ["test"], path.join(app, "www"), "www-test");
     check("run: www gleam test rc 0", test.status === 0 && test.text.includes("Running hello_www_test.main"), test.text);
     check("run: wrangler main exists after the build", fs.existsSync(path.join(app, "www", wrangler.main ?? "-")));
+    const regen = exec("gleam", ["run", "-m", "yumemi/gen", "--", ".", "."], app, "gen-again");
+    check("run: second generator exit 0 with the face lock", regen.status === 0 && neighboursUntouched(), regen.text);
+    const retest = exec("gleam", ["test"], path.join(app, "www"), "www-test-again");
+    check("run: www gleam test again rc 0", retest.status === 0 && retest.text.includes("Running hello_www_test.main"), retest.text);
   } else {
     check("run: skipped, new did not create the app", false);
   }

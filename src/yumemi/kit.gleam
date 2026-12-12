@@ -24,6 +24,7 @@ import gleam/result
 import gleam/string
 import simplifile
 import yumemi/new
+import yumemi/new/template
 
 /// コマンドの種。
 pub type Kind {
@@ -1169,16 +1170,9 @@ fn kit_dir(kind: Kind, home: String, name: String) -> String {
   home <> "/" <> folder(kind) <> "/" <> name
 }
 
-/// Gleam の package の名(英小文字で始まり、英小文字・数字・`_`)。
+/// Gleam の package の名(英小文字で始まり、英小文字・数字・`_`)。規則の置き場は `yumemi/new/template.package_name`。
 pub fn valid_name(name: String) -> Bool {
-  case string.to_graphemes(name) {
-    [first, ..rest] ->
-      string.contains("abcdefghijklmnopqrstuvwxyz", first)
-      && list.all(rest, fn(c) {
-        string.contains("abcdefghijklmnopqrstuvwxyz0123456789_", c)
-      })
-    [] -> False
-  }
+  template.package_name(name)
 }
 
 fn bad_name(kind: Kind, name: String) -> String {

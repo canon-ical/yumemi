@@ -9,15 +9,10 @@ import gleam/list
 import gleam/string
 
 /// The `compatibility_date` of the new app's `wrangler.jsonc`.
-pub const compatibility_date: String = "2026-12-01"
+const compatibility_date: String = "2026-12-01"
 
-/// Whether `name` can name an app: a Gleam package name (a lower-case letter, then lower-case letters, digits and `_`)
-/// that is not `yumemi`, `gleam` or `gleam_…`.
-pub fn valid_name(name: String) -> Bool {
-  package_name(name) && !reserved(name)
-}
-
-/// Whether `name` is a Gleam package name (a lower-case letter, then lower-case letters, digits and `_`).
+/// Whether `name` is a Gleam package name: a lower-case letter, then lower-case letters, digits and `_`. The one
+/// place of the rule: `yumemi new` (which also refuses `yumemi`, `gleam` and `gleam_…`) and `yumemi kit|gear new` call it.
 pub fn package_name(name: String) -> Bool {
   case string.to_graphemes(name) {
     [first, ..rest] ->
@@ -29,13 +24,8 @@ pub fn package_name(name: String) -> Bool {
   }
 }
 
-/// Names an app may not take even though they are package names.
-pub fn reserved(name: String) -> Bool {
-  name == "yumemi" || name == "gleam" || string.starts_with(name, "gleam_")
-}
-
 /// The Gleam package of the frontend `www` (`hello` → `hello_www`).
-pub fn face_package(name: String) -> String {
+fn face_package(name: String) -> String {
   name <> "_www"
 }
 
@@ -50,8 +40,7 @@ pub fn next_steps(name: String) -> List(String) {
 }
 
 /// The files of the app `name`, as `#(path relative to the app directory, content)`. `requirement` is the yumemi
-/// requirement both packages write (`>= 0.19.0 and < 0.20.0`; a test may pass `{ path = "…" }` style text instead, see
-/// `dependency`).
+/// requirement both packages write (`>= 0.19.0 and < 0.20.0`).
 pub fn files(name: String, requirement: String) -> List(#(String, String)) {
   let face = face_package(name)
   [
@@ -70,15 +59,6 @@ pub fn files(name: String, requirement: String) -> List(#(String, String)) {
     #("www/src/blocks/hello.gleam", hello()),
     #("www/test/" <> face <> "_test.gleam", test_module()),
   ]
-}
-
-/// The `yumemi = …` line's value for a requirement (`>= 0.19.0 and < 0.20.0` → `"…"`). Text that is already an
-/// inline table (`{ path = "…" }`) is written as it is.
-pub fn dependency(requirement: String) -> String {
-  case string.starts_with(requirement, "{") {
-    True -> requirement
-    False -> quote(requirement)
-  }
 }
 
 fn quote(text: String) -> String {
@@ -118,7 +98,7 @@ target = \"javascript\"
 
 [dependencies]
 gleam_stdlib = \">= 0.44.0 and < 2.0.0\"
-yumemi = " <> dependency(requirement) <> "
+yumemi = " <> quote(requirement) <> "
 "
 }
 
@@ -150,7 +130,11 @@ pub const entries: List(Entry(Subject, Host)) = [
 }
 
 fn types() -> String {
-  "//// The value types of the app (none yet). An Entity's properties take their types from here.
+  "//// The value types of the app, one `pub const <name>: Spec` each. An Entity's properties take their types from
+//// here. There are none yet.
+
+/// Keeps the module from being empty, which Gleam warns about. Delete it once the first value type is here.
+pub type NoValueTypesYet
 "
 }
 

@@ -1,7 +1,12 @@
 //// 面 package の発見。back の `source.load` とは別に、入口の隣の package を読む。
 ////
-//// 探索は dirname(app_dir) と app_dir の直下だけに限る。ここで再帰すると、
+//// 探索は app_dir の直下と dirname(app_dir) の直下だけに限る。ここで再帰すると、
 //// fixture の親を app として渡したときに別 fixture の面まで混ざる。
+////
+//// app_dir の直下に面(`gleam.toml` と `src/layout.gleam` を持つ dir)が 1 つでもあれば、親の dir は見ない
+//// (0.19.0。`yumemi new` の app は `www/` を自分の中に持つ。親は人が project を並べる dir で、隣の面や
+//// Gleam の project を拾うと、隣の面へ書いたり入口の無いフォルダで止まったりした)。中に無いときだけ、
+//// 親の直下(`api/` の隣に面を並べるリポ)と app_dir の直下を見る。
 
 import glance
 import gleam/list
@@ -47,10 +52,10 @@ pub fn discover(
   units: List(source.Unit),
 ) -> Result(Discovery, source.Error) {
   let candidates =
-    list.unique(list.append(
-      candidates_in(parent(app_dir)),
-      candidates_in(app_dir),
-    ))
+    nearest(
+      inside: candidates_in(app_dir),
+      beside: candidates_in(parent(app_dir)),
+    )
   let entries = http_entries(units)
   let selection = select(entries, candidates)
   use packages <- result.try(
@@ -97,6 +102,22 @@ pub fn package_name(path: String) -> String {
   }
 }
 
+/// 面の候補の範囲。`inside` は app の dir の直下、`beside` は親の dir の直下。`inside` に面が 1 つでもあれば
+/// `inside` だけ、無ければ従来どおり `beside` と `inside` の両方(親が先)。
+pub fn nearest(
+  inside inside: List(Candidate),
+  beside beside: List(Candidate),
+) -> List(Candidate) {
+  case list.any(inside, is_face) {
+    True -> inside
+    False -> list.unique(list.append(beside, inside))
+  }
+}
+
+fn is_face(candidate: Candidate) -> Bool {
+  candidate.has_package && candidate.has_layout
+}
+
 /// filesystem を使わない発見。負例を source 文字列だけで検査する入口。
 pub fn select(
   entries: List(HttpEntry),
@@ -104,9 +125,7 @@ pub fn select(
 ) -> Selection {
   let folders =
     candidates
-    |> list.filter(fn(candidate) {
-      candidate.has_package && candidate.has_layout
-    })
+    |> list.filter(is_face)
   let missing =
     entries
     |> list.filter(fn(entry) {

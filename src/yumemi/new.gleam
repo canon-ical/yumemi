@@ -36,7 +36,7 @@ pub fn create(
   requirement: Result(String, String),
 ) -> Int {
   let dir = cwd <> "/" <> name
-  case template.valid_name(name), simplifile.is_directory(dir), requirement {
+  case valid_name(name), simplifile.is_directory(dir), requirement {
     False, _, _ -> stop(bad_name(name))
     _, Ok(True), _ -> stop(exists(dir))
     _, _, Error(text) -> stop(text)
@@ -48,6 +48,7 @@ pub fn create(
   }
 }
 
+/// `git init` runs only after every file is written: a directory left half written by a failed write gets no `.git`.
 fn write(cwd: String, dir: String, name: String, requirement: String) -> Int {
   let written =
     list.try_each(template.files(name, requirement), fn(file) {
@@ -55,20 +56,37 @@ fn write(cwd: String, dir: String, name: String, requirement: String) -> Int {
       use _ <- result.try(simplifile.create_directory_all(parent(full)))
       simplifile.write(full, file.1)
     })
-  let repo = case inside_work_tree(cwd) {
+  case written {
+    Error(error) -> stop(cannot_write(dir, simplifile.describe_error(error)))
+    Ok(_) ->
+      case init_repo(cwd, dir) {
+        Error(text) -> stop(git_failed(dir, text))
+        Ok(_) -> {
+          io.println(created(name, requirement))
+          0
+        }
+      }
+  }
+}
+
+/// `git init -q -b main` in `dir`, unless `cwd` is already inside a git work tree (no nested repo).
+fn init_repo(cwd: String, dir: String) -> Result(Nil, String) {
+  case inside_work_tree(cwd) {
     True -> Ok(Nil)
     False ->
       run_quiet("git", ["init", "-q", "-b", "main"], dir)
       |> git_result
   }
-  case written, repo {
-    Error(error), _ -> stop(cannot_write(dir, simplifile.describe_error(error)))
-    _, Error(text) -> stop(git_failed(dir, text))
-    Ok(_), Ok(_) -> {
-      io.println(created(name, requirement))
-      0
-    }
-  }
+}
+
+/// Whether `name` can name an app: a Gleam package name (`yumemi/new/template.package_name`) that is not reserved.
+fn valid_name(name: String) -> Bool {
+  template.package_name(name) && !reserved(name)
+}
+
+/// Names an app may not take even though they are package names: `yumemi`, `gleam` and `gleam_…`.
+fn reserved(name: String) -> Bool {
+  name == "yumemi" || name == "gleam" || string.starts_with(name, "gleam_")
 }
 
 fn inside_work_tree(dir: String) -> Bool {

@@ -41,9 +41,10 @@ pub fn new_usage_test() {
   all_ok("usage: ", 2)
 }
 
-/// 生成器 exit 0、root の `gleam build` rc 0、面の `gleam test` rc 0。
+/// 生成器 exit 0(隣の面・隣の Gleam の project を拾わない)、root の `gleam build` rc 0(types.gleam の warning 無し)、
+/// 面の `gleam test` rc 0、面の lock ができた後の 2 回目の生成 exit 0 と面の test rc 0。
 pub fn new_app_runs_test() {
-  all_ok("run: ", 5)
+  all_ok("run: ", 9)
 }
 
 // ── 雛形の関数 ───────────────────────────────────────────────────────────────────
@@ -89,12 +90,13 @@ pub fn readme_has_the_next_steps_test() {
   |> should.be_true
 }
 
+/// 名の規則(package の名)。`yumemi`・`gleam`・`gleam_…` を断るのは `yumemi new` の側(`stop: name …` の行)。
 pub fn names_test() {
-  ["hello", "my_app", "a1"]
-  |> list.all(template.valid_name)
+  ["hello", "my_app", "a1", "yumemi", "gleam_x"]
+  |> list.all(template.package_name)
   |> should.be_true
-  ["", "Hello", "1a", "_a", "my-app", "yumemi", "gleam", "gleam_x"]
-  |> list.any(template.valid_name)
+  ["", "Hello", "1a", "_a", "my-app"]
+  |> list.any(template.package_name)
   |> should.be_false
 }
 
