@@ -1,7 +1,8 @@
--- GENERATED from yumemi framework.blob [sha256:87549374e70c] — 手で編集しない
--- ▲ app の DB に当てるのは DDL の便。上げた媒体 1 つに 1 行(key・上げた party・上げた時刻・付いた時刻)。
--- ★ の口の `x.blobs.put` が置き場より先に書き、`Blob` の Args を持つ書きの Service が付いた印を立て、cron が付かないまま
--- `orphan_hours` を過ぎた行と媒体を消す。`blobs` を宣言した app を deploy する前に当てる。
+-- GENERATED from yumemi framework.blob [sha256:eb4a0b0fab98] — do not edit
+-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- One row per uploaded media (key, uploading party, upload time, attach time).
+-- `x.blobs.put` of ★ writes it before media storage, a write Service with `Blob` Args sets the attached mark, and cron deletes
+-- rows and media still unattached after `orphan_hours`. Apply before you deploy an app that declares `blobs`.
 CREATE SCHEMA IF NOT EXISTS framework;
 
 CREATE TABLE IF NOT EXISTS framework.blob (
@@ -11,5 +12,5 @@ CREATE TABLE IF NOT EXISTS framework.blob (
   attached_at timestamptz,
   CONSTRAINT blob_pkey PRIMARY KEY (key)
 );
--- 付かない行を古い順に引く(`framework/blob_sweep`)
+-- Looks up unattached rows, oldest first (`framework/blob_sweep`)
 CREATE INDEX IF NOT EXISTS blob_unattached ON framework.blob (created_at) WHERE attached_at IS NULL;

@@ -1,6 +1,6 @@
 {
   "yumemi": "0.16.0",
-  "input": "708dd2caa461",
+  "input": "32276cce1bb0",
   "targets": [
     "workers",
     "lambda"
@@ -17,119 +17,119 @@
       "name": "API_HOST",
       "kind": "vars",
       "by": "app",
-      "source": "入口 api の host(入口の名の大文字 + _HOST)"
+      "source": "the host of the entry api (the entry name in upper case + _HOST)"
     },
     {
       "name": "QUOTA_BROWSER_KEY",
       "kind": "secret",
       "by": "app",
-      "source": "browser の key_binding"
+      "source": "key_binding of browser"
     },
     {
       "name": "DATABASE_URL",
       "kind": "vars",
       "by": "framework",
-      "source": "Postgres の接続の字(driver.mjs が env から直に読む。無ければ全部の要求が落ちる)",
-      "note": "接続の字に password を含む。Lambda の env に素で載る(Secrets Manager へ移すのは後の便)"
+      "source": "the Postgres connection string (driver.mjs reads it from env directly; without it every request fails)",
+      "note": "the connection string holds the password and sits in the Lambda env in the clear (moving it to Secrets Manager is later work)"
     },
     {
       "name": "DATABASE_READ_TIMEOUT_MS",
       "kind": "vars",
       "by": "framework",
-      "source": "読みの timeout の ms(任意、無ければ driver の既定)"
+      "source": "the read timeout in ms (optional; the driver's default without it)"
     },
     {
       "name": "DLEAM_SQL_ENDPOINT",
       "kind": "vars",
       "by": "framework",
-      "source": "SQL の HTTP の送り先(任意、無ければ接続の字の host)"
+      "source": "where SQL over HTTP is sent (optional; the host of the connection string without it)"
     },
     {
       "name": "SECRET_HMAC",
       "kind": "secret",
       "by": "framework",
-      "source": "API key・claim・grant の token の digest の HMAC の鍵"
+      "source": "the HMAC key for the token digests of API keys, claims and grants"
     },
     {
       "name": "COOKIE_DOMAIN",
       "kind": "vars",
       "by": "framework",
-      "source": "session と browser の cookie の Domain"
+      "source": "the Domain of the session and browser cookies"
     },
     {
       "name": "IDEMPOTENCY_HASH_KEY",
       "kind": "secret",
       "by": "framework",
-      "source": "冪等キーの request_hash の鍵(32 字以上、鍵付きの書きに要る)"
+      "source": "the key for the idempotency key's request_hash (32 characters or more; needed for keyed writes)"
     },
     {
       "name": "IDEMPOTENCY_HASH_KEY_PREVIOUS",
       "kind": "secret",
       "by": "framework",
-      "source": "冪等キーの前の鍵(任意、差し替えの間だけ)"
+      "source": "the previous idempotency key (optional; only while rotating)"
     },
     {
       "name": "IDEMPOTENCY_RETENTION_HOURS",
       "kind": "vars",
       "by": "framework",
-      "source": "冪等キーを持つ時間(任意、正の数、既定 24)"
+      "source": "how long idempotency keys are kept (optional; a positive number; 24 by default)"
     },
     {
       "name": "YUMEMI_LIVE_KEY",
       "kind": "secret",
       "by": "framework",
-      "source": "live の札の HMAC の鍵(32 字以上)"
+      "source": "the HMAC key for live tokens (32 characters or more)"
     },
     {
       "name": "YUMEMI_LIVE_KEY_PREVIOUS",
       "kind": "secret",
       "by": "framework",
-      "source": "live の札の前の鍵(任意、差し替えの間だけ)"
+      "source": "the previous key for live tokens (optional; only while rotating)"
     },
     {
       "name": "YUMEMI_LIVE_ENDPOINT",
       "kind": "vars",
       "by": "framework",
-      "source": "live の API Gateway の WebSocket の @connections の endpoint(https://<api-id>.execute-api.<region>.amazonaws.com/<stage>、任意、無ければ札も合図も無い)",
-      "note": "実行ロールに execute-api:ManageConnections が要る"
+      "source": "the @connections endpoint of the live API Gateway WebSocket (https://<api-id>.execute-api.<region>.amazonaws.com/<stage>; optional; without it there is no token and no signal)",
+      "note": "the execution role needs execute-api:ManageConnections"
     },
     {
       "name": "MCP_AUTHORIZATION_SERVER",
       "kind": "vars",
       "by": "framework",
-      "source": "MCP の口の metadata が名指す認可サーバーの URL(任意、IdP が無ければ空)"
+      "source": "the URL of the authorization server the MCP endpoint's metadata names (optional; empty without an IdP)"
     },
     {
       "name": "ISOLATE_MARKER",
       "kind": "vars",
       "by": "framework",
-      "source": "test の印(任意、1 のときだけ効く。本番には置かない)"
+      "source": "the test marker (optional; works only at 1; do not set it in production)"
     },
     {
       "name": "YUMEMI_OUTBOX_QUEUE_URL",
       "kind": "vars",
       "by": "framework",
-      "source": "outbox を送る SQS の queue の URL(無ければ outbox は送らず、cron の sweep の側に残る)"
+      "source": "the URL of the SQS queue the outbox is sent to (without it the outbox is not sent and stays for the cron sweep)"
     },
     {
       "name": "YUMEMI_ORIGIN_SECRET",
       "kind": "secret",
       "by": "framework",
-      "source": "CloudFront が origin へ付ける x-yumemi-origin-secret の値"
+      "source": "the value of x-yumemi-origin-secret that CloudFront adds toward the origin"
     },
     {
       "name": "YUMEMI_APP_SYSTEM_KEY",
       "kind": "secret",
       "by": "framework",
-      "source": "AppSystem の HTTP(<prefix>/_yumemi/system/app/…、IdP が呼ぶ)の署名の HMAC の鍵(32 字以上)",
-      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
+      "source": "the HMAC key for signing AppSystem HTTP (<prefix>/_yumemi/system/app/…, called by the IdP) (32 characters or more)",
+      "note": "a different value per app (the IdP keeps a key for each calling app)"
     },
     {
       "name": "YUMEMI_APP_SYSTEM_KEY_PREVIOUS",
       "kind": "secret",
       "by": "framework",
-      "source": "上の署名の前の鍵(任意、差し替えの間だけ受ける)",
-      "note": "app ごとに別の値(IdP は呼ぶ app ごとに鍵を持つ)"
+      "source": "the previous key for the signature above (optional; accepted only while rotating)",
+      "note": "a different value per app (the IdP keeps a key for each calling app)"
     }
   ],
   "crons": [],
@@ -162,8 +162,8 @@
       "code": "function handler(event) {\n  var request = event.request;\n  var host = request.headers.host;\n  if (host) request.headers['x-forwarded-host'] = { value: host.value };\n  else delete request.headers['x-forwarded-host'];\n  return request;\n}\n"
     },
     "notes": [
-      "paths は上から先に当たる(狭い順に並べてある)。behavior はこの順に作る",
-      "viewerRequest の Function を全ての behavior の viewer-request に付け、x-forwarded-host を viewer の Host から毎回上書きする。viewer の x-forwarded-host をそのまま origin へ通すと、利用者が app のどの <NAME>_HOST でも名乗れる"
+      "paths match from the top (they are listed narrowest first); create the behaviors in this order",
+      "attach the viewerRequest Function to viewer-request of every behavior; it overwrites x-forwarded-host from the viewer's Host every time. If the viewer's x-forwarded-host reached the origin as is, a user could claim any <NAME>_HOST of the app"
     ]
   }
 }

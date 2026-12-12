@@ -1,4 +1,4 @@
-//// GENERATED from src/article/read.gleam [sha256:27e1a903386c] — 手で編集しない
+//// GENERATED from src/article/read.gleam [sha256:27e1a903386c] — do not edit
 
 import gleam/dynamic/decode
 import gleam/option.{type Option}

@@ -1,4 +1,4 @@
-//// GENERATED from public/src/blocks/note.gleam [sha256:c8a6749f1a8f] — 手で編集しない
+//// GENERATED from public/src/blocks/note.gleam [sha256:c8a6749f1a8f] — do not edit
 
 import gen/out/note_read
 import gleam/string

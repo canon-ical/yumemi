@@ -1,6 +1,6 @@
-//// GENERATED from admin/src/pages/**/page.gleam [sha256:a2a327ea7269] — 手で編集しない
+//// GENERATED from admin/src/pages/**/page.gleam [sha256:a2a327ea7269] — do not edit
 
-/// 面の Page の閉じた enum(interactive Component の `live.GoTo` の行き先)。
+/// The closed enum of the face's Pages (the targets of `live.GoTo` in interactive Components).
 pub type Route {
   Home
 }

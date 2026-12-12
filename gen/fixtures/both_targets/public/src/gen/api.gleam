@@ -1,4 +1,4 @@
-//// GENERATED from src/entry.gleam [sha256:66216e65f97e] — 手で編集しない
+//// GENERATED from src/entry.gleam [sha256:66216e65f97e] — do not edit
 
 import gen/service
 import yumemi/front

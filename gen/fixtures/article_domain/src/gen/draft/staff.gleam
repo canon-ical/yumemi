@@ -1,4 +1,4 @@
-//// GENERATED from entity.staff [sha256:6e22fd810d81] — 手で編集しない
+//// GENERATED from entity.staff [sha256:6e22fd810d81] — do not edit
 
 import yumemi/idp.{type Email, type Name}
 import yumemi/party.{type PartyId}

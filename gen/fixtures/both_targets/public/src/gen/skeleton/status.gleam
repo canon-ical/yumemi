@@ -1,4 +1,4 @@
-//// GENERATED from public/src/blocks/status.gleam [sha256:4083f298f355] — 手で編集しない
+//// GENERATED from public/src/blocks/status.gleam [sha256:4083f298f355] — do not edit
 
 import yumemi/front/el
 import yumemi/front/html

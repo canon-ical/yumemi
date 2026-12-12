@@ -1,4 +1,4 @@
-// GENERATED from admin/src/{gate.gleam,pages/**} and src/{entry,server}.gleam [sha256:742dced638fa] — 手で編集しない
+// GENERATED from admin/src/{gate.gleam,pages/**} and src/{entry,server}.gleam [sha256:742dced638fa] — do not edit
 
 import * as route from "./route.mjs";
 
@@ -53,7 +53,7 @@ function anyCovers(matches, path) {
   return matches.some((match) => covers(match, path));
 }
 
-// 0.19.0:門と生成の shell の字の失敗。ページを求める要求なら、`serve` の 2 つ目の引数(標準の失敗のページ)に替わる
+// 0.19.0: plain-text failures of the gate and the generated shell. For a request that asks for a page, the second argument of `serve` (the standard failure page) replaces them.
 const plainFailures = new WeakSet();
 
 function text(status, body) {
@@ -68,8 +68,8 @@ export function isPlain(response) {
   return plainFailures.has(response);
 }
 
-// ページを求める要求:GET か HEAD で、断片の口(`x-yumemi-block`)でなく、`sec-fetch-dest: document` か `accept` に
-// `text/html` があるか client 遷移の fetch(`x-yumemi-navigate`)。それ以外(asset・島や test の fetch)は字のまま
+// A request that asks for a page: GET or HEAD, not a fragment request (`x-yumemi-block`), and `sec-fetch-dest: document`, `text/html` in
+// `accept`, or a client navigation fetch (`x-yumemi-navigate`). Anything else (assets, island or test fetches) stays plain text.
 export function wantsPage(request) {
   if (request.method !== "GET" && request.method !== "HEAD") return false;
   if (request.headers.has("x-yumemi-block")) return false;
@@ -99,7 +99,7 @@ async function readSession(request, env) {
   try {
     const response = await env.APP.fetch(new Request(new URL(sessionPath, request.url), request));
     if (!response.ok) return {status: response.status, ok: false, session: null, cause: "session read returned " + response.status};
-    // 本文が JSON でないのも読めなかった方(匿名に畳まない)
+    // A body that is not JSON also counts as a failed read (not folded into anonymous).
     const session = await response.json();
     return {status: response.status, ok: true, session};
   } catch (error) {
@@ -130,8 +130,8 @@ function checkFailure(check, read, request, env) {
   return text(403, "forbidden");
 }
 
-// 門が自分で返す本文は 403 の forbidden・404 の not found・503 の unavailable の 3 つ(0.12)。
-// 読みの 5xx(APP binding の例外・session の path が無いときを含む)は権限の拒否に畳まず、元の status と原因を log に出す
+// The gate returns only 3 bodies itself: forbidden for 403, not found for 404 and unavailable for 503 (0.12).
+// A 5xx from the read (including an APP binding exception or a missing session path) is not folded into a permission denial; the original status and cause go to the log.
 function readFailure(read) {
   if (read.status === 404) return text(404, "not found");
   if (read.status >= 500) {
@@ -141,7 +141,7 @@ function readFailure(read) {
   return text(403, "forbidden");
 }
 
-// 門の条件(`WhenDeclared(kind)` / `WhenSignedIn`)
+// The gate's conditions (`WhenDeclared(kind)` / `WhenSignedIn`).
 function passes(when, session) {
   if (when.type === "declared") return session?.declared?.[when.kind] === true;
   return Boolean(session) && !session.anonymous;
@@ -182,8 +182,8 @@ export async function before_route(request, env) {
   let session = undefined;
   if (readsSession) {
     const read = await readSession(request, env);
-    // 読みの 5xx は「読めなかった」で匿名(null)ではない。shell へは読んでいない(undefined)として渡し、
-    // session を要る頁では shell が読み直して 503 にする(0.12)
+    // A 5xx from the read means the read failed, not that the person is anonymous (null). It reaches the shell as not read (undefined),
+    // and on a page that needs the session the shell reads again and answers 503 (0.12).
     const unreadable = !read.ok && read.status >= 500;
     session = unreadable ? undefined : read.session;
     for (const rule of rules) {
@@ -225,7 +225,7 @@ export async function after_response(request, env, response) {
     output = new Response(output.body, {status: output.status, statusText: output.statusText, headers});
   }
   if (request.headers.has(blockHeader) || !tracksPageview(context) || output.status !== 200 || !isHtml(output)) return output;
-  // 数える印は頁の読み込みでも client 遷移の fetch でも同じ meta だけ。送るのは client.mjs の送り手 1 つ
+  // The counting mark is the same meta alone for a page load and a client navigation fetch. Only the sender in client.mjs sends it.
   const html = await output.text();
   const offset = html.indexOf("</head>");
   if (offset < 0) throw new Error("SSR head is missing");
@@ -241,7 +241,7 @@ export function serve(dispatch, failure = null) {
     async fetch(request, env) {
       const before = await before_route(request, env);
       if (before.response) {
-        // 0.19.0:門で止めた字の失敗は、ページを求める要求なら標準の失敗のページ(Layout も API も使わない同じ 1 枚)
+        // 0.19.0: a plain-text failure the gate stopped becomes the standard failure page for a request that asks for a page (the same single page, using neither Layout nor an API).
         if (failure === null || !plainFailures.has(before.response)) return before.response;
         return failure(request, env, before.response);
       }

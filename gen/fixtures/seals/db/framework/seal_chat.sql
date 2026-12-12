@@ -1,8 +1,9 @@
--- GENERATED from yumemi framework.seal_key [sha256:9ff0641ad7c9] — 手で編集しない
--- ▲ app の DB に当てるのは DDL の便。封じ `chat` の持ち主(Entity `chat`)1 行に DEK 1 行。
--- DEK は 32 byte の乱数を KEK(`KEK_A`)の AES-GCM で包んだ bytes(版 1 byte・nonce 12 byte・暗号文と tag)、AAD は
--- `chat_key` と持ち主の鍵。key_id は包んだ KEK の `sha256:` 指紋。行は最初に封じるとき runtime が作る(書きの
--- transaction の外)ので、持ち主の表への外部 key は張らない(持ち主と封じる値を同じ要求で作れるように)。
+-- GENERATED from yumemi framework.seal_key [sha256:8c377af95e54] — do not edit
+-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- One DEK row per owner row (Entity `chat`) of seal `chat`.
+-- The DEK is 32 random bytes wrapped with AES-GCM under the KEK (`KEK_A`) (version 1 byte, nonce 12 bytes, ciphertext and tag); the AAD is
+-- `chat_key` and the owner's key. key_id is the `sha256:` fingerprint of the wrapping KEK. The runtime creates the row when it first seals (outside the write
+-- transaction), so there is no foreign key to the owner's table (so the owner and the sealed value can be made in the same request).
 CREATE SCHEMA IF NOT EXISTS framework;
 
 CREATE TABLE IF NOT EXISTS framework.chat_key (

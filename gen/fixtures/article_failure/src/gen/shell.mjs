@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / server.gleam / framework Cloudflare adapter [sha256:73a68a69ea55] — 手で編集しない
+//// GENERATED from entry.entries / server.gleam / framework Cloudflare adapter [sha256:73a68a69ea55] — do not edit
 import { handlers, appSystem, durableObject } from '../../yumemi/yumemi/server/worker.mjs';
 import { purgeIdempotency } from '../../yumemi/yumemi/server/cron.mjs';
 import { database } from '../../yumemi/yumemi/server/driver.mjs';

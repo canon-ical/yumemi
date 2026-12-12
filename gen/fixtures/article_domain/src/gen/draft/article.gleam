@@ -1,4 +1,4 @@
-//// GENERATED from entity.article [sha256:a4e479ee397e] — 手で編集しない
+//// GENERATED from entity.article [sha256:a4e479ee397e] — do not edit
 
 import category as entity_category
 import gen/types/body.{type Body}

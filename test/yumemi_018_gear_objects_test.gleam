@@ -391,7 +391,7 @@ pub fn article_55_stops_names_that_are_not_identifiers_test() {
     "(article 55)",
   ])
   expect(notes, [
-    "the methods of item 4 of [yumemi.targets.workers] durable_objects is not a list of strings",
+    "the methods of item 4 of [yumemi.targets.workers] durable_objects are not a list of strings",
     "(article 55)",
   ])
 }
@@ -426,7 +426,7 @@ pub fn article_55_stops_empty_constructor_and_repeated_methods_test() {
       adapter_js,
     )
   expect(notes, [
-    "the methods of item 1 of [yumemi.targets.workers] durable_objects is empty",
+    "the methods of item 1 of [yumemi.targets.workers] durable_objects are empty",
     "(article 55)",
   ])
   expect(notes, [
@@ -493,7 +493,7 @@ pub fn article_55_also_stops_the_app_generation_test() {
     ])
   let notes = gear.check(dir, ["workers"])
   expect(notes, [
-    "g/gleam.toml: the methods of item 1 of [yumemi.targets.workers] durable_objects is empty",
+    "g/gleam.toml: the methods of item 1 of [yumemi.targets.workers] durable_objects are empty",
     "(article 55)",
   ])
   // 誤りのある gear の DO は殻へ出さない

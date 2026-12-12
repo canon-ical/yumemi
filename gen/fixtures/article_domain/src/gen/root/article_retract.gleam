@@ -1,4 +1,4 @@
-//// GENERATED from service.article_retract [sha256:3c811b56fb68] — 手で編集しない
+//// GENERATED from service.article_retract [sha256:3c811b56fb68] — do not edit
 
 import article
 import gen/allow/article as allow

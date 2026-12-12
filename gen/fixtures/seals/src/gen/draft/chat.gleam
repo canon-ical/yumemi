@@ -1,4 +1,4 @@
-//// GENERATED from entity.chat [sha256:da2c7087a47b] — 手で編集しない
+//// GENERATED from entity.chat [sha256:da2c7087a47b] — do not edit
 
 import gen/types/chat_id.{type ChatId}
 import gen/types/title.{type Title}

@@ -1,4 +1,4 @@
-//// GENERATED from src/service/note_wake.gleam [sha256:7db55397a8bb] — 手で編集しない
+//// GENERATED from src/service/note_wake.gleam [sha256:7db55397a8bb] — do not edit
 
 pub type NoteId =
   String

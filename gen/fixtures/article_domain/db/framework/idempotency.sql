@@ -1,7 +1,8 @@
--- GENERATED from yumemi framework.idempotency [sha256:1c4c4261fd41] — 手で編集しない
--- ▲ app の DB に当てるのは DDL の便。書きの要求の `Idempotency-Key` ごとに、結果の応答を 1 行。
--- party は session・API key の party、無ければ browser の印(`browser:<id>`)か `anonymous`。
--- request_hash は Service の名と欄の SHA-256(同じキーで違う本文は 409)。result は応答の status・型・本文。
+-- GENERATED from yumemi framework.idempotency [sha256:b778eb1c3a91] — do not edit
+-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- One row with the resulting response per `Idempotency-Key` of a write request.
+-- party is the party of the session or API key; otherwise the browser mark (`browser:<id>`) or `anonymous`.
+-- request_hash is the SHA-256 of the Service name and fields (a different body with the same key is 409). result is the response status, type and body.
 CREATE SCHEMA IF NOT EXISTS framework;
 
 CREATE TABLE IF NOT EXISTS framework.idempotency (
@@ -12,5 +13,5 @@ CREATE TABLE IF NOT EXISTS framework.idempotency (
   created_at timestamptz NOT NULL,
   CONSTRAINT idempotency_pkey PRIMARY KEY (party, key)
 );
--- 保持期間を過ぎた行を cron が消す(`framework/idempotency_sweep`)
+-- cron deletes rows past the retention period (`framework/idempotency_sweep`)
 CREATE INDEX IF NOT EXISTS idempotency_created_at ON framework.idempotency (created_at);

@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations / named Select values [sha256:7e3f483b7578] — 手で編集しない
+//// GENERATED from entity declarations / named Select values [sha256:7e3f483b7578] — do not edit
 
 pub type From {
   Note

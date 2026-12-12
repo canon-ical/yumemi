@@ -1,4 +1,4 @@
-//// GENERATED from src/service/article_list.gleam [sha256:c08ca5f2a540] — 手で編集しない
+//// GENERATED from src/service/article_list.gleam [sha256:c08ca5f2a540] — do not edit
 
 import yumemi/page.{type Page}
 

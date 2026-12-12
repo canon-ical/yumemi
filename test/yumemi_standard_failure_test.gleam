@@ -249,9 +249,8 @@ pub fn faces_without_a_failure_page_get_the_standard_page_test() {
   |> should.be_false
 }
 
-/// 失敗の頁を宣言した面(article_failure の public。v0.18.0 の生成器で生成して commit した):殻・門・style.css が
-/// commit した字(0.18)と同じ。標準のページは import しない。Gleam の生成物(整形の後の字)と全 file の比べは
-/// `yumemi_standard_failure_check.mjs`。
+/// 失敗の頁を宣言した面(article_failure の public):殻・門・style.css が commit した字と同じ。標準のページは import
+/// しない。v0.18.0 の生成器の出力(Y1 の commit)との注の行を除いた比べと全 file の比べは `yumemi_standard_failure_check.mjs`。
 pub fn a_declared_failure_page_is_the_same_as_0_18_test() {
   let fixture = "gen/fixtures/article_failure"
   let files = emit(fixture, "public")
@@ -272,9 +271,9 @@ pub fn the_standard_page_test() {
   page_check()
 }
 
-/// fixture を生成し直すと commit した字と同じ。v0.18.0 と違うのは宣言の無い面の殻と門だけ。T4。
+/// fixture を生成し直すと commit した字と同じ。注の行を除いて v0.18.0 と違うのは宣言の無い面の殻と門だけ。T4。
 pub fn regenerated_fixtures_test() {
-  all_ok(regenerate_check(), 28)
+  all_ok(regenerate_check(), 29)
 }
 
 /// 生成した面を node と Chromium で:ページを求める要求は標準のページ(元の status)、求めない要求は 0.18 の字。

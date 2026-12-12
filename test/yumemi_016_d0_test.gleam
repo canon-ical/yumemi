@@ -391,6 +391,6 @@ pub fn challenged_requirement_needs_a_challenge_test() {
   |> list.map(stop.line)
   |> list.filter(fn(text) { string.contains(text, "Challenged") })
   |> should.equal([
-    "[exit 4 contradiction] service.note_create requires の Challenged に業者の宣言が無い ── src/server.gleam に pub const challenge: server.Challenge を書く(article 70)",
+    "[exit 4 contradiction] service.note_create requires Challenged: no provider is declared (article 70) — write pub const challenge: server.Challenge in src/server.gleam",
   ])
 }

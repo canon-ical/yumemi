@@ -1,4 +1,4 @@
-//// GENERATED from src/service/widget_list.gleam [sha256:1e7a06b5b259] — 手で編集しない
+//// GENERATED from src/service/widget_list.gleam [sha256:1e7a06b5b259] — do not edit
 
 import gleam/dynamic/decode
 

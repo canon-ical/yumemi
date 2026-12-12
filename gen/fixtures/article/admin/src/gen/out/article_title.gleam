@@ -1,4 +1,4 @@
-//// GENERATED from src/service/article_title.gleam [sha256:f57707b2787e] — 手で編集しない
+//// GENERATED from src/service/article_title.gleam [sha256:f57707b2787e] — do not edit
 
 pub type Title =
   String

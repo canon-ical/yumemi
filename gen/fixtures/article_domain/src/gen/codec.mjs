@@ -1,5 +1,5 @@
-//// GENERATED from entity / types declarations [sha256:d811f45ec635] — 手で編集しない
-// 宣言から導けない decoder(hook も無い): article(tags が Multi), staff(yumemi/idp.Name の module が読めない)
+//// GENERATED from entity / types declarations [sha256:d811f45ec635] — do not edit
+// Decoders the declarations do not give (and no hook): article(tags is Multi), staff(cannot read the module of yumemi/idp.Name)
 import { Some, None } from '../../gleam_stdlib/gleam/option.mjs';
 import { toList, List } from '../gleam.mjs';
 import * as party from '../../yumemi/yumemi/party.mjs';

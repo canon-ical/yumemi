@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations [sha256:d811f45ec635] — 手で編集しない
+//// GENERATED from entity declarations [sha256:d811f45ec635] — do not edit
 
 import article
 import category

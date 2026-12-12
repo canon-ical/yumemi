@@ -1,4 +1,4 @@
-//// GENERATED from service.note_read [sha256:8299e258ad28] — 手で編集しない
+//// GENERATED from service.note_read [sha256:8299e258ad28] — do not edit
 
 import entity/note
 import gen/allow/note as allow

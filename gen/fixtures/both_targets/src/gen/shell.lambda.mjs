@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / server.gleam / framework Lambda adapter [sha256:c10fcd05edb3] — 手で編集しない
+//// GENERATED from entry.entries / server.gleam / framework Lambda adapter [sha256:c10fcd05edb3] — do not edit
 import { lambda, lambdaApp } from '../../yumemi/yumemi/server/target/lambda.mjs';
 import { health } from '../../yumemi/yumemi/server/health.mjs';
 import { build } from './build.mjs';
@@ -29,5 +29,5 @@ const app=lambdaApp({dispatch,database,observe,sweep,consume,system,before:front
 const count=(env,name,key,window)=>takeCount({db:database(env,observe),run,name,key,window});
 const sockets=env=>({db:database(env,observe),run});
 const faces={routes:[{host:'PUBLIC_HOST',prefix:'/api',face:'public'},{host:'OPS_HOST',prefix:'/api',face:null}],media:'/media',modules:{'public':face_public}};
-const statics={'public':[['/_yumemi/style.css','text/css; charset=utf-8','57aaf65130a7'],['/fixture.css','text/css; charset=utf-8','6cc780eb0d64']]};
+const statics={'public':[['/_yumemi/style.css','text/css; charset=utf-8','7ba9dcd5f209'],['/fixture.css','text/css; charset=utf-8','6cc780eb0d64']]};
 export const handler=lambda(app,{build,crons,secrets,count,sockets,faces,statics});

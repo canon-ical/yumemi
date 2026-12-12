@@ -1,4 +1,4 @@
-//// GENERATED from src/service/*.gleam [sha256:45af8f2ddaa9] — 手で編集しない
+//// GENERATED from src/service/*.gleam [sha256:45af8f2ddaa9] — do not edit
 
 pub type Service {
   ArticleBlobSave

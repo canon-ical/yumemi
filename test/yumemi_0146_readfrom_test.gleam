@@ -320,12 +320,15 @@ pub fn read_from_lets_derived_reads_through_test() {
   let stopped = sql_notes(derived_only)
   has_note(
     stopped,
-    "article_list/items: Article の行を生成の読みで渡せない ── Derived の Property(body)",
+    "article_list/items: Article: a generated read cannot hand its rows — the Derived Properties (body)",
   )
   |> should.be_true
-  has_note(stopped, "widget_list/items: Article の行を生成の読みで渡せない")
+  has_note(
+    stopped,
+    "widget_list/items: Article: a generated read cannot hand its rows",
+  )
   |> should.be_true
-  has_note(stopped, "article_bodies/items: 列 ArticleBody は Derived")
+  has_note(stopped, "article_bodies/items: the column ArticleBody is Derived")
   |> should.be_true
   // ReadFrom を足すと止まらず、読みは relation を引いて body を名で読む
   sql_notes(both) |> should.equal([])
@@ -359,7 +362,10 @@ pub fn read_from_lets_derived_arrows_through_test() {
     )
   read_sql(derived_only, "db/queries/photo_read/to_album.sql")
   |> should.be_error
-  has_note(sql_notes(derived_only), "photo_read/to_album: Album の行を生成の読みで渡せない")
+  has_note(
+    sql_notes(derived_only),
+    "photo_read/to_album: Album: a generated read cannot hand its rows",
+  )
   |> should.be_true
   sql_notes(both) |> should.equal([])
   let assert Ok(arrow) = read_sql(both, "db/queries/photo_read/to_album.sql")
@@ -482,7 +488,10 @@ pub fn read_from_does_not_reach_other_entities_test() {
     )
   notes_of(units) |> should.equal([])
   read_sql(units, "db/queries/article_list/items.sql") |> should.be_error
-  has_note(sql_notes(units), "article_list/items: Article の行を生成の読みで渡せない")
+  has_note(
+    sql_notes(units),
+    "article_list/items: Article: a generated read cannot hand its rows",
+  )
   |> should.be_true
 }
 

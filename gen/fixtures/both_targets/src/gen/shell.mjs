@@ -1,4 +1,4 @@
-//// GENERATED from entry.entries / server.gleam / framework Cloudflare adapter [sha256:c10fcd05edb3] — 手で編集しない
+//// GENERATED from entry.entries / server.gleam / framework Cloudflare adapter [sha256:c10fcd05edb3] — do not edit
 import { handlers, appSystem, durableObject, workersTarget } from '../../yumemi/yumemi/server/worker.mjs';
 import { health } from '../../yumemi/yumemi/server/health.mjs';
 import { build } from './build.mjs';

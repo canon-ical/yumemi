@@ -1,4 +1,4 @@
-//// GENERATED from entity.tag [sha256:f53428d14a51] — 手で編集しない
+//// GENERATED from entity.tag [sha256:f53428d14a51] — do not edit
 
 import gen/types/tag_name.{type TagName}
 

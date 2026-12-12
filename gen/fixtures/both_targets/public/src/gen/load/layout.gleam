@@ -1,4 +1,4 @@
-//// GENERATED from public/src/layout.gleam [sha256:95251b1cd934] — 手で編集しない
+//// GENERATED from public/src/layout.gleam [sha256:95251b1cd934] — do not edit
 
 pub type Data {
   Data

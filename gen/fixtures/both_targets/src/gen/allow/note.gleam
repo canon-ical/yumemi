@@ -1,4 +1,4 @@
-//// GENERATED from allow.note [sha256:c327f898bd22] — 手で編集しない
+//// GENERATED from allow.note [sha256:c327f898bd22] — do not edit
 
 import yumemi/party.{type PartyId}
 

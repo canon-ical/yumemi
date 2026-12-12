@@ -4904,8 +4904,9 @@ fn surface_unit_notes(face: String, unit: Unit) -> List(stop.Note) {
             [] -> Error(Nil)
             found ->
               Ok(conflict(
-                "the attributes of one element have two attributes of the same name (article 8): "
-                <> string.join(found, ", "),
+                "the attribute list of one element has two attributes of the same name: "
+                <> string.join(found, ", ")
+                <> " (article 8)",
               ))
           }
         }

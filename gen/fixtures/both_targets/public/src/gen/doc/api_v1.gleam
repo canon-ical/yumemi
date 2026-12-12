@@ -1,4 +1,4 @@
-//// GENERATED from docs/api-v1.md [sha256:65851f722236] — 手で編集しない
+//// GENERATED from docs/api-v1.md [sha256:65851f722236] — do not edit
 
 import yumemi/front/css
 import yumemi/front/el

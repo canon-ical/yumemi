@@ -1,8 +1,8 @@
-//// GENERATED from public/src/escapes/*.mjs [sha256:d8198efa3604] — 手で編集しない
+//// GENERATED from public/src/escapes/*.mjs [sha256:d8198efa3604] — do not edit
 
 import yumemi/front/el
 
-/// 逃げ道 src/escapes/clock.mjs。子は JS が無いときに見える代わりの中身。
+/// Escape src/escapes/clock.mjs. The children are the fallback shown without JS.
 pub fn clock(
   attributes: List(el.Attribute),
   fallback: List(el.Element),

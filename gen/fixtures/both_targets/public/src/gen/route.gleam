@@ -1,6 +1,6 @@
-//// GENERATED from public/src/pages/**/page.gleam [sha256:4fded901feda] — 手で編集しない
+//// GENERATED from public/src/pages/**/page.gleam [sha256:4fded901feda] — do not edit
 
-/// 面の Page の閉じた enum(interactive Component の `live.GoTo` の行き先)。
+/// The closed enum of the face's Pages (the targets of `live.GoTo` in interactive Components).
 pub type Route {
   NoteArgId
   Status

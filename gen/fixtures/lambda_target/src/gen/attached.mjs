@@ -1,4 +1,4 @@
-//// GENERATED from server.attached [sha256:9dbc32404a61] — 手で編集しない
+//// GENERATED from server.attached [sha256:9dbc32404a61] — do not edit
 export const attached=[
  {name:'fixture_browser',method:'GET',path:'/fixture/browser',who:'anyone'},
  {name:'fixture_sync',method:'POST',path:'/fixture/sync',who:'party'},

@@ -1,4 +1,4 @@
-//// GENERATED from entity declarations [sha256:947a509f0f1c] — 手で編集しない
+//// GENERATED from entity declarations [sha256:947a509f0f1c] — do not edit
 
 import entity/note
 import gen/types/note_id.{type NoteId}

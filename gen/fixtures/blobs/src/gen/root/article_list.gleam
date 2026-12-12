@@ -1,4 +1,4 @@
-//// GENERATED from service.article_list [sha256:8d4e45bf2b2a] — 手で編集しない
+//// GENERATED from service.article_list [sha256:8d4e45bf2b2a] — do not edit
 
 import gen/allow/article as allow
 import yumemi/step

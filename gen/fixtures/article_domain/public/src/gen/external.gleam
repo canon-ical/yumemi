@@ -1,4 +1,4 @@
-//// GENERATED from article_domain/src/external_hosts.mjs [sha256:967f51bb1484] — 手で編集しない
+//// GENERATED from article_domain/src/external_hosts.mjs [sha256:967f51bb1484] — do not edit
 
 pub type Side {
   Browser

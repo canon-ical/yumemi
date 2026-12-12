@@ -1,4 +1,4 @@
-//// GENERATED from src/service/article_read.gleam [sha256:859f3f801967] — 手で編集しない
+//// GENERATED from src/service/article_read.gleam [sha256:859f3f801967] — do not edit
 
 import gleam/option.{type Option}
 import yumemi/front/theme.{type PageTheme}

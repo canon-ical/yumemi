@@ -1,4 +1,4 @@
-//// GENERATED from src/service/note_read.gleam [sha256:8299e258ad28] — 手で編集しない
+//// GENERATED from src/service/note_read.gleam [sha256:8299e258ad28] — do not edit
 
 import gleam/dynamic/decode
 

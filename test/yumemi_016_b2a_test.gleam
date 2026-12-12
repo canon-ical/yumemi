@@ -244,13 +244,14 @@ fn entity(module: String, type_name: String) -> #(String, String) {
   )
 }
 
-const c64 = "[exit 4 contradiction] src/gen/key.gleam: (article 64) "
+const c64 = "[exit 4 contradiction] src/gen/key.gleam: "
 
 pub fn key_function_new_x_collides_test() {
   let notes = generate("new_x", [entity("new_note", "NewNote")])
   clause(notes, "64")
   |> should.equal([
-    c64 <> "関数の名 new_note が重なる(new_note・note)── Entity の module の名を替える",
+    c64
+    <> "the function name new_note is shared by new_note, note (article 64) — rename the Entity module",
   ])
   stop.worst(notes) |> should.equal(4)
 }
@@ -259,8 +260,10 @@ pub fn key_import_er_and_io_collide_test() {
   let notes = generate("er_io", [entity("er", "Er"), entity("io", "Io")])
   clause(notes, "64")
   |> should.equal([
-    c64 <> "import の名 er が重なる(entity/er・yumemi/er)── Entity の module の名を替える",
-    c64 <> "import の名 io が重なる(entity/io・yumemi/io)── Entity の module の名を替える",
+    c64
+      <> "the import name er is shared by entity/er, yumemi/er (article 64) — rename the Entity module",
+    c64
+      <> "the import name io is shared by entity/io, yumemi/io (article 64) — rename the Entity module",
   ])
 }
 

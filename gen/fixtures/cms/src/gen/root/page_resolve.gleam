@@ -1,4 +1,4 @@
-//// GENERATED from service.page_resolve [sha256:ece334beef69] — 手で編集しない
+//// GENERATED from service.page_resolve [sha256:ece334beef69] — do not edit
 
 import gen/allow/article as allow
 import yumemi/step

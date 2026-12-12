@@ -1,4 +1,4 @@
-//// GENERATED from entry.gleam / service declarations [sha256:a60a5a38bb7c] — 手で編集しない
+//// GENERATED from entry.gleam / service declarations [sha256:a60a5a38bb7c] — do not edit
 
 import entry
 import yumemi/entry.{type Entry} as entry_types

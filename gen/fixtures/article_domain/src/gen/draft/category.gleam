@@ -1,4 +1,4 @@
-//// GENERATED from entity.category [sha256:eb6282bd45fe] — 手で編集しない
+//// GENERATED from entity.category [sha256:eb6282bd45fe] — do not edit
 
 import gen/types/category_name.{type CategoryName}
 

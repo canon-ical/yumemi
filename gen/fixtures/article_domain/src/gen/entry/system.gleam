@@ -1,4 +1,4 @@
-//// GENERATED from framework session / credential_floor contract [sha256:d811f45ec635] — 手で編集しない
+//// GENERATED from framework session / credential_floor contract [sha256:d811f45ec635] — do not edit
 
 import gen/entry/auth.{type Database}
 import yumemi/io.{type Promise}

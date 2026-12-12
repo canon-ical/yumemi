@@ -1,4 +1,4 @@
-//// GENERATED from entity / types declarations [sha256:7e538c4a30ae] — 手で編集しない
+//// GENERATED from entity / types declarations [sha256:7e538c4a30ae] — do not edit
 import { Some, None } from '../../gleam_stdlib/gleam/option.mjs';
 import { toList, List } from '../gleam.mjs';
 import * as party from '../../yumemi/yumemi/party.mjs';
