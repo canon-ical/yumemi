@@ -1426,7 +1426,10 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
                 Some(module) ->
                   Ok(
                     "import { "
-                    <> camel(hook)
+                    <> case hook_local(all, hook) == camel(hook) {
+                      True -> camel(hook)
+                      False -> camel(hook) <> " as " <> hook_local(all, hook)
+                    }
                     <> " } from '../"
                     <> gear.import_path(module)
                     <> ".mjs';\n",
@@ -1470,7 +1473,7 @@ fn cron_text(app: App, input: String) -> #(List(File), List(stop.Note)) {
               <> " const record=byName."
               <> service
               <> ";\n const {args,report}="
-              <> camel(hook)
+              <> hook_local(all, hook)
               <> "(at,record.module,c);\n"
               <> " await cron.hooked({record,args,db,env,at,invoke:invokeImpl"
               <> wake_arg(job_name(all, job))
@@ -1534,11 +1537,13 @@ pub fn job_names(all: List(model.CronJob)) -> List(String) {
   list.map(all, job_name(all, _))
 }
 
-/// 長い名にしてもまだぶつかる仕事(`x_a_b` + `c` と `x_a` + `b_c` など)は、JS の束ねで落ちる前にここで止める。
+/// 長い名にしてもまだぶつかる仕事(`x_a_b` + `c` と `x_a` + `b_c` など)と、`cron_runtime.mjs` が自分で持つ top-level の名
+/// (`cron_own`。仕事の名は 2 語以上なので、当たりうるのは `byName` だけ ── `EachDue(x_by, name)` など)に当たる仕事は、JS の
+/// 束ねで落ちる前にここで止める。
 @internal
 pub fn job_name_notes(all: List(model.CronJob)) -> List(stop.Note) {
   let names = job_names(all)
-  case
+  let twice = case
     list.filter(list.unique(names), fn(name) {
       list.count(names, fn(other) { other == name }) > 1
     })
@@ -1552,6 +1557,92 @@ pub fn job_name_notes(all: List(model.CronJob)) -> List(stop.Note) {
           <> ") — rename one of their Services",
       ),
     ]
+  }
+  let own =
+    list.unique(names)
+    |> list.filter(list.contains(cron_own, _))
+    |> list.map(fn(name) {
+      stop.Note(
+        class: stop.Conflict,
+        text: "server.gleam: cron: a job gets the function name "
+          <> name
+          <> ", which src/gen/cron_runtime.mjs already uses — rename its Service",
+      )
+    })
+  list.append(twice, own)
+}
+
+/// `cron_runtime.mjs` が自分で持つ top-level の名(import)。仕事の本文がこの名を引く
+const cron_own = ["cron", "byName", "c", "run", "invoke", "statement", "sweep"]
+
+/// 仕事の関数の引数と局所の名。hook の import がこの名だと、本文の中で引数に隠れる
+const cron_locals = [
+  "db", "env", "at", "invokeImpl", "sweepImpl", "schedule", "record", "args",
+  "report",
+]
+
+/// `cron_runtime.mjs` で hook(`Hooked` の Args を作る ★)を指す名。ふつうは hook の名の camel(`list_args` -> `listArgs`)。
+/// 仕事の名(`Hooked(metrics_rollup, rollup_metrics)` の仕事 `rollupMetrics` と hook `rollupMetrics`)、`cron_own`、
+/// `cron_locals`、JS で束縛の名にできない語(`default` …)に当たる hook だけ、`hook_` を前に付けた別名で import する(`import { rollupMetrics as hook_rollupMetrics }`)。
+/// ほかの名は `_` を持たないので、付けた名は重ならない。export の名(仕事の名)は替えないので、当たらない app の字も、
+/// 殻と seed に入る仕事の名も変わらない。
+fn hook_local(all: List(model.CronJob), hook: String) -> String {
+  let name = camel(hook)
+  case
+    list.contains(cron_own, name)
+    || list.contains(cron_locals, name)
+    || list.contains(naming.js_reserved, name)
+    || list.contains(job_names(all), name)
+  {
+    True -> "hook_" <> name
+    False -> name
+  }
+}
+
+/// 殻(`shell.mjs` と `shell.lambda.mjs`)が自分で持つ名 ── import・const・export と、`scheduled` の引数と局所の名(両方の殻の和)。
+const shell_names = [
+  "handlers", "appSystem", "durableObject", "workersTarget", "systemEntrypoint",
+  "health", "build", "purgeIdempotency", "rollupPageviews", "takeLease",
+  "sweepLeases", "sweepCounters", "scheduledAt", "database", "dispatch",
+  "issueSession", "resolveSession", "revokeParty", "run", "grantSubjects",
+  "issueGrant", "refreshGrant", "revokeGrant", "mcpEntries", "sweep", "consume",
+  "systemHttp", "httpSystems", "appMethods", "systemMethods", "systemTable",
+  "systemRegistry", "systemCodec", "systemDecode", "systemEncode",
+  "systemFailureStatus", "systemInvoke", "systemStep", "systems", "system",
+  "front", "observe", "worker", "AppSystem", "YumemiLive", "lambda", "lambdaApp",
+  "takeCount", "crons", "secrets", "app", "count", "sockets", "faces", "statics",
+  "handler", "controller", "env", "execution", "db", "t", "at", "cron", "work",
+]
+
+/// 殻で仕事を指す名。ふつうは仕事の名(`releaseDue`)。殻が自分で持つ名(`shell_names`)か gear の DO の adapter の名に当たる
+/// 仕事(`Hooked(idempotency_purge, ..)` の `purgeIdempotency` など)だけ、`job_` を前に付けた別名で import する。export の名と
+/// seed に入る仕事の名は替えない。当たらない app の殻の字は変わらない。
+fn shell_job(app: App, name: String) -> String {
+  case
+    list.contains(shell_names, name)
+    || list.any(app.server.gear_objects, fn(object) { object.adapter == name })
+  {
+    True -> "job_" <> name
+    False -> name
+  }
+}
+
+/// 殻が `cron_runtime.mjs` から仕事を import する行
+fn shell_cron_imports(app: App) -> String {
+  case jobs(app) {
+    [] -> ""
+    all ->
+      "import { "
+      <> string.join(
+        list.map(job_names(all), fn(name) {
+          case shell_job(app, name) == name {
+            True -> name
+            False -> name <> " as " <> shell_job(app, name)
+          }
+        }),
+        ", ",
+      )
+      <> " } from './cron_runtime.mjs';\n"
   }
 }
 
@@ -1741,13 +1832,7 @@ pub fn lambda_shell(
   crons: List(#(String, String)),
   secrets: List(String),
 ) -> String {
-  let cron_imports = case jobs(app) {
-    [] -> ""
-    all ->
-      "import { "
-      <> string.join(job_names(all), ", ")
-      <> " } from './cron_runtime.mjs';\n"
-  }
+  let cron_imports = shell_cron_imports(app)
   let branches =
     list.map(wake.cron(app), fn(cron) {
       "  if(cron==="
@@ -1755,7 +1840,7 @@ pub fn lambda_shell(
       <> ") work.push("
       <> string.join(
         list.map(cron.jobs, fn(job) {
-          job_name(jobs(app), job) <> woke_call(job, "cron")
+          shell_job(app, job_name(jobs(app), job)) <> woke_call(job, "cron")
         }),
         ",",
       )
@@ -1874,13 +1959,7 @@ fn gear_object_path(object: model.GearObject) -> String {
 
 fn shell_text(app: App, input: String) -> String {
   let #(health_imports, health_option) = shell_health(app)
-  let cron_imports = case jobs(app) {
-    [] -> ""
-    all ->
-      "import { "
-      <> string.join(job_names(all), ", ")
-      <> " } from './cron_runtime.mjs';\n"
-  }
+  let cron_imports = shell_cron_imports(app)
   let object_imports =
     list.map(app.server.gear_objects, fn(object) {
       "import { "
@@ -1910,7 +1989,7 @@ fn shell_text(app: App, input: String) -> String {
       <> ") execution.waitUntil(Promise.all(["
       <> string.join(
         list.map(cron.jobs, fn(job) {
-          job_name(jobs(app), job) <> job_args(job)
+          shell_job(app, job_name(jobs(app), job)) <> job_args(job)
         }),
         ",",
       )

@@ -15,6 +15,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import yumemi/gen/emit/accepted
+import yumemi/gen/emit/codec
 import yumemi/gen/emit/manual_verb
 import yumemi/gen/emit/root
 import yumemi/gen/emit/seals
@@ -935,7 +936,9 @@ fn tables_text(app: App, used_hooks: List(String)) -> String {
       |> string.join(","),
     "};\n",
     "const phaseModules={",
-    list.map(modules, fn(module) { module <> ":c." <> camel(module) })
+    list.map(modules, fn(module) {
+      module <> ":c." <> codec.module_alias(app, module)
+    })
       |> string.join(","),
     "};\n",
     "const drafts={",

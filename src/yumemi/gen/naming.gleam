@@ -64,3 +64,14 @@ fn unwrap_or(result: Result(String, a), fallback: String) -> String {
     Error(_) -> fallback
   }
 }
+
+/// JS の module(strict mode)で束縛の名にできない語。生成した JS の import の名・宣言の名がこれだと、束ねる前に構文で落ちる
+/// (Gleam の module は `class`・`package`・`default` などを名に持てる)。
+pub const js_reserved = [
+  "arguments", "await", "break", "case", "catch", "class", "const", "continue",
+  "debugger", "default", "delete", "do", "else", "enum", "eval", "export",
+  "extends", "false", "finally", "for", "function", "if", "implements", "import",
+  "in", "instanceof", "interface", "let", "new", "null", "package", "private",
+  "protected", "public", "return", "static", "super", "switch", "this", "throw",
+  "true", "try", "typeof", "var", "void", "while", "with", "yield",
+]

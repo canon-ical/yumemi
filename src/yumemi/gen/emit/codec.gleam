@@ -36,10 +36,7 @@ import yumemi/gen/storage
 const framework = "../../yumemi/yumemi/"
 
 pub fn text(app: App, units: List(Unit), input: String) -> String {
-  let hooks =
-    list.filter(app.server.hooks, fn(hook) {
-      string.starts_with(hook.name, "decode_") || hook.name == "cursor_args"
-    })
+  let hooks = codec_hooks(app)
   let hooked = fn(name) { list.any(hooks, fn(hook) { hook.name == name }) }
   let decoders =
     app.entities
@@ -62,7 +59,7 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
   let entity_imports =
     list.map(app.entities, fn(entity) {
       "import * as "
-      <> alias(entity.module)
+      <> alias(app, entity.module)
       <> " from '../"
       <> "entity/"
       <> entity.module
@@ -71,7 +68,7 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
   let collection_imports =
     list.map(app.collections, fn(collection) {
       "import * as "
-      <> alias(collection.module)
+      <> alias(app, collection.module)
       <> " from '../"
       <> collection.module
       <> ".mjs';\n"
@@ -103,8 +100,8 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
     })
   let names =
     list.append(
-      list.map(app.entities, fn(entity) { alias(entity.module) }),
-      list.map(app.collections, fn(collection) { alias(collection.module) }),
+      list.map(app.entities, fn(entity) { alias(app, entity.module) }),
+      list.map(app.collections, fn(collection) { alias(app, collection.module) }),
     )
   "//// GENERATED from entity / types declarations [sha256:"
   <> input
@@ -172,8 +169,48 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
   <> string.concat(derived)
 }
 
-fn alias(module: String) -> String {
-  camel(module)
+/// `decode_<名>` と `cursor_args` の hook(生成物が名指しで re-export する)
+fn codec_hooks(app: App) -> List(model.Hook) {
+  list.filter(app.server.hooks, fn(hook) {
+    string.starts_with(hook.name, "decode_") || hook.name == "cursor_args"
+  })
+}
+
+/// `codec.mjs` が自分で持つ top-level の名(import・`base` から取り出す口・表)。`runtime.mjs` などは `c.tag(..)` の形で
+/// この名を引くので、替えられない。
+const own_names = [
+  "Some", "None", "toList", "List", "party", "time", "blob", "color", "er",
+  "page", "secret", "codec", "sealedOwner", "scalar", "integerKeys", "base",
+  "checked", "parse", "option", "unwrap", "text", "tag", "encode", "phase",
+  "timeText", "dateText", "cDate", "cDatetime", "cTime", "list",
+]
+
+/// Entity・集合の module を `codec.mjs` で指す名(import の名と export の名。`runtime.mjs` の `phaseModules` も `c.` の
+/// 後にこの名を書く)。ふつうは module の名の camel(`article` -> `article`)。`codec.mjs` が自分で持つ名(`tag`・`page`・
+/// `text` …)、JS で束縛の名にできない語(`class`・`package` …)、payload を持つ sum の名、hook の名、decoder の名に当たる
+/// module だけ `module_` を前に付ける
+/// (`tag` -> `module_tag`。前は `export { tag }` と `export const {tag}=base` が重なり、esbuild でも node でも読めなかった)。
+/// `module_` で始まる名はほかに出ないので、付けた名は重ならない。当たらない app の字は変わらない。
+pub fn module_alias(app: App, module: String) -> String {
+  let name = camel(module)
+  case list.contains(taken_names(app), name) {
+    True -> "module_" <> name
+    False -> name
+  }
+}
+
+fn taken_names(app: App) -> List(String) {
+  list.flatten([
+    own_names,
+    naming.js_reserved,
+    list.map(sum_types(app), sum_alias),
+    list.map(codec_hooks(app), fn(hook) { camel(hook.name) }),
+    list.map(app.entities, fn(entity) { "decode" <> entity.name }),
+  ])
+}
+
+fn alias(app: App, module: String) -> String {
+  module_alias(app, module)
 }
 
 fn sum_alias(name: String) -> String {
@@ -216,7 +253,7 @@ fn decoder(
     "export function decode"
     <> entity.name
     <> "(r) {\n return new "
-    <> alias(entity.module)
+    <> alias(app, entity.module)
     <> "."
     <> entity.type_name
     <> "(\n  "
@@ -481,8 +518,8 @@ fn custom_value(
   let owner = case
     list.find(app.entities, fn(entity) { entity.module == last(path) })
   {
-    Ok(entity) -> alias(entity.module)
-    Error(_) -> alias(last(path))
+    Ok(entity) -> alias(app, entity.module)
+    Error(_) -> alias(app, last(path))
   }
   case list.all(custom.variants, fn(variant) { variant.fields == [] }) {
     True -> Ok(fn(v) { "phase(" <> owner <> "," <> v <> ")" })
