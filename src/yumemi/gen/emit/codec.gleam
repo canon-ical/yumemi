@@ -111,7 +111,7 @@ pub fn text(app: App, units: List(Unit), input: String) -> String {
   <> "] — do not edit\n"
   <> case skipped {
     [] -> ""
-    _ -> "// 宣言から導けない decoder(hook も無い): " <> string.join(skipped, ", ") <> "\n"
+    _ -> "// Decoders the declarations do not give (and no hook): " <> string.join(skipped, ", ") <> "\n"
   }
   <> "import { Some, None } from '../../gleam_stdlib/gleam/option.mjs';\n"
   <> "import { toList, List } from '../gleam.mjs';\n"
@@ -325,7 +325,7 @@ fn prop_value(
       )
     model.RelProp(kind: model.Link, ..) ->
       Ok("option(" <> raw <> ",v=>er.key(String(v)))")
-    model.RelProp(kind: model.Multi, ..) -> Error(prop.name <> " が Multi")
+    model.RelProp(kind: model.Multi, ..) -> Error(prop.name <> " is Multi")
     model.SumProp(type_ref: model.TypeRef(name: name, ..), payloads: [_, ..]) ->
       Ok(sum_alias(name) <> ".decode" <> name <> "(r)")
     model.SumProp(type_ref: type_ref, payloads: []) ->
@@ -341,7 +341,7 @@ fn prop_value(
               Error(_) -> name
             }
           })
-        True, True -> Error(prop.name <> " が Option か List の Sealed(String, OwnerKey)")
+        True, True -> Error(prop.name <> " is a Sealed(String, OwnerKey) in an Option or List")
         False, _ -> value_prop(app, units, entity, prop, raw, type_ref)
       }
   }
@@ -440,11 +440,11 @@ fn value_of(
                     "parse('" <> value.name <> "',String(" <> v <> "))"
                   })
               }
-            None -> Error("値型 " <> name <> " が無い")
+            None -> Error("no value type " <> name)
           }
         False -> custom_of(app, units, path, name)
       }
-    None, _ -> Error("型 " <> name <> " の module が分からない")
+    None, _ -> Error("the module of the type " <> name <> " is unknown")
   }
 }
 
@@ -457,7 +457,7 @@ fn custom_of(
 ) -> Result(fn(String) -> String, String) {
   use unit <- result.try(
     list.find(units, fn(unit) { unit.path == path })
-    |> result.replace_error(path <> "." <> name <> " の module が読めない"),
+    |> result.replace_error("cannot read the module of " <> path <> "." <> name),
   )
   case
     g.find_custom_type(unit.module, name),
@@ -466,7 +466,7 @@ fn custom_of(
     Some(custom), _ -> custom_value(app, units, unit, path, name, custom)
     None, Some(type_alias) ->
       annotation_of(app, units, unit, type_alias.aliased)
-    None, None -> Error(path <> "." <> name <> " が custom type でも alias でもない")
+    None, None -> Error(path <> "." <> name <> " is neither a custom type nor an alias")
   }
 }
 
@@ -493,7 +493,7 @@ fn custom_value(
             list.try_map(variant.fields, fn(field) {
               use label <- result.try(
                 g.variant_field_label(field)
-                |> option.to_result(name <> " の欄に名が無い"),
+                |> option.to_result("a field of " <> name <> " has no name"),
               )
               use each <- result.try(annotation_of(
                 app,
@@ -517,7 +517,7 @@ fn custom_value(
             <> ")"
           })
         }
-        _ -> Error(name <> " は payload を持つ構成子が複数")
+        _ -> Error(name <> " has more than one constructor with a payload")
       }
   }
 }
@@ -553,7 +553,7 @@ fn annotation_of(
       }
       value_of(app, units, module, name, [])
     }
-    _ -> Error("欄の型が読めない")
+    _ -> Error("cannot read the field type")
   }
 }
 

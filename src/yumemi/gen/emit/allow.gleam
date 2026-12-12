@@ -193,7 +193,7 @@ fn plan_notes(app: App, plan: Plan) -> List(Note) {
         Note(
           class: stop.Conflict,
           text: where
-            <> ": Only の phase が複数の Entity に跨る: "
+            <> ": the phases of Only span more than one Entity: "
             <> string.join(modules, ", "),
         ),
       ]
@@ -212,9 +212,9 @@ fn plan_notes(app: App, plan: Plan) -> List(Note) {
               Ok(Note(
                 class: stop.Conflict,
                 text: where
-                  <> ": Actor の variant "
+                  <> ": the Actor variant "
                   <> type_name
-                  <> "Actor が allow の固定の名と衝突する",
+                  <> "Actor collides with a fixed name of allow",
               ))
             False -> Error(Nil)
           }
@@ -239,7 +239,7 @@ fn owner_notes(app: App, where: String, owner: String) -> List(Note) {
             text: where
               <> ": owner "
               <> owner
-              <> " は NoOwner / Self / Via<Entity>Party のどれでもない",
+              <> " is none of NoOwner, Self and Via<Entity>Party",
           ),
         ]
         Some(type_name) ->
@@ -250,9 +250,8 @@ fn owner_notes(app: App, where: String, owner: String) -> List(Note) {
                 text: where
                   <> ": owner "
                   <> owner
-                  <> " の Entity "
-                  <> type_name
-                  <> " が無い",
+                  <> ": no Entity "
+                  <> type_name,
               ),
             ]
             Some(entity) ->
@@ -264,9 +263,9 @@ fn owner_notes(app: App, where: String, owner: String) -> List(Note) {
                     text: where
                       <> ": owner "
                       <> owner
-                      <> " の Entity "
+                      <> ": the Entity "
                       <> type_name
-                      <> " に party 欄が無い",
+                      <> " has no party field",
                   ),
                 ]
               }
@@ -280,7 +279,10 @@ fn is_self_notes(app: App, plan: Plan, where: String) -> List(Note) {
     None -> [
       Note(
         class: stop.NotImplemented,
-        text: where <> ": is_self の比べる先の Entity " <> plan.module <> " が無い",
+        text: where
+          <> ": is_self has no Entity "
+          <> plan.module
+          <> " to compare with",
       ),
     ]
     Some(it) ->
@@ -292,9 +294,9 @@ fn is_self_notes(app: App, plan: Plan, where: String) -> List(Note) {
                 Ok(Note(
                   class: stop.NotImplemented,
                   text: where
-                    <> ": is_self の "
+                    <> ": is_self cannot compare "
                     <> type_name
-                    <> "Actor を比べられない("
+                    <> "Actor ("
                     <> detail
                     <> ")",
                 ))
@@ -461,7 +463,7 @@ fn is_self(app: App, plan: Plan) -> Result(#(String, List(String)), Nil) {
 /// 同じ Entity なら key の欄を比べ、`Held(<主体>)` の欄を持つならその key と主体の key を比べる。
 fn self_arm(app: App, it: Entity, module: String) -> SelfArm {
   case module == it.module, it.key_props {
-    True, [] -> SelfError("Entity " <> module <> " に key が無い")
+    True, [] -> SelfError("the Entity " <> module <> " has no key")
     True, keys ->
       SelfArm(
         arm: keys
@@ -482,7 +484,7 @@ fn self_arm(app: App, it: Entity, module: String) -> SelfArm {
         Error(_) -> NotSelf
         Ok(prop) ->
           case model.entity_by_module(app.entities, module) {
-            None -> SelfError("Entity " <> module <> " が無い")
+            None -> SelfError("no Entity " <> module)
             Some(actor) ->
               case key_string(actor, "value") {
                 Ok(#(expression, imports)) ->
@@ -512,12 +514,12 @@ fn key_string(
         True, _ ->
           Ok(#(last_segment(path) <> ".to_string(" <> field <> ")", [path]))
         False, "yumemi/party" -> Ok(#("party.to_string(" <> field <> ")", []))
-        False, _ -> Error("key の型 " <> path <> " を文字列にできない")
+        False, _ -> Error("the key type " <> path <> " cannot be made a string")
       }
     [_], Some(model.NamedShape(module: None, name: "String", ..)) ->
       Ok(#(field, []))
-    [_], _ -> Error("key の型が読めない")
-    _, _ -> Error("key が複数の欄")
+    [_], _ -> Error("cannot read the key type")
+    _, _ -> Error("the key has more than one field")
   }
 }
 

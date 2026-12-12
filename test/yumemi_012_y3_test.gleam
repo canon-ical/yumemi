@@ -320,7 +320,7 @@ pub fn article_17_list_reloads_need_the_query_var_test() {
       ),
     ])
   stops(notes, "(article 17)", 4)
-  { with(notes, "Var(\"slug\", Query(\"slug\")) が無い") != [] }
+  { with(notes, "has no Var(\"slug\", Query(\"slug\"))") != [] }
   |> should.be_true
   // fixture のまま(Page に Var("widget", Query("widget")))は止まらない
   notes_with([]) |> with("(article 17)") |> should.equal([])
@@ -476,7 +476,7 @@ pub fn hand_placed_file_in_src_gen_is_checked_as_star_test() {
     )
   let assert Ok(units) = source.load(dir)
   list.map(units, fn(item) { item.path }) |> should.equal(["gen/hand"])
-  notes_with(units) |> stops("gen/hand: ★ が lustre を import している(article 1)", 4)
+  notes_with(units) |> stops("gen/hand: ★ imports lustre: ", 4)
 }
 
 /// 別名の unqualified import(`el.{raw_text as rt}`)で呼んでも第 3 条で止まる(柏木 ゲート 2、名の照合が
@@ -573,15 +573,15 @@ pub fn same_sheet_read_twice_counts_once_test() {
         "import yumemi/front/el\npub type In = Nil\npub fn view(_it: In) -> el.Element { el.stylesheet(el.static_sheet(\"/fixture.css\")) }\n",
       ),
     ])
-  let assert [line] = with(notes, ": 逃げ道 ── ")
-  string.contains(line.text, "生の CSS 2 file 4 規則") |> should.be_true
+  let assert [line] = with(notes, ": escape hatches — ")
+  string.contains(line.text, "raw CSS in 2 files with 4 rules") |> should.be_true
 }
 
 pub fn escape_line_counts_calls_inside_components_test() {
-  let assert [line] = with(notes_with([]), ": 逃げ道 ── ")
+  let assert [line] = with(notes_with([]), ": escape hatches — ")
   line.text
   |> should.equal(
-    "public: 逃げ道 ── escape 1 種 2 か所(うち interactive Component の中 1)、生の CSS 2 file 4 規則、数える口の送り先 ToService 0",
+    "public: escape hatches — 1 escape kinds at 2 places (1 inside interactive Components), raw CSS in 2 files with 4 rules, 0 ToService counting sinks",
   )
   line.class |> should.equal(stop.Warning)
 }

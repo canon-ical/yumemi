@@ -285,7 +285,7 @@ pub fn live_contradictions_stop_test() {
   list.any(notice, fn(line) {
     string.contains(
       line,
-      "Live(block: Notice) の Block が読みの Service の Out を受けない",
+      "Live(block: Notice): the Block does not take the Out of a read Service",
     )
   })
   |> should.be_true
@@ -299,7 +299,7 @@ pub fn live_contradictions_stop_test() {
   list.any(feed, fn(line) {
     string.contains(
       line,
-      "Live(block: Feed) の Block の Service widget_list の allow に Entity が無い",
+      "Live(block: Feed): the allow of the Block's Service widget_list has no Entity",
     )
   })
   |> should.be_true
@@ -319,7 +319,7 @@ pub fn live_contradictions_stop_test() {
   list.any(write, fn(line) {
     string.contains(
       line,
-      "Live(block: Created) の Block の Service article_create が書き",
+      "Live(block: Created): the Block's Service article_create is a write",
     )
   })
   |> should.be_true
@@ -331,7 +331,7 @@ pub fn live_contradictions_stop_test() {
       ),
     ])
   list.any(twice, fn(line) {
-    string.contains(line, "同じ Block Article の Live が 2 つある")
+    string.contains(line, "the same Block Article is Live twice")
   })
   |> should.be_true
   // Layout の Live
@@ -348,7 +348,9 @@ pub fn live_contradictions_stop_test() {
         ),
     )
   let in_layout = conflicts([layout])
-  list.any(in_layout, fn(line) { string.contains(line, "は Layout に置けない") })
+  list.any(in_layout, fn(line) {
+    string.contains(line, "cannot go in the Layout")
+  })
   |> should.be_true
 }
 
@@ -360,7 +362,7 @@ pub fn live_on_a_public_read_stops_test() {
   list.filter(notes, fn(note) { note.class == stop.Conflict })
   |> texts
   |> should.equal([
-    "[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow に Anyone がある(公開の読みの札では、ログインしていない人も同じ root の非公開の書きの時刻を聞ける。Live の Block は root の当事者だけが通る読みにする)",
+    "[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article): the allow of the Block's Service article_read has Anyone — its token would let anyone, signed in or not, hear when the root is written, including writes the public may not see; make the read of a Live Block one only the root's parties pass",
   ])
   // 札の表にも載らない(止まるので生成物は書かれないが、表の側でも外す)
   live_reads_of(back_units, [live_page("Bottom")]) |> should.equal([])
@@ -407,7 +409,7 @@ pub fn live_on_any_party_read_stops_test() {
   list.filter(notes, fn(note) { note.class == stop.Conflict })
   |> texts
   |> should.equal([
-    "[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow の句 Party(owner: NoOwner)は session があれば誰でも root のどの行も通す(ログインした第三者が同じ root の書きの時刻を聞ける。owner を Self か Via<Entity>Party にする)",
+    "[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article): the allow of the Block's Service article_read has the clause Party(owner: NoOwner): anyone with a session passes on any row of the root, so a signed-in third party could hear the root's writes — make the owner Self or Via<Entity>Party",
   ])
   live_reads_of(units, [live_page("Bottom")]) |> should.equal([])
 }
@@ -456,7 +458,7 @@ fn allow_notes(allow: String) -> #(List(String), List(String), List(String)) {
 }
 
 const at =
-  "public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow"
+  "public pages/article/arg_slug/page: Live(block: Article): the allow of the Block's Service article_read"
 
 /// 当事者の句(`owner` が `Self`・`Via<Entity>Party`)は通る:名指し無し、札の表に載る。musearch の `chat_read`
 /// (`~/yumemism_repo/musearch` の main の `api/src/service/chat_read.gleam` の allow を写した)も通る。
@@ -489,11 +491,11 @@ pub fn live_allow_of_anyone_in_the_session_stops_test() {
   let party =
     "[exit 4 contradiction] "
     <> at
-    <> " の句 Party(owner: NoOwner)は session があれば誰でも root のどの行も通す(ログインした第三者が同じ root の書きの時刻を聞ける。owner を Self か Via<Entity>Party にする)"
+    <> " has the clause Party(owner: NoOwner): anyone with a session passes on any row of the root, so a signed-in third party could hear the root's writes — make the owner Self or Via<Entity>Party"
   let anyone =
     "[exit 4 contradiction] "
     <> at
-    <> " に Anyone がある(公開の読みの札では、ログインしていない人も同じ root の非公開の書きの時刻を聞ける。Live の Block は root の当事者だけが通る読みにする)"
+    <> " has Anyone — its token would let anyone, signed in or not, hear when the root is written, including writes the public may not see; make the read of a Live Block one only the root's parties pass"
   allow_notes("[allow.Party]") |> should.equal(#([party], [], []))
   allow_notes("[allow.party]") |> should.equal(#([party], [], []))
   allow_notes(
@@ -513,18 +515,18 @@ pub fn live_allow_unread_stops_test() {
   let unread = fn(text) {
     "[exit 4 contradiction] "
     <> at
-    <> " の句が読めない: "
+    <> " has a clause the generator cannot read: "
     <> text
-    <> "(root の当事者だけが通る読みか判定できない。Live の Block の読みの allow は句を literal で書く)"
+    <> " — it cannot judge whether only the root's parties pass; write the clauses of a Live Block's read allow as literals"
   }
   allow_notes("[party_only]")
-  |> should.equal(#([unread("allow の句 party_only")], [], []))
+  |> should.equal(#([unread("the allow clause party_only")], [], []))
   allow_notes(
     "[allow.Clause(who: allow.AsFan, at: allow.AnyPhase, owner: allow.ViaFanParty), ..other.clauses]",
   )
-  |> should.equal(#([unread("allow の spread(..)")], [], []))
+  |> should.equal(#([unread("a spread (..) in allow")], [], []))
   allow_notes("other.clauses")
-  |> should.equal(#([unread("allow が List の literal でない")], [], []))
+  |> should.equal(#([unread("allow is not a List literal")], [], []))
 }
 
 /// Entity の主体 × `NoOwner` は警告(停止コード 0)で名指しし、札の表には載せる ── その役が信頼された役か、
@@ -533,13 +535,13 @@ pub fn live_allow_warns_test() {
   let warned = fn(who) {
     "[exit 0 warning] "
     <> at
-    <> " の句 "
+    <> " has the clause "
     <> who
-    <> "(owner: NoOwner)は "
+    <> "(owner: NoOwner): any "
     <> who
-    <> " なら誰でも root のどの行も通す("
+    <> " passes on any row of the root; if anyone can sign up as "
     <> who
-    <> " が誰でも登録できる役なら、同じ root の書きの時刻を聞ける。当事者に絞るなら owner を Self か Via<Entity>Party にする)"
+    <> ", they could hear the root's writes — to limit it to the parties, make the owner Self or Via<Entity>Party"
   }
   allow_notes("[allow.staff]")
   |> should.equal(#([], [warned("Staff")], ["article_read"]))
@@ -569,7 +571,7 @@ pub fn live_warnings_test() {
     let #(_, notes) = emitted(units)
     list.filter(notes, fn(note) { note.class == stop.Warning })
     |> texts
-    |> list.filter(fn(line) { !string.contains(line, " の allow の句 ") })
+    |> list.filter(fn(line) { !string.contains(line, " has the clause ") })
   }
   let unkeyed =
     warnings([
@@ -582,14 +584,14 @@ pub fn live_warnings_test() {
   list.any(unkeyed, fn(line) {
     string.contains(
       line,
-      "Live(block: Article) の Block の鍵の無い並び(el.each・list.map)の要素が interactive Component か details を持つ",
+      "Live(block: Article): rows of a keyless list (el.each, list.map) in the Block hold an interactive Component or details",
     )
   })
   |> should.be_true
   // r2(柏木 P1-4):`list.map` の並びと、Component の無い素の `details` も見る
   let state_warning = fn(lines) {
     list.any(lines, fn(line) {
-      string.contains(line, "Live(block: Article) の Block の鍵の無い並び")
+      string.contains(line, "Live(block: Article): rows of a keyless list")
     })
   }
   warnings([
@@ -619,7 +621,9 @@ pub fn live_warnings_test() {
   ])
   |> state_warning
   |> should.be_false
-  list.any(unkeyed, fn(line) { string.contains(line, "el.fresh が無い") })
+  list.any(unkeyed, fn(line) {
+    string.contains(line, "but the Block has no el.fresh")
+  })
   |> should.be_false
   let keyed =
     warnings([
@@ -635,7 +639,7 @@ pub fn live_warnings_test() {
   list.any(no_fresh, fn(line) {
     string.contains(
       line,
-      "Live(block: Article) は edge: Bottom で、Block に el.fresh が無い",
+      "Live(block: Article) has edge: Bottom but the Block has no el.fresh",
     )
   })
   |> should.be_true

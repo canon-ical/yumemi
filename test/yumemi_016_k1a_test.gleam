@@ -256,7 +256,9 @@ pub fn article_48_stops_a_yumemi_side_import_and_an_undeclared_kit_test() {
     )
   with(notes, "sketch/css") |> stops("(article 48)", 4)
   with(notes, "kit_i/parts") |> stops("(article 48)", 4)
-  with(notes, "kit_i は直接の依存でない") |> list.length |> should.equal(1)
+  with(notes, "kit_i is not a direct dependency")
+  |> list.length
+  |> should.equal(1)
 }
 
 pub fn article_48_passes_a_declared_kit_and_stdlib_test() {
@@ -477,12 +479,17 @@ pub fn stop_text_guides_word_kit_write_escape_in_order_test() {
       Error(_) -> -1
     }
   }
-  { at("1. yumemi の語") > 0 } |> should.be_true
-  { at("1. yumemi の語") < at("2. この面の kit") } |> should.be_true
-  { at("2. この面の kit") < at("3. kit に Gleam で書く") } |> should.be_true
-  { at("3. kit に Gleam で書く") < at("4. JS が要るときだけ逃げ道") } |> should.be_true
+  { at("1. yumemi's words") > 0 } |> should.be_true
+  { at("1. yumemi's words") < at("2. the kits of this face") } |> should.be_true
+  { at("2. the kits of this face") < at("3. write Gleam in a kit") }
+  |> should.be_true
+  { at("3. write Gleam in a kit") < at("4. an escape only when JS is needed") }
+  |> should.be_true
   let assert [filled] = guide.fill([note], ["kit_d"], ["image", "tour"])
-  string.contains(filled.text, "この面の kit(kit_d)と置き場の kit(image・tour)")
+  string.contains(
+    filled.text,
+    "the kits of this face (kit_d) and the kits in your place (image, tour)",
+  )
   |> should.be_true
 }
 

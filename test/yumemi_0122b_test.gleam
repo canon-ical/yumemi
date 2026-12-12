@@ -100,7 +100,7 @@ pub fn auto_key_on_a_non_uuid_key_stops_test() {
       ),
     ])
   code |> should.equal(4)
-  string.contains(reason, "entity/note: auto_key の key が Uuid でない: id")
+  string.contains(reason, "entity/note: the key of auto_key is not a Uuid: id")
   |> should.be_true
 }
 
@@ -115,7 +115,10 @@ pub fn auto_key_on_a_composite_key_stops_test() {
       ),
     ])
   code |> should.equal(4)
-  string.contains(reason, "entity/chunk: auto_key は 1 つの Property の key にだけ書ける")
+  string.contains(
+    reason,
+    "entity/chunk: auto_key works only on a key of one Property",
+  )
   |> should.be_true
 }
 

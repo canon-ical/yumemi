@@ -45,7 +45,7 @@ fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(pa
 // 0.14.1:fixture の `article_read` は公開の読み(allow に Anyone)なので、そのまま Live にすると生成器が止まる
 const publicStatus = run(process.execPath, [runner, app, app], root, "gen-public.txt");
 const publicLog = fs.readFileSync(path.join(work, "gen-public.txt"), "utf8");
-check("generator: Live on a public read (allow has Anyone) stops with code 4", publicStatus !== 0 && publicLog.includes("Exit code: 4") && publicLog.includes("[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article) の Block の Service article_read の allow に Anyone がある"), `status ${publicStatus} ${publicLog.slice(-400)}`);
+check("generator: Live on a public read (allow has Anyone) stops with code 4", publicStatus !== 0 && publicLog.includes("Exit code: 4") && publicLog.includes("[exit 4 contradiction] public pages/article/arg_slug/page: Live(block: Article): the allow of the Block's Service article_read has Anyone"), `status ${publicStatus} ${publicLog.slice(-400)}`);
 // Anyone の句を外した写し(Staff だけが読む)で生成する
 const readFile = path.join(app, "src/service/article_read.gleam");
 const readText = fs.readFileSync(readFile, "utf8");
@@ -54,7 +54,7 @@ fs.writeFileSync(readFile, readText.replace(publicClause, ""));
 const genStatus = run(process.execPath, [runner, app, app], root, "gen.txt");
 const genLog = fs.readFileSync(path.join(work, "gen.txt"), "utf8");
 check("generator: the Live page generates with stop code 0", genStatus === 0 && genLog.includes("Exit code: 0"), genLog.slice(-400));
-check("generator: the warning names the missing el.fresh", genLog.includes("Live(block: Article) は edge: Bottom で、Block に el.fresh が無い"));
+check("generator: the warning names the missing el.fresh", genLog.includes("Live(block: Article) has edge: Bottom but the Block has no el.fresh"));
 // 札の表(api の registry の `live`):読みの行は Live の Block の読み `article_read` だけ、書きの行は fixture と同じ
 const liveTable = (text) => (text.match(/export const live = \{[^]*?\};\n/) ?? [""])[0];
 const copyTable = liveTable(fs.readFileSync(path.join(app, "src/gen/registry.mjs"), "utf8"));

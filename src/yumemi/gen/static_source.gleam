@@ -15,9 +15,13 @@ pub type Error {
 
 pub fn note(error: Error) -> stop.Note {
   case error {
-    Missing(path) -> stop.Note(class: stop.Missing, text: "静的資料が無い: " <> path)
+    Missing(path) ->
+      stop.Note(
+        class: stop.Missing,
+        text: path <> ": the static file is missing",
+      )
     Unreadable(path, detail) ->
-      stop.Note(class: stop.Syntax, text: "読めない: " <> path <> ": " <> detail)
+      stop.Note(class: stop.Syntax, text: path <> ": " <> detail)
   }
 }
 
@@ -121,7 +125,9 @@ pub fn parse_external_hosts_at(
   source_text: String,
 ) -> Result(List(Host), Error) {
   external_hosts(source_text)
-  |> result.map_error(fn(_) { Unreadable(path, "EXTERNAL_HOSTS の宣言形を読めない") })
+  |> result.map_error(fn(_) {
+    Unreadable(path, "cannot read the declared form of EXTERNAL_HOSTS")
+  })
 }
 
 fn read_hosts(

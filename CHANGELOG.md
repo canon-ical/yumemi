@@ -17,8 +17,21 @@ A face that does not write `src/failure.gleam` shows yumemi's standard failure p
 
 ### Changed
 
-- **A face without `src/failure.gleam`**: its generated `src/gen/shell.mjs` and `src/gen/gate.mjs` change (the shell imports the standard page and passes its plain failures through it; the gate exports `plain`, `isPlain`, `wantsPage` and takes `serve(dispatch, failure)`). Their first lines' hashes do not change. No other generated file changes: the route table, the gate's tables, the fragment answer, `client.mjs` (the standard page is server-side only), `style.css` and the back are the same as 0.18.0.
+- **A face without `src/failure.gleam`**: its generated `src/gen/shell.mjs` and `src/gen/gate.mjs` change (the shell imports the standard page and passes its plain failures through it; the gate exports `plain`, `isPlain`, `wantsPage` and takes `serve(dispatch, failure)`). Their first lines' hashes do not change. Apart from comment lines (above), no other generated file changes: the route table, the gate's tables, the fragment answer, `client.mjs` (the standard page is server-side only), `style.css` and the back are the same as 0.18.0.
 - **Exceptions become a 500 on every face.** `renderPage`, `renderBlock` and the reads' decoders now run inside a `try` on faces without a failure page too: the exception is logged (`yumemi shell: render error`) and the answer is a 500 — the standard page for a page request, the plain text `unavailable` otherwise — instead of the Worker's exception page (Cloudflare's 1101).
+- **The generator's words are English.** Every stop and warning is one English line, `[exit <N> <class>] <where>: <why> (article <N>) — <how to fix>`; the exit codes do not change, the class names do (below). An article is written `(article N)` only, without its Japanese title, and two articles are two of them (`(article 46) (article 48)`). The exit line is `Exit code: N`, the count line `Wrote N files -> <dir>`, and the usage `Usage: gleam run -m yumemi/gen -- <app dir> <out dir>`. The comments the generator writes into generated files are English too: the first line ends `— do not edit`, the first line of each `db/framework/*.sql` is `-- Apply this to the app's database before you deploy this version; yumemi does not run it.`, and the body comments follow. So every generated file with comments differs from 0.18.0 in its comment lines, and the `[sha256:…]` on the first line of `db/framework/*.sql` changes (it is taken from the whole DDL text; the statements themselves are the same, `IF NOT EXISTS`). A Lambda app's `build.mjs` and `targets.json` change with them, since they carry hashes of generated files. `client.mjs` has no comments and does not change. **What breaks:** anything that matches the generator's Japanese words — a test that checks the first line of `src/gen/**` for `— 手で編集しない`, a script that greps `_diagnostics.txt` for a Japanese class name or `第 N 条`, or `停止コード` / `書いた` in the output.
+
+  | Exit | Class in 0.18 | Class in 0.19 |
+  |---|---|---|
+  | 0 | 警告 | `warning` |
+  | 1 | 生成器の不足 | `cannot write yet` |
+  | 1 | 値の出所 | `no value source` |
+  | 2 | 構文が読めない | `cannot parse` |
+  | 3 | 宣言の不足 | `missing declaration` |
+  | 4 | 宣言の矛盾 | `contradiction` |
+  | 5 | 語彙の不足 | `no word` |
+  | 6 | 不可逆な差分 | `information lost` |
+
 - **Unchanged:** a path no Page matches still skips the gate on a face without a failure page; redirects stay redirects; a request that does not want a page gets 0.18's plain text (`forbidden`, `not found`, `unavailable`, `root read failed`, a `Deny`'s body) with 0.18's status.
 
 ### Fixed
@@ -28,7 +41,7 @@ A face that does not write `src/failure.gleam` shows yumemi's standard failure p
 
 ### Upgrading from 0.18
 
-- **A face that should keep plain text, or needs its own words or another language**, writes `src/failure.gleam` (0.14.3, see "The failure page" in the README). Its generated files are the same as 0.18.0. The standard page is English only.
+- **A face that should keep plain text, or needs its own words or another language**, writes `src/failure.gleam` (0.14.3, see "The failure page" in the README). Apart from comment lines, its generated files are the same as 0.18.0. The standard page is English only.
 - **A face's own entry that rewrites HTML responses** (adds `<link>`s, fonts or meta to every `text/html`) now meets the standard page on failures too. Look at the status (or at `content-type` together with the status) before adding external resources, or the page loads them and its `content-security-policy` blocks them.
 - **Tests that expect plain text from a page request** (an `accept: text/html` or `sec-fetch-dest: document` request to a missing path) now get the standard page with the same status. Requests without those headers get the same text as before.
 
@@ -67,7 +80,7 @@ What reaches the browser carries no comments. The generated `priv/static/_yumemi
 
 ## 0.17.0 (2026-12-02)
 
-Services and Entities may live with their domain: `src/article.gleam` (the Entity) beside `src/article/publish.gleam` (a Service), the shape Gleam's own guides use. `src/service/**` and `src/entity/**` keep working exactly as before. See "Service と Entity の置き場(0.17.0)" in the README.
+Services and Entities may live with their domain: `src/article.gleam` (the Entity) beside `src/article/publish.gleam` (a Service), the shape Gleam's own guides use. `src/service/**` and `src/entity/**` keep working exactly as before. See "Where Services and Entities live (0.17.0)" in the README.
 
 - **The generator tells a Service and an Entity by what they contain**, outside `src/service/` and `src/entity/`: a module whose `pub const service` is typed `Service(…)` is a Service; a module whose `pub fn key` or `pub fn path_key` takes the module's own type first is an Entity. Inside `src/service/` and `src/entity/` the path decides, as in 0.16.0.
 - **Names.** A Service at `src/article/publish.gleam` is named `article_publish` (the path with `/` as `_`), so its routes, MCP tool, `gen/root/article_publish` and registry key are the ones `src/service/article_publish.gleam` had. An Entity outside `src/entity/` sits directly under `src/` and its path is its name (`src/article.gleam` is `article`).

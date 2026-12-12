@@ -212,15 +212,24 @@ fn says(result: Result(Nil, String), words: List(String)) {
 /// 第 87 条:予約の道(types)に Entity の印、1 つの module に両方の印
 pub fn both_marks_or_a_reserved_path_stop_test() {
   stopped("87_reserved", [#("types.gleam", entity_mark)])
-  |> says(["src/types.gleam", "(article 87)", "予約の道", "Entity の印"])
+  |> says([
+    "src/types.gleam",
+    "(article 87)",
+    "on a reserved path",
+    "an Entity mark",
+  ])
   stopped("87_both", [#("blog.gleam", service_mark <> "\n" <> entity_mark)])
-  |> says(["src/blog.gleam", "(article 87)", "Service の印", "Entity の印"])
+  |> says(["src/blog.gleam", "(article 87)", "a Service mark", "an Entity mark"])
 }
 
 /// 第 88 条:`entity/` の外で入れ子の道に Entity の印
 pub fn a_nested_entity_stops_test() {
   stopped("88", [#("store/blog.gleam", entity_mark)])
-  |> says(["src/store/blog.gleam", "(article 88)", "src 直下か src/entity/"])
+  |> says([
+    "src/store/blog.gleam",
+    "(article 88)",
+    "directly under src or in src/entity/",
+  ])
 }
 
 /// 第 89 条:2 つの道が同じ Service の名・同じ Entity の名
@@ -250,7 +259,7 @@ pub fn two_paths_of_one_name_stop_test() {
   ])
   |> says([
     "(article 89)",
-    "Entity の名 blog",
+    "Entity name blog",
     "src/entity/blog.gleam",
     "src/blog.gleam",
   ])
@@ -261,7 +270,12 @@ pub fn a_nested_collection_stops_test() {
   stopped("90", [
     #("article/picture.gleam", "pub const collection: String = \"pictures\"\n"),
   ])
-  |> says(["src/article/picture.gleam", "(article 90)", "collection", "src 直下"])
+  |> says([
+    "src/article/picture.gleam",
+    "(article 90)",
+    "collection",
+    "directly under src",
+  ])
 }
 
 /// 止めは当たった全部を 1 つの Note に並べる
@@ -341,7 +355,9 @@ pub fn an_effect_without_the_mark_is_named_test() {
       write(src <> "/article/helper.gleam", helper)
     })
   let warned =
-    list.filter(notes, fn(note) { string.contains(note.text, "Service の印が無い") })
+    list.filter(notes, fn(note) {
+      string.contains(note.text, "no Service mark")
+    })
   list.map(warned, fn(note) {
     #(
       note.class,
@@ -372,7 +388,7 @@ pub fn an_effect_without_the_mark_is_named_test() {
   masked(files) |> should.equal(masked(base_files))
   // 旧い並びの元の app には 1 行も出ない
   list.filter(base_notes, fn(note) {
-    string.contains(note.text, "Service の印が無い")
+    string.contains(note.text, "no Service mark")
   })
   |> should.equal([])
 }
@@ -384,12 +400,12 @@ pub fn a_moved_module_is_named_by_its_real_path_test() {
     generate_copy("article_domain", "relocated_new", fn(src) {
       drop_effect(src <> "/article/publish.gleam")
     })
-  new.text |> should.equal("article/publish: Service.effect が無い")
+  new.text |> should.equal("article/publish: no Service.effect")
   let assert Error(old) =
     generate_copy("article", "relocated_old", fn(src) {
       drop_effect(src <> "/service/article_publish.gleam")
     })
-  old.text |> should.equal("service/article_publish: Service.effect が無い")
+  old.text |> should.equal("service/article_publish: no Service.effect")
   let moved = [
     #("service/article_publish", "article/publish"),
     #("entity/article", "article"),

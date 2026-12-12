@@ -1590,7 +1590,7 @@ fn service_worker_text(service_worker: Option(String)) -> String {
       <> quoted(path)
       <> ").catch(() => {});\n"
       <> "  } catch (_error) {\n"
-      <> "    // 登録できなくても画面は壊さない\n"
+      <> "    // If registration fails, the page still works.\n"
       <> "  }\n"
       <> "}\n"
   }
@@ -3344,7 +3344,7 @@ fn page_live_text(
         fn(body) { live_wrap(body, block, Some(edge)) },
         "Live",
         "live_",
-        "`Live` の Block ",
+        "The fragment of the `Live` Block ",
       )
     })
   let fixed =
@@ -3361,7 +3361,7 @@ fn page_live_text(
         fn(body) { block_wrap(body, block) },
         "Block",
         "block_",
-        "`Fixed` の Block ",
+        "The fragment of the `Fixed` Block ",
       )
     })
   list.append(lives, fixed)
@@ -3417,9 +3417,9 @@ fn fragment_function_text(
   <> "/// "
   <> doc
   <> block
-  <> " の断片(shell の `x-yumemi-block: "
+  <> " (the shell's `x-yumemi-block: "
   <> name
-  <> "` の口)。\n"
+  <> "`).\n"
   <> "pub fn "
   <> function_prefix
   <> name
@@ -3469,7 +3469,7 @@ pub fn live_notes(
             text: front.face
               <> " layout: Live(block: "
               <> block
-              <> ") は Layout に置けない(v0 の Live は Page の placements だけ。Layout の Block は Fixed で置く)",
+              <> ") cannot go in the Layout — Live goes only in Page placements; place a Layout Block with Fixed",
           ))
         _ -> Error(Nil)
       }
@@ -3490,7 +3490,7 @@ pub fn live_notes(
                   <> page.module
                   <> ": Live(block: "
                   <> block
-                  <> ") は sp の Frame の placements に置く(pc・tablet の Frame の placements は描かれない)",
+                  <> ") goes in the placements of the sp Frame — the placements of pc and tablet Frames are not drawn",
               ))
             _ -> Error(Nil)
           }
@@ -3507,9 +3507,9 @@ pub fn live_notes(
             text: front.face
               <> " "
               <> page.module
-              <> ": 同じ Block "
+              <> ": the same Block "
               <> name
-              <> " の Live が 2 つある(断片の口の名が重なる)",
+              <> " is Live twice (the fragment names would collide)",
           )
         })
       list.flatten([
@@ -3610,39 +3610,39 @@ fn stops_live(reach: List(Reach)) -> Bool {
 }
 
 fn reach_note(at: String, service: String, reach: Reach) -> stop.Note {
-  let at = at <> " の Block の Service " <> service <> " の allow"
+  let at = at <> ": the allow of the Block's Service " <> service
   case reach {
     Public ->
       stop.Note(
         class: stop.Conflict,
         text: at
-          <> " に Anyone がある(公開の読みの札では、ログインしていない人も同じ root の非公開の書きの時刻を聞ける。Live の Block は root の当事者だけが通る読みにする)",
+          <> " has Anyone — its token would let anyone, signed in or not, hear when the root is written, including writes the public may not see; make the read of a Live Block one only the root's parties pass",
       )
     AnyParty ->
       stop.Note(
         class: stop.Conflict,
         text: at
-          <> " の句 Party(owner: NoOwner)は session があれば誰でも root のどの行も通す(ログインした第三者が同じ root の書きの時刻を聞ける。owner を Self か Via<Entity>Party にする)",
+          <> " has the clause Party(owner: NoOwner): anyone with a session passes on any row of the root, so a signed-in third party could hear the root's writes — make the owner Self or Via<Entity>Party",
       )
     Unread(text) ->
       stop.Note(
         class: stop.Conflict,
         text: at
-          <> " の句が読めない: "
+          <> " has a clause the generator cannot read: "
           <> text
-          <> "(root の当事者だけが通る読みか判定できない。Live の Block の読みの allow は句を literal で書く)",
+          <> " — it cannot judge whether only the root's parties pass; write the clauses of a Live Block's read allow as literals",
       )
     Warned(who) ->
       stop.Note(
         class: stop.Warning,
         text: at
-          <> " の句 "
+          <> " has the clause "
           <> who
-          <> "(owner: NoOwner)は "
+          <> "(owner: NoOwner): any "
           <> who
-          <> " なら誰でも root のどの行も通す("
+          <> " passes on any row of the root; if anyone can sign up as "
           <> who
-          <> " が誰でも登録できる役なら、同じ root の書きの時刻を聞ける。当事者に絞るなら owner を Self か Via<Entity>Party にする)",
+          <> ", they could hear the root's writes — to limit it to the parties, make the owner Self or Via<Entity>Party",
       )
   }
 }
@@ -3661,7 +3661,7 @@ fn live_block_notes(
     _ -> [
       stop.Note(
         class: stop.Conflict,
-        text: at <> " の edge は Bottom・Top・Anywhere のどれか",
+        text: at <> ": the edge is one of Bottom, Top and Anywhere",
       ),
     ]
   }
@@ -3671,7 +3671,7 @@ fn live_block_notes(
       stop.Note(
         class: stop.Conflict,
         text: at
-          <> " の Block が読みの Service の Out を受けない(合図の宛先は Block の読みの root の Entity から導く)",
+          <> ": the Block does not take the Out of a read Service — the signal's destination comes from the root Entity of the Block's read",
       ),
     ]
     Some(service) ->
@@ -3680,18 +3680,18 @@ fn live_block_notes(
           stop.Note(
             class: stop.Conflict,
             text: at
-              <> " の Block の Service "
+              <> ": the Block's Service "
               <> service.module
-              <> " が書き(Live の Block は読みの Service で取り直す)",
+              <> " is a write — a Live Block fetches again with a read Service",
           ),
         ]
         _, None -> [
           stop.Note(
             class: stop.Conflict,
             text: at
-              <> " の Block の Service "
+              <> ": the allow of the Block's Service "
               <> service.module
-              <> " の allow に Entity が無い(root の Entity が無く、合図の宛先が導けない)",
+              <> " has no Entity — without a root Entity the signal has no destination",
           ),
         ]
         _, Some(_) ->
@@ -3711,7 +3711,7 @@ fn live_block_notes(
       stop.Note(
         class: stop.Warning,
         text: at
-          <> " は edge: Bottom で、Block に el.fresh が無い(上を読んでいる間に新着が来ても印が出ない)",
+          <> " has edge: Bottom but the Block has no el.fresh — no mark shows when new rows arrive while the reader is further up",
       ),
     ]
     False -> []
@@ -3721,7 +3721,7 @@ fn live_block_notes(
       stop.Note(
         class: stop.Warning,
         text: at
-          <> " の Block の鍵の無い並び(el.each・list.map)の要素が interactive Component か details を持つ(鍵が無いと、前に行が入ったとき書きかけや開閉が別の行に化ける。el.each_keyed で鍵を付ける)",
+          <> ": rows of a keyless list (el.each, list.map) in the Block hold an interactive Component or details — without keys, a row inserted before them moves half-written input or open state to another row; add keys with el.each_keyed",
       ),
     ]
     False -> []
@@ -4378,7 +4378,7 @@ fn route_text(
     })
     |> string.join("\n")
   header(face_name <> "/src/pages/**/page.gleam", input_hash)
-  <> "\n/// 面の Page の閉じた enum(interactive Component の `live.GoTo` の行き先)。\n"
+  <> "\n/// The closed enum of the face's Pages (the targets of `live.GoTo` in interactive Components).\n"
   <> case variants {
     [] -> "pub type Route\n"
     _ ->
@@ -4407,8 +4407,9 @@ fn route_variant_notes(
     stop.Note(
       class: stop.Conflict,
       text: package.name
-        <> ": 2 つの Page の生成名が重なる(article 18)(gen/route の Route): "
-        <> name,
+        <> ": two Pages share the generated name "
+        <> name
+        <> " (article 18) — the Route of gen/route",
     )
   })
 }
@@ -4663,7 +4664,7 @@ fn shell_holds_cookies(text: String, cookie: Option(String)) -> String {
         text,
         "          if (response.ok) session = await response.json();\n",
         "          if (response.ok) {\n"
-          <> "            // 本文が読めたら、焼き直しの browser の cookie の行を門に預ける(016-f2、`gate.serve` が頁の応答へ足す)\n"
+          <> "            // Once the body is read, hand the reissued browser cookie line to the gate (016-f2; `gate.serve` adds it to the page response).\n"
           <> "            session = await response.json();\n"
           <> "            gate.holdBrowserCookies(request, response);\n"
           <> "          }\n",
@@ -5047,7 +5048,7 @@ fn failure_spec_text(
   page: reader_front.Page,
 ) -> String {
   let sources = layout_sources(front.layout, front.blocks, app.services)
-  "// 0.14.3:失敗の頁(`src/failure.gleam` の `page`)\n"
+  "// 0.14.3: the failure page (`page` of `src/failure.gleam`).\n"
   <> "const failureSpec = {\n"
   <> "  definition: failureDefinition.page,\n"
   <> "  loader: failureLoader,\n"
@@ -6053,7 +6054,7 @@ fn shell_runtime_text(
   <> "      if (response.status === 403) return failure(403, \"forbidden\");\n"
   <> "      if (response.status === 404 && !source.root) { values.push(Option$None$const); continue; }\n"
   <> "      if (response.status === 404) return failure(404, \"not found\");\n"
-  <> "      // 読みの 5xx は門と同じ 503 の unavailable、元の status と原因は log へ(0.12)\n"
+  <> "      // A 5xx from a read is a 503 unavailable, as at the gate; the original status and cause go to the log (0.12).\n"
   <> "      if (response.status >= 500) {\n"
   <> "        console.error(source.root ? \"yumemi shell: root read error\" : \"yumemi shell: widget read error\", response.status, await response.text().catch(() => \"\"));\n"
   <> "        return failure(503, \"unavailable\");\n"
@@ -6062,7 +6063,7 @@ fn shell_runtime_text(
   <> "    }\n"
   <> case include_live {
     True ->
-      "    // 0.14:読みの札(`x-yumemi-live`)。`Live` の Block の読みのものを `<yumemi-live>` に差す\n"
+      "    // 0.14: read tokens (`x-yumemi-live`). Those of `Live` Block reads go into `<yumemi-live>`.\n"
       <> "    const token = response.headers.get(\"x-yumemi-live\");\n"
       <> "    if (token) tokens.set(source.service, token);\n"
     False -> ""
@@ -6157,8 +6158,8 @@ fn shell_runtime_text(
   // 0.19.0:失敗の頁の無い面も断片の口を `guarded` で包む(描画の例外は字の 500 unavailable)
   <> case include_door, include_failure {
     True, _ ->
-      "  // 0.14:Block の断片の口(0.14.1 から `Fixed` の Block も)。門は頁と同じ道を通った後(数える印は差さない)\n"
-      <> "  // 断片の口は頁を求める要求でないので、失敗は平文のまま(0.14.3)\n"
+      "  // 0.14: Block fragments (`Fixed` Blocks too since 0.14.1). They come after the gate, on the same path as pages (no counting mark).\n"
+      <> "  // A fragment request does not ask for a page, so its failure stays plain text (0.14.3).\n"
       <> "  const block = request.headers.get(\"x-yumemi-block\");\n"
       <> "  if (block !== null) return guarded(() => renderBlock(request, env, matched, before.session, block));\n"
     False, _ -> ""
@@ -6167,12 +6168,12 @@ fn shell_runtime_text(
     True ->
       "  return failurePage(request, env, await guarded(() => renderPage(request, env, matched, before.session)));\n"
       <> "}, gateFailurePage);\n\n"
-      <> "// 0.14.3:面の入口が自分の平文の代わりに呼ぶ口(`failure(request, env, status)`)\n"
+      <> "// 0.14.3: what the face's entry calls instead of its own plain text (`failure(request, env, status)`).\n"
       <> "export {failureFor as failure};\n"
     False ->
       "  return standardPage(request, await guarded(() => renderPage(request, env, matched, before.session)));\n"
       <> "}, standardGateFailure);\n\n"
-      <> "// 0.19.0:面の入口が自分の字の失敗の代わりに呼ぶ口(`failure(request, env, status)`、0.14.3 の失敗の頁と同じ名と引数)\n"
+      <> "// 0.19.0: what the face's entry calls instead of its own text failure (`failure(request, env, status)`, the same name and arguments as the 0.14.3 failure page).\n"
       <> "export {failureFor as failure};\n"
   }
 }
@@ -6183,13 +6184,13 @@ fn shell_runtime_text(
 /// 遷移(`navigate.mjs`)は 200 でない応答としてページを読み直し、標準のページが出る。描画の例外は失敗の頁の面と同じ
 /// `guarded` で 500 にする。
 fn shell_standard_text() -> String {
-  "// 0.19.0:字の失敗を、ページを求める要求なら yumemi の標準の失敗のページに替える(status は元のまま)\n"
+  "// 0.19.0: for a request that asks for a page, a text failure becomes yumemi's standard failure page (the status stays).\n"
   <> "async function standardPage(request, response) {\n"
   <> "  if (!gate.isPlain(response) || !gate.wantsPage(request)) return response;\n"
   <> "  await response.body?.cancel();\n"
   <> "  return standardFailure.standardFailurePage(response.status);\n"
   <> "}\n\n"
-  <> "// 門で止めた失敗(`gate.serve` の 2 つ目の引数)も同じ 1 枚\n"
+  <> "// A failure stopped at the gate (the second argument of `gate.serve`) gets the same page.\n"
   <> "function standardGateFailure(request, env, response) {\n"
   <> "  return standardPage(request, response);\n"
   <> "}\n\n"
@@ -6197,7 +6198,7 @@ fn shell_standard_text() -> String {
   <> "  const body = status === 401 || status === 403 ? \"forbidden\" : status >= 500 ? \"unavailable\" : \"not found\";\n"
   <> "  return standardPage(request, failure(status, body));\n"
   <> "}\n\n"
-  <> "// 描画の例外(読みの decode・givens・render)は log に出して 500 の unavailable(Cloudflare の例外の頁を出さない)\n"
+  <> "// A rendering exception (read decode, givens, render) goes to the log as a 500 unavailable (no Cloudflare exception page).\n"
   <> "async function guarded(render) {\n"
   <> "  try {\n"
   <> "    return await render();\n"
@@ -6212,14 +6213,14 @@ fn shell_standard_text() -> String {
 /// 返す(状態は元の値、印 `x-yumemi-failure: <status>`)。失敗の頁が描けない(Origin の env が無い・描画の例外)とき
 /// は平文のまま ── 失敗の頁から失敗の頁へ回さない。描画の例外は log に出して 500 の unavailable。
 fn shell_failure_text() -> String {
-  "// 0.14.3:失敗の種類(`Failure` の値)。401・403 は forbidden、5xx は unavailable、それ以外の 4xx は not_found\n"
+  "// 0.14.3: the kind of failure (the `Failure` value). 401 and 403 are forbidden, 5xx is unavailable, other 4xx are not_found.\n"
   <> "function failureKind(status) {\n"
   <> "  if (status === 401 || status === 403) return \"forbidden\";\n"
   <> "  if (status >= 500) return \"unavailable\";\n"
   <> "  return \"not_found\";\n"
   <> "}\n\n"
-  <> "// 失敗の頁の Vars。置けるのは Failure・CurrentRoute(空の字)と Layout の Origin・AuthOrigin(article 45)。\n"
-  <> "// Origin の env が無ければ null(平文に落とす。env の名を頁に出さない)\n"
+  <> "// The Vars of the failure page: Failure, CurrentRoute (an empty string) and the Layout's Origin and AuthOrigin (article 45).\n"
+  <> "// Without the Origin env it is null (fall back to plain text; the env name is not shown on the page).\n"
   <> "function failureVars(env, status) {\n"
   <> "  const vars = {};\n"
   <> "  for (const field of failureSpec.vars) {\n"
@@ -6235,8 +6236,8 @@ fn shell_failure_text() -> String {
   <> "  }\n"
   <> "  return vars;\n"
   <> "}\n\n"
-  <> "// 失敗の頁を描く。Layout の Widget は読み、読めない(4xx・5xx・例外・decode の失敗)ならその Widget を描かない。\n"
-  <> "// framed が false(門が返す失敗)なら Layout を付けず中身の Block だけで描き、Widget も読まない\n"
+  <> "// Draw the failure page. The Layout's Widgets read; a Widget whose read fails (4xx, 5xx, an exception, a decode failure) is not drawn.\n"
+  <> "// When framed is false (a failure the gate returns), draw only the inner Blocks without the Layout, and read no Widgets.\n"
   <> "async function renderFailure(request, env, status, framed) {\n"
   <> "  const vars = failureVars(env, status);\n"
   <> "  if (vars === null) return null;\n"
@@ -6262,7 +6263,7 @@ fn shell_failure_text() -> String {
   <> "  const html = to_document_string(failureSpec.loader.render(failureSpec.loader.load(...values)));\n"
   <> "  return htmlWithGridCss(html, failureSpec.layout);\n"
   <> "}\n\n"
-  <> "// 平文の失敗を、頁を求める要求なら失敗の頁に替える。門を通った後の失敗は Layout つき\n"
+  <> "// For a request that asks for a page, a plain-text failure becomes the failure page. A failure after the gate gets the Layout.\n"
   <> "async function failurePage(request, env, response, framed = true) {\n"
   <> "  if (!gate.isPlain(response) || !gate.wantsPage(request)) return response;\n"
   <> "  let html;\n"
@@ -6276,7 +6277,7 @@ fn shell_failure_text() -> String {
   <> "  await response.body?.cancel();\n"
   <> "  return new Response(html, {status: response.status, headers: {\"content-type\": \"text/html; charset=utf-8\", \"cache-control\": \"no-store\", \"x-yumemi-failure\": String(response.status)}});\n"
   <> "}\n\n"
-  <> "// 門で止めた失敗(`gate.serve` の 2 つ目の引数):門がまだ通していない人には外枠(Layout)を見せない\n"
+  <> "// A failure stopped at the gate (the second argument of `gate.serve`): someone the gate has not let through does not see the frame (Layout).\n"
   <> "function gateFailurePage(request, env, response) {\n"
   <> "  return failurePage(request, env, response, false);\n"
   <> "}\n\n"
@@ -6284,7 +6285,7 @@ fn shell_failure_text() -> String {
   <> "  const kind = failureKind(status);\n"
   <> "  return failurePage(request, env, failure(status, kind === \"not_found\" ? \"not found\" : kind));\n"
   <> "}\n\n"
-  <> "// 描画の例外(読みの decode・givens・render)は log に出して 500 の unavailable(Cloudflare の例外の頁を出さない)\n"
+  <> "// A rendering exception (read decode, givens, render) goes to the log as a 500 unavailable (no Cloudflare exception page).\n"
   <> "async function guarded(render) {\n"
   <> "  try {\n"
   <> "    return await render();\n"
@@ -6329,7 +6330,7 @@ fn shell_vars_text(include_route: Bool) -> String {
   <> "    } else if (source.type === \"session\") {\n"
   <> "      if (!sessionLoaded) {\n"
   <> "        sessionLoaded = true;\n"
-  <> "        // 読みの 5xx と例外は匿名に畳まず 503 の unavailable、元の status と原因は log へ(0.12)\n"
+  <> "        // A 5xx or exception from a read is not folded into anonymous; it is a 503 unavailable, and the original status and cause go to the log (0.12).\n"
   <> "        let response;\n"
   <> "        try {\n"
   <> "          const target = new URL(\"/api/session\", request.url);\n"
@@ -6364,7 +6365,7 @@ fn shell_vars_text(include_route: Bool) -> String {
 fn shell_block_text(include_route: Bool, include_live: Bool) -> String {
   case include_live {
     True ->
-      "// `<yumemi-live>` の開きの tag のうち name の当たる 1 つに札を差す(属性の順は SSR が名の順に並べる)\n"
+      "// Put the token into the one `<yumemi-live>` opening tag whose name matches (SSR orders attributes by name).\n"
       <> "function withLiveToken(html, name, token) {\n"
       <> "  if (!token) return html;\n"
       <> "  const encoded = token.replaceAll(\"&\", \"&amp;\").replaceAll(\"\\\"\", \"&quot;\").replaceAll(\"<\", \"&lt;\");\n"
@@ -6495,9 +6496,9 @@ pub fn route_notes(
                 text: package_name
                   <> "/"
                   <> component.module
-                  <> ": calls の Service "
+                  <> ": the Service "
                   <> service.module
-                  <> " に api.gleam の route が無い",
+                  <> " in calls has no route in api.gleam",
               ))
           }
         None -> Error(Nil)
@@ -8389,9 +8390,8 @@ pub fn decoder_notes(app: model.App, units: List(Unit)) -> List(stop.Note) {
                 text: unit.path
                   <> ": "
                   <> definition.name
-                  <> " の構成子 "
-                  <> constructor
-                  <> " に対応する discriminator enum 構成子が無い",
+                  <> ": no discriminator enum constructor matches the constructor "
+                  <> constructor,
               ),
             ]
             None ->
@@ -8407,7 +8407,7 @@ pub fn decoder_notes(app: model.App, units: List(Unit)) -> List(stop.Note) {
                       <> scope.module
                       <> "."
                       <> definition.name
-                      <> " の複数 variant を判別できない。汎用 encode の欄名または tag が重なる",
+                      <> ": cannot tell the variants apart; their field names or tags in the general encode overlap",
                   ),
                 ]
                 False -> []
@@ -9288,27 +9288,27 @@ pub fn surface_notes(
   let kit_part = case kit_kinds {
     0 -> ""
     _ ->
-      "、kit の escape "
+      ", "
       <> int.to_string(kit_kinds)
-      <> " 種 "
+      <> " kit escape kinds at "
       <> int.to_string(kit_calls)
-      <> " か所("
+      <> " places ("
       <> string.join(
         list.map(kit_escapes, fn(pair) {
-          pair.0 <> " " <> int.to_string(list.length(pair.1)) <> " 種"
+          pair.0 <> " " <> int.to_string(list.length(pair.1)) <> " kinds"
         }),
-        "・",
+        ", ",
       )
       <> ")"
   }
   let lib_part = case lib_files {
     0 -> ""
     _ ->
-      "、補助の JS "
+      ", helper JS in "
       <> int.to_string(lib_files)
-      <> " file "
+      <> " files with "
       <> int.to_string(lib_lines)
-      <> " 行"
+      <> " lines"
   }
   let line = case
     escapes,
@@ -9321,21 +9321,22 @@ pub fn surface_notes(
       stop.Note(
         class: stop.Warning,
         text: package.name
-          <> ": 逃げ道 ── escape "
+          <> ": escape hatches — "
           <> int.to_string(list.length(escapes))
-          <> " 種 "
+          <> " escape kinds at "
           <> int.to_string(all_calls)
-          <> " か所(うち interactive Component の中 "
+          <> " places ("
           <> int.to_string(component_calls)
-          <> ")"
+          <> " inside interactive Components)"
           <> kit_part
           <> lib_part
-          <> "、生の CSS "
+          <> ", raw CSS in "
           <> int.to_string(raw_files)
-          <> " file "
+          <> " files with "
           <> int.to_string(raw_rules)
-          <> " 規則、数える口の送り先 ToService "
-          <> int.to_string(to_service),
+          <> " rules, "
+          <> int.to_string(to_service)
+          <> " ToService counting sinks",
       ),
     ]
   }
@@ -9401,9 +9402,9 @@ fn escape_notes(
         text: package.name
           <> "/src/"
           <> path
-          <> ": src/escapes/ の外に .mjs がある(article 5)(JS は名前付きの逃げ道 src/escapes/<name>.mjs に置く)。"
+          <> ": a .mjs outside src/escapes/ (article 5) — put JS in a named escape, src/escapes/<name>.mjs; "
           <> guide.steps()
-          <> "。補助の JS は src/escapes/lib/ に置く",
+          <> "; put helper JS in src/escapes/lib/",
       )
     })
   let entries = case simplifile.read_directory(package.path <> "/src/escapes") {
@@ -9419,7 +9420,8 @@ fn escape_notes(
         False -> [
           stop.Note(
             class: stop.Conflict,
-            text: where <> ": 逃げ道の名が [a-z][a-z0-9_]* でない(article 6)",
+            text: where
+              <> ": the escape name is not [a-z][a-z0-9_]* (article 6)",
           ),
         ]
         True ->
@@ -9430,7 +9432,7 @@ fn escape_notes(
                 False -> [
                   stop.Note(
                     class: stop.Missing,
-                    text: where <> ": mount を export していない(article 6)",
+                    text: where <> ": mount is not exported (article 6)",
                   ),
                 ]
               }
@@ -9483,7 +9485,7 @@ fn static_src_notes(package: face.Package) -> List(stop.Note) {
         <> pair.0
         <> ".gleam el.static_src "
         <> pair.1
-        <> ": file が priv/static に無い(article 43)",
+        <> ": the file is not in priv/static (article 43)",
     )
   })
 }
@@ -9520,7 +9522,7 @@ pub fn kit_escapes_text(kit: String, names: List(String)) -> String {
 import yumemi/front/el
 "
   <> string.concat(list.map(names, fn(name) { "
-/// kit の逃げ道 src/escapes/" <> name <> ".mjs(DOM の名は " <> kit <> "." <> name <> ")。子は JS が無いときに見える代わりの中身。
+/// Kit escape src/escapes/" <> name <> ".mjs (DOM name " <> kit <> "." <> name <> "). The children are the fallback shown without JS.
 " <> "pub fn " <> name <> "(attributes: List(el.Attribute), fallback: List(el.Element)) -> el.Element {
 " <> "  el.escape_point(" <> quoted(kit <> "." <> name) <> ", attributes, fallback)
 }
@@ -9537,7 +9539,7 @@ fn escapes_text(package: face.Package, names: List(String)) -> String {
 import yumemi/front/el
 "
   <> string.concat(list.map(names, fn(name) { "
-/// 逃げ道 src/escapes/" <> name <> ".mjs。子は JS が無いときに見える代わりの中身。
+/// Escape src/escapes/" <> name <> ".mjs. The children are the fallback shown without JS.
 " <> "pub fn " <> name <> "(attributes: List(el.Attribute), fallback: List(el.Element)) -> el.Element {
 " <> "  el.escape_point(" <> quoted(name) <> ", attributes, fallback)
 }
@@ -9565,9 +9567,9 @@ fn lustre_notes(package: face.Package) -> List(stop.Note) {
           stop.Note(
             class: stop.Conflict,
             text: package.name
-              <> "/gleam.toml: 直接の依存に "
-              <> string.join(names, "・")
-              <> " がある(article 2)(0.12 の ★ は yumemi の el・html・attr で書く)",
+              <> "/gleam.toml: direct dependencies include "
+              <> string.join(names, ", ")
+              <> " (article 2) — write ★ with el, html and attr of yumemi",
           ),
         ]
       }
@@ -9619,7 +9621,7 @@ fn shell_theme_notes(
                   <> pair.0
                   <> " \""
                   <> pair.1
-                  <> "\" が #rrggbb の literal でない(article 26)",
+                  <> "\" is not a #rrggbb literal (article 26)",
               ))
           }
         })
@@ -9632,9 +9634,9 @@ fn shell_theme_notes(
               stop.Note(
                 class: stop.Missing,
                 text: package.name
-                  <> "/src/shell.gleam: theme.background_image の "
+                  <> "/src/shell.gleam: "
                   <> path
-                  <> " が priv/static に無い(article 26)",
+                  <> " of theme.background_image is not in priv/static (article 26)",
               ),
             ]
           }
@@ -9675,7 +9677,7 @@ fn page_theme_notes(
                 <> page.module
                 <> ": theme: Some(\""
                 <> name
-                <> "\") の source のどの Out にも yumemi/front/theme.PageTheme が無い(article 27)",
+                <> "\"): no Out of its source has yumemi/front/theme.PageTheme (article 27)",
             ))
         }
       }
@@ -9717,7 +9719,7 @@ fn raw_css_notes(
         Error(_) -> #(0, [
           stop.Note(
             class: stop.Missing,
-            text: label <> ": file が priv/static に無い(article 28)",
+            text: label <> ": the file is not in priv/static (article 28)",
           ),
         ])
         Ok(css) -> {
@@ -9726,14 +9728,17 @@ fn raw_css_notes(
             list.map(scan.generated, fn(selector) {
               stop.Note(
                 class: stop.Conflict,
-                text: label <> ": 生成物を名指す選択子(article 29): " <> selector,
+                text: label
+                  <> ": a selector names generated files: "
+                  <> selector
+                  <> " (article 29)",
               )
             })
           let imports = case scan.imports {
             True -> [
               stop.Note(
                 class: stop.Conflict,
-                text: label <> ": @import がある(article 30)",
+                text: label <> ": has @import (article 30)",
               ),
             ]
             False -> []
@@ -10142,7 +10147,7 @@ fn live_module_text(target: LiveTarget) -> String {
   <> "\n"
   <> "/// name=\""
   <> target.name
-  <> ".<field>\" と、Spec から写せる制約検証の属性と value。\n"
+  <> ".<field>\", the constraint attributes copied from the Spec, and the value.\n"
   <> "pub fn bind(field: Field, value: String) -> el.Attribute {\n"
   <> field_case(fn(arg) {
     case arg.name {
@@ -10158,45 +10163,45 @@ fn live_module_text(target: LiveTarget) -> String {
     }
   })
   <> "}\n\n"
-  <> "/// checkbox。\n"
+  <> "/// A checkbox.\n"
   <> "pub fn bind_check(field: Field, checked: Bool) -> el.Attribute {\n"
   <> "  live.bind_check("
   <> svc
   <> ", field_name(field), checked)\n}\n\n"
-  <> "/// select と radio の name(選択肢は attr.value / attr.selected)。\n"
+  <> "/// The name of a select or radio (choices take attr.value / attr.selected).\n"
   <> "pub fn bind_choice(field: Field) -> el.Attribute {\n"
   <> "  live.bind_choice("
   <> svc
   <> ", field_name(field))\n}\n\n"
-  <> "/// file の control(Blob の欄)。送る前に runtime が上げ、key を Args に入れる。\n"
+  <> "/// A file control (a Blob field). The runtime uploads it before sending and puts the key in the Args.\n"
   <> "pub fn bind_file(field: Field) -> el.Attribute {\n"
   <> "  live.bind_file("
   <> svc
   <> ", field_name(field))\n}\n\n"
   <> "/// data-yumemi-when=\""
   <> target.name
-  <> ".<state>\" の枝。\n"
+  <> ".<state>\" branch.\n"
   <> "pub fn when(state: When, children: List(el.Element)) -> el.Element {\n"
   <> "  live.when("
   <> svc
   <> ", state_name(state), children)\n}\n\n"
   <> "/// data-yumemi-out=\""
   <> target.name
-  <> ".<slot>\" の空の span。\n"
+  <> ".<slot>\" empty span.\n"
   <> "pub fn out(slot: Slot) -> el.Element {\n"
   <> "  live.out("
   <> svc
   <> ", slot_name(slot))\n}\n\n"
-  <> "/// この Service の最後の送りが通った間(`css.State(succeeded, [css.Hide])`)。\n"
+  <> "/// While the last send of this Service has succeeded (`css.State(succeeded, [css.Hide])`).\n"
   <> "pub const succeeded: css.Interaction = css.SentOk("
   <> svc
   <> ")\n\n"
-  <> "/// 送りのボタン。叩くのはこの Service 1 本。\n"
+  <> "/// The send button. It calls this one Service.\n"
   <> "pub fn send(class: css.Class, children: List(el.Element)) -> el.Element {\n"
   <> "  live.send("
   <> svc
   <> ", class, children)\n}\n\n"
-  <> "/// `data-yumemi-args` の JSON(生成物の `gen/interactive` が使う)。\n"
+  <> "/// The JSON of `data-yumemi-args` (used by the generated `gen/interactive`).\n"
   <> "@internal\n"
   <> "pub fn args_json(args: Args) -> String {\n"
   <> case target.args {
@@ -10686,7 +10691,9 @@ pub fn interactive_notes(
       |> list.filter(fn(target) { !list.contains(row_names, target.name) })
       |> list.map(fn(target) {
         missing(
-          "after_send に書きの Service " <> target.name <> " の組が無い(article 12)",
+          "after_send has no pair for the write Service "
+          <> target.name
+          <> " (article 12)",
         )
       })
     let after_extra =
@@ -10696,9 +10703,9 @@ pub fn interactive_notes(
       })
       |> list.map(fn(name) {
         conflict(
-          "after_send の "
+          "after_send: "
           <> name
-          <> " が calls の書きの Service でない(calls に無いか読みの Service)(article 12)",
+          <> " is not a write Service in calls (it is not in calls, or it is a read Service) (article 12)",
         )
       })
     let after_twice =
@@ -10708,7 +10715,7 @@ pub fn interactive_notes(
       })
       |> list.unique
       |> list.map(fn(name) {
-        conflict("after_send に " <> name <> " の組が 2 つある(article 12)")
+        conflict("after_send has two pairs for " <> name <> " (article 12)")
       })
     // 第 11 条:Args の欄の初期値は型で書く。record・組・Dict・スカラでない要素の List の欄は型で書く形が
     // 無いので止める(JSON の字を Block に書かせない)
@@ -10719,9 +10726,9 @@ pub fn interactive_notes(
         |> list.map(fn(arg) {
           conflict(
             target.name
-            <> " の Args の欄 "
+            <> ": the Args field "
             <> arg.name
-            <> " が record・組・Dict(JSON で送る形)で、interactive Component の初期値を型で書けない(article 11)",
+            <> " is a record, tuple or Dict (sent as JSON), so an interactive Component cannot write its initial value as a type (article 11)",
           )
         })
       })
@@ -10740,7 +10747,9 @@ pub fn interactive_notes(
               case route_path_for(front, route) {
                 None ->
                   Ok(conflict(
-                    "GoTo の行き先 route." <> route <> " がこの面の Page に無い(article 15)",
+                    "the GoTo target route."
+                    <> route
+                    <> " is not a Page of this face (article 15)",
                   ))
                 // 失敗の本文(`{code, ..}`)は Out でないので、error 側の穴は埋められない
                 Some(path) if failed ->
@@ -10748,11 +10757,11 @@ pub fn interactive_notes(
                     [] -> Error(Nil)
                     _ ->
                       Ok(conflict(
-                        "after_send の error 側の GoTo(route."
-                        <> route
-                        <> ") の path "
+                        "the path "
                         <> path
-                        <> " に穴がある(article 15)(error 側の GoTo は穴の無い route に限る)",
+                        <> " of the error-side GoTo(route."
+                        <> route
+                        <> ") in after_send has holes (article 15) — an error-side GoTo takes only a route without holes",
                       ))
                   }
                 Some(path) -> {
@@ -10764,13 +10773,13 @@ pub fn interactive_notes(
                     True -> Error(Nil)
                     False ->
                       Ok(conflict(
-                        "GoTo(route."
-                        <> route
-                        <> ") の path "
+                        "a hole in the path "
                         <> path
-                        <> " の穴が "
+                        <> " of GoTo(route."
+                        <> route
+                        <> ") is not a field of the Out of "
                         <> target.name
-                        <> " の Out の欄に無い(article 15)(穴は送りの Out の同じ名の欄で埋める)",
+                        <> " (article 15) — a hole is filled from the field of the same name in the sent Out",
                       ))
                   }
                 }
@@ -10816,9 +10825,9 @@ pub fn interactive_notes(
       |> list.map(fn(pair) {
         conflict(
           pair.0
-          <> " の Field "
+          <> ": binds the Field "
           <> pair.1
-          <> "(List でない)を 2 回以上 bind している(article 14)",
+          <> " (not a List) more than once (article 14)",
         )
       })
     // 第 20 条:書きに send が無い、読みに send も reloads も無い、一覧の読みに send がある
@@ -10839,7 +10848,7 @@ pub fn interactive_notes(
       |> list.map(fn(target) {
         missing(
           target.name
-          <> " を calls に書いたのに送れない(書きは view の send、読みは send か reloads が要る)(article 20)",
+          <> " is in calls but cannot be sent (article 20) — a write needs send in the view; a read needs send or reloads",
         )
       })
     let list_send =
@@ -10850,7 +10859,7 @@ pub fn interactive_notes(
       |> list.map(fn(target) {
         conflict(
           target.name
-          <> " は Out が一覧の読みなのに send がある(article 20)(一覧は reloads の頁の取り直しで描く)",
+          <> " has send though its Out is a list read (article 20) — draw a list by fetching the page again with reloads",
         )
       })
     // 第 17 条
@@ -10864,16 +10873,18 @@ pub fn interactive_notes(
         {
           Error(_) -> [
             conflict(
-              "reloads の read " <> reloads.read <> " が calls に無い(article 17)",
+              "the read "
+              <> reloads.read
+              <> " of reloads is not in calls (article 17)",
             ),
           ]
           Ok(target) ->
             case target.read {
               False -> [
                 conflict(
-                  "reloads の read "
+                  "the read "
                   <> reloads.read
-                  <> " が読みの Service でない(article 17)",
+                  <> " of reloads is not a read Service (article 17)",
                 ),
               ]
               True ->
@@ -10885,11 +10896,11 @@ pub fn interactive_notes(
                 })
                 |> list.map(fn(field) {
                   conflict(
-                    "reloads の on の "
+                    "the on field "
                     <> field
-                    <> " が "
+                    <> " of reloads is not a Field of "
                     <> target.name
-                    <> " の Field でない(article 17)",
+                    <> " (article 17)",
                   )
                 })
                 |> list.append(case target.list_out {
@@ -10946,11 +10957,11 @@ fn list_reload_notes(
       True -> []
       False -> [
         conflict(
-          "reloads の一覧の読み "
+          "the list read "
           <> target.name
-          <> " を、別の Service の Block "
+          <> " of reloads is placed in the Block "
           <> block.module
-          <> " に置いている(article 17)(行は置いた Block が read の Out から描く)",
+          <> " of another Service (article 17) — the Block it is placed in draws the rows from the Out of the read",
         ),
       ]
     }
@@ -10967,15 +10978,14 @@ fn list_reload_notes(
         })
         |> list.map(fn(field) {
           conflict(
-            "reloads の一覧の読み "
+            page.module
+            <> ", which holds the Component of the list read "
             <> target.name
-            <> " の Component を載せる "
-            <> page.module
-            <> " に Var(\""
+            <> " of reloads, has no Var(\""
             <> field
             <> "\", Query(\""
             <> field
-            <> "\")) が無い(article 17)",
+            <> "\")) (article 17)",
           )
         })
       })

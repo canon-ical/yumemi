@@ -23,14 +23,20 @@ pub fn join_arrow(app: App, name: String) -> Result(Arrow, Miss) {
     Some(arrow) ->
       case arrow.kind {
         model.Multi ->
-          Error(Miss(stop.Conflict, "join の矢印が Multi(列が無い): " <> name))
+          Error(Miss(
+            stop.Conflict,
+            "the join arrow is Multi (it has no column): " <> name,
+          ))
         _ -> Ok(arrow)
       }
     None ->
       case model.arrow_by_name(app.reverse_arrows, name) {
         Some(_) ->
-          Error(Miss(stop.Conflict, "join に逆向きの矢印は書けない(with へ): " <> name))
-        None -> Error(Miss(stop.Conflict, "矢印が無い: " <> name))
+          Error(Miss(
+            stop.Conflict,
+            "join cannot take a reverse arrow (use with): " <> name,
+          ))
+        None -> Error(Miss(stop.Conflict, "no such arrow: " <> name))
       }
   }
 }
@@ -44,7 +50,10 @@ pub fn with_arrow(
 ) -> Result(Arrow, Miss) {
   case model.arrow_by_name(arrows, name) {
     Some(arrow) if arrow.from_entity == from.name ->
-      Error(Miss(stop.NotImplemented, "with の順方向は未対応: " <> name))
+      Error(Miss(
+        stop.NotImplemented,
+        "with does not take a forward arrow yet: " <> name,
+      ))
     _ -> reverse(entities, arrows, from, name)
   }
 }
@@ -81,14 +90,25 @@ fn reverse(
             optional: False,
           ))
         model.Has | model.Link | model.Multi ->
-          Error(Miss(stop.NotImplemented, "with の逆向きは Held の関係だけ対応: " <> name))
+          Error(Miss(
+            stop.NotImplemented,
+            "with takes a reverse arrow only for a Held relation: " <> name,
+          ))
       }
     [] ->
       Error(Miss(
         stop.Conflict,
-        "with の逆向きが無い: " <> name <> "(名は " <> from.name <> "To<子の短い名の複数形>)",
+        "no such reverse arrow for with: "
+          <> name
+          <> " — name it "
+          <> from.name
+          <> "To<plural of the child's short name>",
       ))
-    _ -> Error(Miss(stop.Conflict, "with の逆向きが複数: " <> name))
+    _ ->
+      Error(Miss(
+        stop.Conflict,
+        "more than one reverse arrow for with: " <> name,
+      ))
   }
 }
 

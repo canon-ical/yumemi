@@ -133,9 +133,9 @@ fn manual_notes(
         Ok(stop.Note(
           class: stop.Conflict,
           text: module
-            <> ": manual_verbs の名が生成候補と一致する: "
+            <> ": a name in manual_verbs matches a generated verb: "
             <> name
-            <> "(生成を止めて手書きにするなら handwritten_verbs へ)",
+            <> " — to stop generating it and write it by hand, list it in handwritten_verbs",
         ))
     }
   })
@@ -155,9 +155,9 @@ fn handwritten_notes(
         Ok(stop.Note(
           class: stop.Warning,
           text: module
-            <> ": handwritten_verbs に生成名が無い: "
+            <> ": a name in handwritten_verbs is not a generated verb: "
             <> name
-            <> "(生成候補の無い手書き verb は manual_verbs へ)",
+            <> " — list a hand-written verb with no generated counterpart in manual_verbs",
         ))
     }
   })
@@ -1008,11 +1008,11 @@ fn ordered_create_lock_sql(
 ) -> String {
   let _ = ordered
   let key = quoted(first_key_column(parent))
-  "-- 呼び手は create_"
+  "-- The caller runs this once first, in the same transaction as create_"
   <> entity.module
-  <> " と同じ transaction でこれを先に 1 回打つ。$1 は "
+  <> ". $1 is one key of "
   <> parent.module
-  <> " の鍵ひとつ。親行の版を進める。\n"
+  <> ". It moves the parent row's version forward.\n"
   <> "UPDATE "
   <> table(parent)
   <> " SET "
@@ -1036,10 +1036,10 @@ fn ordered_create_idempotency_sql(
 ) -> String {
   let order_column = quoted(verb_prop_column(app, entity, ordered.field))
   let key = quoted(first_key_column(entity))
-  "-- 冪等キーの記録(0.13):create_"
+  "-- Idempotency key record (0.13): in the same transaction as create_"
   <> entity.module
-  <> " と同じ transaction で、記録の応答の印 $3(引用符ごと)を作った行の order に替える。\n"
-  <> "-- $1 party・$2 key・$4 作った行の鍵・$5 行が無いときの字。\n"
+  <> ", replace the mark $3 (with its quotes) in the recorded response with the order of the created row.\n"
+  <> "-- $1 party, $2 key, $4 the key of the created row, $5 the text when there is no row.\n"
   <> "UPDATE "
   <> schema.framework
   <> ".idempotency\n"
@@ -1078,9 +1078,9 @@ fn ordered_create_many_lock_sql(
     True -> "\n WHERE item->>'" <> first <> "' IS NOT NULL"
     False -> ""
   }
-  "-- 呼び手は create_"
+  "-- The caller runs this once first, in the same transaction as create_"
   <> entity.collection
-  <> " と同じ transaction でこれを先に 1 回打つ。$1 は Draft の jsonb 配列。親行の版を進める。\n"
+  <> ". $1 is the jsonb array of Drafts. It moves the parent row's version forward.\n"
   <> "WITH locked AS (\n SELECT "
   <> key
   <> "\n FROM "

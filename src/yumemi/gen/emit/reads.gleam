@@ -433,15 +433,15 @@ fn arrow_function(
   }
   let name = "to_" <> naming.snake(arrow.prop)
   string.concat([
-    "/// 矢印 ",
+    "/// Arrow ",
     arrow.name,
-    "(",
+    " (",
     root_module,
     ".",
     arrow.prop,
     " -> ",
     target_module,
-    ")。関係先の取得と復号は Context の契約 `relation`。\n",
+    "). Fetching and decoding the related Entity is the Context contract `relation`.\n",
     "const ",
     name,
     "_relation = io.Relation(\n",
@@ -507,7 +507,9 @@ fn picked_record(
       string.concat([
         record(
           style,
-          "/// 列を選んだ読み " <> query.name <> " の 1 行。欄の名は SQL の `AS` と同じ。\n",
+          "/// One row of the read "
+            <> query.name
+            <> " with picked columns. The field names are those of `AS` in the SQL.\n",
           typing.picked_name(query.name),
           typing.picked_fields(app, query),
         ),
@@ -515,9 +517,9 @@ fn picked_record(
           list.map(typing.child_records(app, query), fn(child) {
             record(
               style,
-              "/// 列を選んだ読み "
+              "/// One row of a with child of the read "
                 <> query.name
-                <> " の with の子の 1 行。欄の名は SQL の `jsonb_build_object` の key と同じ。\n",
+                <> " with picked columns. The field names are the keys of `jsonb_build_object` in the SQL.\n",
               child.0,
               child.1,
             )
