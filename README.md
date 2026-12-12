@@ -2,15 +2,60 @@
 
 **Have a sweet Gleam.** 設計を書けば、コードが生まれる。
 
-A framework for [Gleam](https://gleam.run) on Cloudflare Workers and AWS Lambda. You describe an application in five words — Entity, Property, Type, Service, Authorization — and write each Service's logic; yumemi derives the Gleam code around that logic (types, codecs, reads, authorization checks, writes, the route table, SQL) and the HTTP entrance to it. MCP and CLI entrances are designed to come from the same description but are not generated yet.
+A framework for [Gleam](https://gleam.run) on Cloudflare Workers and AWS Lambda. You describe an application in five words — Entity, Property, Type, Service, Authorization — and write each Service's logic; yumemi derives the Gleam code around that logic (types, codecs, reads, authorization checks, writes, the route table, SQL) and the HTTP entrance to it. The same description gives an entry an MCP endpoint (0.15.0, see "The MCP endpoint of an entry"); a CLI entrance is designed to come from it too but is not generated yet.
 
-Open source, coming soon. https://gleam.canon-ical.com/
+Open source, coming soon. https://yumemi.dev/
 
 ## Status
 
 **Under development.** The API may change between 0.x releases.
 
 Extracted from the `framework/` directory of a production application on 2026-09-16, history included. Since 0.12 the module namespace is `yumemi/*` (it was `framework/*` up to 0.11) and the generator is the module `yumemi/gen` of the same package, so the Hex package [`yumemi`](https://hex.pm/packages/yumemi) carries both: the generator that runs is the yumemi version your `manifest.toml` locks. The database schema the runtime reads is still named `framework` (`db/queries/framework/*.sql`, keys such as `framework/outbox_claim`).
+
+## Getting started
+
+`yumemi new` makes an app with one page that says "Hello, world!": an entry `www` and its frontend (a *face* in the API), with no backend and no database. Checked with Gleam 1.19.2, Node.js 24 and Wrangler 4.
+
+**1. The `yumemi` command (once).** It lives in a small Gleam package in your home directory, `~/.yumemi`, whose locked yumemi decides the version of the command and of the apps it makes:
+
+```sh
+mkdir -p ~/.yumemi/kits ~/.yumemi/src && cd ~/.yumemi
+printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.19.0 and < 0.20.0"\n' > gleam.toml
+gleam deps download
+echo 'yumemi() { set -- "$PWD" "$@"; (cd "${YUMEMI_HOME:-$HOME/.yumemi}" && gleam run --no-print-progress -m yumemi/kit -- "$@"); }' >> ~/.bashrc
+```
+
+Open a new terminal (with zsh, add the same line to `~/.zshrc`).
+
+**2. Create the app.** In the directory where you keep your projects:
+
+```
+$ yumemi new hello
+Created hello (yumemi >= 0.19.0 and < 0.20.0)
+Next:
+  cd hello
+  gleam run -m yumemi/gen -- . .
+  cd www && gleam test
+  npm install && npx wrangler dev
+```
+
+It creates `hello/` in the current directory, as `gleam new` does, and runs `git init -q -b main` there unless the current directory is already inside a git work tree. The yumemi requirement of both packages is one minor of the version `~/.yumemi` locks. A name starts with a lower-case letter and uses lower-case letters, digits and `_`; `yumemi`, `gleam` and names starting with `gleam_` are refused. An existing `hello/` stops the command (exit 1); a missing or extra argument is exit 2.
+
+**3. Generate, test, run.** Run the commands it printed. The generator goes first: the frontend's test imports generated modules. `gleam test` runs the frontend's one test (the hello block says "Hello, world!"), and `npx wrangler dev` builds the frontend with `gleam build` and serves it, by default on `http://localhost:8787`.
+
+**What it made (14 files):**
+
+| Path | What |
+|---|---|
+| `gleam.toml`, `src/entry.gleam`, `src/types.gleam` | The app package: the entry `www` (`Http(.., pages: AllPages)`) and the value types (none yet) |
+| `www/gleam.toml` | The frontend package `hello_www`, named after the entry `www` |
+| `www/src/shell.gleam`, `style.gleam`, `layout.gleam` | Language, title and colours of every page; shared styles; the frame (`pub const www`) |
+| `www/src/pages/page.gleam`, `www/src/blocks/hello.gleam` | The page at `/` and the block it shows (`In = Nil`: it reads no data, so no backend is needed) |
+| `www/test/hello_www_test.gleam` | One test with Gleam's `assert` (no gleeunit: a face's lock may hold only yumemi's side, kits and the allow table, article 46) |
+| `www/package.json`, `www/wrangler.jsonc` | Wrangler, and the Worker: `main` is `build/dev/javascript/hello_www/gen/shell.mjs`, `assets` is `priv/static`, `build` runs `gleam build` |
+| `.gitignore`, `README.md` | `build/`, `node_modules/` and `.wrangler/`; the commands above |
+
+The generator writes `src/gen/`, `www/src/gen/` and `www/priv/static/_yumemi/`; they are not ignored, so a review shows what a change of declarations did. Neither `gleam.toml` has a `[yumemi]` table. The text of every file comes from `yumemi/new/template.files(name, requirement)`, a pure function the getting-started page and the demo call too; `yumemi/new/template.next_steps(name)` gives the commands. The next sections say how the pieces fit when you add more.
 
 ## Layout
 
@@ -25,6 +70,7 @@ Extracted from the `framework/` directory of a production application on 2026-09
 | `yumemi/server` `yumemi/server/*.mjs` `yumemi/gate` | The back-end runtime the generated code imports, and a face's gate |
 | `yumemi/server/target/*.mjs` `yumemi/server/aws/*.mjs` | The Workers and Lambda shells' runtime and the AWS calls (0.16.0) |
 | `yumemi/kit` | The `yumemi kit` / `yumemi gear` command (0.16.0) |
+| `yumemi/new` `yumemi/new/template` | The `yumemi new` command and the files of a new app (0.19.0) |
 | `yumemi/gen` | The generator (reads the app's Gleam sources, writes the derived Gleam, SQL and JS) |
 
 ## The generator
@@ -37,9 +83,139 @@ gleam run -m yumemi/gen -- <app dir> <out dir>
 
 For example, in a repository with `api/` and faces beside it, `cd api && gleam run -m yumemi/gen -- . ..` writes the back under `api/` and each face's files under the face's package. It exits non-zero when the output is incomplete; the exit code says who fixes it (`yumemi/gen/stop`).
 
+**Exit codes (`yumemi/gen/stop`).** A stop names the file; for exit 4 it also names the article. The messages are in Japanese.
+
+| Exit | Meaning | Who fixes it |
+|---|---|---|
+| 0 | Done (warnings, if any, are printed) | — |
+| 1 | The generator cannot write this yet, or a value a page loads has no source in this face | yumemi, or the declaration the value should come from |
+| 2 | A source file cannot be parsed | yumemi |
+| 3 | A declaration is missing (a `key`, a `collection`, a root statement, a face folder) | you |
+| 4 | Declarations contradict each other or break an article | you |
+| 5 | yumemi has no word for what you declared | yumemi |
+| 6 | The change would throw information away | yumemi |
+
 **One version (0.12, article 41).** The generator reads the `manifest.toml` of the app package and of every face it writes, and stops (exit 4) naming the package whose locked `yumemi` differs from the version that is running (`<dir>/manifest.toml: yumemi の lock <locked> が走っている生成器の版 <running> と違う`); run `gleam update yumemi` there. A package without a `manifest.toml` is not checked, and packages the generator does not read or write (another app's auth service, say) are outside the check.
 
 A face's `priv/static/_yumemi/client.mjs` is bundled with the esbuild the face's lockfile installed (`<face>/node_modules/.bin/esbuild`). When it is missing the generator stops with exit 3 and names the path — add `esbuild` to the face's `devDependencies` and run `npm ci` in the face. It does not fall back to `npx`. Since 0.17.1 the bundle is built with `--minify-whitespace --legal-comments=none`: the generated `client.mjs` carries no comments, no `// <path>` marks and no `// GENERATED` line (names are kept).
+
+## How an app fits together (0.19.0)
+
+These rules hold since earlier versions; 0.19.0 writes them down.
+
+### Entries (`src/entry.gleam`)
+
+`pub const entries: List(Entry(Subject, Host))` lists the ways in. `Http` carries a session cookie; `HttpApi` takes one more field, `credential`: `Session` (the same as `Http`), `ApiKey(per_minute: n)` (a Bearer API key, at most `n` requests a minute per key) or `SessionMcp` (a session, plus an MCP endpoint at `<prefix>/_yumemi/mcp`, see "The MCP endpoint of an entry").
+
+| Field | Meaning |
+|---|---|
+| `name` | The entry's name. The backend reads its host from the variable `<NAME>_HOST` (`www` → `WWW_HOST`), and a face folder with the same name belongs to it |
+| `hosts` | The `Host` variants it answers on. One host belongs to one entry |
+| `prefix` | Where the services' routes start on that host, written in full (`/api`, `/api/admin`); there is no implied `/api`. Any other path on the host is the face's. Routes under `/api/v1/` belong to `ApiKey` entries only, other routes to `Session` entries only |
+| `admit` | `Anonymous` lets a request without a sign-in through; `Authenticated` does not |
+| `subject` | Who a signed-in person may be: `AnySubject`, or `Subjects([..])` naming your `Subject` variants |
+| `services` | `All`, or `ReadOnly`, which routes only read services |
+| `pages` | `AllPages` when the entry has a face folder, `NoPages` for an API only |
+
+### Faces: folder and entry
+
+A face is a Gleam package in a folder named after its entry, with a `gleam.toml` and a `src/layout.gleam`. The generator looks for it next to the app package and directly inside it, nowhere deeper (`yumemi new` puts `www/` inside the app; a repository with `api/` keeps the faces beside it). An `AllPages` entry without its folder stops with exit 3 (`フォルダの無い Http 入口`), and a face folder without an entry stops with exit 3 (`入口の無いフォルダ`). The Layout constant is named after the face (`pub const www`), or the generator stops with exit 4. The package name may differ from the folder (`hello_www` in `www/`); the folder is what ties it to the entry.
+
+### Pages: the path comes from the folder
+
+Each `src/pages/**/page.gleam` is one route, made from the folders between `pages/` and `page.gleam`:
+
+| File | Route |
+|---|---|
+| `pages/page.gleam` | `/` |
+| `pages/about/page.gleam` | `/about` |
+| `pages/article/arg_slug/page.gleam` | `/article/:slug` (a folder `arg_<name>` is a path parameter; the page declares a `Var` read from `Path("<name>")`, or the generator stops with exit 4) |
+
+A folder that is a Gleam keyword with `_` after it drops the `_` (`type_` is `/type`).
+
+### Services: name, route and writes
+
+A service is named by its path, with `/` as `_` (`src/note/create.gleam` is `note_create`; in `src/service/` the file name, as before; see "Service と Entity の置き場"). Its route comes from that name, the entity's `collection` and the service's arguments:
+
+- **The target** is the entity whose name is the longest head of the service name (`note_create` → `note`). The rest is the verb (`create`).
+- **The path** is the entry's `prefix`, then the entity's `collection`, then `/:<arg>` when an argument has the entity's key type (one row) and the verb is not `create`, `add` or `list`.
+- **The method** comes from the verb and `effect`:
+
+| Verb | Route (prefix `/api`, collection `notes`) |
+|---|---|
+| `create`, `add` (`Write`) | `POST /api/notes` |
+| `list` (`Read`) | `GET /api/notes` |
+| `read` (`Read`, one row) | `GET /api/notes/:id` |
+| `put` (`Write`, one row) | `PUT /api/notes/:id` |
+| `edit` (`Write`) | `PUT /api/notes/:id`, or `PUT /api/notes` without a key argument |
+| `delete` (`Write`, one row) | `DELETE /api/notes/:id` |
+| `remove` (`Write`) | `DELETE /api/notes/:id`, or `DELETE /api/notes` without a key argument |
+| any other, or one of the above without its condition | `POST` (`Write`) or `GET` (`Read`), with the verb as the last segment: `note_publish` taking the key is `POST /api/notes/:id/publish` |
+
+A service whose root is another entity's row starts the path at the root's collection (`/api/boards/:board/notes`). Two key arguments of the target, or three path parameters in all, stop the generator. `routes` in `src/server.gleam` overrides a route.
+
+From each entity the generator writes the writes ("verbs") the services call: `verb.create_<entity>`, `verb.update_<entity>_<property>`, `verb.delete_<entity>` and others the entity's declarations ask for, with their SQL in `src/gen/sql.mjs`.
+
+**The parts of a service module:**
+
+| Part | Meaning |
+|---|---|
+| `////` comment | The first sentence says what it does; it is also the MCP tool's description |
+| `pub const effect: Effect` | `Read` or `Write` |
+| `pub const faces: List(Face)` | The entries that may route it (`gen/face` has a variant per entry: `Www`) |
+| `pub type Args` | What the caller sends, in your value types |
+| `Out` (the second type of `Service`) | What it answers: the JSON of the HTTP answer and the MCP tool's output schema. A write's `Out` may be a generated type such as `NoteCreated` |
+| `pub type Error` | Its business failures; a type with no variants says it does not fail |
+| `pub const service` | `Service(allow: [..], logic: logic)`. `allow` is the authorization: clauses of who (`who`), in which phase (`at`), on whose rows (`owner`) |
+| `pub fn logic(by, it, args)` | Who calls, the root, the arguments; returns the steps (`step.apply` stages a write, `step.done` answers) |
+| `pub const <name>: q.Select(..)` | A read; the generator writes its SQL and a typed function `gen/reads/<service>.<name>` |
+
+A service that works on one row reads that row with your `db/queries/<service>/root.sql`; without it the generator stops with exit 3.
+
+### The backend Worker and the `APP` binding
+
+An app with `src/server.gleam` gets a backend: the generator writes `src/gen/shell.mjs`. The backend's Wrangler config sets `main` to `build/dev/javascript/<app package>/gen/shell.mjs` and `build.command` to `gleam build`, and its `package.json` lists `@neondatabase/serverless`. Without `src/server.gleam` there is no backend shell (the `yumemi new` app).
+
+A face reaches the backend only through a Service binding named `APP` (`env.APP`): its Wrangler config has `"services": [{ "binding": "APP", "service": "<the backend Worker>" }]`. A face whose pages read no service and no `Session` var never calls `env.APP`, so it runs without the binding. yumemi writes no Wrangler `routes`: give the backend `<host><prefix>` and `<host><prefix>/*` for each entry (see "Faces on Lambda"), and the face the rest of the host.
+
+## The database: what you create (0.19.0)
+
+yumemi writes no `CREATE TABLE` for your entities or for the runtime's own tables. An entity `note` is read and written as `app.note`, with the statements in `src/gen/sql.mjs`; create the table to match them (the record's fields as columns, the key as the primary key). The runtime's tables live in the schema `framework`. When a version changes them the generator writes the DDL to `db/framework/*.sql`; apply it before you deploy that version.
+
+The floor every backend needs is below: the function the generated writes call, the audit row each entry stage writes (with the columns of the generated `framework/audit_entry`), and the `Idempotency-Key` table (the same as the generated `db/framework/idempotency.sql`). It is safe to run more than once.
+
+```sql
+BEGIN;
+CREATE SCHEMA IF NOT EXISTS app;
+CREATE SCHEMA IF NOT EXISTS framework;
+
+-- Called by every generated write: "this statement must change at least one row".
+CREATE OR REPLACE FUNCTION framework.require_rows(n bigint, failure text) RETURNS bigint
+LANGUAGE plpgsql AS $$ BEGIN IF n = 0 THEN RAISE EXCEPTION '%', failure; END IF; RETURN n; END $$;
+
+-- One row per entry stage (framework/audit_entry).
+CREATE TABLE IF NOT EXISTS framework.audit (
+  id bigserial PRIMARY KEY,
+  request_id text, stage text, service text, party text, result text, at timestamptz
+);
+ALTER TABLE framework.audit ADD COLUMN IF NOT EXISTS entry text;
+ALTER TABLE framework.audit ADD COLUMN IF NOT EXISTS medium text;
+ALTER TABLE framework.audit ADD COLUMN IF NOT EXISTS client text;
+
+-- One row per Idempotency-Key of a write (db/framework/idempotency.sql).
+CREATE TABLE IF NOT EXISTS framework.idempotency (
+  party text NOT NULL,
+  key text NOT NULL,
+  request_hash text NOT NULL,
+  result jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT idempotency_pkey PRIMARY KEY (party, key)
+);
+CREATE INDEX IF NOT EXISTS idempotency_created_at ON framework.idempotency (created_at);
+COMMIT;
+```
+
+Apply it with `psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f <file>`. Features beyond the floor read tables of their own whose statements you write in `db/queries/framework/<name>.sql` (sessions, API keys, the outbox of queues, grants; the keys and their holes are in the SQL table of "what the app must provide") or whose DDL the generator writes to `db/framework/` (live sockets, counters, blobs, cron leases, nonces). The generated `framework/outbox_claim` reads `framework.outbox(id, sent_at, done_at)`; the outbox's other columns follow your `outbox_*` statements. A file of your own in `db/queries/framework/` wins over a generated statement of the same key, so an existing table with other column names (`event`, `outcome`) is met by writing `audit_entry.sql` against it.
 
 ## Service と Entity の置き場(0.17.0)
 
@@ -156,7 +332,7 @@ A kit is a Gleam package with `[yumemi] kit = true` in its `gleam.toml`, kept in
 
 ```sh
 mkdir -p ~/.yumemi/kits ~/.yumemi/src && cd ~/.yumemi
-printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.18.0 and < 0.19.0"\n' > gleam.toml
+printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.19.0 and < 0.20.0"\n' > gleam.toml
 gleam deps download
 echo 'yumemi() { set -- "$PWD" "$@"; (cd "${YUMEMI_HOME:-$HOME/.yumemi}" && gleam run --no-print-progress -m yumemi/kit -- "$@"); }' >> ~/.bashrc
 ```
