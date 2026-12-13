@@ -2,7 +2,7 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
-## 0.19.0 (unreleased)
+## 0.19.0 (2026-12-13)
 
 A face that does not write `src/failure.gleam` shows yumemi's standard failure page instead of plain text when a page fails. **A face with `src/failure.gleam`, and every request that does not want a page, gets the same answer as 0.18.0, byte for byte.** See "The standard failure page (0.19.0)" in the README. **`yumemi new <name>` starts an app** with one page, and the README gains "Getting started".
 
