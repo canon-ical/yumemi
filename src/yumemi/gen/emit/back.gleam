@@ -2333,6 +2333,7 @@ fn port_text(port: model.ConnectorPort) -> String {
     // 0.16.0 の B10 の口(yumemi-016-c9)。runtime の connector の表の `system:<入口>/<口>` を引く
     model.SystemPort(name: name, system: target, method: method) ->
       system.port_text(name, target, method)
+    model.AuthCallPort(..) | model.AuthTaskPort(..) -> ""
   }
 }
 

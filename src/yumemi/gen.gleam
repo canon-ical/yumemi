@@ -21,6 +21,7 @@ import gleam/result
 import gleam/string
 import simplifile
 import yumemi/gen/emit/allow as allow_emit
+import yumemi/gen/emit/auth_notes
 import yumemi/gen/database
 import yumemi/gen/emit/back
 import yumemi/gen/emit/before as before_emit
@@ -377,6 +378,30 @@ fn generate_placed(
       ),
       // 0.20.0:DB の口の宣言(第 91 条)。`database` を宣言しない app は 1 行も出さない
       database.notes(app),
+      // F1:認証の宣言(第 92〜104 条)。`auth` 未宣言かつ AuthCall/AuthTask 無しの app は 1 行も出さない
+      auth_notes.notes(
+        app,
+        auth_notes.Context(
+          units: units,
+          entry_pages: face.http_entries(units)
+            |> list.map(fn(e) { #(e.name, e.pages) }),
+          face_dirs: list.map(discovered.packages, fn(package) {
+            #(package.name, package.path)
+          }),
+          face_page_routes: list.map(front_models, fn(item) {
+            let #(package, model) = item
+            #(package.name, list.map(model.pages, fn(page) { page.url }))
+          }),
+          face_units: list.map(discovered.packages, fn(package) {
+            #(package.name, package.units)
+          }),
+          app_queries: app_queries,
+          file_exists: fn(path) { simplifile.is_file(path) == Ok(True) },
+          read_file: fn(path) {
+            simplifile.read(path) |> result.replace_error(Nil)
+          },
+        ),
+      ),
       // 0.16.0:gear の条文(第 53〜57 条)。gear を使わない app は 1 行も出さない
       gear.notes(app, app_dir),
       // 0.16.0:入口の前段(第 74・75 条、yumemi-016-b7)。`before` を宣言しない app は ★ を読まず 1 行も出さない

@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import yumemi/auth_text
 import yumemi/gen/glance_util as g
 import yumemi/gen/model
 import yumemi/gen/naming
@@ -69,6 +70,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
       use failures <- result.try(items(module, "failures", failure_of))
       use intake <- result.try(items(module, "intake", intake_of))
       use database <- result.try(single(module, "database", database_of))
+      use auth <- result.try(auth_of_module(module))
       use subject_free <- result.try(
         items(module, "subject_free", fn(item) {
           g.string_value(item) |> option.to_result("not a String literal")
@@ -108,6 +110,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
           gear_shells: [],
           gear_objects: [],
           database: database,
+          auth: auth,
         ),
         attached: attached,
       ))
@@ -585,9 +588,19 @@ fn port_of(
       use method <- result.try(text(expression, "method"))
       Ok(model.SystemPort(name: name, system: system, method: method))
     }
+    Some("AuthCall") -> {
+      use name <- result.try(auth_text_at(expression, "name", 0))
+      use method <- result.try(auth_call_method_of(expression))
+      Ok(model.AuthCallPort(name: name, method: method))
+    }
+    Some("AuthTask") -> {
+      use name <- result.try(auth_text_at(expression, "name", 0))
+      use method <- result.try(auth_task_method_of(expression))
+      Ok(model.AuthTaskPort(name: name, method: method))
+    }
     _ ->
       Error(
-        "a port that is not Call / Send / Enqueue / Fetch / Pure / SystemCall",
+        "a port that is not Call / Send / Enqueue / Fetch / Pure / SystemCall / AuthCall / AuthTask",
       )
   }
 }
@@ -740,6 +753,1369 @@ fn database_of(
     detail
     <> " — write database as server.Postgres(env: \"HYPERDRIVE\") with the env name that holds the connection, or server.NeonHttp (deleting the const is the same as NeonHttp)"
   })
+}
+
+// ── Auth 宣言(F1) ───────────────────────────────────────────────────────────
+
+fn auth_call_method_of(
+  expression: glance.Expression,
+) -> Result(model.AuthCallKind, String) {
+  use raw <- result.try(auth_field_at(expression, "method", 1))
+  case g.ctor_name(raw) {
+    Some("Verification") -> Ok(model.AuthVerification)
+    Some("PartyOf") -> Ok(model.AuthPartyOf)
+    Some("PartyInfo") -> Ok(model.AuthPartyInfo)
+    Some("Names") -> Ok(model.AuthNames)
+    Some("ClientNames") -> Ok(model.AuthClientNames)
+    Some("CheckSiteKey") -> Ok(model.AuthCheckSiteKey)
+    Some("Invite") -> Ok(model.AuthInvite)
+    Some("Reissue") -> Ok(model.AuthReissue)
+    Some("SendMail") -> Ok(model.AuthMail)
+    Some("CheckStart") -> Ok(model.AuthCheckStart)
+    Some("CheckFinish") -> Ok(model.AuthCheckFinish)
+    Some("ExchangeToken") -> Ok(model.AuthExchangeToken)
+    Some("EraseCall") -> Ok(model.AuthEraseCall)
+    Some("DropCall") -> Ok(model.AuthDropCall)
+    Some("DisableCall") -> Ok(model.AuthDisableCall)
+    _ ->
+      Error(
+        "auth method is not one of Verification / PartyOf / PartyInfo / Names / ClientNames / CheckSiteKey / Invite / Reissue / SendMail / CheckStart / CheckFinish / ExchangeToken / EraseCall / DropCall / DisableCall",
+      )
+  }
+}
+
+fn auth_task_method_of(
+  expression: glance.Expression,
+) -> Result(model.AuthTaskKind, String) {
+  use raw <- result.try(auth_field_at(expression, "method", 1))
+  case g.ctor_name(raw) {
+    Some("Erase") -> Ok(model.AuthErase)
+    Some("Drop") -> Ok(model.AuthDrop)
+    Some("Disable") -> Ok(model.AuthDisable)
+    Some("Unlink") -> Ok(model.AuthUnlink)
+    Some("ProofRevoke") -> Ok(model.AuthProofRevoke)
+    _ ->
+      Error(
+        "auth method is not one of Erase / Drop / Disable / Unlink / ProofRevoke",
+      )
+  }
+}
+
+fn auth_of_module(module: glance.Module) -> Result(Option(model.Auth), String) {
+  case g.find_constant(module, "auth") {
+    None -> Ok(None)
+    Some(constant) ->
+      case constant.publicity {
+        glance.Private -> Error("auth is not pub")
+        glance.Public -> {
+          let value = resolve_auth_expr(module, constant.value, 2)
+          case g.ctor_name(value) {
+            Some("Auth") -> auth_of(module, value) |> result.map(Some)
+            _ -> Error("auth is not an Auth(..)")
+          }
+        }
+      }
+  }
+}
+
+/// 同ファイル内の `const` 参照を指定深さ(最大 2)まで解決する。
+fn resolve_auth_expr(
+  module: glance.Module,
+  expression: glance.Expression,
+  depth: Int,
+) -> glance.Expression {
+  case depth <= 0 {
+    True -> expression
+    False ->
+      case expression {
+        glance.Variable(name: name, ..) ->
+          case g.find_constant(module, name) {
+            Some(found) -> resolve_auth_expr(module, found.value, depth - 1)
+            None -> expression
+          }
+        glance.Block(statements: statements, ..) ->
+          case list.last(statements) {
+            Ok(glance.Expression(expr)) ->
+              resolve_auth_expr(module, expr, depth - 1)
+            _ -> expression
+          }
+        _ -> expression
+      }
+  }
+}
+
+fn auth_field_opt(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+) -> Option(glance.Expression) {
+  case g.labelled(expression, label) {
+    Some(item) -> Some(item)
+    None ->
+      case expression {
+        glance.Call(arguments: arguments, ..) -> {
+          let positional =
+            arguments
+            |> list.filter_map(fn(field) {
+              case field {
+                glance.UnlabelledField(item: item) -> Ok(item)
+                _ -> Error(Nil)
+              }
+            })
+          case list.drop(positional, index) {
+            [item, ..] -> Some(item)
+            [] -> None
+          }
+        }
+        _ -> None
+      }
+  }
+}
+
+fn auth_field_at(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+) -> Result(glance.Expression, String) {
+  auth_field_opt(expression, label, index)
+  |> option.to_result(label <> " is missing")
+}
+
+fn auth_int_value(expression: glance.Expression) -> Option(Int) {
+  g.int_value(expression)
+  |> option.then(fn(raw) {
+    raw |> string.replace("_", "") |> int.parse |> option.from_result
+  })
+}
+
+fn auth_text_at(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+) -> Result(String, String) {
+  use raw <- result.try(auth_field_at(expression, label, index))
+  g.string_value(raw) |> option.to_result(label <> " is not a String literal")
+}
+
+fn auth_int_at(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+) -> Result(Int, String) {
+  use raw <- result.try(auth_field_at(expression, label, index))
+  auth_int_value(raw) |> option.to_result(label <> " is not an Int literal")
+}
+
+fn auth_bool_value(expression: glance.Expression) -> Result(Bool, String) {
+  case g.ctor_name(expression) {
+    Some("True") -> Ok(True)
+    Some("False") -> Ok(False)
+    _ -> Error("not True / False")
+  }
+}
+
+fn auth_bool_at(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+) -> Result(Bool, String) {
+  use raw <- result.try(auth_field_at(expression, label, index))
+  auth_bool_value(raw) |> result.map_error(fn(e) { label <> " is " <> e })
+}
+
+fn auth_texts_value(
+  expression: glance.Expression,
+  label: String,
+) -> Result(List(String), String) {
+  case expression {
+    glance.List(elements: elements, rest: None, ..) ->
+      list.try_map(elements, fn(item) {
+        g.string_value(item)
+        |> option.to_result(label <> ": an item is not a String literal")
+      })
+    _ -> Error(label <> " is not a List literal")
+  }
+}
+
+fn auth_texts_at(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+) -> Result(List(String), String) {
+  use raw <- result.try(auth_field_at(expression, label, index))
+  auth_texts_value(raw, label)
+}
+
+fn auth_opt_string_value(
+  expression: glance.Expression,
+  label: String,
+) -> Result(Option(String), String) {
+  case g.ctor_name(expression), g.args(expression) {
+    Some("None"), _ -> Ok(None)
+    Some("Some"), [inner] ->
+      g.string_value(inner)
+      |> option.map(Some)
+      |> option.to_result(label <> " must be Some(<string>) / None")
+    _, _ -> Error(label <> " must be Some(<string>) / None")
+  }
+}
+
+fn auth_opt_string_at(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+) -> Result(Option(String), String) {
+  use raw <- result.try(auth_field_at(expression, label, index))
+  auth_opt_string_value(raw, label)
+}
+
+fn auth_opt_value(
+  expression: glance.Expression,
+  label: String,
+  index: Int,
+  each: fn(glance.Expression) -> Result(a, String),
+) -> Result(Option(a), String) {
+  use raw <- result.try(auth_field_at(expression, label, index))
+  case g.ctor_name(raw), g.args(raw) {
+    Some("None"), _ -> Ok(None)
+    Some("Some"), [inner] -> each(inner) |> result.map(Some)
+    _, _ -> Error(label <> " must be Some(..) / None")
+  }
+}
+
+fn auth_of(
+  module: glance.Module,
+  expression: glance.Expression,
+) -> Result(model.Auth, String) {
+  let err = fn(detail) { "auth: " <> detail }
+  // 必須選択 same_email の優先検査(Article 93 [=旧 92])。欠けていれば flag を立てて読み進める。
+  let #(same_email, same_email_missing) = case
+    auth_field_opt(expression, "same_email", 3)
+  {
+    None -> #(Ok(model.Separate), True)
+    Some(raw) -> {
+      let resolved = resolve_auth_expr(module, raw, 2)
+      case g.ctor_name(resolved) {
+        Some("Separate") -> #(Ok(model.Separate), False)
+        Some("Merge") -> #(Ok(model.Merge), False)
+        _ -> #(Error("same_email must be Separate / Merge"), False)
+      }
+    }
+  }
+  use same_email <- result.try(result.map_error(same_email, err))
+  use host <- result.try(
+    auth_field_at(expression, "host", 0)
+    |> result.try(fn(raw) { auth_host_of(resolve_auth_expr(module, raw, 2)) })
+    |> result.map_error(err),
+  )
+  use cookie <- result.try(
+    auth_field_at(expression, "cookie", 1)
+    |> result.try(fn(raw) { auth_cookie_of(resolve_auth_expr(module, raw, 2)) })
+    |> result.map_error(err),
+  )
+  use methods <- result.try(
+    auth_field_at(expression, "methods", 2)
+    |> result.try(fn(raw) {
+      case resolve_auth_expr(module, raw, 2) {
+        glance.List(elements: elements, rest: None, ..) ->
+          list.try_map(elements, fn(item) {
+            auth_method_of(module, resolve_auth_expr(module, item, 2))
+          })
+        _ -> Error("methods is not a List literal")
+      }
+    })
+    |> result.map_error(err),
+  )
+  use phone <- result.try(
+    auth_opt_value(expression, "phone", 4, fn(inner) {
+      auth_phone_of(resolve_auth_expr(module, inner, 2))
+    })
+    |> result.map_error(err),
+  )
+  use mail <- result.try(
+    auth_opt_value(expression, "mail", 5, fn(inner) {
+      auth_mail_of(resolve_auth_expr(module, inner, 2))
+    })
+    |> result.map_error(err),
+  )
+  use human <- result.try(
+    auth_opt_value(expression, "human", 6, fn(inner) {
+      auth_human_of(module, resolve_auth_expr(module, inner, 2))
+    })
+    |> result.map_error(err),
+  )
+  use session_days <- result.try(
+    auth_int_at(expression, "session_days", 7) |> result.map_error(err),
+  )
+  use clients <- result.try(
+    auth_field_at(expression, "clients", 8)
+    |> result.try(fn(raw) {
+      case resolve_auth_expr(module, raw, 2) {
+        glance.List(elements: elements, rest: None, ..) ->
+          list.try_map(elements, fn(item) {
+            auth_client_of(resolve_auth_expr(module, item, 2))
+          })
+        _ -> Error("clients is not a List literal")
+      }
+    })
+    |> result.map_error(err),
+  )
+  use no_subject <- result.try(
+    auth_field_at(expression, "no_subject", 9)
+    |> result.try(fn(raw) {
+      auth_no_subject_of(resolve_auth_expr(module, raw, 2))
+    })
+    |> result.map_error(err),
+  )
+  use names <- result.try(
+    auth_field_at(expression, "names", 10)
+    |> result.try(fn(raw) {
+      case resolve_auth_expr(module, raw, 2) {
+        glance.List(elements: elements, rest: None, ..) ->
+          list.try_map(elements, fn(item) {
+            auth_name_exposure_of(resolve_auth_expr(module, item, 2))
+          })
+        _ -> Error("names is not a List literal")
+      }
+    })
+    |> result.map_error(err),
+  )
+  use brand <- result.try(
+    auth_field_at(expression, "brand", 11)
+    |> result.try(fn(raw) { auth_brand_of(resolve_auth_expr(module, raw, 2)) })
+    |> result.map_error(err),
+  )
+  use texts <- result.try(
+    auth_field_at(expression, "texts", 12)
+    |> result.try(fn(raw) { auth_texts_of(module, raw, 2) })
+    |> result.map_error(fn(detail) { "auth.texts: " <> detail }),
+  )
+  use security_txt <- result.try(
+    auth_opt_value(expression, "security_txt", 13, fn(inner) {
+      auth_security_txt_of(resolve_auth_expr(module, inner, 2))
+    })
+    |> result.map_error(err),
+  )
+  use short_tokens <- result.try(
+    auth_opt_value(expression, "short_tokens", 14, fn(inner) {
+      auth_short_tokens_of(resolve_auth_expr(module, inner, 2))
+    })
+    |> result.map_error(err),
+  )
+  Ok(model.Auth(
+    host: host,
+    cookie: cookie,
+    methods: methods,
+    same_email: same_email,
+    same_email_missing: same_email_missing,
+    phone: phone,
+    mail: mail,
+    human: human,
+    session_days: session_days,
+    clients: clients,
+    no_subject: no_subject,
+    names: names,
+    brand: brand,
+    texts: texts,
+    security_txt: security_txt,
+    short_tokens: short_tokens,
+  ))
+}
+
+fn auth_host_of(
+  expression: glance.Expression,
+) -> Result(model.AuthHost, String) {
+  case g.ctor_name(expression) {
+    Some("OwnHost") ->
+      auth_text_at(expression, "env", 0) |> result.map(model.OwnHost)
+    Some("SharedHost") ->
+      auth_text_at(expression, "entry", 0) |> result.map(model.SharedHost)
+    _ -> Error("host must be OwnHost / SharedHost")
+  }
+}
+
+fn auth_cookie_of(
+  expression: glance.Expression,
+) -> Result(model.AuthCookie, String) {
+  case g.ctor_name(expression) {
+    Some("CookieDomain") ->
+      auth_text_at(expression, "env", 0) |> result.map(model.CookieDomain)
+    Some("HostOnly") -> Ok(model.HostOnly)
+    _ -> Error("cookie must be CookieDomain / HostOnly")
+  }
+}
+
+fn default_password_policy() -> model.PasswordPolicy {
+  model.PasswordPolicy(
+    memory_kib: 19_456,
+    iterations: 2,
+    parallelism: 1,
+    lock_failures: 5,
+    lock_seconds: 900,
+    min_length: 6,
+    max_length: 256,
+    require_letter_and_digit: True,
+  )
+}
+
+fn auth_method_of(
+  module: glance.Module,
+  expression: glance.Expression,
+) -> Result(model.AuthMethod, String) {
+  case g.ctor_name(expression) {
+    Some("Password") -> {
+      use policy_expr <- result.try(auth_field_at(expression, "policy", 0))
+      use policy <- result.try(auth_password_policy_of(module, policy_expr, 2))
+      Ok(model.PasswordMethod(policy: policy))
+    }
+    Some("Google") -> Ok(model.GoogleMethod)
+    Some("GitHub") -> Ok(model.GitHubMethod)
+    _ -> Error("method must be Password / Google / GitHub")
+  }
+}
+
+fn auth_password_policy_of(
+  module: glance.Module,
+  expression: glance.Expression,
+  depth: Int,
+) -> Result(model.PasswordPolicy, String) {
+  case expression {
+    glance.FieldAccess(label: "default_password", ..)
+    | glance.Variable(name: "default_password", ..) ->
+      Ok(default_password_policy())
+    glance.RecordUpdate(record: record, fields: fields, ..) -> {
+      use base <- result.try(case depth <= 0 {
+        True -> Error("PasswordPolicy update depth exceeded")
+        False -> auth_password_policy_of(module, record, depth - 1)
+      })
+      list.try_fold(fields, base, fn(acc, field) {
+        case field {
+          glance.RecordUpdateField(label: label, item: Some(item)) ->
+            apply_password_field(acc, label, item)
+          _ -> Error("PasswordPolicy record update field is invalid")
+        }
+      })
+    }
+    glance.Variable(name: name, ..) ->
+      case depth > 0, g.find_constant(module, name) {
+        True, Some(found) ->
+          auth_password_policy_of(module, found.value, depth - 1)
+        _, _ -> Error("PasswordPolicy could not resolve " <> name)
+      }
+    glance.Call(..) ->
+      case g.ctor_name(expression) {
+        Some("PasswordPolicy") -> {
+          use memory_kib <- result.try(auth_int_at(expression, "memory_kib", 0))
+          use iterations <- result.try(auth_int_at(expression, "iterations", 1))
+          use parallelism <- result.try(auth_int_at(
+            expression,
+            "parallelism",
+            2,
+          ))
+          use lock_failures <- result.try(auth_int_at(
+            expression,
+            "lock_failures",
+            3,
+          ))
+          use lock_seconds <- result.try(auth_int_at(
+            expression,
+            "lock_seconds",
+            4,
+          ))
+          use min_length <- result.try(auth_int_at(expression, "min_length", 5))
+          use max_length <- result.try(auth_int_at(expression, "max_length", 6))
+          use req <- result.try(auth_bool_at(
+            expression,
+            "require_letter_and_digit",
+            7,
+          ))
+          Ok(model.PasswordPolicy(
+            memory_kib: memory_kib,
+            iterations: iterations,
+            parallelism: parallelism,
+            lock_failures: lock_failures,
+            lock_seconds: lock_seconds,
+            min_length: min_length,
+            max_length: max_length,
+            require_letter_and_digit: req,
+          ))
+        }
+        _ -> Error("policy must be PasswordPolicy or default_password")
+      }
+    _ -> Error("policy must be PasswordPolicy or default_password")
+  }
+}
+
+fn apply_password_field(
+  policy: model.PasswordPolicy,
+  label: String,
+  item: glance.Expression,
+) -> Result(model.PasswordPolicy, String) {
+  let int_val = fn() {
+    auth_int_value(item)
+    |> option.to_result(label <> " is not an Int literal")
+  }
+  case label {
+    "memory_kib" ->
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, memory_kib: v) })
+    "iterations" ->
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, iterations: v) })
+    "parallelism" ->
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, parallelism: v) })
+    "lock_failures" ->
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, lock_failures: v) })
+    "lock_seconds" ->
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, lock_seconds: v) })
+    "min_length" ->
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, min_length: v) })
+    "max_length" ->
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, max_length: v) })
+    "require_letter_and_digit" ->
+      auth_bool_value(item)
+      |> result.map(fn(v) {
+        model.PasswordPolicy(..policy, require_letter_and_digit: v)
+      })
+    _ -> Error("unknown PasswordPolicy field: " <> label)
+  }
+}
+
+fn auth_phone_of(expression: glance.Expression) -> Result(model.Phone, String) {
+  case g.ctor_name(expression) {
+    Some("FirebasePhone") -> {
+      use project_id <- result.try(auth_text_at(expression, "project_id", 0))
+      use api_key <- result.try(auth_text_at(expression, "api_key", 1))
+      use daily_budget <- result.try(auth_text_at(expression, "daily_budget", 2))
+      use allowed_prefixes <- result.try(auth_texts_at(
+        expression,
+        "allowed_prefixes",
+        3,
+      ))
+      use required <- result.try(auth_text_at(expression, "required", 4))
+      use after_email <- result.try(auth_bool_at(expression, "after_email", 5))
+      use test_numbers <- result.try(auth_opt_string_at(
+        expression,
+        "test_numbers",
+        6,
+      ))
+      Ok(model.FirebasePhone(
+        project_id: project_id,
+        api_key: api_key,
+        daily_budget: daily_budget,
+        allowed_prefixes: allowed_prefixes,
+        required: required,
+        after_email: after_email,
+        test_numbers: test_numbers,
+      ))
+    }
+    _ -> Error("phone must be Some(FirebasePhone(..)) / None")
+  }
+}
+
+fn auth_mail_of(expression: glance.Expression) -> Result(model.Mail, String) {
+  case g.ctor_name(expression) {
+    Some("Mail") -> {
+      use binding <- result.try(auth_text_at(expression, "binding", 0))
+      use from <- result.try(auth_text_at(expression, "from", 1))
+      use daily_budget <- result.try(auth_int_at(expression, "daily_budget", 2))
+      use zone <- result.try(auth_text_at(expression, "zone", 3))
+      Ok(model.Mail(
+        binding: binding,
+        from: from,
+        daily_budget: daily_budget,
+        zone: zone,
+      ))
+    }
+    _ -> Error("mail must be Some(Mail(..)) / None")
+  }
+}
+
+fn every_send_gates() -> List(model.HumanGate) {
+  [
+    model.SignUpGate,
+    model.SignInGate,
+    model.ResetRequestGate,
+    model.VerifyResendGate,
+    model.ResetResendGate,
+    model.PhoneSendGate,
+    model.PhoneResendGate,
+  ]
+}
+
+fn auth_human_of(
+  module: glance.Module,
+  expression: glance.Expression,
+) -> Result(model.HumanCheck, String) {
+  case g.ctor_name(expression) {
+    Some("HumanCheck") -> {
+      use on_raw <- result.try(auth_field_at(expression, "on", 0))
+      use on <- result.try(auth_human_gates_of(module, on_raw, 2))
+      use site_key <- result.try(auth_text_at(expression, "site_key", 1))
+      Ok(model.HumanCheck(on: on, site_key: site_key))
+    }
+    _ -> Error("human must be Some(HumanCheck(..)) / None")
+  }
+}
+
+fn auth_human_gates_of(
+  module: glance.Module,
+  expression: glance.Expression,
+  depth: Int,
+) -> Result(List(model.HumanGate), String) {
+  case expression {
+    glance.FieldAccess(label: "every_send", ..)
+    | glance.Variable(name: "every_send", ..) -> Ok(every_send_gates())
+    glance.List(elements: elements, rest: None, ..) ->
+      list.try_map(elements, fn(item) {
+        case g.ctor_name(resolve_auth_expr(module, item, 2)) {
+          Some("SignUpGate") -> Ok(model.SignUpGate)
+          Some("SignInGate") -> Ok(model.SignInGate)
+          Some("ResetRequestGate") -> Ok(model.ResetRequestGate)
+          Some("VerifyResendGate") -> Ok(model.VerifyResendGate)
+          Some("ResetResendGate") -> Ok(model.ResetResendGate)
+          Some("PhoneSendGate") -> Ok(model.PhoneSendGate)
+          Some("PhoneResendGate") -> Ok(model.PhoneResendGate)
+          _ -> Error("human.on item is not a HumanGate constructor")
+        }
+      })
+    glance.Variable(name: name, ..) ->
+      case depth > 0, g.find_constant(module, name) {
+        True, Some(found) -> auth_human_gates_of(module, found.value, depth - 1)
+        _, _ -> Error("human.on could not resolve " <> name)
+      }
+    _ -> Error("human.on must be server.every_send or a List of HumanGate")
+  }
+}
+
+fn auth_client_of(
+  expression: glance.Expression,
+) -> Result(model.OAuthClient, String) {
+  case g.ctor_name(expression) {
+    Some("Dcr") -> {
+      use entries <- result.try(auth_texts_at(expression, "entries", 0))
+      use redirects <- result.try(auth_text_at(expression, "redirects", 1))
+      Ok(model.DcrClient(entries: entries, redirects: redirects))
+    }
+    Some("Cimd") -> {
+      use entries <- result.try(auth_texts_at(expression, "entries", 0))
+      use redirects <- result.try(auth_text_at(expression, "redirects", 1))
+      use refuse_domains <- result.try(auth_texts_at(
+        expression,
+        "refuse_domains",
+        2,
+      ))
+      Ok(model.CimdClient(
+        entries: entries,
+        redirects: redirects,
+        refuse_domains: refuse_domains,
+      ))
+    }
+    Some("Static") -> {
+      use id <- result.try(auth_text_at(expression, "id", 0))
+      use name <- result.try(auth_text_at(expression, "name", 1))
+      use redirects <- result.try(
+        auth_field_at(expression, "redirects", 2)
+        |> result.try(auth_static_redirects_of),
+      )
+      use secret <- result.try(auth_opt_string_at(expression, "secret", 3))
+      use entries <- result.try(auth_texts_at(expression, "entries", 4))
+      Ok(model.StaticClient(
+        id: id,
+        name: name,
+        redirects: redirects,
+        secret: secret,
+        entries: entries,
+      ))
+    }
+    Some("IdentityClient") -> {
+      use path <- result.try(auth_text_at(expression, "path", 0))
+      use client_id <- result.try(auth_text_at(expression, "client_id", 1))
+      use client_secret <- result.try(auth_text_at(
+        expression,
+        "client_secret",
+        2,
+      ))
+      use redirect_uri <- result.try(auth_text_at(expression, "redirect_uri", 3))
+      Ok(model.IdentityClient(
+        path: path,
+        client_id: client_id,
+        client_secret: client_secret,
+        redirect_uri: redirect_uri,
+      ))
+    }
+    _ -> Error("client must be Dcr / Cimd / Static / IdentityClient")
+  }
+}
+
+fn auth_static_redirects_of(
+  expression: glance.Expression,
+) -> Result(model.StaticRedirects, String) {
+  case g.ctor_name(expression) {
+    Some("Loopback") -> Ok(model.LoopbackRedirects)
+    Some("FromEnv") ->
+      auth_text_at(expression, "env", 0) |> result.map(model.FromEnvRedirects)
+    Some("RedirectUris") ->
+      auth_texts_at(expression, "uris", 0)
+      |> result.map(model.FixedRedirectUris)
+    _ -> Error("redirects must be Loopback / FromEnv / RedirectUris")
+  }
+}
+
+fn auth_no_subject_of(
+  expression: glance.Expression,
+) -> Result(model.NoSubject, String) {
+  case g.ctor_name(expression) {
+    Some("Refuse") -> Ok(model.RefuseNoSubject)
+    Some("SendTo") ->
+      auth_text_at(expression, "path", 0) |> result.map(model.SendToNoSubject)
+    _ -> Error("no_subject must be Refuse / SendTo")
+  }
+}
+
+fn auth_name_exposure_of(
+  expression: glance.Expression,
+) -> Result(model.NameExposure, String) {
+  case g.ctor_name(expression) {
+    Some("ShowLogin") -> Ok(model.ShowLogin)
+    Some("ShowName") -> Ok(model.ShowName)
+    Some("ShowEmail") -> Ok(model.ShowEmail)
+    _ -> Error("names item must be ShowLogin / ShowName / ShowEmail")
+  }
+}
+
+fn auth_brand_of(expression: glance.Expression) -> Result(model.Brand, String) {
+  case g.ctor_name(expression) {
+    Some("Brand") -> {
+      use name <- result.try(auth_text_at(expression, "name", 0))
+      use face <- result.try(auth_text_at(expression, "face", 1))
+      use logo <- result.try(auth_opt_string_at(expression, "logo", 2))
+      Ok(model.Brand(name: name, face: face, logo: logo))
+    }
+    _ -> Error("brand must be Brand(..)")
+  }
+}
+
+fn auth_security_txt_of(
+  expression: glance.Expression,
+) -> Result(model.SecurityTxt, String) {
+  case g.ctor_name(expression) {
+    Some("SecurityTxt") -> {
+      use contact <- result.try(auth_text_at(expression, "contact", 0))
+      use expires <- result.try(auth_text_at(expression, "expires", 1))
+      use languages <- result.try(auth_text_at(expression, "languages", 2))
+      Ok(model.SecurityTxt(
+        contact: contact,
+        expires: expires,
+        languages: languages,
+      ))
+    }
+    _ -> Error("security_txt must be Some(SecurityTxt(..)) / None")
+  }
+}
+
+fn auth_short_tokens_of(
+  expression: glance.Expression,
+) -> Result(model.ShortTokens, String) {
+  case g.ctor_name(expression) {
+    Some("ShortTokens") -> {
+      use kek <- result.try(auth_text_at(expression, "kek", 0))
+      use exchange <- result.try(auth_opt_value(
+        expression,
+        "exchange",
+        1,
+        auth_token_exchange_of,
+      ))
+      use viewer <- result.try(auth_opt_value(
+        expression,
+        "viewer",
+        2,
+        auth_viewer_token_of,
+      ))
+      Ok(model.ShortTokens(kek: kek, exchange: exchange, viewer: viewer))
+    }
+    _ -> Error("short_tokens must be Some(ShortTokens(..)) / None")
+  }
+}
+
+fn auth_token_exchange_of(
+  expression: glance.Expression,
+) -> Result(model.TokenExchange, String) {
+  case g.ctor_name(expression) {
+    Some("TokenExchange") -> {
+      use typ <- result.try(auth_text_at(expression, "typ", 0))
+      use ttl_seconds <- result.try(auth_int_at(expression, "ttl_seconds", 1))
+      use actor <- result.try(auth_text_at(expression, "actor", 2))
+      use audience <- result.try(
+        auth_field_at(expression, "audience", 3)
+        |> result.try(auth_audience_of),
+      )
+      Ok(model.TokenExchange(
+        typ: typ,
+        ttl_seconds: ttl_seconds,
+        actor: actor,
+        audience: audience,
+      ))
+    }
+    _ -> Error("exchange must be Some(TokenExchange(..)) / None")
+  }
+}
+
+fn auth_audience_of(
+  expression: glance.Expression,
+) -> Result(model.AudiencePattern, String) {
+  case g.ctor_name(expression) {
+    Some("HttpsSubdomain") -> {
+      use domain_env <- result.try(auth_text_at(expression, "domain_env", 0))
+      use label <- result.try(
+        auth_field_at(expression, "label", 1)
+        |> result.try(auth_subdomain_shape_of),
+      )
+      Ok(model.HttpsSubdomain(domain_env: domain_env, label: label))
+    }
+    Some("HttpsHostFromEnv") ->
+      auth_text_at(expression, "host_env", 0)
+      |> result.map(model.HttpsHostFromEnv)
+    _ -> Error("audience must be HttpsSubdomain / HttpsHostFromEnv")
+  }
+}
+
+fn auth_subdomain_shape_of(
+  expression: glance.Expression,
+) -> Result(model.SubdomainShape, String) {
+  case g.ctor_name(expression) {
+    Some("DnsLabel") -> Ok(model.DnsLabel)
+    Some("LowerAlnum") ->
+      auth_int_at(expression, "length", 0) |> result.map(model.LowerAlnum)
+    _ -> Error("label must be DnsLabel / LowerAlnum")
+  }
+}
+
+fn auth_viewer_token_of(
+  expression: glance.Expression,
+) -> Result(model.ViewerToken, String) {
+  case g.ctor_name(expression) {
+    Some("ViewerToken") -> {
+      use domain_env <- result.try(auth_text_at(expression, "domain_env", 0))
+      use callback_path <- result.try(auth_text_at(
+        expression,
+        "callback_path",
+        1,
+      ))
+      use typ <- result.try(auth_text_at(expression, "typ", 2))
+      use ttl_seconds <- result.try(auth_int_at(expression, "ttl_seconds", 3))
+      Ok(model.ViewerToken(
+        domain_env: domain_env,
+        callback_path: callback_path,
+        typ: typ,
+        ttl_seconds: ttl_seconds,
+      ))
+    }
+    _ -> Error("viewer must be Some(ViewerToken(..)) / None")
+  }
+}
+
+const texts_error =
+  "write auth_text.ja or Texts(..auth_text.ja, ..) with literal fields"
+
+fn auth_texts_of(
+  module: glance.Module,
+  expression: glance.Expression,
+  depth: Int,
+) -> Result(auth_text.Texts, String) {
+  case expression {
+    glance.FieldAccess(label: "ja", ..) | glance.Variable(name: "ja", ..) ->
+      Ok(auth_text.ja)
+    glance.RecordUpdate(record: record, fields: fields, ..) -> {
+      use base <- result.try(case depth <= 0 {
+        True -> Error(texts_error)
+        False -> auth_texts_of(module, record, depth - 1)
+      })
+      list.try_fold(fields, base, fn(acc, field) {
+        case field {
+          glance.RecordUpdateField(label: label, item: Some(item)) ->
+            apply_texts_field(acc, label, item)
+          _ -> Error(texts_error)
+        }
+      })
+    }
+    glance.Variable(name: name, ..) ->
+      case depth > 0, g.find_constant(module, name) {
+        True, Some(found) -> auth_texts_of(module, found.value, depth - 1)
+        _, _ -> Error(texts_error)
+      }
+    glance.Call(arguments: arguments, ..) ->
+      case g.ctor_name(expression) {
+        Some("Texts") -> {
+          let labels =
+            list.filter_map(arguments, fn(field) {
+              case field {
+                glance.LabelledField(label: label, item: item, ..) ->
+                  Ok(#(label, item))
+                _ -> Error(Nil)
+              }
+            })
+          case list.length(labels) == list.length(arguments) {
+            True ->
+              list.try_fold(labels, auth_text.ja, fn(acc, pair) {
+                apply_texts_field(acc, pair.0, pair.1)
+              })
+            False -> Error(texts_error)
+          }
+        }
+        _ -> Error(texts_error)
+      }
+    _ -> Error(texts_error)
+  }
+}
+
+fn auth_pairs_value(
+  expression: glance.Expression,
+  label: String,
+) -> Result(List(#(String, String)), String) {
+  case expression {
+    glance.List(elements: elements, rest: None, ..) ->
+      list.try_map(elements, fn(item) {
+        case item {
+          glance.Tuple(elements: [left, right], ..) ->
+            case g.string_value(left), g.string_value(right) {
+              Some(a), Some(b) -> Ok(#(a, b))
+              _, _ -> Error(label <> ": a tuple is not of String literals")
+            }
+          _ -> Error(label <> ": an item is not a 2-tuple")
+        }
+      })
+    _ -> Error(label <> " is not a List literal")
+  }
+}
+
+fn auth_reasons_value(
+  expression: glance.Expression,
+) -> Result(List(auth_text.ReasonBanner), String) {
+  case expression {
+    glance.List(elements: elements, rest: None, ..) ->
+      list.try_map(elements, fn(item) {
+        case g.ctor_name(item) {
+          Some("ReasonBanner") -> {
+            use key <- result.try(auth_text_at(item, "key", 0))
+            use message <- result.try(auth_text_at(item, "message", 1))
+            use hide_links <- result.try(auth_texts_at(item, "hide_links", 2))
+            Ok(auth_text.ReasonBanner(
+              key: key,
+              message: message,
+              hide_links: hide_links,
+            ))
+          }
+          _ -> Error("reasons item must be ReasonBanner(..)")
+        }
+      })
+    _ -> Error("reasons is not a List literal")
+  }
+}
+
+fn apply_texts_field(
+  texts: auth_text.Texts,
+  label: String,
+  item: glance.Expression,
+) -> Result(auth_text.Texts, String) {
+  let str = fn() {
+    g.string_value(item)
+    |> option.to_result(label <> " is not a String literal")
+  }
+  case label {
+    "lang" -> str() |> result.map(fn(v) { auth_text.Texts(..texts, lang: v) })
+    "sign_up_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, sign_up_title: v) })
+    "sign_up_submit" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, sign_up_submit: v) })
+    "sign_up_to_sign_in" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, sign_up_to_sign_in: v) })
+    "sign_in_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_title: v) })
+    "sign_in_submit" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_submit: v) })
+    "sign_in_to_sign_up" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_to_sign_up: v) })
+    "sign_in_to_reset" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_to_reset: v) })
+    "sign_in_lead" ->
+      auth_opt_string_value(item, label)
+      |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_lead: v) })
+    "sign_in_with_google" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_with_google: v) })
+    "sign_in_with_github" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_with_github: v) })
+    "sign_out_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, sign_out_title: v) })
+    "sign_out_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, sign_out_submit: v) })
+    "verify_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, verify_title: v) })
+    "verify_lead" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, verify_lead: v) })
+    "verify_submit" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, verify_submit: v) })
+    "resend_submit" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, resend_submit: v) })
+    "reset_request_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_request_title: v) })
+    "reset_request_lead" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_request_lead: v) })
+    "reset_request_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_request_submit: v) })
+    "reset_code_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_code_title: v) })
+    "reset_code_lead" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_code_lead: v) })
+    "reset_code_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_code_submit: v) })
+    "reset_code_to_request" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_code_to_request: v) })
+    "reset_password_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_password_title: v) })
+    "reset_password_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, reset_password_submit: v) })
+    "change_password_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, change_password_title: v) })
+    "change_password_submit" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, change_password_submit: v)
+      })
+    "change_password_done" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, change_password_done: v) })
+    "back_to_sign_in" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, back_to_sign_in: v) })
+    "back_to_app" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, back_to_app: v) })
+    "phone_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, phone_title: v) })
+    "phone_lead" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, phone_lead: v) })
+    "phone_submit" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, phone_submit: v) })
+    "phone_sms_note" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, phone_sms_note: v) })
+    "phone_verify_lead" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, phone_verify_lead: v) })
+    "phone_verify_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, phone_verify_submit: v) })
+    "phone_back_to_input" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, phone_back_to_input: v) })
+    "recaptcha_legal_html" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, recaptcha_legal_html: v) })
+    "mail_stop_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, mail_stop_title: v) })
+    "mail_stop_lead" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, mail_stop_lead: v) })
+    "mail_stop_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, mail_stop_submit: v) })
+    "mail_stop_done" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, mail_stop_done: v) })
+    "link_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, link_title: v) })
+    "link_google_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, link_google_submit: v) })
+    "link_github_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, link_github_submit: v) })
+    "unlink_google_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, unlink_google_submit: v) })
+    "unlink_github_submit" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, unlink_github_submit: v) })
+    "link_fresh_required_title" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, link_fresh_required_title: v)
+      })
+    "link_fresh_required_message" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, link_fresh_required_message: v)
+      })
+    "link_retry_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, link_retry_title: v) })
+    "link_retry_message" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, link_retry_message: v) })
+    "consent_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, consent_title: v) })
+    "consent_lead" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, consent_lead: v) })
+    "consent_subject_label" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, consent_subject_label: v) })
+    "consent_choose_below" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, consent_choose_below: v) })
+    "consent_default_can" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, consent_default_can: v) })
+    "consent_loopback_warning" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, consent_loopback_warning: v)
+      })
+    "consent_revoke_note" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, consent_revoke_note: v) })
+    "consent_unfamiliar_note" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, consent_unfamiliar_note: v)
+      })
+    "consent_allow_one" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, consent_allow_one: v) })
+    "consent_allow_as" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, consent_allow_as: v) })
+    "consent_deny" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, consent_deny: v) })
+    "consent_refused_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, consent_refused_title: v) })
+    "consent_no_subject_message" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, consent_no_subject_message: v)
+      })
+    "consent_bad_client_message" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, consent_bad_client_message: v)
+      })
+    "consent_switch_account" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, consent_switch_account: v)
+      })
+    "access_refused_title" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, access_refused_title: v) })
+    "access_bad_entry_message" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, access_bad_entry_message: v)
+      })
+    "viewer_bad_entry_message" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, viewer_bad_entry_message: v)
+      })
+    "email_label" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, email_label: v) })
+    "password_label" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, password_label: v) })
+    "new_password_label" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, new_password_label: v) })
+    "old_password_label" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, old_password_label: v) })
+    "password_hint" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, password_hint: v) })
+    "code_label" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, code_label: v) })
+    "phone_label" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, phone_label: v) })
+    "sending_title" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, sending_title: v) })
+    "sending_sms_note" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, sending_sms_note: v) })
+    "notice_password_reset" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, notice_password_reset: v) })
+    "notice_code_resent" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, notice_code_resent: v) })
+    "notice_linked" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, notice_linked: v) })
+    "notice_unlinked" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, notice_unlinked: v) })
+    "footer_note" ->
+      auth_opt_string_value(item, label)
+      |> result.map(fn(v) { auth_text.Texts(..texts, footer_note: v) })
+    "entry_labels" ->
+      auth_pairs_value(item, label)
+      |> result.map(fn(v) { auth_text.Texts(..texts, entry_labels: v) })
+    "entry_capabilities" ->
+      auth_pairs_value(item, label)
+      |> result.map(fn(v) { auth_text.Texts(..texts, entry_capabilities: v) })
+    "subject_labels" ->
+      auth_pairs_value(item, label)
+      |> result.map(fn(v) { auth_text.Texts(..texts, subject_labels: v) })
+    "reasons" ->
+      auth_reasons_value(item)
+      |> result.map(fn(v) { auth_text.Texts(..texts, reasons: v) })
+    "error_human_check" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_human_check: v) })
+    "error_phone_format" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_phone_format: v) })
+    "error_email_format" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_email_format: v) })
+    "error_password_length" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_password_length: v) })
+    "error_password_weak" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_password_weak: v) })
+    "error_code_format" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_code_format: v) })
+    "error_ticket_expired" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_ticket_expired: v) })
+    "error_phone_ticket_expired" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_phone_ticket_expired: v)
+      })
+    "error_reset_code_or_ticket" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_reset_code_or_ticket: v)
+      })
+    "error_reset_ticket_expired" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_reset_ticket_expired: v)
+      })
+    "error_invalid_argument" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_invalid_argument: v)
+      })
+    "error_email_taken_prefix" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_email_taken_prefix: v)
+      })
+    "error_email_taken_link" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_email_taken_link: v)
+      })
+    "error_too_many_codes_bound" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_too_many_codes_bound: v)
+      })
+    "error_too_many_codes_prefix" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_too_many_codes_prefix: v)
+      })
+    "error_too_many_codes_link" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_too_many_codes_link: v)
+      })
+    "error_phone_too_many_codes" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_phone_too_many_codes: v)
+      })
+    "error_too_many_requests" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_too_many_requests: v)
+      })
+    "error_invalid_credentials" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_invalid_credentials: v)
+      })
+    "error_forbidden" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_forbidden: v) })
+    "error_invalid_code" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_invalid_code: v) })
+    "error_not_found" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_not_found: v) })
+    "error_phone_taken" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_phone_taken: v) })
+    "error_account_disabled" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_account_disabled: v)
+      })
+    "error_upstream_retry" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_upstream_retry: v) })
+    "error_upstream_failed" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_upstream_failed: v) })
+    "error_identity_taken" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_identity_taken: v) })
+    "error_last_credential" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_last_credential: v) })
+    "error_password_changed_pending" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_password_changed_pending: v)
+      })
+    "error_unavailable_title" ->
+      str()
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_unavailable_title: v)
+      })
+    "error_unavailable" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_unavailable: v) })
+    "code_mail_subject" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, code_mail_subject: v) })
+    "code_mail_body" ->
+      str() |> result.map(fn(v) { auth_text.Texts(..texts, code_mail_body: v) })
+    "mail_stop_footer" ->
+      str()
+      |> result.map(fn(v) { auth_text.Texts(..texts, mail_stop_footer: v) })
+    _ -> Error("unknown Texts field: " <> label)
+  }
 }
 
 // ── 0.16.0 の語(便 D0)──────────────────────────────────────────────────────

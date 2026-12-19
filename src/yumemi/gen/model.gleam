@@ -3,6 +3,7 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import yumemi/auth_text
 import yumemi/gen/naming
 
 /// 値型(types.gleam の `pub const <name>: Spec`)。
@@ -474,6 +475,36 @@ pub type ConnectorPort {
   PurePort(name: String, module: String, js: String, arity: Int)
   /// `SystemCall`(B10、0.16.0)。生成は便 C9
   SystemPort(name: String, system: String, method: String)
+  /// `AuthCall`(F1)。IdP(AuthSystem)を同期で呼ぶ口
+  AuthCallPort(name: String, method: AuthCallKind)
+  /// `AuthTask`(F1)。framework.auth_task に積む口
+  AuthTaskPort(name: String, method: AuthTaskKind)
+}
+
+pub type AuthCallKind {
+  AuthVerification
+  AuthPartyOf
+  AuthPartyInfo
+  AuthNames
+  AuthClientNames
+  AuthCheckSiteKey
+  AuthInvite
+  AuthReissue
+  AuthMail
+  AuthCheckStart
+  AuthCheckFinish
+  AuthExchangeToken
+  AuthEraseCall
+  AuthDropCall
+  AuthDisableCall
+}
+
+pub type AuthTaskKind {
+  AuthErase
+  AuthDrop
+  AuthDisable
+  AuthUnlink
+  AuthProofRevoke
 }
 
 /// `server.reads` の 1 行(手書きの SQL の読み)。
@@ -685,6 +716,8 @@ pub type Server {
     gear_objects: List(GearObject),
     /// DB の口(`database`、0.20.0)。宣言が無ければ `None` で、Neon の HTTP と読み、生成物は 0.19.0 と 1 字も変わらない
     database: Option(Database),
+    /// 認証の宣言(`auth`、F1)。宣言が無ければ `None` で、既存アプリは 1 バイトも変わらない
+    auth: Option(Auth),
   )
 }
 
@@ -692,6 +725,176 @@ pub type Server {
 pub type Database {
   NeonHttpDatabase
   PostgresDatabase(env: String)
+}
+
+// ── Auth 宣言モデル(F1) ────────────────────────────────────────────────────
+
+pub type Auth {
+  Auth(
+    host: AuthHost,
+    cookie: AuthCookie,
+    methods: List(AuthMethod),
+    same_email: SameEmail,
+    same_email_missing: Bool,
+    phone: Option(Phone),
+    mail: Option(Mail),
+    human: Option(HumanCheck),
+    session_days: Int,
+    clients: List(OAuthClient),
+    no_subject: NoSubject,
+    names: List(NameExposure),
+    brand: Brand,
+    texts: auth_text.Texts,
+    security_txt: Option(SecurityTxt),
+    short_tokens: Option(ShortTokens),
+  )
+}
+
+pub type AuthHost {
+  OwnHost(env: String)
+  SharedHost(entry: String)
+}
+
+pub type AuthCookie {
+  CookieDomain(env: String)
+  HostOnly
+}
+
+pub type AuthMethod {
+  PasswordMethod(policy: PasswordPolicy)
+  GoogleMethod
+  GitHubMethod
+}
+
+pub type PasswordPolicy {
+  PasswordPolicy(
+    memory_kib: Int,
+    iterations: Int,
+    parallelism: Int,
+    lock_failures: Int,
+    lock_seconds: Int,
+    min_length: Int,
+    max_length: Int,
+    require_letter_and_digit: Bool,
+  )
+}
+
+pub type SameEmail {
+  Separate
+  Merge
+}
+
+pub type Phone {
+  FirebasePhone(
+    project_id: String,
+    api_key: String,
+    daily_budget: String,
+    allowed_prefixes: List(String),
+    required: String,
+    after_email: Bool,
+    test_numbers: Option(String),
+  )
+}
+
+pub type Mail {
+  Mail(binding: String, from: String, daily_budget: Int, zone: String)
+}
+
+pub type HumanCheck {
+  HumanCheck(on: List(HumanGate), site_key: String)
+}
+
+pub type HumanGate {
+  SignUpGate
+  SignInGate
+  ResetRequestGate
+  VerifyResendGate
+  ResetResendGate
+  PhoneSendGate
+  PhoneResendGate
+}
+
+pub type OAuthClient {
+  DcrClient(entries: List(String), redirects: String)
+  CimdClient(
+    entries: List(String),
+    redirects: String,
+    refuse_domains: List(String),
+  )
+  StaticClient(
+    id: String,
+    name: String,
+    redirects: StaticRedirects,
+    secret: Option(String),
+    entries: List(String),
+  )
+  IdentityClient(
+    path: String,
+    client_id: String,
+    client_secret: String,
+    redirect_uri: String,
+  )
+}
+
+pub type StaticRedirects {
+  LoopbackRedirects
+  FromEnvRedirects(env: String)
+  FixedRedirectUris(uris: List(String))
+}
+
+pub type NoSubject {
+  RefuseNoSubject
+  SendToNoSubject(path: String)
+}
+
+pub type NameExposure {
+  ShowLogin
+  ShowName
+  ShowEmail
+}
+
+pub type Brand {
+  Brand(name: String, face: String, logo: Option(String))
+}
+
+pub type SecurityTxt {
+  SecurityTxt(contact: String, expires: String, languages: String)
+}
+
+pub type ShortTokens {
+  ShortTokens(
+    kek: String,
+    exchange: Option(TokenExchange),
+    viewer: Option(ViewerToken),
+  )
+}
+
+pub type TokenExchange {
+  TokenExchange(
+    typ: String,
+    ttl_seconds: Int,
+    actor: String,
+    audience: AudiencePattern,
+  )
+}
+
+pub type AudiencePattern {
+  HttpsSubdomain(domain_env: String, label: SubdomainShape)
+  HttpsHostFromEnv(host_env: String)
+}
+
+pub type SubdomainShape {
+  DnsLabel
+  LowerAlnum(length: Int)
+}
+
+pub type ViewerToken {
+  ViewerToken(
+    domain_env: String,
+    callback_path: String,
+    typ: String,
+    ttl_seconds: Int,
+  )
 }
 
 /// 面の門の `pageview`(0.12)。`face` は面(= 入口)の名。
@@ -798,6 +1001,7 @@ pub fn empty_server() -> Server {
     gear_shells: [],
     gear_objects: [],
     database: None,
+    auth: None,
   )
 }
 

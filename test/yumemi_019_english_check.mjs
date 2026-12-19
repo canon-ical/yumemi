@@ -62,10 +62,14 @@ export function jsFindings(file, text) {
   return [...found].sort((a, b) => a[0] - b[0]).map(([index, snippet]) => `${file}:${index + 1}: ${snippet}`);
 }
 
+// アプリ向けの日本語既定 UI/メール文面辞書(道具自身の英語出力ではない)
+const localeDictionaries = new Set(["src/yumemi/auth_text.gleam"]);
+
 export function japanese_literals() {
   const out = [];
   for (const full of walk(path.join(root, "src")).sort()) {
     const file = path.relative(root, full);
+    if (localeDictionaries.has(file)) continue;
     const text = fs.readFileSync(full, "utf8");
     if (file.endsWith(".gleam")) {
       for (const [line, literal] of gleamLiterals(text)) if (japanese.test(literal)) out.push(`${file}:${line}: ${literal.slice(0, 120)}`);
