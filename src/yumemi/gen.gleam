@@ -25,6 +25,7 @@ import yumemi/gen/emit/allow as allow_emit
 import yumemi/gen/emit/auth_app
 import yumemi/gen/emit/auth_idp
 import yumemi/gen/emit/auth_notes
+import yumemi/gen/emit/auth_ui
 import yumemi/gen/emit/back
 import yumemi/gen/emit/before as before_emit
 import yumemi/gen/emit/draft
@@ -200,6 +201,9 @@ fn sql_files(dir: String) -> List(#(String, String))
 @external(javascript, "./gen_ffi.mjs", "format_gleam")
 fn format_gleam(out_dir: String, files: List(String)) -> String
 
+@external(javascript, "./gen_ffi.mjs", "emit_auth_wasm")
+fn emit_auth_wasm(out_dir: String, app_dir: String) -> String
+
 /// 生成束と、止まる理由。理由が1つでもあれば呼び手は非 0 で終わる。
 pub fn generate(
   app_dir: String,
@@ -211,7 +215,10 @@ pub fn generate(
 /// `generate` に、見つけた面の (名, package の path) を添える(`place` が面の置き場に使う)。
 fn generate_with_faces(
   app_dir: String,
-) -> Result(#(List(types.File), List(Note), List(#(String, String))), Note) {
+) -> Result(
+  #(List(types.File), List(Note), List(#(String, String)), Bool),
+  Note,
+) {
   use units <- result.try(
     source.load(app_dir)
     |> result.map_error(fn(error) {
@@ -234,7 +241,10 @@ fn generate_placed(
   app_dir: String,
   units: List(source.Unit),
   placed: layout.Layout,
-) -> Result(#(List(types.File), List(Note), List(#(String, String))), Note) {
+) -> Result(
+  #(List(types.File), List(Note), List(#(String, String)), Bool),
+  Note,
+) {
   use app <- result.try(reader.read(units) |> result.map_error(read_note))
   let app =
     model.App(..app, moved: placed.moved)
@@ -457,7 +467,35 @@ fn generate_placed(
   // 前の回に書いた `src/gen/auth/*` が ★ に数えられ、続けて 2 回 gen すると印が替わる
   let auth_files = case app.server.auth {
     None -> []
-    Some(_) -> auth_idp.emit(app, units, hashes, face.package_name(app_dir))
+    Some(auth) -> {
+      let ui_opt = case
+        list.find(front_models, fn(item) { { item.0 }.name == auth.brand.face })
+      {
+        Ok(#(pkg, fmodel)) ->
+          case auth_ui.build_for_brand(auth.brand, fmodel.shell, pkg.path) {
+            Ok(built) -> Some(built)
+            Error(_) -> None
+          }
+        Error(_) -> None
+      }
+      auth_idp.emit_with_ui(
+        app,
+        units,
+        hashes,
+        face.package_name(app_dir),
+        ui_opt,
+      )
+    }
+  }
+  let needs_auth_wasm = case app.server.auth {
+    None -> False
+    Some(auth) -> {
+      let has_workers = case app.server.targets {
+        None -> True
+        Some(ts) -> list.contains(ts, model.WorkersTarget)
+      }
+      has_workers && auth_idp.has_password_method(auth)
+    }
   }
   // 0.16.0:`Lambda` を宣言した app だけ、Lambda の殻・deploy の表を足し、版の印の input を ★ まで含めた hash にする
   // (yumemi-016-c4b)。宣言しない app は back の生成物をそのまま返す
@@ -502,6 +540,7 @@ fn generate_placed(
     list.flatten([written, diagnostics]),
     notes,
     list.map(discovered.packages, fn(package) { #(package.name, package.path) }),
+    needs_auth_wasm,
   ))
 }
 
@@ -600,7 +639,9 @@ fn front_note(error: front.Error) -> Note {
 }
 
 fn run(app_dir: String, out_dir: String) -> Result(#(Int, List(Note)), Note) {
-  use #(generated, notes, face_dirs) <- result.try(generate_with_faces(app_dir))
+  use #(generated, notes, face_dirs, needs_auth_wasm) <- result.try(
+    generate_with_faces(app_dir),
+  )
   let in_place = holds_dir(out_dir, app_dir)
   let placement = case in_place {
     True ->
@@ -665,10 +706,23 @@ fn run(app_dir: String, out_dir: String) -> Result(#(Int, List(Note)), Note) {
   let accepted =
     list.map(face_dirs, fn(face) { #(face.0, kit.bundle_accepted(face.1)) })
   let bundle_errors = bundle_front(out_dir, app_dir, faces, accepted)
-  let all_notes = list.append(notes, bundle_notes(bundle_errors))
-  use _ <- result.try(case bundle_errors {
-    [] -> Ok(Nil)
-    _ ->
+  let wasm_notes = case needs_auth_wasm {
+    False -> []
+    True -> {
+      let wasm_out = case placement.app {
+        "" -> out_dir
+        rel -> out_dir <> "/" <> rel
+      }
+      case emit_auth_wasm(wasm_out, app_dir) {
+        "" -> []
+        detail -> [Note(class: stop.Missing, text: detail)]
+      }
+    }
+  }
+  let all_notes = list.flatten([notes, wasm_notes, bundle_notes(bundle_errors)])
+  use _ <- result.try(case wasm_notes, bundle_errors {
+    [], [] -> Ok(Nil)
+    _, _ ->
       simplifile.write(
         out_dir <> "/_diagnostics.txt",
         stop.report(all_notes)

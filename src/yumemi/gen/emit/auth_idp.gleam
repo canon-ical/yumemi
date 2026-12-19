@@ -24,6 +24,7 @@ import yumemi/gen/emit/auth_sql_oauth
 import yumemi/gen/emit/auth_sql_phone
 import yumemi/gen/emit/auth_sql_tokens
 import yumemi/gen/emit/auth_sql_upstream
+import yumemi/gen/emit/auth_ui
 import yumemi/gen/emit/back
 import yumemi/gen/emit/hash
 import yumemi/gen/emit/types.{type File, File}
@@ -52,9 +53,30 @@ pub fn emit(
   hashes: hash.Hashes,
   app_pkg: String,
 ) -> List(File) {
+  emit_with_ui(app, units, hashes, app_pkg, None)
+}
+
+pub fn emit_with_ui(
+  app: App,
+  units: List(Unit),
+  hashes: hash.Hashes,
+  app_pkg: String,
+  ui: option.Option(auth_ui.BrandUi),
+) -> List(File) {
   case app.server.auth {
     None -> []
     Some(auth) -> {
+      let resolved_ui = case ui {
+        Some(built) -> built
+        None ->
+          auth_ui.build_from_colors(
+            auth.brand.name,
+            "#ffffff",
+            "#111111",
+            "#111111",
+            None,
+          )
+      }
       let header = back.back_hash(units, hashes)
       let all_entries = face.http_entries(units)
       let workers = workers_enabled(app)
@@ -87,7 +109,7 @@ pub fn emit(
           [
             File(
               path: "src/gen/auth/config.mjs",
-              text: config_mjs(app, auth, all_entries),
+              text: config_mjs(app, auth, all_entries, resolved_ui),
             ),
             File(path: "src/gen/auth/sql.mjs", text: sql_mjs(app)),
             File(
@@ -112,7 +134,7 @@ pub fn emit(
             True -> [
               File(
                 path: "src/gen/auth/shell.mjs",
-                text: workers_shell_mjs(app, header),
+                text: workers_shell_mjs(app, auth, header),
               ),
             ]
             False -> []
@@ -768,6 +790,7 @@ fn config_mjs(
   app: App,
   auth: model.Auth,
   all_entries: List(face.HttpEntry),
+  ui: auth_ui.BrandUi,
 ) -> String {
   let is_shared = case auth.host {
     model.SharedHost(..) -> True
@@ -1105,6 +1128,14 @@ fn config_mjs(
       #("hasViewer", Flag(has_viewer)),
       #("shortTokens", short_tokens_json),
       #("securityTxt", security_txt_json),
+      #(
+        "ui",
+        Fields([
+          #("pageCss", Text(ui.page_css)),
+          #("styleSrc", Text(ui.style_src)),
+          #("brandHeaderHtml", Text(ui.brand_header_html)),
+        ]),
+      ),
       #("texts", texts_json(auth.texts)),
     ])
   "//// GENERATED from server.auth — do not edit\n"
@@ -1366,8 +1397,35 @@ fn raw_database_import(line: String) -> String {
   |> string.replace("const database=", "const rawDatabase=")
 }
 
-fn workers_shell_mjs(app: App, header: String) -> String {
+pub fn has_password_method(auth: model.Auth) -> Bool {
+  list.any(auth.methods, fn(method) {
+    case method {
+      model.PasswordMethod(..) -> True
+      _ -> False
+    }
+  })
+}
+
+fn workers_shell_mjs(app: App, auth: model.Auth, header: String) -> String {
   let db_line = raw_database_import(database.import_line(app, server_root))
+  let has_pw = has_password_method(auth)
+  let pw_imports = case has_pw {
+    False -> ""
+    True ->
+      "import { argon2id, argon2Verify } from './argon2_wasm.mjs';\n"
+      <> "import { createWorkersPasswordHasher } from '"
+      <> auth_root
+      <> "password_workers.mjs';\n"
+  }
+  let pw_decl = case has_pw {
+    False -> ""
+    True ->
+      "const passwordHasher = createWorkersPasswordHasher({ argon2id, argon2Verify });\n"
+  }
+  let pw_arg = case has_pw {
+    False -> ""
+    True -> ", passwordHasher"
+  }
   "//// GENERATED from server.auth [sha256:"
   <> header
   <> "] — do not edit\n"
@@ -1377,6 +1435,7 @@ fn workers_shell_mjs(app: App, header: String) -> String {
   <> "import { guardedDatabase } from '"
   <> server_root
   <> "db_isolation.mjs';\n"
+  <> pw_imports
   <> db_line
   <> "import { config } from './config.mjs';\n"
   <> "import { SQL } from './sql.mjs';\n"
@@ -1386,7 +1445,10 @@ fn workers_shell_mjs(app: App, header: String) -> String {
   <> ", bindingName: "
   <> binding_name_js(app)
   <> " });\n"
-  <> "const handlers = authHandlers({ config, sql: SQL, database, observe });\n"
+  <> pw_decl
+  <> "const handlers = authHandlers({ config, sql: SQL, database, observe"
+  <> pw_arg
+  <> " });\n"
   <> "export default handlers;\n"
 }
 
