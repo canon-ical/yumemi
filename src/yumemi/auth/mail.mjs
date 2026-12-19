@@ -73,6 +73,10 @@ export function formatRfc5322Address(rawFrom) {
   if (/^[A-Za-z0-9 !#$%&'*+/=?^_`{|}~-]+$/.test(rawName)) {
     return `"${rawName}" <${addr}>`;
   }
+  // atext 外の印字可能 ASCII(`,` `.` `"` 等)は quoted-string に包む(素のままだと `Acme, Inc` が 2 つの宛名に割れる)
+  if (/^[\x20-\x7e]+$/.test(rawName) && !rawName.includes('=?')) {
+    return `"${rawName.replace(/["\\]/g, '\\$&')}" <${addr}>`;
+  }
   return `${encodeRfc2047Text(rawName)} <${addr}>`;
 }
 

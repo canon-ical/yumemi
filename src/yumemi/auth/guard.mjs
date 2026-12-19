@@ -103,8 +103,9 @@ export async function countEmailHit(db, sql, target, config, normalizedEmail, no
   });
 }
 
+// sms の暦日は spec-04 の SMS 日次上限と同じ zone(`config.mail?.zone ?? "Asia/Tokyo"`)で引き、同じ day_budget 行を直列化に使う。
 export async function countPhoneHit(db, sql, target, config, normalizedE164, nowMs = Date.now()) {
-  const zone = config?.mail?.zone ?? 'UTC';
+  const zone = config?.mail?.zone ?? 'Asia/Tokyo';
   const day = zoneDay(nowMs, zone);
   const keyHmac = await phoneHitHmac(target, normalizedE164);
   try {

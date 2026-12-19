@@ -296,6 +296,8 @@ export function check_spec_consistency() {
     assert.equal(decodeRfc2047(jaFromNamePart), 'ゆめみ認証サービス公式サポート窓口');
     assert.equal(extractEnvelopeAddress(jaFrom), 'no-reply@example.test');
     assert.equal(formatRfc5322Address('Dleam <contact@dleam.io>'), '"Dleam" <contact@dleam.io>');
+    // atext 外の ASCII 表示名は quoted-string に包み、`,` で宛名が割れないこと
+    assert.equal(formatRfc5322Address('Acme, Inc. <a@b.test>'), '"Acme, Inc." <a@b.test>');
     assert.equal(formatRfc5322Address('no-reply@musearch.jp'), 'no-reply@musearch.jp');
 
     // RFC 5322 MIME 生成と本文 Base64 復号

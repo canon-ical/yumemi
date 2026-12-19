@@ -13,6 +13,8 @@ export const CORE_SWEEP_KEYS = Object.freeze([
 /**
  * DCR クライアントおよび auth.proof の保持日数(spec-05 / spec-07)。
  * sessionDays + 1 と 31 日のうち大きい方。
+ * 実行時の保持日数は生成 SQL(`auth/sweep_oauth_dcr_clients`・`auth/sweep_proofs` の `<RETENTION_DAYS>`)に焼き込まれ、
+ * sweepAuth は `$1 = at` だけを渡す。この関数は生成側と同じ式の写しで、掃除の実行には使わない。
  */
 export function dcrRetentionDays(config) {
   const days = Number.isInteger(config?.sessionDays) ? config.sessionDays : 30;
