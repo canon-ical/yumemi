@@ -31,9 +31,7 @@ fn read_server(src: String) -> Result(server_reader.Read, String) {
 
 fn has_note(notes: List(stop.Note), article: Int, class: stop.Class) -> Bool {
   let needle = "(article " <> string.inspect(article) <> ")"
-  list.any(notes, fn(n) {
-    n.class == class && string.contains(n.text, needle)
-  })
+  list.any(notes, fn(n) { n.class == class && string.contains(n.text, needle) })
 }
 
 fn base_auth() -> model.Auth {
@@ -145,7 +143,8 @@ pub fn default_constants_match_spec_test() {
 }
 
 pub fn reader_reads_musearch_style_with_spreads_and_aliases_test() {
-  let src = "
+  let src =
+    "
 import gleam/option.{None, Some}
 import yumemi/auth_text as t
 import yumemi/server as s
@@ -219,7 +218,8 @@ pub const auth: s.Auth = s.Auth(
 }
 
 pub fn reader_reads_dleam_style_and_positional_args_test() {
-  let src = "
+  let src =
+    "
 import gleam/option.{None, Some}
 import yumemi/auth_text
 import yumemi/server
@@ -270,7 +270,8 @@ pub const auth: server.Auth = server.Auth(
 }
 
 pub fn reader_marks_missing_same_email_for_article_93_test() {
-  let src = "
+  let src =
+    "
 import gleam/option.{None}
 import yumemi/auth_text
 import yumemi/server
@@ -394,13 +395,10 @@ pub fn article_94_detects_host_cookie_and_reserved_paths_test() {
 
   let shared = model.Auth(..base_auth(), host: model.SharedHost("api_only"))
   let app =
-    model.App(
-      ..base_app(Some(shared)),
-      entries: [
-        base_entry("public", "/auth/custom", model.SessionCredential),
-        base_entry("api_only", "/v1", model.ApiKeyCredential),
-      ],
-    )
+    model.App(..base_app(Some(shared)), entries: [
+      base_entry("public", "/auth/custom", model.SessionCredential),
+      base_entry("api_only", "/v1", model.ApiKeyCredential),
+    ])
   let notes = auth_notes.notes(app, base_ctx())
   has_note(notes, 94, stop.Conflict) |> should.be_true
   list.any(notes, fn(n) { string.contains(n.text, "SharedHost") })
@@ -545,7 +543,11 @@ pub fn article_99_detects_brand_svg_xss_send_to_and_security_txt_test() {
       ..base_auth(),
       brand: model.Brand("App", "public", Some("logo.svg")),
     )
-  has_note(auth_notes.notes(base_app(Some(clean_auth)), ctx_onload), 99, stop.Conflict)
+  has_note(
+    auth_notes.notes(base_app(Some(clean_auth)), ctx_onload),
+    99,
+    stop.Conflict,
+  )
   |> should.be_true
 
   // content= 等は誤検知しない
@@ -553,20 +555,34 @@ pub fn article_99_detects_brand_svg_xss_send_to_and_security_txt_test() {
     auth_notes.Context(
       ..base_ctx(),
       file_exists: fn(_) { True },
-      read_file: fn(_) { Ok("<svg content=\"ok\" viewBox=\"0 0 10 10\"></svg>") },
+      read_file: fn(_) {
+        Ok("<svg content=\"ok\" viewBox=\"0 0 10 10\"></svg>")
+      },
     )
   auth_notes.notes(base_app(Some(clean_auth)), ctx_safe) |> should.equal([])
 
   // ロゴ不在は Missing (exit 3)
-  let ctx_missing = auth_notes.Context(..base_ctx(), file_exists: fn(_) { False })
-  has_note(auth_notes.notes(base_app(Some(clean_auth)), ctx_missing), 99, stop.Missing)
+  let ctx_missing =
+    auth_notes.Context(..base_ctx(), file_exists: fn(_) { False })
+  has_note(
+    auth_notes.notes(base_app(Some(clean_auth)), ctx_missing),
+    99,
+    stop.Missing,
+  )
   |> should.be_true
 }
 
 pub fn article_100_detects_short_tokens_violations_test() {
   let empty =
-    model.Auth(..base_auth(), short_tokens: Some(model.ShortTokens("KEK_IDP", None, None)))
-  has_note(auth_notes.notes(base_app(Some(empty)), base_ctx()), 100, stop.Conflict)
+    model.Auth(
+      ..base_auth(),
+      short_tokens: Some(model.ShortTokens("KEK_IDP", None, None)),
+    )
+  has_note(
+    auth_notes.notes(base_app(Some(empty)), base_ctx()),
+    100,
+    stop.Conflict,
+  )
   |> should.be_true
 
   let dup_typ =
@@ -574,7 +590,12 @@ pub fn article_100_detects_short_tokens_violations_test() {
       ..base_auth(),
       short_tokens: Some(model.ShortTokens(
         "KEK_IDP",
-        Some(model.TokenExchange("same", 0, "", model.HttpsSubdomain("DOM", model.LowerAlnum(0)))),
+        Some(model.TokenExchange(
+          "same",
+          0,
+          "",
+          model.HttpsSubdomain("DOM", model.LowerAlnum(0)),
+        )),
         Some(model.ViewerToken("VDOM", "no-slash", "same", 99_999)),
       )),
     )
@@ -641,7 +662,12 @@ pub fn article_102_detects_env_invalid_lambda_reserved_and_collisions_test() {
       human: Some(model.HumanCheck([model.SignUpGate], "CH_SECRET")),
       short_tokens: Some(model.ShortTokens(
         "KEK_IDP",
-        Some(model.TokenExchange("urn:ex", 60, "actor", model.HttpsHostFromEnv("AWS_SECRET"))),
+        Some(model.TokenExchange(
+          "urn:ex",
+          60,
+          "actor",
+          model.HttpsHostFromEnv("AWS_SECRET"),
+        )),
         None,
       )),
     )
@@ -664,7 +690,8 @@ pub fn article_102_detects_env_invalid_lambda_reserved_and_collisions_test() {
   list.any(notes, fn(n) { string.contains(n.text, "CH_SECRET") })
   |> should.be_true
   // KEK_IDP の short_tokens.kek 共用は許可される
-  list.any(notes, fn(n) { string.contains(n.text, "KEK_IDP") }) |> should.be_false
+  list.any(notes, fn(n) { string.contains(n.text, "KEK_IDP") })
+  |> should.be_false
 
   // 同じ種類(vars)の名を複数の欄で共用するのは止めない(spec-06 の Dleam の宣言の形)
   let shared =
@@ -711,7 +738,8 @@ pub fn article_103_detects_ports_without_auth_and_destructive_access_test() {
   has_note(auth_notes.notes(without_auth, base_ctx()), 103, stop.Conflict)
   |> should.be_true
 
-  let svc_src = "
+  let svc_src =
+    "
 import gen/connector/idp
 pub fn run(p) {
   let _ = idp.erase_now(p)
@@ -769,17 +797,18 @@ pub fn run(p) {
 pub fn article_104_detects_misplaced_auth_and_missing_session_entry_test() {
   let base = base_app(Some(base_auth()))
   let app =
-    model.App(
-      ..base,
-      entries: [base_entry("api", "/v1", model.ApiKeyCredential)],
-    )
+    model.App(..base, entries: [
+      base_entry("api", "/v1", model.ApiKeyCredential),
+    ])
   let ctx =
     auth_notes.Context(..base_ctx(), units: [
       unit("entry", "pub const auth = 1"),
     ])
   let notes = auth_notes.notes(app, ctx)
   has_note(notes, 104, stop.Conflict) |> should.be_true
-  list.any(notes, fn(n) { string.contains(n.text, "entry.gleam: pub const auth") })
+  list.any(notes, fn(n) {
+    string.contains(n.text, "entry.gleam: pub const auth")
+  })
   |> should.be_true
   list.any(notes, fn(n) { string.contains(n.text, "no Session or SessionMcp") })
   |> should.be_true
@@ -828,13 +857,13 @@ pub fn auth_public_types_and_helpers_work_test() {
   let _ = auth.DisableTargetMissing
 
   auth_text.ja.lang |> should.equal("ja")
-  let updated =
-    auth_text.Texts(..auth_text.ja, footer_note: Some("note"))
+  let updated = auth_text.Texts(..auth_text.ja, footer_note: Some("note"))
   updated.footer_note |> should.equal(Some("note"))
 }
 
 pub fn reader_reads_all_auth_ports_and_rejects_unknown_test() {
-  let src = "
+  let src =
+    "
 import yumemi/server
 
 pub const connectors: List(server.Connector) = [
@@ -864,11 +893,13 @@ pub const connectors: List(server.Connector) = [
 "
   let assert Ok(read) = read_server(src)
   case read.server.connectors {
-    [model.Connector(ports: ports, ..)] -> list.length(ports) |> should.equal(20)
+    [model.Connector(ports: ports, ..)] ->
+      list.length(ports) |> should.equal(20)
     _ -> should.fail()
   }
 
-  let bad_src = "
+  let bad_src =
+    "
 import yumemi/server
 pub const connectors = [
   server.Connector(name: \"idp\", ports: [

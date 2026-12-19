@@ -154,13 +154,25 @@ fn article_92_notes(auth: model.Auth) -> List(Note) {
 
 fn password_policy_notes(p: model.PasswordPolicy) -> List(Note) {
   let checks = [
-    #("memory_kib", p.memory_kib, p.memory_kib >= 4096 && p.memory_kib <= 1_048_576),
+    #(
+      "memory_kib",
+      p.memory_kib,
+      p.memory_kib >= 4096 && p.memory_kib <= 1_048_576,
+    ),
     #("iterations", p.iterations, p.iterations >= 1 && p.iterations <= 32),
     #("parallelism", p.parallelism, p.parallelism >= 1 && p.parallelism <= 16),
     #("lock_failures", p.lock_failures, p.lock_failures >= 1),
     #("lock_seconds", p.lock_seconds, p.lock_seconds >= 1),
-    #("min_length", p.min_length, p.min_length >= 1 && p.min_length <= p.max_length),
-    #("max_length", p.max_length, p.max_length >= p.min_length && p.max_length <= 256),
+    #(
+      "min_length",
+      p.min_length,
+      p.min_length >= 1 && p.min_length <= p.max_length,
+    ),
+    #(
+      "max_length",
+      p.max_length,
+      p.max_length >= p.min_length && p.max_length <= 256,
+    ),
   ]
   checks
   |> list.filter_map(fn(row) {
@@ -239,7 +251,9 @@ fn article_94_notes(app: App, auth: model.Auth, ctx: Context) -> List(Note) {
   }
   let paths =
     list.flatten([
-      list.map(app.entries, fn(e) { #("entry " <> e.name <> " prefix", e.prefix) }),
+      list.map(app.entries, fn(e) {
+        #("entry " <> e.name <> " prefix", e.prefix)
+      }),
       case app.server.media {
         Some(media) -> [#("media", media.path)]
         None -> []
@@ -288,11 +302,11 @@ fn idp_reserved_space(path: String) -> option.Option(String) {
     path == "/auth" || string.starts_with(path, "/auth/"),
     path == "/oauth" || string.starts_with(path, "/oauth/"),
     path == "/.well-known/oauth-authorization-server"
-      || string.starts_with(path, "/.well-known/oauth-authorization-server/"),
+    || string.starts_with(path, "/.well-known/oauth-authorization-server/"),
     path == "/.well-known/jwks.json"
-      || string.starts_with(path, "/.well-known/jwks.json/"),
+    || string.starts_with(path, "/.well-known/jwks.json/"),
     path == "/.well-known/security.txt"
-      || string.starts_with(path, "/.well-known/security.txt/")
+    || string.starts_with(path, "/.well-known/security.txt/")
   {
     True, _, _, _, _ -> Some("/auth")
     _, True, _, _, _ -> Some("/oauth")
@@ -702,7 +716,9 @@ fn article_99_notes(app: App, auth: model.Auth, ctx: Context) -> List(Note) {
             False -> [
               conflict(
                 99,
-                "auth.brand.logo \"" <> logo <> "\" must be a script-free .svg file",
+                "auth.brand.logo \""
+                  <> logo
+                  <> "\" must be a script-free .svg file",
                 "provide a static .svg without <script>, javascript: or event attributes",
               ),
             ]
@@ -711,7 +727,11 @@ fn article_99_notes(app: App, auth: model.Auth, ctx: Context) -> List(Note) {
                 False -> [
                   missing(
                     99,
-                    "auth.brand file " <> brand.face <> "/priv/static/" <> logo <> " is missing",
+                    "auth.brand file "
+                      <> brand.face
+                      <> "/priv/static/"
+                      <> logo
+                      <> " is missing",
                     "place the face package and the logo SVG under <face>/priv/static/",
                   ),
                 ]
@@ -807,7 +827,11 @@ fn has_event_handler_attr(chars: List(String), in_word: Bool) -> Bool {
           }
         False -> has_event_handler_attr([next, ..rest], True)
       }
-    [ch, ..rest] -> has_event_handler_attr(rest, is_alpha(ch) || is_digit(ch) || ch == "_" || ch == "-")
+    [ch, ..rest] ->
+      has_event_handler_attr(
+        rest,
+        is_alpha(ch) || is_digit(ch) || ch == "_" || ch == "-",
+      )
   }
 }
 
@@ -837,9 +861,7 @@ fn is_face_relative_path(p: String) -> Bool {
 }
 
 fn single_line_nonempty(s: String) -> Bool {
-  s != ""
-  && !string.contains(s, "\n")
-  && !string.contains(s, "\r")
+  s != "" && !string.contains(s, "\n") && !string.contains(s, "\r")
 }
 
 fn has_control_char(s: String) -> Bool {
@@ -894,7 +916,9 @@ fn article_100_notes(app: App, auth: model.Auth) -> List(Note) {
       }
       let typ_notes = case st.exchange, st.viewer {
         Some(ex), Some(vw) ->
-          case ex.typ == vw.typ || ex.typ == "" || vw.typ == "" || ex.actor == "" {
+          case
+            ex.typ == vw.typ || ex.typ == "" || vw.typ == "" || ex.actor == ""
+          {
             True -> [
               conflict(
                 100,
@@ -1043,10 +1067,7 @@ fn article_102_notes(app: App, auth: model.Auth) -> List(Note) {
     rows
     |> list.filter_map(fn(row) {
       let #(name, _, role) = row
-      case
-        targets.env_name(name),
-        lambda && targets.lambda_name(name)
-      {
+      case targets.env_name(name), lambda && targets.lambda_name(name) {
         False, _ | _, True ->
           Ok(conflict(
             102,
@@ -1086,8 +1107,7 @@ fn article_102_notes(app: App, auth: model.Auth) -> List(Note) {
   // human.site_key == challenge.secret)。同じ種類の値を複数の欄で共用するのは衝突にしない
   // (spec-06 の Dleam は OAUTH_REDIRECT_URIS を Dcr と Cimd で、TENANT_DOMAIN / VIEWER_DOMAIN を
   // Cimd.refuse_domains と short_tokens で共用し、全条文を通る宣言として書かれている)
-  let grouped_names =
-    rows |> list.map(fn(row) { row.0 }) |> list.unique
+  let grouped_names = rows |> list.map(fn(row) { row.0 }) |> list.unique
   let collision_notes =
     grouped_names
     |> list.filter_map(fn(name) {
@@ -1114,7 +1134,10 @@ fn article_102_notes(app: App, auth: model.Auth) -> List(Note) {
   list.flatten([invalid_notes, fixed_collision_notes, collision_notes])
 }
 
-fn auth_env_rows(app: App, auth: model.Auth) -> List(#(String, String, String)) {
+fn auth_env_rows(
+  app: App,
+  auth: model.Auth,
+) -> List(#(String, String, String)) {
   list.flatten([
     case auth.host {
       model.OwnHost(env: e) -> [#(e, "vars", "host")]
@@ -1279,7 +1302,9 @@ fn article_103_notes(app: App, ctx: Context) -> List(Note) {
       let service_notes =
         list.flat_map(app.services, fn(service) {
           case
-            list.find(ctx.units, fn(u) { u.path == "service/" <> service.module })
+            list.find(ctx.units, fn(u) {
+              u.path == "service/" <> service.module
+            })
           {
             Error(_) -> []
             Ok(unit) -> {
@@ -1287,9 +1312,7 @@ fn article_103_notes(app: App, ctx: Context) -> List(Note) {
               let read_task_notes = case service.effect {
                 model.ReadEffect ->
                   task_ports
-                  |> list.filter(fn(tp) {
-                    list.any(calls, fn(c) { c == tp })
-                  })
+                  |> list.filter(fn(tp) { list.any(calls, fn(c) { c == tp }) })
                   |> list.map(fn(tp) {
                     Note(
                       class: stop.Conflict,
@@ -1307,9 +1330,7 @@ fn article_103_notes(app: App, ctx: Context) -> List(Note) {
                 True -> []
                 False ->
                   destructive_ports
-                  |> list.filter(fn(dp) {
-                    list.any(calls, fn(c) { c == dp })
-                  })
+                  |> list.filter(fn(dp) { list.any(calls, fn(c) { c == dp }) })
                   |> list.map(fn(dp) {
                     Note(
                       class: stop.Conflict,
@@ -1327,7 +1348,8 @@ fn article_103_notes(app: App, ctx: Context) -> List(Note) {
                 True -> [
                   conflict(
                     103,
-                    service.module <> " uses ByGitHubLogin requires GitHub in auth.methods",
+                    service.module
+                      <> " uses ByGitHubLogin requires GitHub in auth.methods",
                     "add the upstream method to auth.methods",
                   ),
                 ]
@@ -1337,9 +1359,7 @@ fn article_103_notes(app: App, ctx: Context) -> List(Note) {
                 False -> []
                 True ->
                   list.flatten([
-                    case
-                      !has_google && list.contains(ctors, "GoogleProvider")
-                    {
+                    case !has_google && list.contains(ctors, "GoogleProvider") {
                       True -> [
                         conflict(
                           103,
@@ -1350,9 +1370,7 @@ fn article_103_notes(app: App, ctx: Context) -> List(Note) {
                       ]
                       False -> []
                     },
-                    case
-                      !has_github && list.contains(ctors, "GitHubProvider")
-                    {
+                    case !has_github && list.contains(ctors, "GitHubProvider") {
                       True -> [
                         conflict(
                           103,
@@ -1499,7 +1517,8 @@ fn stmts_connector_calls(
 ) -> List(#(String, String)) {
   list.flat_map(stmts, fn(stmt) {
     case stmt {
-      glance.Expression(expr) -> expr_connector_calls(expr, qualified, unqualified)
+      glance.Expression(expr) ->
+        expr_connector_calls(expr, qualified, unqualified)
       glance.Assignment(value: expr, ..) ->
         expr_connector_calls(expr, qualified, unqualified)
       glance.Use(function: expr, ..) ->
@@ -1539,9 +1558,12 @@ fn expr_connector_calls(
     glance.Call(function: func, arguments: args, ..) ->
       list.append(
         expr_connector_calls(func, qualified, unqualified),
-        list.flat_map(args, fn(arg) { field_expr_calls(arg, qualified, unqualified) }),
+        list.flat_map(args, fn(arg) {
+          field_expr_calls(arg, qualified, unqualified)
+        }),
       )
-    glance.Fn(body: body, ..) -> stmts_connector_calls(body, qualified, unqualified)
+    glance.Fn(body: body, ..) ->
+      stmts_connector_calls(body, qualified, unqualified)
     glance.Block(statements: body, ..) ->
       stmts_connector_calls(body, qualified, unqualified)
     glance.Case(subjects: subjects, clauses: clauses, ..) ->
@@ -1582,7 +1604,12 @@ fn expr_connector_calls(
           }
         }),
       )
-    glance.FnCapture(function: func, arguments_before: b, arguments_after: a, ..) ->
+    glance.FnCapture(
+      function: func,
+      arguments_before: b,
+      arguments_after: a,
+      ..,
+    ) ->
       list.flatten([
         expr_connector_calls(func, qualified, unqualified),
         list.flat_map(b, field_expr_calls(_, qualified, unqualified)),
@@ -1617,13 +1644,10 @@ fn stmts_ctor_refs(stmts: List(glance.Statement)) -> List(String) {
       glance.Assignment(value: e, ..) -> expr_ctor_refs(e)
       glance.Use(function: e, ..) -> expr_ctor_refs(e)
       glance.Assert(expression: e, message: m, ..) ->
-        list.append(
-          expr_ctor_refs(e),
-          case m {
-            Some(x) -> expr_ctor_refs(x)
-            None -> []
-          },
-        )
+        list.append(expr_ctor_refs(e), case m {
+          Some(x) -> expr_ctor_refs(x)
+          None -> []
+        })
     }
   })
 }
@@ -1654,13 +1678,10 @@ fn expr_ctor_refs(expr: glance.Expression) -> List(String) {
         list.flat_map(clauses, fn(cl) { expr_ctor_refs(cl.body) }),
       )
     glance.List(elements: elems, rest: rest, ..) ->
-      list.append(
-        list.flat_map(elems, expr_ctor_refs),
-        case rest {
-          Some(r) -> expr_ctor_refs(r)
-          None -> []
-        },
-      )
+      list.append(list.flat_map(elems, expr_ctor_refs), case rest {
+        Some(r) -> expr_ctor_refs(r)
+        None -> []
+      })
     glance.Tuple(elements: elems, ..) -> list.flat_map(elems, expr_ctor_refs)
     glance.BinaryOperator(left: l, right: r, ..) ->
       list.append(expr_ctor_refs(l), expr_ctor_refs(r))
@@ -1677,7 +1698,12 @@ fn expr_ctor_refs(expr: glance.Expression) -> List(String) {
           }
         }),
       )
-    glance.FnCapture(function: func, arguments_before: b, arguments_after: a, ..) ->
+    glance.FnCapture(
+      function: func,
+      arguments_before: b,
+      arguments_after: a,
+      ..,
+    ) ->
       list.flatten([
         expr_ctor_refs(func),
         list.flat_map(b, fn(arg) {

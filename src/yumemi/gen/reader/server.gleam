@@ -801,9 +801,7 @@ fn auth_task_method_of(
   }
 }
 
-fn auth_of_module(
-  module: glance.Module,
-) -> Result(Option(model.Auth), String) {
+fn auth_of_module(module: glance.Module) -> Result(Option(model.Auth), String) {
   case g.find_constant(module, "auth") {
     None -> Ok(None)
     Some(constant) ->
@@ -1000,26 +998,19 @@ fn auth_of(
       case g.ctor_name(resolved) {
         Some("Separate") -> #(Ok(model.Separate), False)
         Some("Merge") -> #(Ok(model.Merge), False)
-        _ -> #(
-          Error("same_email must be Separate / Merge"),
-          False,
-        )
+        _ -> #(Error("same_email must be Separate / Merge"), False)
       }
     }
   }
   use same_email <- result.try(result.map_error(same_email, err))
   use host <- result.try(
     auth_field_at(expression, "host", 0)
-    |> result.try(fn(raw) {
-      auth_host_of(resolve_auth_expr(module, raw, 2))
-    })
+    |> result.try(fn(raw) { auth_host_of(resolve_auth_expr(module, raw, 2)) })
     |> result.map_error(err),
   )
   use cookie <- result.try(
     auth_field_at(expression, "cookie", 1)
-    |> result.try(fn(raw) {
-      auth_cookie_of(resolve_auth_expr(module, raw, 2))
-    })
+    |> result.try(fn(raw) { auth_cookie_of(resolve_auth_expr(module, raw, 2)) })
     |> result.map_error(err),
   )
   use methods <- result.try(
@@ -1091,16 +1082,12 @@ fn auth_of(
   )
   use brand <- result.try(
     auth_field_at(expression, "brand", 11)
-    |> result.try(fn(raw) {
-      auth_brand_of(resolve_auth_expr(module, raw, 2))
-    })
+    |> result.try(fn(raw) { auth_brand_of(resolve_auth_expr(module, raw, 2)) })
     |> result.map_error(err),
   )
   use texts <- result.try(
     auth_field_at(expression, "texts", 12)
-    |> result.try(fn(raw) {
-      auth_texts_of(module, raw, 2)
-    })
+    |> result.try(fn(raw) { auth_texts_of(module, raw, 2) })
     |> result.map_error(fn(detail) { "auth.texts: " <> detail }),
   )
   use security_txt <- result.try(
@@ -1135,7 +1122,9 @@ fn auth_of(
   ))
 }
 
-fn auth_host_of(expression: glance.Expression) -> Result(model.AuthHost, String) {
+fn auth_host_of(
+  expression: glance.Expression,
+) -> Result(model.AuthHost, String) {
   case g.ctor_name(expression) {
     Some("OwnHost") ->
       auth_text_at(expression, "env", 0) |> result.map(model.OwnHost)
@@ -1268,11 +1257,14 @@ fn apply_password_field(
   }
   case label {
     "memory_kib" ->
-      int_val() |> result.map(fn(v) { model.PasswordPolicy(..policy, memory_kib: v) })
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, memory_kib: v) })
     "iterations" ->
-      int_val() |> result.map(fn(v) { model.PasswordPolicy(..policy, iterations: v) })
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, iterations: v) })
     "parallelism" ->
-      int_val() |> result.map(fn(v) { model.PasswordPolicy(..policy, parallelism: v) })
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, parallelism: v) })
     "lock_failures" ->
       int_val()
       |> result.map(fn(v) { model.PasswordPolicy(..policy, lock_failures: v) })
@@ -1280,9 +1272,11 @@ fn apply_password_field(
       int_val()
       |> result.map(fn(v) { model.PasswordPolicy(..policy, lock_seconds: v) })
     "min_length" ->
-      int_val() |> result.map(fn(v) { model.PasswordPolicy(..policy, min_length: v) })
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, min_length: v) })
     "max_length" ->
-      int_val() |> result.map(fn(v) { model.PasswordPolicy(..policy, max_length: v) })
+      int_val()
+      |> result.map(fn(v) { model.PasswordPolicy(..policy, max_length: v) })
     "require_letter_and_digit" ->
       auth_bool_value(item)
       |> result.map(fn(v) {
@@ -1392,8 +1386,7 @@ fn auth_human_gates_of(
       })
     glance.Variable(name: name, ..) ->
       case depth > 0, g.find_constant(module, name) {
-        True, Some(found) ->
-          auth_human_gates_of(module, found.value, depth - 1)
+        True, Some(found) -> auth_human_gates_of(module, found.value, depth - 1)
         _, _ -> Error("human.on could not resolve " <> name)
       }
     _ -> Error("human.on must be server.every_send or a List of HumanGate")
@@ -1448,11 +1441,7 @@ fn auth_client_of(
         "client_secret",
         2,
       ))
-      use redirect_uri <- result.try(auth_text_at(
-        expression,
-        "redirect_uri",
-        3,
-      ))
+      use redirect_uri <- result.try(auth_text_at(expression, "redirect_uri", 3))
       Ok(model.IdentityClient(
         path: path,
         client_id: client_id,
@@ -1472,7 +1461,8 @@ fn auth_static_redirects_of(
     Some("FromEnv") ->
       auth_text_at(expression, "env", 0) |> result.map(model.FromEnvRedirects)
     Some("RedirectUris") ->
-      auth_texts_at(expression, "uris", 0) |> result.map(model.FixedRedirectUris)
+      auth_texts_at(expression, "uris", 0)
+      |> result.map(model.FixedRedirectUris)
     _ -> Error("redirects must be Loopback / FromEnv / RedirectUris")
   }
 }
@@ -1535,12 +1525,18 @@ fn auth_short_tokens_of(
   case g.ctor_name(expression) {
     Some("ShortTokens") -> {
       use kek <- result.try(auth_text_at(expression, "kek", 0))
-      use exchange <- result.try(
-        auth_opt_value(expression, "exchange", 1, auth_token_exchange_of),
-      )
-      use viewer <- result.try(
-        auth_opt_value(expression, "viewer", 2, auth_viewer_token_of),
-      )
+      use exchange <- result.try(auth_opt_value(
+        expression,
+        "exchange",
+        1,
+        auth_token_exchange_of,
+      ))
+      use viewer <- result.try(auth_opt_value(
+        expression,
+        "viewer",
+        2,
+        auth_viewer_token_of,
+      ))
       Ok(model.ShortTokens(kek: kek, exchange: exchange, viewer: viewer))
     }
     _ -> Error("short_tokens must be Some(ShortTokens(..)) / None")
@@ -1728,7 +1724,8 @@ fn apply_texts_field(
   item: glance.Expression,
 ) -> Result(auth_text.Texts, String) {
   let str = fn() {
-    g.string_value(item) |> option.to_result(label <> " is not a String literal")
+    g.string_value(item)
+    |> option.to_result(label <> " is not a String literal")
   }
   case label {
     "lang" -> str() |> result.map(fn(v) { auth_text.Texts(..texts, lang: v) })
@@ -2024,7 +2021,9 @@ fn apply_texts_field(
       })
     "error_invalid_argument" ->
       str()
-      |> result.map(fn(v) { auth_text.Texts(..texts, error_invalid_argument: v) })
+      |> result.map(fn(v) {
+        auth_text.Texts(..texts, error_invalid_argument: v)
+      })
     "error_email_taken_prefix" ->
       str()
       |> result.map(fn(v) {
@@ -2087,17 +2086,13 @@ fn apply_texts_field(
       |> result.map(fn(v) { auth_text.Texts(..texts, error_upstream_retry: v) })
     "error_upstream_failed" ->
       str()
-      |> result.map(fn(v) {
-        auth_text.Texts(..texts, error_upstream_failed: v)
-      })
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_upstream_failed: v) })
     "error_identity_taken" ->
       str()
       |> result.map(fn(v) { auth_text.Texts(..texts, error_identity_taken: v) })
     "error_last_credential" ->
       str()
-      |> result.map(fn(v) {
-        auth_text.Texts(..texts, error_last_credential: v)
-      })
+      |> result.map(fn(v) { auth_text.Texts(..texts, error_last_credential: v) })
     "error_password_changed_pending" ->
       str()
       |> result.map(fn(v) {
