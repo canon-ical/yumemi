@@ -102,11 +102,25 @@ const targetIn=s=>s.target??=targetOf(s.env,s.execution,{rateLimiter:s.rateLimit
 const varsOf=(s,name)=>targetIn(s).vars(name);
 const isolateMarked=s=>varsOf(s,'ISOLATE_MARKER')==='1';
 
+// OwnHost 時の AUTH_HOST と COOKIE_DOMAIN の親子関係検査。
+// IP リテラル・空文字・先頭/末尾ドット・ポート/パス/空白・無関係ドメイン・接尾辞偽装を拒否する。
+export function validOwnHostCookieDomain(authHost, cookieDomain) {
+ if(typeof authHost!=='string'||typeof cookieDomain!=='string') return false;
+ const host=authHost.trim().toLowerCase();
+ const domain=cookieDomain.trim().toLowerCase();
+ if(!host||!domain) return false;
+ if(/[:/\s]/.test(host)||/[:/\s]/.test(domain)) return false;
+ if(host.startsWith('.')||host.endsWith('.')||domain.startsWith('.')||domain.endsWith('.')) return false;
+ if(/^\d+(?:\.\d+){3}$/.test(host)||/^\d+(?:\.\d+){3}$/.test(domain)) return false;
+ return host===domain||host.endsWith('.'+domain);
+}
+
 export function http(spec) {
  const { c, registry, attached } = spec;
  const hook=(name)=>spec.hooks?.[name];
  const encoder=new TextEncoder();
- const cookieSeconds=30*86400;
+ const cookieSeconds=(spec.sessionDays??30)*86400;
+ const cookieDomainEnv=spec.cookieDomainEnv===undefined?'COOKIE_DOMAIN':spec.cookieDomainEnv;
  const bc=spec.browserCookie??null;
  const browserSeconds=(bc?.maxAgeDays??0)*86400;
  const roleOf=(name,role)=>(spec.roles?.[name]??[]).includes(role);
@@ -116,9 +130,14 @@ export function http(spec) {
  // 媒体の置き場と認可(0.16.0 B11a、`server.blobs`)。宣言の無い app は null で、媒体の読みの口も付いた印も掃除も無い
  const blobs=spec.blobs??null;
  if(blobs) declareSweep(blobs,spec.runtime.run);
- // `env` は env か Target(★ は env を渡す)。`COOKIE_DOMAIN` は `t.vars`
+ function domainAttr(envOrTarget) {
+  if(cookieDomainEnv===null) return '';
+  const domain=targetOf(envOrTarget).vars(cookieDomainEnv);
+  return typeof domain==='string'&&domain?` Domain=${domain};`:'';
+ }
+ // `env` は env か Target(★ は env を渡す)。`COOKIE_DOMAIN` は `t.vars`、未設定・空文字・HostOnly(null)時は Domain 属性を省略
  function sessionCookie(id,env,clear=false) {
-  return `session=${id}; Path=/; Domain=${targetOf(env).vars('COOKIE_DOMAIN')}; HttpOnly; Secure; SameSite=Lax; Max-Age=${clear?0:cookieSeconds}`;
+  return `session=${id}; Path=/;${domainAttr(env)} HttpOnly; Secure; SameSite=Lax; Max-Age=${clear?0:cookieSeconds}`;
  }
  function cookies(header) {
   return Object.fromEntries((header??'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>{const i=s.indexOf('=');return [s.slice(0,i),s.slice(i+1)];}));
@@ -166,7 +185,7 @@ export function http(spec) {
  }
  const newBrowserId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
  function browserSetCookie(s,signed) {
-  return `${bc.cookie}=${signed}; Path=/; Domain=${varsOf(s,'COOKIE_DOMAIN')}; HttpOnly; Secure; SameSite=Lax; Max-Age=${browserSeconds}`;
+  return `${bc.cookie}=${signed}; Path=/;${domainAttr(targetIn(s))} HttpOnly; Secure; SameSite=Lax; Max-Age=${browserSeconds}`;
  }
  const declaredOf=s=>s.browser?.declared??{};
  const credentialOf=entry=>entry?(spec.entryCredential??framework_entry.credential)(entry):null;
