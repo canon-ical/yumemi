@@ -21,6 +21,7 @@ import gleam/result
 import gleam/string
 import simplifile
 import yumemi/gen/emit/allow as allow_emit
+import yumemi/gen/emit/auth_idp
 import yumemi/gen/emit/auth_notes
 import yumemi/gen/database
 import yumemi/gen/emit/back
@@ -464,7 +465,15 @@ fn generate_placed(
     )
   let back_output = back.Output(files: back_files, notes: back_output.notes)
   // 0.17.0:生成物の中の在処の字だけを、内の鍵から本当の道へ戻す(`_diagnostics.txt` には掛けない)
-  let written = layout.relocate(list.flatten([made, back_output.files]), placed)
+  let auth_files = case app.server.auth {
+    None -> []
+    Some(_) -> auth_idp.emit(app, units, hashes, face.package_name(app_dir))
+  }
+  let written =
+    layout.relocate(
+      list.flatten([made, back_output.files, auth_files]),
+      placed,
+    )
   // 移した module の止めと警告の文言は本当の道で出す(`leftovers` は鍵の道そのものを名指すので戻さない)
   let notes =
     list.flatten([

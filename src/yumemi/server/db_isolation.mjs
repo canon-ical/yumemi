@@ -1,0 +1,83 @@
+// yumemi yumemi/server ── 双方向 DB 物理/ロール分離セルフチェック(spec-02)。
+// PostgreSQL では不在スキーマ名を has_schema_privilege(current_user, 'auth', 'USAGE') に直接渡すと
+// SQLSTATE 3F000 例外になるため、必ず pg_namespace の oid を経由した has_schema_privilege(n.oid, 'USAGE') を用いる。
+// 失敗(forbidden === true または通信エラー)は絶対にキャッシュしない。
+
+const verifiedUrls = new Set();
+const verifiedEnvs = new WeakMap();
+
+export const APP_ISOLATION_SQL =
+  "SELECT EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname = 'auth' AND has_schema_privilege(n.oid, 'USAGE')) AS forbidden;";
+
+function sqlString(value) {
+  return "'" + String(value).replace(/'/g, "''") + "'";
+}
+
+export function authIsolationSql(extraSchemas = []) {
+  const seen = new Set(['app', 'framework']);
+  for (const name of extraSchemas) {
+    if (typeof name === 'string' && name && name !== 'auth') seen.add(name);
+  }
+  const list = [...seen].map(sqlString).join(', ');
+  return `SELECT EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname IN (${list}) AND has_schema_privilege(n.oid, 'USAGE')) AS forbidden;`;
+}
+
+function connectionStringOf(env, bindingName) {
+  if (typeof env?.DATABASE_URL === 'string' && env.DATABASE_URL) return env.DATABASE_URL;
+  const binding = bindingName ? env?.[bindingName] : null;
+  if (typeof binding?.connectionString === 'string' && binding.connectionString) {
+    return binding.connectionString;
+  }
+  return null;
+}
+
+export function guardedDatabase(makeDb, { side, sql, bindingName = null }) {
+  return (env, observe) => {
+    const db = makeDb(env, observe);
+    const conn = connectionStringOf(env, bindingName);
+    const urlKey = conn ? `${side}:${conn}` : null;
+    const holder =
+      !urlKey && env && typeof env === 'object'
+        ? bindingName && typeof env[bindingName] === 'object' && env[bindingName]
+          ? env[bindingName]
+          : env
+        : null;
+
+    async function ensureIsolated() {
+      if (urlKey && verifiedUrls.has(urlKey)) return;
+      if (holder && verifiedEnvs.get(holder)?.has(side)) return;
+      const rows = await db.query(sql, [], `${side}_db_isolation`);
+      if (rows?.[0]?.forbidden === true) {
+        try {
+          console.error(JSON.stringify({ yumemi: 'db.isolation_violated', side }));
+        } catch {}
+        throw Object.assign(new Error('unavailable'), {
+          status: 503,
+          code: 'unavailable',
+          isolationViolated: true,
+        });
+      }
+      if (urlKey) {
+        verifiedUrls.add(urlKey);
+      } else if (holder) {
+        let sides = verifiedEnvs.get(holder);
+        if (!sides) {
+          sides = new Set();
+          verifiedEnvs.set(holder, sides);
+        }
+        sides.add(side);
+      }
+    }
+
+    return {
+      async query(text, params, key) {
+        await ensureIsolated();
+        return db.query(text, params, key);
+      },
+      async transaction(operations) {
+        await ensureIsolated();
+        return db.transaction(operations);
+      },
+    };
+  };
+}

@@ -1674,6 +1674,68 @@ fn auth_texts_of(
   }
 }
 
+fn decode_gleam_string(raw: String) -> Result(String, String) {
+  decode_gleam_chars(string.to_graphemes(raw), [])
+}
+
+fn decode_gleam_chars(
+  chars: List(String),
+  acc: List(String),
+) -> Result(String, String) {
+  case chars {
+    [] -> Ok(acc |> list.reverse |> string.concat)
+    ["\\", "n", ..rest] -> decode_gleam_chars(rest, ["\n", ..acc])
+    ["\\", "r", ..rest] -> decode_gleam_chars(rest, ["\r", ..acc])
+    ["\\", "t", ..rest] -> decode_gleam_chars(rest, ["\t", ..acc])
+    ["\\", "f", ..rest] -> decode_gleam_chars(rest, ["\f", ..acc])
+    ["\\", "e", ..rest] -> decode_gleam_chars(rest, ["\u{001b}", ..acc])
+    ["\\", "\"", ..rest] -> decode_gleam_chars(rest, ["\"", ..acc])
+    ["\\", "\\", ..rest] -> decode_gleam_chars(rest, ["\\", ..acc])
+    ["\\", "u", "{", ..rest] ->
+      case string.split_once(string.concat(rest), "}") {
+        Ok(#(hex, after)) ->
+          case int.base_parse(hex, 16) {
+            Ok(code) ->
+              case string.utf_codepoint(code) {
+                Ok(cp) ->
+                  decode_gleam_chars(string.to_graphemes(after), [
+                    string.from_utf_codepoints([cp]),
+                    ..acc
+                  ])
+                Error(_) -> Error("invalid unicode escape \\u{" <> hex <> "}")
+              }
+            Error(_) -> Error("invalid unicode escape \\u{" <> hex <> "}")
+          }
+        Error(_) -> Error("unterminated unicode escape")
+      }
+    ["\\", other, ..] -> Error("unsupported string escape \\" <> other)
+    ["\\"] -> Error("trailing backslash in string literal")
+    [ch, ..rest] -> decode_gleam_chars(rest, [ch, ..acc])
+  }
+}
+
+fn decoded_string_value(
+  expression: glance.Expression,
+  label: String,
+) -> Result(String, String) {
+  case g.string_value(expression) {
+    Some(raw) -> decode_gleam_string(raw)
+    None -> Error(label <> " is not a String literal")
+  }
+}
+
+fn decoded_opt_string_value(
+  expression: glance.Expression,
+  label: String,
+) -> Result(Option(String), String) {
+  case g.ctor_name(expression), g.args(expression) {
+    Some("None"), _ -> Ok(None)
+    Some("Some"), [inner] ->
+      decoded_string_value(inner, label) |> result.map(Some)
+    _, _ -> Error(label <> " must be Some(<string>) / None")
+  }
+}
+
 fn auth_pairs_value(
   expression: glance.Expression,
   label: String,
@@ -1682,11 +1744,11 @@ fn auth_pairs_value(
     glance.List(elements: elements, rest: None, ..) ->
       list.try_map(elements, fn(item) {
         case item {
-          glance.Tuple(elements: [left, right], ..) ->
-            case g.string_value(left), g.string_value(right) {
-              Some(a), Some(b) -> Ok(#(a, b))
-              _, _ -> Error(label <> ": a tuple is not of String literals")
-            }
+          glance.Tuple(elements: [left, right], ..) -> {
+            use a <- result.try(decoded_string_value(left, label))
+            use b <- result.try(decoded_string_value(right, label))
+            Ok(#(a, b))
+          }
           _ -> Error(label <> ": an item is not a 2-tuple")
         }
       })
@@ -1702,9 +1764,18 @@ fn auth_reasons_value(
       list.try_map(elements, fn(item) {
         case g.ctor_name(item) {
           Some("ReasonBanner") -> {
-            use key <- result.try(auth_text_at(item, "key", 0))
-            use message <- result.try(auth_text_at(item, "message", 1))
-            use hide_links <- result.try(auth_texts_at(item, "hide_links", 2))
+            use key_expr <- result.try(auth_field_at(item, "key", 0))
+            use key <- result.try(decoded_string_value(key_expr, "key"))
+            use msg_expr <- result.try(auth_field_at(item, "message", 1))
+            use message <- result.try(decoded_string_value(msg_expr, "message"))
+            use hide_expr <- result.try(auth_field_at(item, "hide_links", 2))
+            use hide_links <- result.try(case hide_expr {
+              glance.List(elements: els, rest: None, ..) ->
+                list.try_map(els, fn(el) {
+                  decoded_string_value(el, "hide_links")
+                })
+              _ -> Error("hide_links is not a List literal")
+            })
             Ok(auth_text.ReasonBanner(
               key: key,
               message: message,
@@ -1723,10 +1794,7 @@ fn apply_texts_field(
   label: String,
   item: glance.Expression,
 ) -> Result(auth_text.Texts, String) {
-  let str = fn() {
-    g.string_value(item)
-    |> option.to_result(label <> " is not a String literal")
-  }
+  let str = fn() { decoded_string_value(item, label) }
   case label {
     "lang" -> str() |> result.map(fn(v) { auth_text.Texts(..texts, lang: v) })
     "sign_up_title" ->
@@ -1747,7 +1815,7 @@ fn apply_texts_field(
       str()
       |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_to_reset: v) })
     "sign_in_lead" ->
-      auth_opt_string_value(item, label)
+      decoded_opt_string_value(item, label)
       |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_lead: v) })
     "sign_in_with_google" ->
       str()
@@ -1969,7 +2037,7 @@ fn apply_texts_field(
       str()
       |> result.map(fn(v) { auth_text.Texts(..texts, notice_unlinked: v) })
     "footer_note" ->
-      auth_opt_string_value(item, label)
+      decoded_opt_string_value(item, label)
       |> result.map(fn(v) { auth_text.Texts(..texts, footer_note: v) })
     "entry_labels" ->
       auth_pairs_value(item, label)
