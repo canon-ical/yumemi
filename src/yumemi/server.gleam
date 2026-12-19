@@ -49,6 +49,7 @@
 //// path の変数は `:name`(registry の綴り)。
 
 import gleam/option.{type Option}
+import yumemi/auth_text
 
 pub type Method {
   Get
@@ -171,6 +172,58 @@ pub type Port {
   /// Workers は service binding、Lambda は env `<SYSTEM>_URL` へ署名付きの POST(Read の境界)。叩き台の名は `System` だが、
   /// 入口の宣言の型 `System` の構成子と同じ module に並ぶので `SystemCall` にした
   SystemCall(name: String, system: String, method: String)
+  /// App から IdP(AuthSystem)を同期で呼ぶ(Read の境界、`step.call`)。
+  /// 壊す口(EraseCall / DropCall / DisableCall)は allow が [System] のみの Service だけに許す(Article 103)。
+  AuthCall(name: String, method: AuthCallMethod)
+  /// App の書き込み取引と同じトランザクションで framework.auth_task に積む(Write の境界、`step.apply`)。
+  /// HTTP 202(Accepted)を強制せず 200 Done(Out)を維持し、commit 後に t.after と scheduled cron で IdP へ再送する。
+  AuthTask(name: String, method: AuthTaskMethod)
+}
+
+pub type AuthCallMethod {
+  /// party: PartyId -> connector.Read(auth.Verification)
+  Verification
+  /// lookup: auth.PartyLookup -> connector.Read(Option(auth.Account))
+  PartyOf
+  /// party: PartyId -> connector.Read(Option(auth.PartyInfo))
+  PartyInfo
+  /// parties: List(PartyId) -> connector.Read(Dict(String, String))
+  Names
+  /// clients: List(String) -> connector.Read(Dict(String, String))
+  ClientNames
+  /// () -> connector.Read(Option(String))
+  CheckSiteKey
+  /// email: String -> connector.Read(auth.Invitation)
+  Invite
+  /// party: PartyId, email: String -> connector.Read(auth.Invitation)
+  Reissue
+  /// party: PartyId, kind: auth.MailKind, subject: String, text: String -> connector.Read(auth.MailResult)
+  SendMail
+  /// party: PartyId, phone: String, recaptcha: String, context: String -> connector.Read(auth.CheckStart)
+  CheckStart
+  /// party: PartyId, ticket: String, code: String, context: String -> connector.Read(auth.CheckFinish)
+  CheckFinish
+  /// resource: String -> connector.Read(auth.ExchangeResult)
+  ExchangeToken
+  /// allow: [System] のみの Service 専用(Article 103)。party: PartyId -> connector.Read(auth.EraseResult)
+  EraseCall
+  /// allow: [System] のみの Service 専用(Article 103)。party: PartyId -> connector.Read(auth.DropResult)
+  DropCall
+  /// allow: [System] のみの Service 専用(Article 103)。party: PartyId -> connector.Read(auth.DisableResult)
+  DisableCall
+}
+
+pub type AuthTaskMethod {
+  /// party: PartyId -> verb.Verb(Nil)
+  Erase
+  /// party: PartyId -> verb.Verb(Nil)
+  Drop
+  /// party: PartyId -> verb.Verb(Nil)
+  Disable
+  /// party: PartyId, provider: auth.UpstreamProvider -> verb.Verb(Nil)
+  Unlink
+  /// grant_id: String -> verb.Verb(Nil)
+  ProofRevoke
 }
 
 /// Entity の器と列の写像(WGy r3、鷹野の裁定)。`entity` は Entity の module 名(`muse_setting_spec`)、
@@ -474,4 +527,221 @@ pub type Intake {
 pub type Database {
   NeonHttp
   Postgres(env: String)
+}
+
+// ── Auth 宣言(`pub const auth: server.Auth`) ────────────────────────────────
+
+pub type Auth {
+  Auth(
+    host: AuthHost,
+    cookie: AuthCookie,
+    methods: List(AuthMethod),
+    same_email: SameEmail,
+    phone: Option(Phone),
+    mail: Option(Mail),
+    human: Option(HumanCheck),
+    session_days: Int,
+    clients: List(OAuthClient),
+    no_subject: NoSubject,
+    names: List(NameExposure),
+    brand: Brand,
+    texts: auth_text.Texts,
+    security_txt: Option(SecurityTxt),
+    short_tokens: Option(ShortTokens),
+  )
+}
+
+pub type AuthHost {
+  /// IdP 専用の host(例: `OwnHost(env: "AUTH_HOST")`)。cookie は `CookieDomain` が必須(Article 94)。
+  OwnHost(env: String)
+  /// 既存の AllPages 入口と同じ host の `/auth/*`・`/oauth/*`・`/.well-known/*` に相乗りする。
+  SharedHost(entry: String)
+}
+
+pub type AuthCookie {
+  /// App の `session` cookie に `Domain=<env の値>` を付ける。
+  CookieDomain(env: String)
+  /// App の `session` cookie に `Domain` 属性を付けない(`SharedHost` のときだけ選択可、Article 94)。
+  HostOnly
+}
+
+pub type AuthMethod {
+  Password(policy: PasswordPolicy)
+  /// Google OIDC(secret `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` を読む)。
+  Google
+  /// GitHub App user OAuth(secret `GITHUB_CLIENT_ID`・`GITHUB_CLIENT_SECRET` を読む)。
+  GitHub
+}
+
+pub type PasswordPolicy {
+  PasswordPolicy(
+    memory_kib: Int,
+    iterations: Int,
+    parallelism: Int,
+    lock_failures: Int,
+    lock_seconds: Int,
+    min_length: Int,
+    max_length: Int,
+    require_letter_and_digit: Bool,
+  )
+}
+
+/// MuseArch 現物および役員 人見 2026-11-01 裁定の既定パスワード方針。
+/// scheme 文字列は `"argon2id$v=19$m=" <> int.to_string(memory_kib) <> ",t=" <> int.to_string(iterations) <> ",p=" <> int.to_string(parallelism)`。
+pub const default_password: PasswordPolicy = PasswordPolicy(
+  memory_kib: 19_456,
+  iterations: 2,
+  parallelism: 1,
+  lock_failures: 5,
+  lock_seconds: 900,
+  min_length: 6,
+  max_length: 256,
+  require_letter_and_digit: True,
+)
+
+/// 同じメールアドレスの扱い(決まったこと 2: 必須、既定値を持たない)。
+pub type SameEmail {
+  Separate
+  Merge
+}
+
+pub type Phone {
+  FirebasePhone(
+    project_id: String,
+    api_key: String,
+    daily_budget: String,
+    allowed_prefixes: List(String),
+    required: String,
+    after_email: Bool,
+    test_numbers: Option(String),
+  )
+}
+
+/// メール送信設定。Workers は `send_email` binding `binding`、Lambda は SES v2(`SES_REGION` 任意、既定 `AWS_REGION`)。
+/// `from` は送り手アドレスの vars env 名。実行時に任意の vars `MAIL_DAILY_BUDGET` が非負整数なら `daily_budget` を上書きする。
+pub type Mail {
+  Mail(
+    binding: String,
+    from: String,
+    daily_budget: Int,
+    zone: String,
+  )
+}
+
+/// 人の確かめ。業者の秘密と種類は `pub const challenge: Challenge` を共用し、`site_key` は vars env 名を持つ。
+pub type HumanCheck {
+  HumanCheck(on: List(HumanGate), site_key: String)
+}
+
+pub type HumanGate {
+  SignUpGate
+  SignInGate
+  ResetRequestGate
+  VerifyResendGate
+  ResetResendGate
+  PhoneSendGate
+  PhoneResendGate
+}
+
+pub const every_send: List(HumanGate) = [
+  SignUpGate,
+  SignInGate,
+  ResetRequestGate,
+  VerifyResendGate,
+  ResetResendGate,
+  PhoneSendGate,
+  PhoneResendGate,
+]
+
+pub type OAuthClient {
+  /// RFC 7591 動的クライアント登録(公開 client `none` 限定)。`redirects` は許可戻り先一覧の vars env 名。
+  Dcr(entries: List(String), redirects: String)
+  /// Client ID Metadata Document(https URL の client_id)。`refuse_domains` は SSRF 拒否ドメインを持つ vars env 名のリスト。
+  Cimd(entries: List(String), redirects: String, refuse_domains: List(String))
+  /// 宣言固定の client。`secret` が `Some(env)` なら confidential client(SHA-256 定時間比較)、`None` なら public client。
+  Static(
+    id: String,
+    name: String,
+    redirects: StaticRedirects,
+    secret: Option(String),
+    entries: List(String),
+  )
+  /// 鷹野[PDM]裁定 2: App の MCP grant を作らず、確認済みメールを含む IdP 身元 `{sub, provider, email, email_verified}` を
+  /// 60 秒 1 回きりの PKCE コード引き換えで返す confidential client(例: Dleam Access の `/oauth/access` と `/oauth/access/token`)。
+  /// 役員 人見の不要裁定が出た場合に他と無干渉で落とせるよう、`OAuthClient` の独立構成子 + 独立モジュールとする。
+  IdentityClient(
+    path: String,
+    client_id: String,
+    client_secret: String,
+    redirect_uri: String,
+  )
+}
+
+pub type StaticRedirects {
+  /// `http://127.0.0.1/callback` と `http://localhost/callback`(RFC 8252 §7.3 に従い port 任意)。
+  Loopback
+  /// vars env 名からカンマ区切りまたは JSON 配列で読む。
+  FromEnv(env: String)
+  /// 固定の正規 URL リスト。
+  RedirectUris(uris: List(String))
+}
+
+pub type NoSubject {
+  Refuse
+  SendTo(path: String)
+}
+
+pub type NameExposure {
+  ShowLogin
+  ShowName
+  ShowEmail
+}
+
+pub type Brand {
+  Brand(name: String, face: String, logo: Option(String))
+}
+
+pub type SecurityTxt {
+  SecurityTxt(contact: String, expires: String, languages: String)
+}
+
+/// 署名付き短命 JWT(決まったこと 1)。`kek` は ES256 秘密鍵 JWK を AES-GCM(AAD = kid)で封じる 32-byte base64/base64url 鍵の secret 名。
+pub type ShortTokens {
+  ShortTokens(
+    kek: String,
+    exchange: Option(TokenExchange),
+    viewer: Option(ViewerToken),
+  )
+}
+
+pub type TokenExchange {
+  TokenExchange(
+    typ: String,
+    ttl_seconds: Int,
+    actor: String,
+    audience: AudiencePattern,
+  )
+}
+
+pub type AudiencePattern {
+  /// `https://<label>.<domain_env の値>`。生の正規表現文字列は受けず `SubdomainShape` で閉じる。
+  HttpsSubdomain(domain_env: String, label: SubdomainShape)
+  /// `https://<host_env の値>`。
+  HttpsHostFromEnv(host_env: String)
+}
+
+pub type SubdomainShape {
+  /// RFC 1123 ラベル `[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?`(1〜63 字)。
+  DnsLabel
+  /// 英小文字と数字の固定長 `[a-z0-9]{length}`(Dleam テナントは `LowerAlnum(length: 12)`)。
+  LowerAlnum(length: Int)
+}
+
+pub type ViewerToken {
+  ViewerToken(
+    domain_env: String,
+    callback_path: String,
+    typ: String,
+    ttl_seconds: Int,
+  )
 }

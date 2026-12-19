@@ -137,6 +137,8 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
     gate: "app の gate の Plan・契約(back の値にならない)",
     gen: "生成器の CLI",
     kit: "kit の CLI",
+    auth: "AuthCall / AuthTask 専用の入出力型(auth_client.mjs が直接 import し、codec.mjs を変えない)",
+    auth_text: "IdP 画面と確認メールの文面辞書(back の値にならない)",
   };
   const codecText = fs.readFileSync(path.join(root, "src/yumemi/server/codec.mjs"), "utf8");
   // `import * as 名 from '../er.mjs'` を src/yumemi の下の module の名(`er`・`front/color`)に直す。src/yumemi の外(prelude・stdlib)は null
