@@ -207,8 +207,15 @@ async function deferWork(target, op, workPromise) {
   await safe;
 }
 
+// 公開してよい code は IdP が自分で付けた snake_case だけ。DB の SQLSTATE(`23505` 等)や
+// Node の `ECONNRESET` 等の内部 code は応答へ出さず `unavailable` に丸める。
+const PUBLIC_CODE_PATTERN = /^[a-z][a-z_]*$/;
+
 function publicErrorPayload(error) {
-  const code = typeof error?.code === 'string' ? error.code : 'unavailable';
+  const code =
+    typeof error?.code === 'string' && PUBLIC_CODE_PATTERN.test(error.code)
+      ? error.code
+      : 'unavailable';
   const payload = { code };
   if (typeof error?.field === 'string' && error.field) {
     payload.field = error.field;
@@ -801,7 +808,8 @@ async function handleSignIn(request, url, context) {
       app,
       party: row.party,
       credentialVersion: Number(row.credential_version),
-      revokePendingVersion: row.revoke_pending_version,
+      // 手順 3 の ensureRevokeFlushed で押し切り済み。同じ版で app.revoke を二度呼ばない
+      revokePendingVersion: null,
       provider: 'password',
       nowMs,
     });
