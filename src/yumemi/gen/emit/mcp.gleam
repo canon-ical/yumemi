@@ -52,14 +52,15 @@ pub fn files(app: App, units: List(Unit)) -> List(File) {
 }
 
 /// ★ の `framework/grant_resolve`・`framework/grant_subjects` が無ければ止める(どちらも app の主体の表を引くので生成しない)。
+/// `app.server.auth != None` のときは既定 SQL が自動導出されるため止めない。
 pub fn notes(
   app: App,
   app_queries: List(#(String, String)),
 ) -> List(stop.Note) {
   let has = fn(key) { list.any(app_queries, fn(query) { query.0 == key }) }
-  case enabled(app) {
-    False -> []
-    True ->
+  case enabled(app), app.server.auth {
+    False, _ | _, Some(_) -> []
+    True, None ->
       [
         #(
           "framework/grant_resolve",
@@ -143,6 +144,18 @@ pub fn queries(app: App) -> List(#(String, String)) {
           <> f
           <> ".\"grant\" SET revoked_at=$2::timestamptz\n"
           <> "WHERE (id::text=$1 OR access_hash=$1 OR refresh_hash=$1) AND revoked_at IS NULL\n"
+          <> "RETURNING id;\n",
+      ),
+      #(
+        "framework/grant_revoke_client",
+        "-- GENERATED from framework.grant_revoke_client — do not edit\n"
+          <> "UPDATE "
+          <> f
+          <> ".\"grant\"\n"
+          <> "SET revoked_at = $2::timestamptz\n"
+          <> "WHERE (access_hash = $1 OR refresh_hash = $1)\n"
+          <> "  AND client = $3\n"
+          <> "  AND revoked_at IS NULL\n"
           <> "RETURNING id;\n",
       ),
     ]

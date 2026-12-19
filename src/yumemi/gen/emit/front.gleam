@@ -4703,6 +4703,11 @@ fn gate_file(
 ) -> File {
   let #(gate, _) = read_gate(app, back_units, package, front)
   let cookie = passed_cookie(app)
+  let all_subject_kinds =
+    app.entities
+    |> list.filter(fn(e) { e.subject })
+    |> list.map(fn(e) { e.module })
+    |> list.sort(string.compare)
   let input_hash =
     digest.short(
       hash.entry(hashes)
@@ -4716,17 +4721,31 @@ fn gate_file(
         Some(_) -> "failure"
         None -> ""
       }
-      <> cookie_hash(cookie),
+      <> cookie_hash(cookie)
+      <> case app.server.auth {
+        None -> ""
+        Some(auth) ->
+          "auth:"
+          <> string.inspect(auth.host)
+          <> ":"
+          <> string.inspect(auth.no_subject)
+          <> ":"
+          <> string.join(all_subject_kinds, ",")
+      },
     )
   File(
     path: package.name <> "/src/gen/gate.mjs",
-    text: gate_emit.text_with(
+    text: gate_emit.text_with_auth(
       js_header(
         package.name
           <> "/src/{gate.gleam,pages/**} and src/{entry,server}.gleam",
         input_hash,
       ),
       gate,
+      app.server.auth,
+      package.name,
+      app.entries,
+      all_subject_kinds,
       front_route_paths(front),
       front_has_door(front),
       // 0.19.0:失敗の頁を書かない面は標準の失敗のページ
@@ -4776,21 +4795,36 @@ fn read_gate(
     back_units,
     app.entries,
     front_route_paths(front),
-    session_path(app),
+    session_path(app, package.name),
   )
 }
 
 /// 門が session を読む口 ── `attached_roles` の `ReadSession` が指す attached の path。
-fn session_path(app: model.App) -> Option(String) {
-  app.server.attached_roles
-  |> list.find(fn(row) { row.role == "read_session" })
-  |> result.try(fn(row) {
-    list.find(app.attached, fn(route) {
-      route.name == naming.pascal(row.attached)
+/// 複数 prefix アプリでは面の入口 prefix に一致するものを優先し、該当が無ければ先頭を返す。
+fn session_path(app: model.App, face_name: String) -> Option(String) {
+  let read_routes =
+    app.server.attached_roles
+    |> list.filter_map(fn(row) {
+      case row.role == "read_session" {
+        False -> Error(Nil)
+        True ->
+          list.find(app.attached, fn(route) {
+            route.name == naming.pascal(row.attached)
+          })
+          |> result.map(fn(route) { route.path })
+      }
     })
-  })
-  |> result.map(fn(route) { route.path })
-  |> option.from_result
+  let preferred =
+    list.find(app.entries, fn(entry) { entry.name == face_name })
+    |> result.try(fn(entry) {
+      list.find(read_routes, fn(path) {
+        string.starts_with(path, entry.prefix <> "/")
+      })
+    })
+  case preferred {
+    Ok(path) -> Some(path)
+    Error(_) -> option.from_result(list.first(read_routes))
+  }
 }
 
 fn front_route_paths(front: reader_front.Front) -> List(String) {

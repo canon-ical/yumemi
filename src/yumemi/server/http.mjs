@@ -1403,8 +1403,10 @@ export function http(spec) {
   return {text:new TextDecoder().decode(joined),bytes};
  }
  async function mcpEndpoint(s) {
-  if(s.url.pathname.endsWith('/metadata'))
-   return s.request.method==='GET'?mcp.metadata(s,varsOf(s,mcp.authorizationServerEnv)):mcp.notAllowed(s,'GET');
+  if(s.url.pathname.endsWith('/metadata')) {
+   const authServer=varsOf(s,mcp.authorizationServerEnv)||(spec.authHostEnv&&varsOf(s,spec.authHostEnv)?'https://'+varsOf(s,spec.authHostEnv):'');
+   return s.request.method==='GET'?mcp.metadata(s,authServer):mcp.notAllowed(s,'GET');
+  }
   if(s.request.method!=='POST') return mcp.notAllowed(s,'POST');
   const length=Number(s.request.headers.get('content-length'));
   if(Number.isFinite(length)&&length>mcpUploadBytes) return mcpTooLarge(s);

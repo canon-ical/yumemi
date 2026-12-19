@@ -402,13 +402,22 @@ fn entity_of(
           }
         None -> None
       }
-      let path_key_type = case g.find_function(module, "path_key") {
+      let path_key_fn = g.find_function(module, "path_key")
+      let path_key_type = case path_key_fn {
         Some(function) ->
           case function.return {
             Some(annotation) -> Some(type_shape(annotation, imports))
             None -> None
           }
         None -> None
+      }
+      let path_key_props = case path_key_fn {
+        Some(function) ->
+          case key_properties(function, unit.path) {
+            Ok(props) -> props
+            Error(_) -> []
+          }
+        None -> []
       }
       let collection = case g.find_constant(module, "collection") {
         Some(constant) -> option.unwrap(g.string_value(constant.value), name)
@@ -451,6 +460,7 @@ fn entity_of(
           key_columns: key_columns,
           key_type: key_type,
           path_key_type: path_key_type,
+          path_key_props: path_key_props,
           collection: collection,
           subject: g.find_constant(module, "subject") != None,
           edges: edges,

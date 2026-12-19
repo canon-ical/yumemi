@@ -31,6 +31,7 @@ import gleam/result
 import gleam/string
 import yumemi/gen/database
 import yumemi/gen/digest
+import yumemi/gen/emit/auth_app
 import yumemi/gen/emit/before
 import yumemi/gen/emit/blobs
 import yumemi/gen/emit/codec
@@ -103,6 +104,7 @@ pub fn emit(
             blobs.queries(app, units),
             seals.queries(app),
             mcp.queries(app),
+            auth_app.queries(app),
           ]),
         )
       let kinds = queue_kinds(app, units)
@@ -164,6 +166,7 @@ pub fn emit(
           counter_files(app),
           blobs.files(app),
           mcp.files(app, units),
+          auth_app.files(app),
           build_files(app, input),
         ])
       let files = [
@@ -1605,15 +1608,15 @@ const shell_names = [
   "handlers", "appSystem", "durableObject", "workersTarget", "systemEntrypoint",
   "health", "build", "purgeIdempotency", "rollupPageviews", "takeLease",
   "sweepLeases", "sweepCounters", "scheduledAt", "database", "postgres",
-  "postgresPool", "dispatch", "issueSession", "resolveSession", "revokeParty",
-  "run", "grantSubjects", "issueGrant", "refreshGrant", "revokeGrant",
-  "mcpEntries", "sweep", "consume", "systemHttp", "httpSystems", "appMethods",
-  "systemMethods", "systemTable", "systemRegistry", "systemCodec",
-  "systemDecode", "systemEncode", "systemFailureStatus", "systemInvoke",
-  "systemStep", "systems", "system", "front", "observe", "worker", "AppSystem",
-  "YumemiLive", "lambda", "lambdaApp", "takeCount", "crons", "secrets", "app",
-  "count", "sockets", "faces", "statics", "handler", "controller", "env",
-  "execution", "db", "t", "at", "cron", "work",
+  "postgresPool", "rawDatabase", "guardedDatabase", "APP_ISOLATION_SQL",
+  "dispatch", "issueSession", "resolveSession", "revokeParty", "run",
+  "grantSubjects", "issueGrant", "refreshGrant", "revokeGrant", "mcpEntries",
+  "sweep", "consume", "systemHttp", "httpSystems", "appMethods", "systemMethods",
+  "systemTable", "systemRegistry", "systemCodec", "systemDecode", "systemEncode",
+  "systemFailureStatus", "systemInvoke", "systemStep", "systems", "system",
+  "front", "observe", "worker", "AppSystem", "YumemiLive", "lambda", "lambdaApp",
+  "takeCount", "crons", "secrets", "app", "count", "sockets", "faces", "statics",
+  "handler", "controller", "env", "execution", "db", "t", "at", "cron", "work",
 ]
 
 /// 殻で仕事を指す名。ふつうは仕事の名(`releaseDue`)。殻が自分で持つ名(`shell_names`)か gear の DO の adapter の名に当たる
@@ -1823,6 +1826,43 @@ fn shell_health(app: App) -> #(String, String) {
   }
 }
 
+fn app_database_line(app: App, is_lambda: Bool) -> String {
+  let base = case is_lambda {
+    True -> database.lambda_import_line(app, framework)
+    False -> database.import_line(app, framework)
+  }
+  case app.server.auth {
+    None -> base
+    Some(_) -> {
+      let wrapped = case app.server.database {
+        Some(model.PostgresDatabase(env: env)) ->
+          string.replace(base, "const database=", "const rawDatabase=")
+          <> "const database=guardedDatabase(rawDatabase,{side:'app',sql:APP_ISOLATION_SQL,bindingName:"
+          <> quoted(env)
+          <> "});\n"
+        Some(model.NeonHttpDatabase) | None ->
+          string.replace(
+            base,
+            "import { database }",
+            "import { database as rawDatabase }",
+          )
+          <> "const database=guardedDatabase(rawDatabase,{side:'app',sql:APP_ISOLATION_SQL});\n"
+      }
+      "import { guardedDatabase, APP_ISOLATION_SQL } from '"
+      <> framework
+      <> "db_isolation.mjs';\n"
+      <> wrapped
+    }
+  }
+}
+
+fn strip_auth_cookies_option(app: App) -> String {
+  case app.server.auth {
+    Some(model.Auth(host: model.SharedHost(..), ..)) -> ",stripAuthCookies:true"
+    _ -> ""
+  }
+}
+
 /// Lambda の殻 `src/gen/shell.lambda.mjs`(yumemi-016-c4b)。framework の `target/lambda.mjs` の `lambdaApp` に Workers の殻と
 /// 同じ部品(dispatch・database・sweep・consume・health)と cron の分岐を渡し、`lambda(app, {build, crons, secrets})` を
 /// `handler` の 1 本で export する(PoC P4:streamify した 1 本で Function URL・SQS・Scheduler の 3 つが届く)。
@@ -1865,7 +1905,7 @@ pub fn lambda_shell(
   <> " } from '"
   <> framework
   <> "cron.mjs';\n"
-  <> database.lambda_import_line(app, framework)
+  <> app_database_line(app, True)
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->
@@ -1896,6 +1936,7 @@ pub fn lambda_shell(
   <> ";\n"
   <> "const app=lambdaApp({dispatch,database,observe,sweep,consume,system"
   <> before_option
+  <> strip_auth_cookies_option(app)
   <> ","
   <> "health:health({build,target:'lambda',prefixes:"
   <> "["
@@ -2038,7 +2079,7 @@ fn shell_text(app: App, input: String) -> String {
     True -> "import { scheduledAt } from '" <> framework <> "seed.mjs';\n"
     False -> ""
   }
-  <> database.import_line(app, framework)
+  <> app_database_line(app, False)
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->
@@ -2063,6 +2104,7 @@ fn shell_text(app: App, input: String) -> String {
   <> health_option
   <> system_option
   <> before_option
+  <> strip_auth_cookies_option(app)
   <> "});\n"
   <> "export default {\n"
   <> " fetch: worker.fetch,\n"

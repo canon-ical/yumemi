@@ -625,6 +625,7 @@ pub fn article_101_detects_subject_entity_and_auth_schema_test() {
       key_columns: ["a", "b"],
       key_type: None,
       path_key_type: None,
+      path_key_props: [],
       collection: "staff",
       subject: True,
       edges: [],

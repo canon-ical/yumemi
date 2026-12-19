@@ -150,6 +150,8 @@ pub type Entity {
     key_type: Option(TypeShape),
     /// key が別にある Entity の path_key 戻り型。root はどちらも受ける。
     path_key_type: Option(TypeShape),
+    /// path_key 関数が返す Property の全て。無ければ空。
+    path_key_props: List(String),
     /// 入口での集合名(★ の `collection`)
     collection: String,
     subject: Bool,

@@ -22,6 +22,7 @@ import gleam/string
 import simplifile
 import yumemi/gen/database
 import yumemi/gen/emit/allow as allow_emit
+import yumemi/gen/emit/auth_app
 import yumemi/gen/emit/auth_idp
 import yumemi/gen/emit/auth_notes
 import yumemi/gen/emit/back
@@ -235,7 +236,10 @@ fn generate_placed(
   placed: layout.Layout,
 ) -> Result(#(List(types.File), List(Note), List(#(String, String))), Note) {
   use app <- result.try(reader.read(units) |> result.map_error(read_note))
-  let app = model.App(..app, moved: placed.moved) |> layout.key_reads
+  let app =
+    model.App(..app, moved: placed.moved)
+    |> layout.key_reads
+    |> auth_app.with_defaults
   use discovered <- result.try(
     face.discover(app_dir, units)
     |> result.map_error(source_note),

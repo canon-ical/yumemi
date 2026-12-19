@@ -208,8 +208,15 @@ export function runtime(spec) {
   return {grant:row.id,entry:row.entry,client:row.client,access_token:access,refresh_token:next,access_expires_at:accessExpiresAt,expires_at:new Date(timeOf(expiresAt)).toISOString()};
  }
  // 取り消し。grant の id か、その access / refresh token(RFC 7009 の取り消しの口から)。取り消した grant の id か null
- async function revokeGrant(db,env,value,at=new Date().toISOString()) {
+ async function revokeGrant(db,env,value,at=new Date().toISOString(),client=null) {
   if(typeof value!=='string'||!value) return null;
+  if(client!==null&&client!==undefined) {
+   if(typeof client!=='string'||!client) return null;
+   const key=accessShape.test(value)?await grantHmac(env,value):refreshShape.test(value)?await grantRefreshHmac(env,value):null;
+   if(!key) return null;
+   const rows=await run(db,'framework/grant_revoke_client',[key,at,client]);
+   return rows[0]?.id??null;
+  }
   const key=accessShape.test(value)?await grantHmac(env,value):refreshShape.test(value)?await grantRefreshHmac(env,value):value;
   const rows=await run(db,'framework/grant_revoke',[key,at]);
   return rows[0]?.id??null;
