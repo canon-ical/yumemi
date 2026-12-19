@@ -513,6 +513,23 @@ pub fn text(
         True -> ",blobs"
         False -> ""
       },
+      // 認証宣言(spec-02)。auth == None の app の生成物は 1 バイトも変えない
+      case app.server.auth {
+        None -> ""
+        Some(auth) ->
+          ",sessionDays:"
+          <> int.to_string(auth.session_days)
+          <> ",cookieDomainEnv:"
+          <> case auth.cookie {
+            model.CookieDomain(env: env) -> quoted(env)
+            model.HostOnly -> "null"
+          }
+          <> ",authHostEnv:"
+          <> quoted(case auth.host {
+            model.OwnHost(env: env) -> env
+            model.SharedHost(entry: entry) -> string.uppercase(entry) <> "_HOST"
+          })
+      },
       "});\n",
     ])
   #(header <> imports <> body, notes)

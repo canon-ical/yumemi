@@ -25,6 +25,7 @@ export function authIsolationSql(extraSchemas = []) {
 function connectionStringOf(env, bindingName) {
   if (typeof env?.DATABASE_URL === 'string' && env.DATABASE_URL) return env.DATABASE_URL;
   const binding = bindingName ? env?.[bindingName] : null;
+  if (typeof binding === 'string' && binding) return binding;
   if (typeof binding?.connectionString === 'string' && binding.connectionString) {
     return binding.connectionString;
   }

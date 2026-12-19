@@ -278,7 +278,7 @@ export function appMethods({database,observe,issueSession,revokeParty,resolveSes
    return issueGrant(database(env,observe),env,{party,entry,subject_kind,subject_id,client,credential_version,expires_at});
   },
   async grant_refresh(refresh_token,expires_at) {grants();return refreshGrant(database(env,observe),env,refresh_token,expires_at);},
-  async grant_revoke(value) {grants();return revokeGrant(database(env,observe),env,value);},
+  async grant_revoke(value,client=null) {grants();return revokeGrant(database(env,observe),env,value,new Date().toISOString(),client);},
   async session(party,expires_at,credential_version) {return issueSession(database(env,observe),party,expires_at,credential_version);},
   async revoke(party,floor) {return revokeParty(database(env,observe),party,floor);},
   async revoke_session(id) {await run(database(env,observe),'framework/session_revoke',[id]);},
