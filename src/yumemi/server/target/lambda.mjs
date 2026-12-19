@@ -178,6 +178,8 @@ const drained=stream=>new Promise(resolve=>{
  * `POST <prefix>/_yumemi/system/<名>/<口>` を health の次、dispatch の前に答える(答えない要求には null)。
  * `before`(yumemi-016-b7)は `before.mjs` の `front` が返す口で、Workers の `handlers` と同じく system の次、dispatch の前に
  * 宣言の順の ★ の前段を呼ぶ(Response で閉じればそれを返し、Request なら dispatch にその Request を渡す)。
+ * `stripAuthCookies`(yumemi 認証 F2)は Workers の `handlers` と同じ口で、`true` なら health の前に IdP の `__Host-auth*` を
+ * 要求から剥がす(面から app への `app.fetch` も同じ入口を通る)。既定 false。
  */
 export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled,system,before,stripAuthCookies: stripCookies = false}) {
  let invocation=0;

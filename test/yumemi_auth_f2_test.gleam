@@ -5,7 +5,9 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
+import simplifile
 import yumemi/auth_text
+import yumemi/gen as yumemi_gen
 import yumemi/gen/emit/gate as gate_emit
 import yumemi/gen/model
 import yumemi/gen/reader/gate
@@ -175,6 +177,38 @@ pub fn handwritten_gate_takes_precedence_over_auth_default_test() {
       None,
     )
   with_auth |> should.equal(plain)
+}
+
+/// `auth == None` の既存 `gen/fixtures` を今の生成器で生成し直し、出る `gate.mjs` が commit 済みの字と 1 バイトも違わないこと
+/// (生成に失敗する fixture は F1 の試験と同じく対象外)。
+pub fn auth_none_fixtures_gate_mjs_are_byte_identical_test() {
+  let assert Ok(names) = simplifile.read_directory("gen/fixtures")
+  let compared =
+    list.flat_map(names, fn(name) {
+      let dir = "gen/fixtures/" <> name
+      case simplifile.is_directory(dir) {
+        Ok(True) ->
+          case yumemi_gen.generate(dir) {
+            Ok(#(files, _)) ->
+              list.filter_map(files, fn(file) {
+                case string.ends_with(file.path, "/gate.mjs") {
+                  True -> {
+                    let path = dir <> "/" <> file.path
+                    Ok(#(path, simplifile.read(path) == Ok(file.text)))
+                  }
+                  False -> Error(Nil)
+                }
+              })
+            Error(_) -> []
+          }
+        _ -> []
+      }
+    })
+  compared |> list.is_empty |> should.be_false
+  compared
+  |> list.filter(fn(pair) { !pair.1 })
+  |> list.map(fn(pair) { pair.0 })
+  |> should.equal([])
 }
 
 // ── Critical 検出性 (Node ランタイム検証) ──────────────────────────────────

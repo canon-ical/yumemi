@@ -25,6 +25,9 @@ export { workersTarget };
  * `before`(0.16.0、yumemi-016-b7。`before` を宣言した app の生成の `shell.mjs` だけが渡す)は `before.mjs` の `front` が返す口で、
  * system の次、dispatch の前に宣言の順の ★ の前段を呼ぶ。Response で閉じればそれを返し(dispatch も sweep も無い)、
  * Request なら dispatch にその Request を渡す。
+ * `stripAuthCookies`(yumemi 認証 F2。auth の `SharedHost` を宣言した app の殻が `true` を渡す、既定 false)は、health・
+ * system・before・dispatch のどれよりも前に `cookie_strip.mjs` の `stripAuthCookies` で IdP の `__Host-auth*` を要求から剥がす
+ * (★ の `before` と connector に IdP の Cookie を渡さない)。false の app の要求は 1 字も変わらない。
  */
 export function handlers({ dispatch, database, observe, sweep, consume, health, system, before, stripAuthCookies: stripCookies = false }) {
  let invocation=0;
