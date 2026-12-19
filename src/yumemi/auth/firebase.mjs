@@ -206,6 +206,26 @@ export async function createFirebaseClient(
   const activeNow = typeof now === 'function' ? now : Date.now;
   const cacheKey = `${cfg.base}/${cfg.project}`;
 
+  async function discard(idToken) {
+    if (!readNonEmpty(idToken)) return;
+    try {
+      const response = await activeFetcher(`${cfg.base}/v1/accounts:delete`, {
+        method: 'POST',
+        headers: buildHeaders(cfg, {
+          'content-type': 'application/json; charset=utf-8',
+        }),
+        body: JSON.stringify({ idToken }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        logFirebaseError('firebase_delete failed', { http_status: response.status });
+      }
+    } catch {
+      logFirebaseError('firebase_delete failed');
+    }
+  }
+
   return {
     config: cfg,
     emulator: cfg.emulator,
@@ -290,29 +310,13 @@ export async function createFirebaseClient(
       const idToken = readNonEmpty(body.idToken);
       if (!phoneNumber || !idToken) {
         logFirebaseError('missing_signin_result');
+        // A sign-in that returned an idToken created a Firebase user; delete it before failing.
+        await discard(idToken);
         throw fail(503, 'upstream_unavailable', { connector: 'firebase' });
       }
       return { phoneNumber, idToken };
     },
 
-    async discard(idToken) {
-      if (!readNonEmpty(idToken)) return;
-      try {
-        const response = await activeFetcher(`${cfg.base}/v1/accounts:delete`, {
-          method: 'POST',
-          headers: buildHeaders(cfg, {
-            'content-type': 'application/json; charset=utf-8',
-          }),
-          body: JSON.stringify({ idToken }),
-          redirect: 'manual',
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        if (!response.ok) {
-          logFirebaseError('firebase_delete failed', { http_status: response.status });
-        }
-      } catch {
-        logFirebaseError('firebase_delete failed');
-      }
-    },
+    discard,
   };
 }

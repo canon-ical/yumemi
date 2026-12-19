@@ -163,7 +163,7 @@ function allowedPrefixesOf(config) {
  */
 export function normalizePhone(raw, allowedPrefixes = []) {
   if (typeof raw !== 'string' || raw.length < 1 || raw.length > 40) {
-    throw fail(400, 'invalid_phone', { field: 'phone' });
+    throw fail(400, 'invalid_argument', { field: 'phone' });
   }
   const cleaned = raw.normalize('NFKC').replace(PHONE_SEPARATORS, '');
   let e164 = '';
@@ -177,20 +177,20 @@ export function normalizePhone(raw, allowedPrefixes = []) {
   ) {
     e164 = `+81${cleaned.slice(1)}`;
   } else {
-    throw fail(400, 'invalid_phone', { field: 'phone' });
+    throw fail(400, 'invalid_argument', { field: 'phone' });
   }
 
   if (!E164_PATTERN.test(e164)) {
-    throw fail(400, 'invalid_phone', { field: 'phone' });
+    throw fail(400, 'invalid_argument', { field: 'phone' });
   }
   if (
     (e164.startsWith('+8170') || e164.startsWith('+8180') || e164.startsWith('+8190')) &&
     !JP_MOBILE_PATTERN.test(e164)
   ) {
-    throw fail(400, 'invalid_phone', { field: 'phone' });
+    throw fail(400, 'invalid_argument', { field: 'phone' });
   }
   if (allowedPrefixes.length > 0 && !allowedPrefixes.some((prefix) => e164.startsWith(prefix))) {
-    throw fail(400, 'invalid_phone', { field: 'phone' });
+    throw fail(400, 'invalid_argument', { field: 'phone' });
   }
   return e164;
 }
@@ -907,7 +907,7 @@ export async function systemCheckStart(db, sql, target, config, args, opts = {})
   const firebase = await createFirebaseClient(target, config, opts);
   if (!firebase.emulator) {
     if (typeof recaptchaRaw !== 'string' || !recaptchaRaw.trim()) {
-      throw fail(400, 'recaptcha_failed', { field: firebase.config.challengeField });
+      throw fail(400, 'invalid_argument', { field: firebase.config.challengeField });
     }
   }
 
@@ -927,7 +927,7 @@ export async function systemCheckStart(db, sql, target, config, args, opts = {})
 
   const row = results[3]?.[0] ?? null;
   if (!row?.eligible) {
-    throw fail(403, 'phone_unregistered');
+    throw fail(403, 'forbidden');
   }
   if (!row.issued) {
     throw fail(429, 'too_many_codes');
@@ -941,12 +941,6 @@ export async function systemCheckStart(db, sql, target, config, args, opts = {})
     sessionInfo = await firebase.sendVerificationCode(e164, recaptchaRaw);
   } catch (error) {
     await discardTicket(db, sql, ticketHash);
-    if (error?.code === 'invalid_argument' && error?.field === 'phone') {
-      throw fail(400, 'invalid_phone', { field: 'phone' });
-    }
-    if (error?.code === 'invalid_argument' && error?.field === firebase.config.challengeField) {
-      throw fail(400, 'recaptcha_failed', { field: firebase.config.challengeField });
-    }
     throw error;
   }
 
@@ -958,7 +952,7 @@ export async function systemCheckStart(db, sql, target, config, args, opts = {})
       'check_attach_session',
     );
     if (!updated?.length) {
-      throw fail(400, 'invalid_ticket', { field: 'ticket' });
+      throw fail(503, 'unavailable');
     }
   } catch (error) {
     await discardTicket(db, sql, ticketHash);
@@ -978,20 +972,15 @@ export async function systemCheckFinish(db, sql, target, config, args, opts = {}
   if (!db) throw fail(503, 'unavailable');
 
   if (typeof ticketRaw !== 'string' || ticketRaw.length <= 65 || ticketRaw[64] !== '.') {
-    throw fail(400, 'invalid_ticket', { field: 'ticket' });
+    throw fail(400, 'invalid_argument', { field: 'ticket' });
   }
   const rawTicket = ticketRaw.slice(0, 64);
   const sessionInfo = ticketRaw.slice(65);
   if (!TICKET_PATTERN.test(rawTicket) || sessionInfo.length < 1 || sessionInfo.length > SESSION_INFO_MAX) {
-    throw fail(400, 'invalid_ticket', { field: 'ticket' });
+    throw fail(400, 'invalid_argument', { field: 'ticket' });
   }
 
-  let code;
-  try {
-    code = normalizeOtpCode(codeRaw);
-  } catch {
-    throw fail(400, 'invalid_code', { field: 'code' });
-  }
+  const code = normalizeOtpCode(codeRaw);
 
   const ticketHash = await sha256Hex(rawTicket);
   const attemptRows = await db.query(
@@ -1001,13 +990,13 @@ export async function systemCheckFinish(db, sql, target, config, args, opts = {}
   );
   const attempt = attemptRows?.[0];
   if (!attempt) {
-    throw fail(400, 'invalid_ticket', { field: 'ticket' });
+    throw fail(400, 'invalid_argument', { field: 'ticket' });
   }
 
   const expectedDigest = await checkCodeHmac(target, ticketHash, ctx, sessionInfo);
   if (!timingSafeEqualHex(expectedDigest, attempt.code)) {
     await discardTicket(db, sql, ticketHash);
-    throw fail(400, 'invalid_ticket', { field: 'ticket' });
+    throw fail(400, 'invalid_argument', { field: 'ticket' });
   }
 
   const firebase = await createFirebaseClient(target, config, opts);
@@ -1017,7 +1006,7 @@ export async function systemCheckFinish(db, sql, target, config, args, opts = {}
   } catch (error) {
     if (Number(attempt.attempts) >= 5 || error?.field === 'ticket') {
       await discardTicket(db, sql, ticketHash);
-      throw fail(400, 'invalid_ticket', { field: 'ticket' });
+      throw fail(400, 'invalid_argument', { field: 'ticket' });
     }
     throw error;
   }
@@ -1043,10 +1032,10 @@ export async function systemCheckFinish(db, sql, target, config, args, opts = {}
     );
     const consumed = consumedRows?.[0];
     if (!consumed?.valid) {
-      throw fail(400, 'invalid_ticket', { field: 'ticket' });
+      throw fail(400, 'invalid_argument', { field: 'ticket' });
     }
     if (!consumed.has_phone) {
-      throw fail(403, 'phone_unregistered');
+      throw fail(403, 'forbidden');
     }
     if (!consumed.matched) {
       throw fail(400, 'phone_mismatch');

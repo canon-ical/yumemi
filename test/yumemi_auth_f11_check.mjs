@@ -58,6 +58,8 @@ if (isMain) {
   const { sign } = await load('build/dev/javascript/yumemi/yumemi/server/system.mjs');
   const { envTarget } = await load('build/dev/javascript/yumemi/yumemi/server/target/env.mjs');
   const authText = await load('build/dev/javascript/yumemi/yumemi/auth_text.mjs');
+  const authMod = await load('build/dev/javascript/yumemi/yumemi/auth.mjs');
+  const authClient = await load('build/dev/javascript/yumemi/yumemi/server/auth_client.mjs');
   const authIdp = await load('build/dev/javascript/yumemi/yumemi/gen/emit/auth_idp.mjs');
   const authSqlCore = await load('build/dev/javascript/yumemi/yumemi/gen/emit/auth_sql_core.mjs');
   const authSqlPhone = await load('build/dev/javascript/yumemi/yumemi/gen/emit/auth_sql_phone.mjs');
@@ -458,8 +460,8 @@ if (isMain) {
     for (const bad of ['03-1234-5678', '+81312345678', '+14155550100', '0901234567', '090123456789', '00819012345678', 'abc', '', '+8190abcdef01']) {
       assert.throws(
         () => normalizePhone(bad, prefixes),
-        (err) => err?.status === 400 && err?.code === 'invalid_phone',
-        `expected 400 invalid_phone for ${JSON.stringify(bad)}`,
+        (err) => err?.status === 400 && err?.code === 'invalid_argument' && err?.field === 'phone',
+        `expected 400 invalid_argument field=phone for ${JSON.stringify(bad)}`,
       );
     }
 
@@ -507,6 +509,22 @@ if (isMain) {
     assert.equal(delCall.headers.get('x-goog-api-key'), FB_API_KEY);
     assert.equal(delCall.body.idToken, signed.idToken);
     assert.equal(delCall.search, '');
+
+    // A sign-in answer carrying an idToken but no phoneNumber still deletes the Firebase user
+    const fakeOrphan = makeFakeFirebaseFetch({
+      onSignIn: () => Response.json({ idToken: 'orphan-id-token' }),
+    });
+    const fbOrphan = await createFirebaseClient(target, config, {
+      idpHost: IDP_HOST,
+      fetcher: fakeOrphan.fetcher,
+    });
+    await assert.rejects(
+      () => fbOrphan.signInWithPhoneNumber('sess-x', '123456'),
+      (err) => err?.status === 503 && err?.code === 'upstream_unavailable',
+    );
+    const orphanDeletes = fakeOrphan.calls.filter((c) => c.pathname.endsWith('accounts:delete'));
+    assert.equal(orphanDeletes.length, 1);
+    assert.equal(orphanDeletes[0].body.idToken, 'orphan-id-token');
     process.exit(0);
   }
 
@@ -667,16 +685,17 @@ if (isMain) {
         // Direct hook contract: MUST throw (never return {error,status})
         await assert.rejects(
           () => systemCheckStart(db, sql, targetHigh, config, [unreg, '+819088889999', 'tok', 'ctx_1']),
-          (err) => err instanceof Error && err.status === 403 && err.code === 'phone_unregistered',
+          (err) => err instanceof Error && err.status === 403 && err.code === 'forbidden',
         );
         await assert.rejects(
           () => systemCheckStart(db, sql, targetHigh, config, [owner, '+819011112222', 'tok', 'ctx_1']),
           (err) => err instanceof Error && err.status === 400 && err.code === 'phone_mismatch',
         );
-        // Invalid phone throws 400 invalid_phone
+        // Invalid phone throws 400 invalid_argument field=phone (App side: CheckStartRefused("invalid_phone"))
         await assert.rejects(
           () => systemCheckStart(db, sql, targetHigh, config, [owner, '03-1234-5678', 'tok', 'ctx_1']),
-          (err) => err instanceof Error && err.status === 400 && err.code === 'invalid_phone',
+          (err) =>
+            err instanceof Error && err.status === 400 && err.code === 'invalid_argument' && err.field === 'phone',
         );
 
         // Via AuthSystem HTTP handler: rejections MUST NOT become 200
@@ -696,7 +715,42 @@ if (isMain) {
           'ctx_1',
         ]);
         assert.equal(httpUnreg.status, 403);
-        assert.equal((await httpUnreg.json()).code, 'phone_unregistered');
+        assert.equal((await httpUnreg.json()).code, 'forbidden');
+
+        // App side: rejections decode through auth_client.mjs into CheckStartRefused / CheckFinishRefused
+        const appX = {
+          vars: (n) => targetHigh.vars(n),
+          secret: (n) => targetHigh.secret(n),
+          env: {
+            AUTH: {
+              fetch() {},
+              check_start: (...a) =>
+                authSys.invokeRpc({ target: targetHigh, db, method: 'check_start', args: a }),
+              check_finish: (...a) =>
+                authSys.invokeRpc({ target: targetHigh, db, method: 'check_finish', args: a }),
+            },
+          },
+          c: { text: (p) => p },
+        };
+        const appStart = authClient.authCall('check_start');
+        const appFinish = authClient.authCall('check_finish');
+        for (const [args, refusal] of [
+          [[owner, '03-1234-5678', 'tok', 'ctx_1'], 'invalid_phone'],
+          [[owner, '+819088889999', '', 'ctx_1'], 'recaptcha_failed'],
+          [[unreg, '+819088889999', 'tok', 'ctx_1'], 'phone_unregistered'],
+        ]) {
+          const refused = await appStart(args, appX);
+          assert.ok(refused instanceof authMod.CheckStartRefused, `CheckStartRefused for ${refusal}`);
+          assert.equal(refused.code, refusal);
+        }
+        for (const [args, refusal] of [
+          [[owner, 'not-a-ticket', '123456', 'ctx_1'], 'invalid_ticket'],
+          [[owner, `${'a'.repeat(64)}.s`, 'abc', 'ctx_1'], 'invalid_code'],
+        ]) {
+          const refused = await appFinish(args, appX);
+          assert.ok(refused instanceof authMod.CheckFinishRefused, `CheckFinishRefused for ${refusal}`);
+          assert.equal(refused.code, refusal);
+        }
 
         // phone_mismatch still consumed a cooldown ticket; immediate retry is blocked with 429
         await assert.rejects(
@@ -725,7 +779,8 @@ if (isMain) {
               '123456',
               'booking:100',
             ]),
-          (err) => err instanceof Error && err.status === 400 && err.code === 'invalid_ticket',
+          (err) =>
+            err instanceof Error && err.status === 400 && err.code === 'invalid_argument' && err.field === 'ticket',
         );
         // Wrong context discards ticket and throws
         await assert.rejects(
@@ -736,7 +791,8 @@ if (isMain) {
               '123456',
               'booking:999',
             ]),
-          (err) => err instanceof Error && err.status === 400 && err.code === 'invalid_ticket',
+          (err) =>
+            err instanceof Error && err.status === 400 && err.code === 'invalid_argument' && err.field === 'ticket',
         );
       } finally {
         globalThis.fetch = origFetch;
