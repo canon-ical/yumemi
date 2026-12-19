@@ -1,6 +1,7 @@
-// yumemi yumemi/server ── 読みの timeout と 1 回の再試行(0.11.4、H10)。`driver.mjs` が読みの文だけに使う。
+// yumemi yumemi/server ── 読みの timeout と 1 回の再試行(0.11.4、H10)。`driver.mjs` と `postgres.mjs`(0.20.0)が読みの文だけに使う。
 // 書き(INSERT / UPDATE / DELETE を含む文、transaction)は再試行しない ── 1 回目が commit 済みで応答だけ落ちたとき二重に書くため。
 // 再試行するのは DB の外の失敗(timeout・fetch の失敗・HTTP の 5xx)だけ。SQLSTATE を持つ失敗は同じ文で同じ結果なので 1 回で返す。
+// ただし `postgres.mjs` は、サーバが接続を落とす SQLSTATE(57P01 ほか)とつなぐ途中の失敗も DB の外に数える(`transient` の option)。
 
 /// 既定の 1 回の読みの上限(ms)。env `DATABASE_READ_TIMEOUT_MS` で上書きする。
 /// metrics(`percentile_cont`・`generate_series`)や vector の近さのような重い読みも切らない幅(r2 で 5000 → 10000)。

@@ -29,6 +29,8 @@ const show = (value) => { try { return JSON.stringify(value); } catch { return S
 // ── 子の process(PostgreSQL・workerd)は pid で止める ─────────────────────────────────
 const children = [];
 process.on("exit", () => { for (const child of children) { try { process.kill(child.pid, "SIGKILL"); } catch {} } });
+// 信号で落ちた時(`yumemi_020_d1_test_ffi.mjs` の spawnSync の timeout は SIGTERM)も、上の後始末を通す(既定の動きは exit を出さない)
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => process.exit(1));
 const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 
 const versions = fs.readdirSync("/usr/lib/postgresql").map(Number).filter(Number.isInteger).sort((a, b) => a - b);

@@ -316,8 +316,8 @@ Without `targets` the app reads as `[Workers]`, and the generated output is that
 - Article 58 (exit 4): `targets` is empty, names a target twice, or has a `FaceEntry` whose face is not an entry. A `FaceEntry` module file that does not exist is exit 3.
 - Article 59 (exit 4, only with `Lambda`): every `server.cron` expression must translate to Scheduler — five fields, not both day-of-month and day-of-week set, weekdays by name only (`SUN`–`SAT`, ranges such as `MON-FRI`, lists such as `TUE,THU`, and `FRI#2`). Weekday numbers (`0`–`7`) and a lone `L` are refused because the two targets may read them differently.
 - Article 61 (exit 4): no route, alias or attached path may sit under an entry's `<prefix>/_yumemi/`; that space (`health`, `live`, `mcp`, `system/…` and the other framework paths) is yumemi's. 0.15.0 did not check this.
-- Article 91 (exit 4, 0.20.0): `database: Postgres(env)` has an env name that is not `[A-Z][A-Z0-9_]*`, or is declared together with a `Lambda` target (see "The database: plain Postgres and Hyperdrive (0.20.0)").
 - Article 62 (exit 4): every env name a declaration reads is `[A-Z][A-Z0-9_]*`, and with `Lambda` none of them is a name Lambda reserves (`AWS_…`, `_HANDLER`, `LAMBDA_TASK_ROOT` and the rest of Lambda's defined variables).
+- Article 91 (exit 4, 0.20.0): `database: Postgres(env)` is declared together with a `Lambda` target. Its other half, an env name that is not `[A-Z][A-Z0-9_]*`, stops with or without `targets` (see "The database: plain Postgres and Hyperdrive (0.20.0)").
 - Not stopped: when the app declares `Lambda` and its ★ JS touches Workers parts (`env.X.get(…)`, `caches.default`, `new HTMLRewriter`, `new WebSocketPair`, …), the generator prints one `exit 0` warning with the first place and the count. ★ is the app's code, so the generator only warns.
 
 ### The Lambda shell
