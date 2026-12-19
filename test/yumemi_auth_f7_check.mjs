@@ -486,6 +486,26 @@ export function check_all(pageCss, styleSrc, brandHeaderHtml) {
       'form-action must deduplicate redirect origin',
     );
 
+    // 6b. Critical: entry / subject kind named like an Object.prototype member never resolves to it
+    const protoConsent = renderPage('oauth-consent', config, {
+      issuer: 'https://auth.example.test',
+      client: { id: 'c3', name: 'Proto', redirect_uris: ['https://client.example.test/cb'] },
+      entry: 'constructor',
+      redirectUri: 'https://client.example.test/cb',
+      oauthState: 'st_proto',
+      subjects: [
+        { kind: 'constructor', id: '1', name: 'One' },
+        { kind: 'toString', id: '2' },
+      ],
+    });
+    assert(!/native code|function Object/.test(protoConsent.html), 'prototype member leaked into consent HTML');
+
+    // 6c. Critical: back links never echo the raw redirect_uri (only the caller-resolved target)
+    const linkRaw = renderPage('link', config, { redirectUri: 'https://evil.test/x', linked: {} });
+    assert(!linkRaw.html.includes('href="https://evil.test/x"'), 'link back href must not echo raw redirect_uri');
+    const pwRaw = renderPage('password', config, { done: true, redirectUri: 'javascript:alert(1)' });
+    assert(!pwRaw.html.includes('href="javascript:'), 'password done back href must not echo raw redirect_uri');
+
     // 7. Functional: renderErrorPage & mail-stop footer_note suppression & password done screen
     const errMailStop = renderErrorPage({
       config,

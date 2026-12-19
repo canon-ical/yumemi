@@ -92,7 +92,10 @@ pub fn build_for_brand(
 }
 
 /// Read `<face_dir>/priv/static/<rel_path>` (leading `/` stripped) as UTF-8.
-pub fn load_logo_svg(face_dir: String, rel_path: String) -> Result(String, String) {
+pub fn load_logo_svg(
+  face_dir: String,
+  rel_path: String,
+) -> Result(String, String) {
   let cleaned = strip_leading_slashes(rel_path)
   let base = strip_trailing_slashes(face_dir)
   let full_path = base <> "/priv/static/" <> cleaned
@@ -291,7 +294,10 @@ pub fn clean_svg_logo(raw_svg: String) -> String {
 }
 
 /// Build `<header class="band">...</header>` with inline SVG logo or escaped brand title.
-pub fn brand_header_html(brand_name: String, logo_svg: Option(String)) -> String {
+pub fn brand_header_html(
+  brand_name: String,
+  logo_svg: Option(String),
+) -> String {
   case logo_svg {
     Some(raw) -> {
       let svg = clean_svg_logo(raw)
@@ -470,65 +476,57 @@ fn ensure_svg_wordmark_class(svg: String) -> String {
     True ->
       case string.split_once(svg, ">") {
         Error(_) -> svg
-        Ok(#(open_tag, rest)) -> {
-          let open_lower = string.lowercase(open_tag)
-          case string.contains(open_lower, "class=") {
-            False -> {
+        Ok(#(open_tag, rest)) ->
+          case extract_class_value(open_tag) {
+            None -> {
               let tag_name = string.slice(open_tag, 0, 4)
               let attrs = string.drop_start(open_tag, 4)
               tag_name <> " class=\"wordmark\"" <> attrs <> ">" <> rest
             }
-            True -> {
-              case has_wordmark_class_attr(open_tag) {
+            Some(#(before, value, after)) ->
+              case
+                value
+                |> string.split(" ")
+                |> list.any(fn(token) { string.trim(token) == "wordmark" })
+              {
                 True -> svg
-                False -> add_wordmark_to_class_attr(open_tag) <> ">" <> rest
+                False -> {
+                  let trimmed = string.trim(value)
+                  let next = case trimmed == "" {
+                    True -> "wordmark"
+                    False -> "wordmark " <> trimmed
+                  }
+                  before <> next <> after <> ">" <> rest
+                }
               }
-            }
           }
-        }
       }
   }
 }
 
-fn has_wordmark_class_attr(open_tag: String) -> Bool {
-  case extract_class_value(open_tag) {
-    None -> False
-    Some(#(_, value, _)) ->
-      value
-      |> string.split(" ")
-      |> list.any(fn(token) { string.trim(token) == "wordmark" })
-  }
-}
-
-fn add_wordmark_to_class_attr(open_tag: String) -> String {
-  case extract_class_value(open_tag) {
-    None -> open_tag
-    Some(#(before, value, after)) -> {
-      let trimmed = string.trim(value)
-      let next = case trimmed == "" {
-        True -> "wordmark"
-        False -> "wordmark " <> trimmed
-      }
-      before <> next <> after
-    }
-  }
-}
-
+/// Find the root tag's own `class` attribute: `class=` must follow whitespace, so
+/// `data-class=` and similar attribute names never match. The earliest match wins.
 fn extract_class_value(open_tag: String) -> Option(#(String, String, String)) {
-  case string.split_once(open_tag, "class=\"") {
-    Ok(#(before, rest)) ->
-      case string.split_once(rest, "\"") {
-        Ok(#(value, after)) -> Some(#(before <> "class=\"", value, "\"" <> after))
-        Error(_) -> None
-      }
-    Error(_) ->
-      case string.split_once(open_tag, "class='") {
-        Ok(#(before, rest)) ->
-          case string.split_once(rest, "'") {
-            Ok(#(value, after)) -> Some(#(before <> "class='", value, "'" <> after))
-            Error(_) -> None
-          }
-        Error(_) -> None
-      }
-  }
+  [" ", "\n", "\t", "\r"]
+  |> list.flat_map(fn(sep) { [#(sep, "\""), #(sep, "'")] })
+  |> list.filter_map(fn(pair) {
+    let #(sep, quote) = pair
+    let marker = sep <> "class=" <> quote
+    case string.split_once(open_tag, marker) {
+      Ok(#(before, rest)) ->
+        case string.split_once(rest, quote) {
+          Ok(#(value, after)) ->
+            Ok(#(
+              string.length(before),
+              #(before <> marker, value, quote <> after),
+            ))
+          Error(_) -> Error(Nil)
+        }
+      Error(_) -> Error(Nil)
+    }
+  })
+  |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
+  |> list.first
+  |> option.from_result
+  |> option.map(fn(found) { found.1 })
 }

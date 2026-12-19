@@ -253,11 +253,16 @@ function resolveDoneNotice(screen, doneKey, texts) {
   return '';
 }
 
+// Own-property lookup so keys like `constructor` / `toString` never resolve to Object.prototype members.
+function ownString(table, key) {
+  if (!table || typeof table !== 'object' || typeof key !== 'string') return undefined;
+  if (!Object.prototype.hasOwnProperty.call(table, key)) return undefined;
+  const value = table[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
 function formatSubject(subject, texts) {
-  const kindLabels = texts?.subject_labels && typeof texts.subject_labels === 'object'
-    ? texts.subject_labels
-    : {};
-  const kindLabel = kindLabels[subject?.kind];
+  const kindLabel = ownString(texts?.subject_labels, subject?.kind);
   const name = typeof subject?.name === 'string' && subject.name.length > 0 ? subject.name : '';
   if (kindLabel) {
     return name ? `${kindLabel}${OPEN_CORNER_BRACKET}${name}${CLOSE_CORNER_BRACKET}` : kindLabel;
@@ -584,7 +589,8 @@ export function renderPage(screen, config, state = {}) {
     title = texts.change_password_title ?? '';
     if (state.done === true) {
       hasForm = false;
-      const backHref = state.backUrl || redirectUri || '/';
+      // The caller passes the resolved return target (resolveReturnTarget); the raw redirect_uri is never an href.
+      const backHref = state.backUrl || '/';
       body =
         `<h1>${escapeHtml(title)}</h1>` +
         footerNoteHtml(screen, texts) +
@@ -731,7 +737,8 @@ export function renderPage(screen, config, state = {}) {
         );
       }
     }
-    const backHref = state.target || state.backUrl || redirectUri || '/';
+    // The caller passes the resolved return target (resolveReturnTarget); the raw redirect_uri is never an href.
+    const backHref = state.target || state.backUrl || '/';
     parts.push(
       `<p class="link"><a href="${escapeAttr(backHref)}">${escapeHtml(texts.back_to_app)}</a></p>`,
     );
@@ -742,14 +749,9 @@ export function renderPage(screen, config, state = {}) {
     const client = state.client ?? {};
     const clientName = client.name ?? '';
     const entry = state.entry ?? '';
-    const entryLabels =
-      texts.entry_labels && typeof texts.entry_labels === 'object' ? texts.entry_labels : {};
-    const entryLabel = entryLabels[entry] ?? entry;
-    const entryCapabilities =
-      texts.entry_capabilities && typeof texts.entry_capabilities === 'object'
-        ? texts.entry_capabilities
-        : {};
-    const capabilityTemplate = entryCapabilities[entry] ?? texts.consent_default_can ?? '';
+    const entryLabel = ownString(texts.entry_labels, entry) ?? entry;
+    const capabilityTemplate =
+      ownString(texts.entry_capabilities, entry) ?? texts.consent_default_can ?? '';
     const capabilityText = replaceVars(capabilityTemplate, { entry: entryLabel, brand: brandName });
     const redirectHost = (() => {
       try {

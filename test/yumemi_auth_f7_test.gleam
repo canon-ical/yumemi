@@ -66,8 +66,7 @@ fn string_paths_contain(files: List(types.File), prefix: String) -> Bool {
 /// 機能充足性: MuseArch 色・Dleam 色・ダーク背景色の 3 パターンでの全 11 CSS 変数導出。
 pub fn palette_derivation_three_themes_test() {
   // MuseArch (bg:#faf7f0, text:#3d2419, accent:#a93632)
-  let muse =
-    auth_ui.derive_palette_from_colors("#FAF7F0", "#3D2419", "#A93632")
+  let muse = auth_ui.derive_palette_from_colors("#FAF7F0", "#3D2419", "#A93632")
   muse.bg |> should.equal("#faf7f0")
   muse.text |> should.equal("#3d2419")
   muse.accent |> should.equal("#a93632")
@@ -75,15 +74,20 @@ pub fn palette_derivation_three_themes_test() {
   muse.color_scheme |> should.equal("light")
   muse.surface |> should.equal("color-mix(in oklab,#ffffff 70%,var(--auth-bg))")
   muse.danger |> should.equal("var(--auth-accent)")
-  muse.muted |> should.equal("color-mix(in oklab,var(--auth-text) 66%,var(--auth-bg))")
-  muse.rule |> should.equal("color-mix(in oklab,var(--auth-text) 18%,var(--auth-bg))")
-  muse.control |> should.equal("color-mix(in oklab,var(--auth-text) 38%,var(--auth-bg))")
-  muse.backdrop |> should.equal("color-mix(in oklab,var(--auth-text) 55%,transparent)")
+  muse.muted
+  |> should.equal("color-mix(in oklab,var(--auth-text) 66%,var(--auth-bg))")
+  muse.rule
+  |> should.equal("color-mix(in oklab,var(--auth-text) 18%,var(--auth-bg))")
+  muse.control
+  |> should.equal("color-mix(in oklab,var(--auth-text) 38%,var(--auth-bg))")
+  muse.backdrop
+  |> should.equal("color-mix(in oklab,var(--auth-text) 55%,transparent)")
 
   let muse_css = auth_ui.page_css(muse)
   string.contains(muse_css, "--auth-color-scheme:light;") |> should.be_true
   string.contains(muse_css, "--auth-bg:#faf7f0;") |> should.be_true
-  string.contains(muse_css, "--auth-danger:var(--auth-accent);") |> should.be_true
+  string.contains(muse_css, "--auth-danger:var(--auth-accent);")
+  |> should.be_true
 
   // Dleam (bg:#ffffff, text:#1f1d20, accent:#814893)
   let dleam =
@@ -93,12 +97,12 @@ pub fn palette_derivation_three_themes_test() {
   dleam.accent |> should.equal("#814893")
   dleam.on_accent |> should.equal("#ffffff")
   dleam.color_scheme |> should.equal("light")
-  dleam.surface |> should.equal("color-mix(in oklab,#ffffff 70%,var(--auth-bg))")
+  dleam.surface
+  |> should.equal("color-mix(in oklab,#ffffff 70%,var(--auth-bg))")
   dleam.danger |> should.equal("#b42318")
 
   // Dark background (bg:#121212, text:#f5f5f5, accent:#60a5fa)
-  let dark =
-    auth_ui.derive_palette_from_colors("#121212", "#f5f5f5", "#60a5fa")
+  let dark = auth_ui.derive_palette_from_colors("#121212", "#f5f5f5", "#60a5fa")
   dark.bg |> should.equal("#121212")
   dark.text |> should.equal("#f5f5f5")
   dark.accent |> should.equal("#60a5fa")
@@ -131,9 +135,17 @@ pub fn svg_logo_and_brand_header_test() {
   with_class
   |> should.equal("<svg class=\"wordmark logo\" viewBox=\"0 0 10 10\"></svg>")
 
+  // `data-class` is not the root's own class attribute: wordmark is still added.
+  auth_ui.clean_svg_logo("<svg data-class=\"x\" viewBox=\"0 0 10 10\"></svg>")
+  |> should.equal(
+    "<svg class=\"wordmark\" data-class=\"x\" viewBox=\"0 0 10 10\"></svg>",
+  )
+
   // Existing class="wordmark" is left unchanged.
   let already =
-    auth_ui.clean_svg_logo("<svg class=\"wordmark\" viewBox=\"0 0 10 10\"></svg>")
+    auth_ui.clean_svg_logo(
+      "<svg class=\"wordmark\" viewBox=\"0 0 10 10\"></svg>",
+    )
   already
   |> should.equal("<svg class=\"wordmark\" viewBox=\"0 0 10 10\"></svg>")
 
