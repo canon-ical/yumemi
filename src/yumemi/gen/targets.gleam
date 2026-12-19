@@ -494,7 +494,26 @@ pub fn env_rows(app: App) -> List(#(String, String, String)) {
       ]
       None -> []
     },
+    auth_env_rows(app),
   ])
+}
+
+/// `auth` 宣言時に App 側の `targets.json` へ載せる app 自身の env 行(`OwnHost(env)` の host)。
+pub fn auth_env_rows(app: App) -> List(#(String, String, String)) {
+  case app.server.auth {
+    Some(auth) ->
+      case auth.host {
+        model.OwnHost(env: env) -> [
+          #(
+            "host of the IdP (auth.host); used by default face gates and MCP metadata",
+            env,
+            "vars",
+          ),
+        ]
+        model.SharedHost(..) -> []
+      }
+    None -> []
+  }
 }
 
 /// `env_rows` のうち B10(`systems`・`SystemCall`)と FW の決め打ちの名(B8 の `YUMEMI_CHALLENGE_TEST`)の外の宣言が読む名。

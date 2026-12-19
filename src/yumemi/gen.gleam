@@ -20,9 +20,10 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import simplifile
-import yumemi/gen/emit/allow as allow_emit
-import yumemi/gen/emit/auth_notes
 import yumemi/gen/database
+import yumemi/gen/emit/allow as allow_emit
+import yumemi/gen/emit/auth_idp
+import yumemi/gen/emit/auth_notes
 import yumemi/gen/emit/back
 import yumemi/gen/emit/before as before_emit
 import yumemi/gen/emit/draft
@@ -448,6 +449,12 @@ fn generate_placed(
       seals.files(app),
     ])
   let back_output = back.emit(app, units, hashes, app_queries, made)
+  // IdP の生成物(`auth` を宣言した app だけ)。Lambda の版の印へは「この回に生成器が書く道」として渡す ── 渡さないと、
+  // 前の回に書いた `src/gen/auth/*` が ★ に数えられ、続けて 2 回 gen すると印が替わる
+  let auth_files = case app.server.auth {
+    None -> []
+    Some(_) -> auth_idp.emit(app, units, hashes, face.package_name(app_dir))
+  }
   // 0.16.0:`Lambda` を宣言した app だけ、Lambda の殻・deploy の表を足し、版の印の input を ★ まで含めた hash にする
   // (yumemi-016-c4b)。宣言しない app は back の生成物をそのまま返す
   let #(back_files, lambda_notes) =
@@ -456,7 +463,7 @@ fn generate_placed(
       units,
       hashes,
       app_queries,
-      made,
+      list.append(made, auth_files),
       back_output.files,
       lambda_stars(app, app_dir),
       dir_name(app_dir),
@@ -464,7 +471,8 @@ fn generate_placed(
     )
   let back_output = back.Output(files: back_files, notes: back_output.notes)
   // 0.17.0:生成物の中の在処の字だけを、内の鍵から本当の道へ戻す(`_diagnostics.txt` には掛けない)
-  let written = layout.relocate(list.flatten([made, back_output.files]), placed)
+  let written =
+    layout.relocate(list.flatten([made, back_output.files, auth_files]), placed)
   // 移した module の止めと警告の文言は本当の道で出す(`leftovers` は鍵の道そのものを名指すので戻さない)
   let notes =
     list.flatten([

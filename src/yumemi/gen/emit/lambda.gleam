@@ -432,19 +432,26 @@ pub fn crons(app: App) -> List(#(String, String, String)) {
     True -> [#(pageview.rollup_schedule, "framework: counting sink rollup")]
     False -> []
   }
-  list.flatten([declared, woken, framework])
-  |> list.fold([], fn(rows, row) {
-    case
-      list.any(rows, fn(seen: #(String, String, String)) { seen.0 == row.0 })
-    {
-      True -> rows
-      False ->
-        case targets.scheduler(row.0) {
-          Ok(scheduler) -> list.append(rows, [#(row.0, scheduler, row.1)])
-          Error(_) -> rows
-        }
-    }
-  })
+  let base =
+    list.flatten([declared, woken, framework])
+    |> list.fold([], fn(rows, row) {
+      case
+        list.any(rows, fn(seen: #(String, String, String)) { seen.0 == row.0 })
+      {
+        True -> rows
+        False ->
+          case targets.scheduler(row.0) {
+            Ok(scheduler) -> list.append(rows, [#(row.0, scheduler, row.1)])
+            Error(_) -> rows
+          }
+      }
+    })
+  case base, app.server.auth {
+    [], Some(_) -> [
+      #("* * * * *", "cron(* * * * ? *)", "framework: auth_task retry"),
+    ]
+    _, _ -> base
+  }
 }
 
 // ── env の表 ──────────────────────────────────────────────────────────────────
@@ -583,6 +590,29 @@ fn database_env(app: App) -> #(List(EnvRow), List(String)) {
   }
 }
 
+/// `auth` 宣言時に App 側の `targets.json` へ追加する framework env 行(`spec-01`)。
+fn auth_framework_env(app: App) -> List(EnvRow) {
+  case app.server.auth {
+    None -> []
+    Some(_) -> [
+      EnvRow(
+        "AUTH_URL",
+        "vars",
+        "framework",
+        "https origin of the IdP (used when service binding AUTH is absent, e.g. on Lambda)",
+        "",
+      ),
+      EnvRow(
+        "YUMEMI_AUTH_SYSTEM_KEY",
+        "secret",
+        "framework",
+        "HMAC key for signing AuthSystem HTTP requests to the IdP (32 characters or more; must differ from YUMEMI_APP_SYSTEM_KEY)",
+        "",
+      ),
+    ]
+  }
+}
+
 /// app の宣言が読む名(第 62 条と同じ表)と、framework が決め打ちで読む名。同じ名は先の行(app の宣言)を残す。
 pub fn env_table(app: App) -> List(EnvRow) {
   let #(database_rows, unused) = database_env(app)
@@ -601,6 +631,7 @@ pub fn env_table(app: App) -> List(EnvRow) {
         )
       }),
     database_rows,
+    auth_framework_env(app),
     framework_env()
       |> list.filter(fn(row) { !list.contains(unused, row.name) }),
   ])
@@ -648,9 +679,46 @@ fn targets_json(
       }
     })
   let receives = back.queue_kinds(app, units) != []
-  // CloudFront の behavior は上から先に当たるので、狭い順:live → media → 長い prefix
+  // CloudFront の behavior は上から先に当たるので、狭い順:auth(SharedHost 時) → live → media → 長い prefix → *
+  let auth_paths = case app.server.auth {
+    Some(auth) ->
+      case auth.host {
+        model.SharedHost(..) ->
+          list.flatten([
+            [
+              Fields([#("pattern", Text("/auth/*")), #("origin", Text("auth"))]),
+              Fields([#("pattern", Text("/oauth/*")), #("origin", Text("auth"))]),
+              Fields([
+                #("pattern", Text("/.well-known/oauth-authorization-server")),
+                #("origin", Text("auth")),
+              ]),
+            ],
+            case auth.short_tokens {
+              Some(_) -> [
+                Fields([
+                  #("pattern", Text("/.well-known/jwks.json")),
+                  #("origin", Text("auth")),
+                ]),
+              ]
+              None -> []
+            },
+            case auth.security_txt {
+              Some(_) -> [
+                Fields([
+                  #("pattern", Text("/.well-known/security.txt")),
+                  #("origin", Text("auth")),
+                ]),
+              ]
+              None -> []
+            },
+          ])
+        model.OwnHost(..) -> []
+      }
+    None -> []
+  }
   let paths =
     list.flatten([
+      auth_paths,
       list.map(prefixes, fn(prefix) {
         Fields([
           #("pattern", Text(prefix <> "/_yumemi/live")),
