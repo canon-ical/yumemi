@@ -561,9 +561,32 @@ fn framework_env() -> List(EnvRow) {
   ]
 }
 
+/// `database: Postgres(env)` を宣言した app(0.20.0、D2):宣言した名の行(接続文字列、`postgres.mjs` の `postgresPool` が読む)を
+/// app の行の後に足し、framework の行から Neon の HTTP の口(`driver.mjs`)だけが読む `DATABASE_URL`・`DLEAM_SQL_ENDPOINT` を
+/// 落とす(Postgres を宣言した app の束に `driver.mjs` は入らない。名に `DATABASE_URL` を宣言したら、その名は宣言の行になる)。
+/// 宣言の無い app・`NeonHttp` は 0.19.0 と同じ表。
+fn database_env(app: App) -> #(List(EnvRow), List(String)) {
+  case app.server.database {
+    Some(model.PostgresDatabase(env: env)) -> #(
+      [
+        EnvRow(
+          env,
+          "vars",
+          "app",
+          "the Postgres connection string of database Postgres(env:) (postgres.mjs reads it and keeps its connections within the execution environment; without it every request fails)",
+          "the connection string holds the password and sits in the Lambda env in the clear (moving it to Secrets Manager is later work)",
+        ),
+      ],
+      ["DATABASE_URL", "DLEAM_SQL_ENDPOINT"],
+    )
+    Some(model.NeonHttpDatabase) | None -> #([], [])
+  }
+}
+
 /// app の宣言が読む名(第 62 条と同じ表)と、framework が決め打ちで読む名。同じ名は先の行(app の宣言)を残す。
 pub fn env_table(app: App) -> List(EnvRow) {
-  list.append(
+  let #(database_rows, unused) = database_env(app)
+  list.flatten([
     targets.env_rows(app)
       |> list.map(fn(row) {
         EnvRow(
@@ -577,8 +600,10 @@ pub fn env_table(app: App) -> List(EnvRow) {
           },
         )
       }),
-    framework_env(),
-  )
+    database_rows,
+    framework_env()
+      |> list.filter(fn(row) { !list.contains(unused, row.name) }),
+  ])
   |> list.fold([], fn(rows, row: EnvRow) {
     case list.any(rows, fn(seen: EnvRow) { seen.name == row.name }) {
       True -> rows

@@ -128,32 +128,17 @@ pub fn env_name_is_stopped_test() {
   ])
 }
 
-/// 第 91 条:`Lambda` の指し先と `Postgres` は Lambda の配線(次の便)まで止める。`NeonHttp` は止めない。
-pub fn lambda_with_postgres_is_stopped_test() {
-  let edits = fn(value) {
-    [
+/// `Lambda` の指し先と `NeonHttp` は止めない(`Postgres` と `Lambda` は D2 から一緒に宣言できる ── `yumemi_020_d2_test`)。
+pub fn lambda_with_neon_http_test() {
+  let #(neon_code, neon_lines, _) =
+    generated("gen/fixtures/lambda_target", [
       #(
         "src/server.gleam",
         lambda_head,
-        "pub const database: server.Database = "
-          <> value
-          <> "\n\n"
+        "pub const database: server.Database = server.NeonHttp\n\n"
           <> lambda_head,
       ),
-    ]
-  }
-  let #(code, lines, _) =
-    generated(
-      "gen/fixtures/lambda_target",
-      edits("server.Postgres(env: \"DATABASE\")"),
-    )
-  code |> should.equal(4)
-  article_91(lines)
-  |> should.equal([
-    "[exit 4 contradiction] server.gleam: database Postgres(env: \"DATABASE\") is not wired for the Lambda target in this yumemi (article 91) — remove Lambda from targets, or keep Lambda and delete the database const (Neon HTTP) until a later yumemi wires Postgres on Lambda",
-  ])
-  let #(neon_code, neon_lines, _) =
-    generated("gen/fixtures/lambda_target", edits("server.NeonHttp"))
+    ])
   #(neon_code, article_91(neon_lines)) |> should.equal(#(0, []))
 }
 

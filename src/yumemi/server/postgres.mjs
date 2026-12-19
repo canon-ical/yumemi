@@ -12,7 +12,8 @@
 // (transaction は 1 つごと)に 1 本つなぎ、終わったら閉じる。Hyperdrive が DB の側の pool を持つので、Worker から
 // Hyperdrive への 1 本は安い。応答の後の仕事(`t.after` の sweep)・queue・cron・`AppSystem`・health の db も、文ごとに
 // 新しい接続を使うので閉じた接続を使わない。同じ要求の中で並んだ読みは別々の接続で走る。
-// 接続の持ち方は `connect`・`release` で替えられる(`postgresDatabase`)── Lambda の pool は D2 がここに載せる。
+// 接続の持ち方は `connect`・`release` で替えられる(`postgresDatabase`)。Lambda は実行環境の中で接続を持ち越す
+// (`postgresPool`・`heldSource`、0.20.0 D2 ── 下の節)。
 //
 // 失敗の見分け(`driver.mjs` の `transport` / `read_retry.mjs` の `transient` の「code が 5 文字の英数字か」は使わない ──
 // node の `EPIPE` も 5 文字で DB のエラーに化ける):
@@ -83,21 +84,26 @@ function clientConnect(url) {
  };
 }
 
-/** 文を 1 本の接続で走らせる。`signal` が来たら接続を切る(時間切れの読み) */
-async function onClient(source, run, signal) {
- const client = await source.connect();
+/**
+ * 文を 1 本の接続で走らせる。`signal` が来たら接続を切る(時間切れの読み)。`kind` は `read`・`write`・`transaction` で、
+ * 接続を持ち越す口(`heldSource`)が、持ち越した接続を書きに渡す前に確かめるかを決めるのに使う(文ごとの口は見ない)
+ */
+async function onClient(source, run, signal, kind) {
+ const client = await source.connect(kind, signal);
  let broken = false;
+ let failure = null;
  const abort = () => { broken = true; discard(client); };
  if (signal) { if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true }); }
  try {
   return await run(client);
  } catch (error) {
   broken = true;
+  failure = error;
   throw error;
  } finally {
   signal?.removeEventListener('abort', abort);
   // 失敗した接続は捨てる(DB のエラーでも ── transaction の途中なら rollback を待たず切る)
-  source.release(client, broken);
+  source.release(client, broken, failure ?? signal?.reason ?? null);
  }
 }
 
@@ -111,12 +117,14 @@ export const fresh = '/* yumemi: random() */ ';
 const statementOf = (text, params) => ({ text: fresh + text, values: params ?? [], queryMode: 'extended' });
 
 /**
- * `connect()` は 1 本の `pg.Client`(つないだ物)を返し、`release(client, broken)` は使い終えた接続を返す(`broken` は
- * 失敗・時間切れの後 ── 次の文に使わない)。Workers の既定は文ごとに 1 本(`postgres(name)`)。
+ * `connect(kind, signal)` は 1 本の `pg.Client`(つないだ物)を返し、`release(client, broken, error)` は使い終えた接続を返す
+ * (`broken` は失敗・時間切れの後 ── 次の文に使わない。`error` はその失敗)。`kind` は `read`・`write`・`transaction`、`signal` は
+ * 読みの時間切れ(空きを待つ間に来たら待ちをやめる)。Workers の既定は文ごとに 1 本(`postgres(name)`、引数を見ない)、
+ * Lambda は実行環境の中で持ち越す(`postgresPool(name)`)。
  */
 export function postgresDatabase(source, { observe = () => {}, timeoutMs = defaultReadTimeoutMs } = {}) {
- const once = (text, params) => onClient(source, client => client.query(statementOf(text, params)).then(result => result.rows));
- const read = (text, params, key) => readWithRetry(signal => onClient(source, client => client.query(statementOf(text, params)).then(result => result.rows), signal), { key, timeoutMs, transient: error => !statementError(error) });
+ const once = (text, params) => onClient(source, client => client.query(statementOf(text, params)).then(result => result.rows), null, 'write');
+ const read = (text, params, key) => readWithRetry(signal => onClient(source, client => client.query(statementOf(text, params)).then(result => result.rows), signal, 'read'), { key, timeoutMs, transient: error => !statementError(error) });
  const logged = (key, start, error, kind) => { if (!statementError(error)) console.error(failureLine(key, 1, performance.now() - start, error, kind)); return error; };
  return {
   connector,
@@ -137,7 +145,7 @@ export function postgresDatabase(source, { observe = () => {}, timeoutMs = defau
      for (const operation of operations) results.push((await client.query(statementOf(operation.sql, operation.params))).rows);
      await client.query(fresh + 'COMMIT');
      return results;
-    });
+    }, null, 'transaction');
    } catch (error) {
     throw marked(logged(operations.map(x => x.key).filter(Boolean).join(',') || null, start, error, 'transaction'));
    } finally {
@@ -161,4 +169,142 @@ export function postgres(name) {
    release(client, broken) { if (broken) discard(client); else client.end().catch(() => {}); },
   }, { observe, timeoutMs });
  };
+}
+
+// ── Lambda:実行環境の中で接続を持ち越す(0.20.0、D2)─────────────────────────────────────────────────
+
+/** 持ち越した接続を書きに渡す前の確かめ(`SELECT 1`)を待つ上限(ms)。越えたらその接続を捨てて新しくつなぐ */
+export const pingTimeoutMs = 2000;
+
+/**
+ * 実行環境の中で持つ接続の上限。Lambda の実行環境は 1 度に 1 つの起動しか走らせないので 1 本(Supabase の接続プールの文書も
+ * serverless では 1 実行環境 1 本を薦める ── 実行環境の数がそのまま DB の側の接続の数になる)。1 つの実行環境が起動を並べて
+ * 走らせる形(Lambda Managed Instances、env `AWS_LAMBDA_MAX_CONCURRENCY`)だけ、並ぶ起動の数まで
+ */
+export function poolSize(env) {
+ const n = Number(env?.AWS_LAMBDA_MAX_CONCURRENCY);
+ return Number.isSafeInteger(n) && n > 0 ? n : 1;
+}
+
+/**
+ * 接続を持ち越す口(`postgresDatabase` の source)。`open()` は 1 本つないで返す。上限 `max` 本までつなぎ、使い終えた接続は
+ * 次の文に回す。上限まで貸していれば空きを待つ(読みの時間切れが来たら待ちをやめる)。
+ *
+ * 持ち越した接続は、凍った(実行環境が止まった)間・使っていない間に、サーバ(`pg_terminate_backend`・`idle_session_timeout`)や
+ * 接続プール(Supavisor ほか)や途中の網に切られていることがある。切れた接続に書きを打つと、届いたか分からない失敗になる:
+ * - 使っていない間に切れたと分かった接続(`end`・`error` が来た)は、その時に捨てる
+ * - 書き・transaction に渡す前に、持ち越した接続で `SELECT 1` を 1 回打つ。答えが来なければ(失敗・`pingTimeoutMs` を越えた)
+ *   その接続を捨てて新しい接続に替える。書きの文は確かめの通った接続か、つないだばかりの接続にしか載らない
+ * - 読みは確かめない。切れていれば読みの 1 回のやり直し(`readWithRetry`)が新しい接続で読む
+ * - 失敗(DB のエラーも)・時間切れの接続は捨てる。接続の失敗(DB の外)の後は、使っていない接続も全部捨てる(同じ網の切れを
+ *   持っている見込みが高い)
+ * - 使っていない接続の socket は `unref` する(Lambda の event loop・node の process を接続が引き留めない)
+ * 名前付きの prepared statement・`SET`・session の advisory lock は使わない(transaction mode の接続プールの下で動く)。
+ */
+export function heldSource(open, { max = 1, pingMs = pingTimeoutMs } = {}) {
+ const idle = [];
+ const waiting = [];
+ let count = 0;
+ const live = client => client._queryable !== false && client._ending !== true && client.connection?.stream?.destroyed !== true;
+ const socketOf = client => client.connection?.stream;
+ const rest = client => { try { socketOf(client)?.unref?.(); } catch {} };
+ const wake = client => { try { socketOf(client)?.ref?.(); } catch {} };
+ // 使っていない接続が切れた(サーバ・プールが閉じた、socket が落ちた)── その時に捨てる
+ const forget = client => {
+  const at = idle.indexOf(client);
+  if (at < 0) return;
+  idle.splice(at, 1);
+  count--;
+  discard(client);
+  next();
+ };
+ const closeIdle = () => {
+  for (const client of idle.splice(0)) { count--; discard(client); }
+ };
+ // 持ち越した接続が答えるか(`SELECT 1`、`pingMs` まで)
+ const answers = client => new Promise(resolve => {
+  const timer = setTimeout(() => resolve(false), pingMs);
+  client.query('SELECT 1').then(() => { clearTimeout(timer); resolve(true); }, () => { clearTimeout(timer); resolve(false); });
+ });
+ // 枠を 1 つ取る(使っていない接続か、新しくつなぐ枠)。同期で取るので、並んだ要求が同じ枠を取らない
+ const reserve = () => {
+  if (idle.length) return idle.pop();
+  count++;
+  return null;
+ };
+ const fill = async (held, kind) => {
+  if (held) {
+   wake(held);
+   if (live(held) && (kind === 'read' || await answers(held))) return held;
+   // 確かめが通らない ── 捨てて、同じ枠で新しくつなぐ。他の使っていない接続も同じ切れの見込み
+   discard(held);
+   closeIdle();
+   next();
+  }
+  try {
+   const client = await open();
+   client.on('end', () => forget(client));
+   client.on('error', () => forget(client));
+   return client;
+  } catch (error) {
+   count--;
+   next();
+   throw error;
+  }
+ };
+ function next() {
+  while (waiting.length && (idle.length || count < max)) {
+   const waiter = waiting.shift();
+   waiter.signal?.removeEventListener('abort', waiter.abort);
+   fill(reserve(), waiter.kind).then(waiter.resolve, waiter.reject);
+  }
+ }
+ return {
+  connect(kind, signal) {
+   if (signal?.aborted) return Promise.reject(signal.reason);
+   if (idle.length || count < max) return fill(reserve(), kind);
+   return new Promise((resolve, reject) => {
+    const waiter = { kind, signal, resolve, reject, abort: () => {
+     const at = waiting.indexOf(waiter);
+     if (at >= 0) waiting.splice(at, 1);
+     reject(signal.reason);
+    } };
+    signal?.addEventListener('abort', waiter.abort, { once: true });
+    waiting.push(waiter);
+   });
+  },
+  release(client, broken, error) {
+   if (broken || !live(client)) {
+    count--;
+    discard(client);
+    if (!statementError(error)) closeIdle();
+   } else {
+    rest(client);
+    idle.push(client);
+   }
+   next();
+  },
+  /** 今つないでいる本数と使っていない本数(試験が見る) */
+  get size() { return { open: count, idle: idle.length, waiting: waiting.length }; },
+ };
+}
+
+/**
+ * 宣言の env の名から `database(env, observe)` を作る、接続を持ち越す形(生成の `shell.lambda.mjs` が
+ * `const database=postgresPool('<name>')` で使う)。env の値は接続文字列の字(Lambda の env、`x.env` の写し)。接続は
+ * この関数の中に接続文字列ごとに持ち、要求・`t.after` の仕事・SQS・Scheduler・WebSocket・`count`・`sockets`・health が
+ * 同じ接続を順に使う(`heldSource`)。上限は `poolSize(env)`。返す関数の `sources`(接続文字列 → source)は試験が本数を見る口
+ */
+export function postgresPool(name) {
+ const pools = new Map();
+ return Object.assign(function database(env, observe = () => {}) {
+  const url = connectionString(env, name);
+  let source = pools.get(url);
+  if (!source) {
+   source = heldSource(clientConnect(url), { max: poolSize(env) });
+   pools.set(url, source);
+  }
+  const timeoutMs = Number(env.DATABASE_READ_TIMEOUT_MS) > 0 ? Number(env.DATABASE_READ_TIMEOUT_MS) : defaultReadTimeoutMs;
+  return postgresDatabase(source, { observe, timeoutMs });
+ }, { sources: pools });
 }
