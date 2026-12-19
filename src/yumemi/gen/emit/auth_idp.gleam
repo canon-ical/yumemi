@@ -1096,6 +1096,18 @@ fn config_mjs(
         ]),
       ),
       #(
+        "nameOrder",
+        Items(
+          list.map(auth.names, fn(exposure) {
+            Text(case exposure {
+              model.ShowLogin -> "show_login"
+              model.ShowName -> "show_name"
+              model.ShowEmail -> "show_email"
+            })
+          }),
+        ),
+      ),
+      #(
         "brand",
         Fields([
           #("name", Text(auth.brand.name)),
@@ -1429,7 +1441,8 @@ fn workers_shell_mjs(app: App, auth: model.Auth, header: String) -> String {
   "//// GENERATED from server.auth [sha256:"
   <> header
   <> "] — do not edit\n"
-  <> "import { authHandlers } from '"
+  <> "import { WorkerEntrypoint } from 'cloudflare:workers';\n"
+  <> "import { authHandlers, authSystem } from '"
   <> auth_root
   <> "shell.mjs';\n"
   <> "import { guardedDatabase } from '"
@@ -1447,6 +1460,9 @@ fn workers_shell_mjs(app: App, auth: model.Auth, header: String) -> String {
   <> " });\n"
   <> pw_decl
   <> "const handlers = authHandlers({ config, sql: SQL, database, observe"
+  <> pw_arg
+  <> " });\n"
+  <> "export const AuthSystem = authSystem({ WorkerEntrypoint, config, sql: SQL, database, observe"
   <> pw_arg
   <> " });\n"
   <> "export default handlers;\n"

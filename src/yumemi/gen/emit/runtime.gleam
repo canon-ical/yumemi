@@ -120,6 +120,22 @@ pub fn text(
     |> list.sort(string.compare)
   // connector の `SystemCall`(B10、yumemi-016-c9)。無い app は空
   let #(system_import, system_rows, system_names) = system.runtime_text(app)
+  // connector の `AuthCall`(yumemi 認証 F9)。無い app は空
+  let auth_ops = auth_call_ops(app)
+  let auth_import = case auth_ops {
+    [] -> ""
+    _ -> "import { authCall } from '" <> framework <> "auth_client.mjs';\n"
+  }
+  let auth_rows =
+    auth_ops
+    |> list.map(fn(op) {
+      " 'auth:" <> op.0 <> "':authCall(" <> quoted(op.0) <> "),\n"
+    })
+    |> string.concat
+  let auth_names =
+    auth_ops
+    |> list.map(fn(op) { ",'auth:" <> op.0 <> "':" <> quoted(op.1) })
+    |> string.concat
   let imports =
     string.concat([
       "import { SQL } from './sql.mjs';\n",
@@ -132,6 +148,7 @@ pub fn text(
       },
       "import { runtime } from '" <> framework <> "runtime.mjs';\n",
       system_import,
+      auth_import,
       list.map(allow_modules, fn(path) {
         "import * as "
         <> allow_alias(path)
@@ -186,13 +203,19 @@ pub fn text(
       })
         |> string.concat,
       system_rows,
+      auth_rows,
       "};\n",
       "const connectorNames={",
-      list.map(call_ops, fn(op) { op.0 <> ":" <> quoted(op.1) })
+      case
+        list.map(call_ops, fn(op) { op.0 <> ":" <> quoted(op.1) })
         |> string.join(","),
-      case call_ops {
-        [] -> string.drop_start(system_names, 1)
-        _ -> system_names
+        system_names,
+        auth_names
+      {
+        "", "", "" -> ""
+        "", "", a -> string.drop_start(a, 1)
+        "", s, a -> string.drop_start(s <> a, 1)
+        c, s, a -> c <> s <> a
       },
       "};\n",
       outbox_text(app, units, kinds),
@@ -373,6 +396,46 @@ fn call_ops(app: App) -> List(#(String, String)) {
     })
   })
   |> list.unique
+}
+
+/// `AuthCall` の口の op と connector の名(同一 op が複数ある場合は先頭を採用)。
+fn auth_call_ops(app: App) -> List(#(String, String)) {
+  app.server.connectors
+  |> list.flat_map(fn(connector) {
+    list.filter_map(connector.ports, fn(port) {
+      case port {
+        model.AuthCallPort(method: method, ..) ->
+          Ok(#(auth_call_op(method), connector.name))
+        _ -> Error(Nil)
+      }
+    })
+  })
+  |> list.fold([], fn(acc: List(#(String, String)), pair) {
+    case list.any(acc, fn(seen) { seen.0 == pair.0 }) {
+      True -> acc
+      False -> list.append(acc, [pair])
+    }
+  })
+}
+
+fn auth_call_op(method: model.AuthCallKind) -> String {
+  case method {
+    model.AuthVerification -> "verification"
+    model.AuthPartyOf -> "party_of"
+    model.AuthPartyInfo -> "party_info"
+    model.AuthNames -> "names"
+    model.AuthClientNames -> "client_names"
+    model.AuthCheckSiteKey -> "check_site_key"
+    model.AuthInvite -> "invite"
+    model.AuthReissue -> "reissue"
+    model.AuthMail -> "mail"
+    model.AuthCheckStart -> "check_start"
+    model.AuthCheckFinish -> "check_finish"
+    model.AuthExchangeToken -> "token"
+    model.AuthEraseCall -> "erase"
+    model.AuthDropCall -> "drop"
+    model.AuthDisableCall -> "disable"
+  }
 }
 
 // ── root ────────────────────────────────────────────────────────────────────

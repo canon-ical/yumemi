@@ -29,8 +29,12 @@ import { handleOauth } from './oauth.mjs';
 import { handleJwks, systemProofRevoke, systemToken } from './exchange.mjs';
 import { handleViewer } from './viewer.mjs';
 import { handleIdentityClient } from './identity_client.mjs';
-
-const SYSTEM_PREFIX = '/auth/_yumemi/system/auth/';
+import { defaultAppClientFactory } from './app_client.mjs';
+import {
+  AUTH_SYSTEM_METHODS,
+  createAuthSystem,
+  isAuthSystemPath,
+} from './system.mjs';
 
 const ROUTE_ORDER = [
   'identity',
@@ -115,7 +119,7 @@ function forbiddenResponse(request, config) {
 }
 
 function requiresSameOrigin(pathname) {
-  if (pathname.startsWith(SYSTEM_PREFIX)) return false;
+  if (isAuthSystemPath(pathname)) return false;
   if (pathname.startsWith('/auth/')) return true;
   if (pathname === '/oauth/authorize') return true;
   return false;
@@ -133,6 +137,7 @@ export function authHandlers({
   database,
   observe = () => {},
   app = null,
+  appFactory = defaultAppClientFactory,
   passwordHasher = null,
   mailer = null,
   mailerFactory = defaultWorkersMailerFactory,
@@ -150,6 +155,29 @@ export function authHandlers({
     const rawEnv = target[envOf];
     return database(rawEnv, observe);
   };
+
+  const resolveApp = (target) =>
+    app ??
+    (typeof appFactory === 'function'
+      ? appFactory({ target, config, now, fetcher })
+      : null);
+
+  const activeSystem =
+    system ??
+    createAuthSystem({
+      config,
+      sql,
+      passwordHasher,
+      mailer,
+      mailerFactory,
+      app,
+      appFactory:
+        typeof appFactory === 'function'
+          ? (args) => appFactory({ ...args, fetcher })
+          : null,
+      systemHooks: SYSTEM_HOOKS,
+      ...(typeof now === 'function' ? { now } : {}),
+    });
 
   const mergedRoutes =
     typeof routes === 'function'
@@ -193,6 +221,7 @@ export function authHandlers({
           ? mailerFactory({ target, config })
           : null;
 
+    const activeApp = resolveApp(target);
     const context = {
       target,
       config,
@@ -200,7 +229,7 @@ export function authHandlers({
       db,
       idpHost,
       observe,
-      app,
+      app: activeApp,
       passwordHasher,
       mailer: activeMailer,
       resources: resolveMcpResources(target, config),
@@ -209,10 +238,10 @@ export function authHandlers({
       ...(fetcher !== undefined ? { fetcher } : {}),
     };
 
-    if (url.pathname.startsWith(SYSTEM_PREFIX)) {
-      if (typeof system?.fetch === 'function') {
+    if (isAuthSystemPath(url.pathname)) {
+      if (typeof activeSystem?.fetch === 'function') {
         try {
-          return await system.fetch(request, target, db);
+          return await activeSystem.fetch(request, target, db);
         } catch (error) {
           if (error?.status === 503) return unavailableResponse(request, config);
           throw error;
@@ -268,8 +297,61 @@ export function authHandlers({
         target,
         config,
         sql,
-        app,
+        app: resolveApp(target),
       });
     },
   };
+}
+
+/**
+ * Workers Service Binding RPC 用 `AuthSystem` クラスを生成する(F4 P1-4)。
+ * `cloudflare:workers` の `WorkerEntrypoint` は呼び出し元(`src/gen/auth/shell.mjs`)から注入し、
+ * このファイル自体は Node / Lambda でもそのまま import できるように保つ。
+ */
+export function authSystem({
+  WorkerEntrypoint,
+  config,
+  sql = {},
+  database,
+  observe = () => {},
+  app = null,
+  appFactory = defaultAppClientFactory,
+  passwordHasher = null,
+  mailer = null,
+  mailerFactory = defaultWorkersMailerFactory,
+  system = null,
+  systemHooks = SYSTEM_HOOKS,
+  now = null,
+  fetcher = undefined,
+}) {
+  const activeSystem =
+    system ??
+    createAuthSystem({
+      config,
+      sql,
+      passwordHasher,
+      mailer,
+      mailerFactory,
+      app,
+      appFactory:
+        typeof appFactory === 'function'
+          ? (args) => appFactory({ ...args, fetcher })
+          : null,
+      systemHooks,
+      ...(typeof now === 'function' ? { now } : {}),
+    });
+
+  class AuthSystem extends WorkerEntrypoint {}
+  for (const method of AUTH_SYSTEM_METHODS) {
+    Object.defineProperty(AuthSystem.prototype, method, {
+      value(...args) {
+        const target = isTarget(this.env) ? this.env : envTarget(this.env, this.ctx);
+        const db = typeof database === 'function' ? database(target[envOf], observe) : null;
+        return activeSystem.invokeRpc({ target, db, method, args });
+      },
+      writable: true,
+      configurable: true,
+    });
+  }
+  return AuthSystem;
 }
