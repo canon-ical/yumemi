@@ -1605,14 +1605,15 @@ const shell_names = [
   "handlers", "appSystem", "durableObject", "workersTarget", "systemEntrypoint",
   "health", "build", "purgeIdempotency", "rollupPageviews", "takeLease",
   "sweepLeases", "sweepCounters", "scheduledAt", "database", "postgres",
-  "dispatch", "issueSession", "resolveSession", "revokeParty", "run",
-  "grantSubjects", "issueGrant", "refreshGrant", "revokeGrant", "mcpEntries",
-  "sweep", "consume", "systemHttp", "httpSystems", "appMethods", "systemMethods",
-  "systemTable", "systemRegistry", "systemCodec", "systemDecode", "systemEncode",
-  "systemFailureStatus", "systemInvoke", "systemStep", "systems", "system",
-  "front", "observe", "worker", "AppSystem", "YumemiLive", "lambda", "lambdaApp",
-  "takeCount", "crons", "secrets", "app", "count", "sockets", "faces", "statics",
-  "handler", "controller", "env", "execution", "db", "t", "at", "cron", "work",
+  "postgresPool", "dispatch", "issueSession", "resolveSession", "revokeParty",
+  "run", "grantSubjects", "issueGrant", "refreshGrant", "revokeGrant",
+  "mcpEntries", "sweep", "consume", "systemHttp", "httpSystems", "appMethods",
+  "systemMethods", "systemTable", "systemRegistry", "systemCodec",
+  "systemDecode", "systemEncode", "systemFailureStatus", "systemInvoke",
+  "systemStep", "systems", "system", "front", "observe", "worker", "AppSystem",
+  "YumemiLive", "lambda", "lambdaApp", "takeCount", "crons", "secrets", "app",
+  "count", "sockets", "faces", "statics", "handler", "controller", "env",
+  "execution", "db", "t", "at", "cron", "work",
 ]
 
 /// 殻で仕事を指す名。ふつうは仕事の名(`releaseDue`)。殻が自分で持つ名(`shell_names`)か gear の DO の adapter の名に当たる
@@ -1864,7 +1865,7 @@ pub fn lambda_shell(
   <> " } from '"
   <> framework
   <> "cron.mjs';\n"
-  <> database.import_line(app, framework)
+  <> database.lambda_import_line(app, framework)
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->

@@ -152,7 +152,8 @@ const expectedRow = (row) => row.d === "2024-02-29" && isDeepStrictEqual(row.j, 
   check("EPIPE is a connection failure on the pg side (the Neon regex reads it as a SQLSTATE)", statementError(epipe) === false && transient(epipe) === false);
   const zero = await caught(() => db.query("select 1/0 as x /* d1_cut_never */", [], "d1/zero"));
   check("node: a DB error (22012) is thrown as it is, not retried, without status/connector", zero.error?.code === "22012" && zero.error.status === undefined && (relay.seen.get("d1_cut_never") ?? []).length === 1, show({ code: zero.error?.code, seen: relay.seen.get("d1_cut_never") }));
-  check("node: every statement goes out with the Hyperdrive no-cache mark (a volatile function name in a comment)", /\/\* yumemi: random\(\) \*\/ select 1\/0/.test(relay.texts.get("d1_cut_never") ?? ""), relay.texts.get("d1_cut_never"));
+  // 0.20.0 D2 r2:字の接続文字列は文を替えない(Hyperdrive の読みのキャッシュの守りは binding の時だけ ── 下の workerd)
+  check("node: a connection string sends the statement as written (no cache guard, no comment mark)", /select 1\/0 as x \/\* d1_cut_never \*\//.test(relay.texts.get("d1_cut_never") ?? "") && !/_yumemi_fresh|yumemi: random/.test(relay.texts.get("d1_cut_never") ?? ""), relay.texts.get("d1_cut_never"));
   const refusedPort = await freePort();
   const refused = await caught(() => postgres("DATABASE")({ DATABASE: `postgresql://postgres@127.0.0.1:${refusedPort}/postgres` }).query("select 1", [], "d1/refused"));
   check("node: a refused connection is 503 with connector postgres and keeps its code", refused.error?.status === 503 && refused.error.connector === "postgres" && refused.error.code === "ECONNREFUSED", show({ status: refused.error?.status, code: refused.error?.code }));
@@ -287,6 +288,8 @@ const app :Workerd.Worker = (
   const read = await get("/read-cut?tag=w1");
   const seen = relay.seen.get("d1_cut_read_worker") ?? [];
   check("workerd: a read cut on the wire is retried once on a new connection and answers", read.status === 200 && isDeepStrictEqual(read.body, [{ n: 1 }]) && seen.length === 2 && seen[0] !== seen[1], show({ read, seen }));
+  // 0.20.0 D2 r2:binding の読みは、使わない CTE の本物の呼び出し(`random()`)を頭に載せて DB に届く。transaction の書きは替えない
+  check("workerd: a read through the binding reaches the database behind the cache guard (with _yumemi_fresh as (select random()) …)", (relay.texts.get("d1_cut_read_worker") ?? "").includes("with _yumemi_fresh as (select random()) select count(*)::int as n from d1_rows") && !(relay.texts.get("d1_cut_tx_worker") ?? "").includes("_yumemi_fresh"), show({ read: relay.texts.get("d1_cut_read_worker"), tx: relay.texts.get("d1_cut_tx_worker") }));
   const parallel = await get("/parallel");
   check("workerd: parallel reads in one request each answer their own row", parallel.status === 200 && parallel.body.every((r, i) => isDeepStrictEqual(r, [{ i }])), show(parallel));
   const healthy = await get("/_yumemi/health");

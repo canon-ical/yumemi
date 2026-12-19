@@ -363,7 +363,28 @@ fn derived(name: String, call: Bool) -> List(String) {
   }
 }
 
-fn framework_name(env: String) -> Bool {
+/// 入口と `SystemCall` の名から作る env と binding の名と、その持ち主 (名, "systems <名>" か "SystemCall <名>")。第 69 条が
+/// 重なりと framework の名を見る。第 91 条(`database.gleam`)も `Postgres(env)` の名との重なりを見る
+pub fn owners(app: App) -> List(#(String, String)) {
+  let names = list.map(app.server.systems, fn(system) { system.name })
+  list.append(
+    list.flat_map(
+      list.filter(list.unique(names), fn(name) { name != app_system }),
+      fn(name) {
+        list.map(derived(name, False), fn(env) { #(env, "systems " <> name) })
+      },
+    ),
+    list.flat_map(
+      list.filter(called(app), fn(name) { name != app_system }),
+      fn(name) {
+        list.map(derived(name, True), fn(env) { #(env, "SystemCall " <> name) })
+      },
+    ),
+  )
+}
+
+/// framework が決め打ちで読む env と binding の名(`reserved_envs`)か、framework の頭(`YUMEMI_`・`AWS_`・`LAMBDA_`)で始まるか
+pub fn framework_name(env: String) -> Bool {
   list.contains(reserved_envs, env)
   || list.any(reserved_heads, fn(head) { string.starts_with(env, head) })
 }
@@ -382,24 +403,7 @@ pub fn notes(
       list.map(app.server.gear_objects, fn(object) { object.class }),
     )
   let names = list.map(systems, fn(system) { system.name })
-  // 名から作る env と binding の名の持ち主(重なりと framework の名を見る)
-  let owners =
-    list.append(
-      list.flat_map(
-        list.filter(list.unique(names), fn(name) { name != app_system }),
-        fn(name) {
-          list.map(derived(name, False), fn(env) { #(env, "systems " <> name) })
-        },
-      ),
-      list.flat_map(
-        list.filter(called(app), fn(name) { name != app_system }),
-        fn(name) {
-          list.map(derived(name, True), fn(env) {
-            #(env, "SystemCall " <> name)
-          })
-        },
-      ),
-    )
+  let owners = owners(app)
   list.flatten([
     list.flat_map(systems, fn(system) {
       let where = "systems " <> system.name
