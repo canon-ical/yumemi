@@ -586,7 +586,7 @@ pub type PasswordPolicy {
   )
 }
 
-/// MuseArch 現物および役員 人見 2026-11-01 裁定の既定パスワード方針。
+/// 既定のパスワード方針(Argon2id m=19,456 KiB / t=2 / p=1、5 回失敗で 900 秒ロック、6〜256 字で英字と数字を各 1 字以上)。
 /// scheme 文字列は `"argon2id$v=19$m=" <> int.to_string(memory_kib) <> ",t=" <> int.to_string(iterations) <> ",p=" <> int.to_string(parallelism)`。
 pub const default_password: PasswordPolicy = PasswordPolicy(
   memory_kib: 19_456,
@@ -666,9 +666,9 @@ pub type OAuthClient {
     secret: Option(String),
     entries: List(String),
   )
-  /// 鷹野[PDM]裁定 2: App の MCP grant を作らず、確認済みメールを含む IdP 身元 `{sub, provider, email, email_verified}` を
-  /// 60 秒 1 回きりの PKCE コード引き換えで返す confidential client(例: Dleam Access の `/oauth/access` と `/oauth/access/token`)。
-  /// 役員 人見の不要裁定が出た場合に他と無干渉で落とせるよう、`OAuthClient` の独立構成子 + 独立モジュールとする。
+  /// App の MCP grant を作らず、確認済みメールを含む IdP 身元 `{sub, provider, email, email_verified}` を
+  /// 60 秒 1 回きりの PKCE コード引き換えで返す confidential client(例: `/oauth/access` と `/oauth/access/token`)。
+  /// 独立構成子 + 独立モジュールとして他機能と無干渉に構成できる。
   IdentityClient(
     path: String,
     client_id: String,
@@ -733,7 +733,7 @@ pub type AudiencePattern {
 pub type SubdomainShape {
   /// RFC 1123 ラベル `[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?`(1〜63 字)。
   DnsLabel
-  /// 英小文字と数字の固定長 `[a-z0-9]{length}`(Dleam テナントは `LowerAlnum(length: 12)`)。
+  /// 英小文字と数字の固定長 `[a-z0-9]{length}`(例: `LowerAlnum(length: 12)`)。
   LowerAlnum(length: Int)
 }
 

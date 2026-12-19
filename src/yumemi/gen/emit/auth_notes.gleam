@@ -1105,8 +1105,8 @@ fn article_102_notes(app: App, auth: model.Auth) -> List(Note) {
   // 役割同士の衝突チェック(short_tokens.kek と KEK_IDP は AAD 分離のため許可)。
   // 衝突は同じ名を別の種類(binding / vars / secret)で使うこと(spec-01 の例 mail.binding == mail.from、
   // human.site_key == challenge.secret)。同じ種類の値を複数の欄で共用するのは衝突にしない
-  // (spec-06 の Dleam は OAUTH_REDIRECT_URIS を Dcr と Cimd で、TENANT_DOMAIN / VIEWER_DOMAIN を
-  // Cimd.refuse_domains と short_tokens で共用し、全条文を通る宣言として書かれている)
+  // (例: OAUTH_REDIRECT_URIS を Dcr と Cimd で、TENANT_DOMAIN / VIEWER_DOMAIN を
+  // Cimd.refuse_domains と short_tokens で共用する宣言は全条文を通る)
   let grouped_names = rows |> list.map(fn(row) { row.0 }) |> list.unique
   let collision_notes =
     grouped_names

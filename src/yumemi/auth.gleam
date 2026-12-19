@@ -71,7 +71,7 @@ pub type Invitation {
   MailTaken
 }
 
-/// `Mail` の種別(鷹野[PDM]裁定 1)。
+/// `SendMail` の種別。
 pub type MailKind {
   /// お知らせ: 上限 件名 100 字・本文 2,000 字、末尾に配信停止 URL を自動付与、停止者・未確認者はスキップ、日次ヒューズ 50%。
   Notice
