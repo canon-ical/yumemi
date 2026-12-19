@@ -665,6 +665,36 @@ pub fn article_102_detects_env_invalid_lambda_reserved_and_collisions_test() {
   |> should.be_true
   // KEK_IDP の short_tokens.kek 共用は許可される
   list.any(notes, fn(n) { string.contains(n.text, "KEK_IDP") }) |> should.be_false
+
+  // 同じ種類(vars)の名を複数の欄で共用するのは止めない(spec-06 の Dleam の宣言の形)
+  let shared =
+    model.Auth(
+      ..base_auth(),
+      clients: [
+        model.DcrClient(["public"], "OAUTH_REDIRECT_URIS"),
+        model.CimdClient(["public"], "OAUTH_REDIRECT_URIS", [
+          "TENANT_DOMAIN", "VIEWER_DOMAIN",
+        ]),
+      ],
+      short_tokens: Some(model.ShortTokens(
+        "KEK_IDP",
+        Some(model.TokenExchange(
+          "urn:ex",
+          60,
+          "actor",
+          model.HttpsSubdomain("TENANT_DOMAIN", model.LowerAlnum(12)),
+        )),
+        Some(model.ViewerToken("VIEWER_DOMAIN", "/cb", "urn:vw", 600)),
+      )),
+    )
+  let shared_app =
+    model.App(
+      ..base,
+      entries: [base_entry("public", "/api", model.SessionMcpCredential)],
+      server: model.Server(..base.server, auth: Some(shared)),
+    )
+  has_note(auth_notes.notes(shared_app, base_ctx()), 102, stop.Conflict)
+  |> should.be_false
 }
 
 pub fn article_103_detects_ports_without_auth_and_destructive_access_test() {
