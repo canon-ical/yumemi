@@ -145,7 +145,9 @@ pub fn with_defaults(app: App) -> App {
   }
 }
 
-fn unique_entry_prefixes(entries: List(model.Entry)) -> List(#(String, String)) {
+fn unique_entry_prefixes(
+  entries: List(model.Entry),
+) -> List(#(String, String)) {
   list.fold(entries, [], fn(acc: List(#(String, String)), entry) {
     case list.any(acc, fn(pair) { pair.0 == entry.prefix }) {
       True -> acc
@@ -183,11 +185,10 @@ fn synthesize_attached(
       )
     let attached_role =
       model.AttachedRole(attached: naming.snake(name), role: role, kind: "")
-    #(
-      list.append(routes, [route]),
-      list.append(roles, [attached_role]),
-      [name, ..used],
-    )
+    #(list.append(routes, [route]), list.append(roles, [attached_role]), [
+      name,
+      ..used
+    ])
   })
 }
 
@@ -369,12 +370,13 @@ fn phase_parts(app: App, e: Entity) -> #(String, String) {
         list.contains(snake_phases, "retired")
       {
         True, _ ->
-          list.filter(snake_phases, fn(p) { p == "onboarded" || p == "retiring" })
+          list.filter(snake_phases, fn(p) {
+            p == "onboarded" || p == "retiring"
+          })
         False, True -> list.filter(snake_phases, fn(p) { p != "retired" })
         False, False -> snake_phases
       }
-      let literals =
-        live_phases |> list.map(sql_literal) |> string.join(", ")
+      let literals = live_phases |> list.map(sql_literal) |> string.join(", ")
       let expr = "e." <> p_col <> "::text"
       #(expr <> " IN (" <> literals <> ")", expr)
     }
@@ -458,9 +460,7 @@ fn sql_literal(text: String) -> String {
 fn credential_floor_sql() -> String {
   let f = schema.framework
   "-- GENERATED from framework.credential_floor — do not edit
-INSERT INTO "
-  <> f
-  <> ".credential_floor(party,version) VALUES($1,$2::integer)
+INSERT INTO " <> f <> ".credential_floor(party,version) VALUES($1,$2::integer)
 ON CONFLICT(party) DO UPDATE SET version=GREATEST(credential_floor.version,EXCLUDED.version)
 RETURNING version;
 "
@@ -471,18 +471,12 @@ fn session_issue_sql(session_days: Int) -> String {
   let s = int.to_string(session_days)
   "-- GENERATED from framework.session_issue — do not edit
 WITH f AS (
-  INSERT INTO "
-  <> f
-  <> ".credential_floor(party,version) VALUES($1,0)
+  INSERT INTO " <> f <> ".credential_floor(party,version) VALUES($1,0)
   ON CONFLICT(party) DO UPDATE SET version=credential_floor.version
   RETURNING version
 )
-INSERT INTO "
-  <> f
-  <> ".session(id,party,credential_version,created_at,expires_at)
-SELECT $2,$1,$3::integer,now(),LEAST($4::timestamptz,now()+interval '"
-  <> s
-  <> " days')
+INSERT INTO " <> f <> ".session(id,party,credential_version,created_at,expires_at)
+SELECT $2,$1,$3::integer,now(),LEAST($4::timestamptz,now()+interval '" <> s <> " days')
 FROM f WHERE $3::integer>=f.version
 RETURNING id;
 "
@@ -491,18 +485,14 @@ RETURNING id;
 fn session_revoke_sql() -> String {
   let f = schema.framework
   "-- GENERATED from framework.session_revoke — do not edit
-UPDATE "
-  <> f
-  <> ".session SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL;
+UPDATE " <> f <> ".session SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL;
 "
 }
 
 fn session_revoke_party_sql() -> String {
   let f = schema.framework
   "-- GENERATED from framework.session_revoke_party — do not edit
-UPDATE "
-  <> f
-  <> ".session SET revoked_at=now()
+UPDATE " <> f <> ".session SET revoked_at=now()
 WHERE party=$1 AND revoked_at IS NULL AND credential_version<$2::integer;
 "
 }
@@ -535,22 +525,16 @@ SELECT 1 WHERE false AND $1::text IS NOT NULL AND $2::text IS NOT NULL AND $3::t
         |> string.join("\n  UNION ALL\n")
       "-- GENERATED from framework.session_onboard — do not edit
 WITH target AS (
-"
-      <> unions
-      <> "
+" <> unions <> "
   LIMIT 1
 ), changed AS (
-  UPDATE "
-      <> f
-      <> ".session s
+  UPDATE " <> f <> ".session s
   SET subject_kind = t.kind, subject_id = t.id
   FROM target t
   WHERE s.id = $1 AND s.party = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
   RETURNING s.id
 )
-SELECT "
-      <> f
-      <> ".require_rows(count(*), 'conflict') FROM changed;
+SELECT " <> f <> ".require_rows(count(*), 'conflict') FROM changed;
 "
     }
   }
@@ -587,13 +571,9 @@ SELECT NULL::text AS subject_kind, NULL::text AS subject_id WHERE false AND $1::
         |> string.join("\n  UNION ALL\n")
       "-- GENERATED from framework.session_subject_staff — do not edit
 WITH target AS (
-"
-      <> unions
-      <> "
+" <> unions <> "
 )
-UPDATE "
-      <> f
-      <> ".session s
+UPDATE " <> f <> ".session s
 SET subject_kind = t.kind, subject_id = t.id
 FROM target t
 WHERE s.id = $1 AND s.party = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
@@ -612,38 +592,23 @@ fn session_resolve_staff_sql(
   let h_sec = int.to_string(session_days * 86_400 / 2)
   let max_days = int.to_string(session_days * 6)
   case subjects {
-    [] ->
-      "-- GENERATED from framework.session_resolve_staff — do not edit
+    [] -> "-- GENERATED from framework.session_resolve_staff — do not edit
 WITH original AS MATERIALIZED (
   SELECT s.*
-  FROM "
-      <> f
-      <> ".session s
-  LEFT JOIN "
-      <> f
-      <> ".credential_floor f ON f.party = s.party
+  FROM " <> f <> ".session s
+  LEFT JOIN " <> f <> ".credential_floor f ON f.party = s.party
   WHERE s.id = $1
     AND s.revoked_at IS NULL
     AND s.expires_at > $2::timestamptz
-    AND s.created_at + interval '"
-      <> max_days
-      <> " days' > $2::timestamptz
+    AND s.created_at + interval '" <> max_days <> " days' > $2::timestamptz
     AND s.credential_version >= COALESCE(f.version, 0)
 ), resolved AS MATERIALIZED (
   SELECT s.*,
-    (s.expires_at < $2::timestamptz + make_interval(secs => "
-      <> h_sec
-      <> ")) AS extend
+    (s.expires_at < $2::timestamptz + make_interval(secs => " <> h_sec <> ")) AS extend
   FROM original s
 ), changed AS (
-  UPDATE "
-      <> f
-      <> ".session s
-  SET expires_at = LEAST($2::timestamptz + interval '"
-      <> s_days
-      <> " days', s.created_at + interval '"
-      <> max_days
-      <> " days')
+  UPDATE " <> f <> ".session s
+  SET expires_at = LEAST($2::timestamptz + interval '" <> s_days <> " days', s.created_at + interval '" <> max_days <> " days')
   FROM resolved r
   WHERE $3::boolean AND r.extend AND s.id = r.id AND s.revoked_at IS NULL AND s.expires_at > $2::timestamptz
   RETURNING s.expires_at
@@ -658,77 +623,36 @@ SELECT r.id, r.party, NULL::text AS subject_party,
   '[]'::jsonb AS subjects
 FROM resolved r LEFT JOIN changed c ON true;
 "
-    [one] ->
-      "-- GENERATED from framework.session_resolve_staff — do not edit
+    [one] -> "-- GENERATED from framework.session_resolve_staff — do not edit
 WITH original AS MATERIALIZED (
   SELECT s.*
-  FROM "
-      <> f
-      <> ".session s
-  LEFT JOIN "
-      <> f
-      <> ".credential_floor f ON f.party = s.party
+  FROM " <> f <> ".session s
+  LEFT JOIN " <> f <> ".credential_floor f ON f.party = s.party
   WHERE s.id = $1
     AND s.revoked_at IS NULL
     AND s.expires_at > $2::timestamptz
-    AND s.created_at + interval '"
-      <> max_days
-      <> " days' > $2::timestamptz
+    AND s.created_at + interval '" <> max_days <> " days' > $2::timestamptz
     AND s.credential_version >= COALESCE(f.version, 0)
 ), available AS MATERIALIZED (
-  SELECT "
-      <> sql_literal(one.kind)
-      <> "::text AS kind,
-    e."
-      <> one.id_col
-      <> "::text AS id,
-    e."
-      <> one.party_col
-      <> " AS party,
-    "
-      <> one.handle_expr
-      <> " AS handle,
-    "
-      <> one.phase_expr
-      <> " AS phase,
+  SELECT " <> sql_literal(one.kind) <> "::text AS kind,
+    e." <> one.id_col <> "::text AS id,
+    e." <> one.party_col <> " AS party,
+    " <> one.handle_expr <> " AS handle,
+    " <> one.phase_expr <> " AS phase,
     to_jsonb(e) AS row_json
-  FROM "
-      <> one.rel
-      <> " e
-  JOIN original s ON e."
-      <> one.party_col
-      <> " = s.party
-  WHERE "
-      <> one.active_sql
-      <> "
+  FROM " <> one.rel <> " e
+  JOIN original s ON e." <> one.party_col <> " = s.party
+  WHERE " <> one.active_sql <> "
 ), explicit AS MATERIALIZED (
-  SELECT "
-      <> sql_literal(one.kind)
-      <> "::text AS kind,
-    e."
-      <> one.id_col
-      <> "::text AS id,
-    e."
-      <> one.party_col
-      <> " AS party,
-    "
-      <> one.handle_expr
-      <> " AS handle,
-    "
-      <> one.phase_expr
-      <> " AS phase,
-    "
-      <> one.active_sql
-      <> " AS active,
+  SELECT " <> sql_literal(one.kind) <> "::text AS kind,
+    e." <> one.id_col <> "::text AS id,
+    e." <> one.party_col <> " AS party,
+    " <> one.handle_expr <> " AS handle,
+    " <> one.phase_expr <> " AS phase,
+    " <> one.active_sql <> " AS active,
     to_jsonb(e) AS row_json
-  FROM "
-      <> one.rel
-      <> " e
-  JOIN original s ON s.subject_kind = "
-      <> sql_literal(one.kind)
-      <> " AND s.subject_id::text = e."
-      <> one.id_col
-      <> "::text
+  FROM " <> one.rel <> " e
+  JOIN original s ON s.subject_kind = " <> sql_literal(one.kind) <> " AND s.subject_id::text = e." <> one.id_col <> "::text
 ), auto_pick AS MATERIALIZED (
   SELECT a.*
   FROM available a
@@ -764,23 +688,15 @@ WITH original AS MATERIALIZED (
   LEFT JOIN auto_pick ap ON s.subject_kind IS NULL
 ), resolved AS MATERIALIZED (
   SELECT s.*, ch.subject_party, ch.next_kind, ch.next_id, ch.handle, ch.phase, ch.entity_json,
-    (s.expires_at < $2::timestamptz + make_interval(secs => "
-      <> h_sec
-      <> ")) AS extend,
+    (s.expires_at < $2::timestamptz + make_interval(secs => " <> h_sec <> ")) AS extend,
     (s.subject_kind IS NOT NULL AND ch.next_kind IS NULL) AS clear_subject,
     (s.subject_kind IS NULL AND ch.next_kind IS NOT NULL) AS set_subject
   FROM original s CROSS JOIN chosen ch
 ), changed AS (
-  UPDATE "
-      <> f
-      <> ".session s
+  UPDATE " <> f <> ".session s
   SET subject_kind = r.next_kind,
       subject_id = r.next_id,
-      expires_at = CASE WHEN r.extend THEN LEAST($2::timestamptz + interval '"
-      <> s_days
-      <> " days', s.created_at + interval '"
-      <> max_days
-      <> " days') ELSE s.expires_at END
+      expires_at = CASE WHEN r.extend THEN LEAST($2::timestamptz + interval '" <> s_days <> " days', s.created_at + interval '" <> max_days <> " days') ELSE s.expires_at END
   FROM resolved r
   WHERE $3::boolean
     AND (r.extend OR r.clear_subject OR r.set_subject)
@@ -794,9 +710,7 @@ WITH original AS MATERIALIZED (
 SELECT r.id, r.party, r.subject_party,
   r.next_kind AS subject_kind, r.next_id AS subject_id, r.handle, r.phase,
   COALESCE(c.expires_at, r.expires_at) AS expires_at, r.created_at,
-  r.entity_json AS "
-      <> one.module
-      <> ",
+  r.entity_json AS " <> one.module <> ",
   ($3::boolean AND (r.extend OR r.clear_subject OR r.set_subject) AND c.expires_at IS NULL AND (r.subject_party IS NULL OR r.subject_party = r.party)) AS retry,
   (r.extend AND c.expires_at IS NOT NULL) AS extended,
   false AS suspended,
@@ -811,32 +725,14 @@ FROM resolved r LEFT JOIN changed c ON true;
       let subject_unions =
         many
         |> list.map(fn(s) {
-          "  SELECT "
-          <> sql_literal(s.kind)
-          <> "::text AS kind,
-    e."
-          <> s.id_col
-          <> "::text AS id,
-    e."
-          <> s.party_col
-          <> " AS party,
-    "
-          <> s.handle_expr
-          <> " AS handle,
-    "
-          <> s.phase_expr
-          <> " AS phase,
-    "
-          <> s.active_sql
-          <> " AS active
-  FROM "
-          <> s.rel
-          <> " e
-  JOIN original s ON s.subject_kind = "
-          <> sql_literal(s.kind)
-          <> " AND s.subject_id::text = e."
-          <> s.id_col
-          <> "::text"
+          "  SELECT " <> sql_literal(s.kind) <> "::text AS kind,
+    e." <> s.id_col <> "::text AS id,
+    e." <> s.party_col <> " AS party,
+    " <> s.handle_expr <> " AS handle,
+    " <> s.phase_expr <> " AS phase,
+    " <> s.active_sql <> " AS active
+  FROM " <> s.rel <> " e
+  JOIN original s ON s.subject_kind = " <> sql_literal(s.kind) <> " AND s.subject_id::text = e." <> s.id_col <> "::text"
         })
         |> string.join("\n  UNION ALL\n")
       let entity_cols =
@@ -877,45 +773,29 @@ FROM resolved r LEFT JOIN changed c ON true;
       "-- GENERATED from framework.session_resolve_staff — do not edit
 WITH original AS MATERIALIZED (
   SELECT s.*
-  FROM "
-      <> f
-      <> ".session s
-  LEFT JOIN "
-      <> f
-      <> ".credential_floor f ON f.party = s.party
+  FROM " <> f <> ".session s
+  LEFT JOIN " <> f <> ".credential_floor f ON f.party = s.party
   WHERE s.id = $1
     AND s.revoked_at IS NULL
     AND s.expires_at > $2::timestamptz
-    AND s.created_at + interval '"
-      <> max_days
-      <> " days' > $2::timestamptz
+    AND s.created_at + interval '" <> max_days <> " days' > $2::timestamptz
     AND s.credential_version >= COALESCE(f.version, 0)
 ), subject AS MATERIALIZED (
-"
-      <> subject_unions
-      <> "
+" <> subject_unions <> "
 ), resolved AS MATERIALIZED (
   SELECT s.*, t.party AS subject_party,
     CASE WHEN t.id IS NULL OR NOT t.active THEN NULL ELSE t.kind END AS next_kind,
     CASE WHEN t.id IS NULL OR NOT t.active THEN NULL ELSE t.id END AS next_id,
     CASE WHEN t.id IS NULL OR NOT t.active THEN NULL ELSE t.handle END AS handle,
     CASE WHEN t.id IS NULL OR NOT t.active THEN NULL ELSE t.phase END AS phase,
-    (s.expires_at < $2::timestamptz + make_interval(secs => "
-      <> h_sec
-      <> ")) AS extend,
+    (s.expires_at < $2::timestamptz + make_interval(secs => " <> h_sec <> ")) AS extend,
     (s.subject_kind IS NOT NULL AND (t.id IS NULL OR NOT t.active)) AS clear_subject
   FROM original s LEFT JOIN subject t ON true
 ), changed AS (
-  UPDATE "
-      <> f
-      <> ".session s
+  UPDATE " <> f <> ".session s
   SET subject_kind = r.next_kind,
       subject_id = r.next_id,
-      expires_at = CASE WHEN r.extend THEN LEAST($2::timestamptz + interval '"
-      <> s_days
-      <> " days', s.created_at + interval '"
-      <> max_days
-      <> " days') ELSE s.expires_at END
+      expires_at = CASE WHEN r.extend THEN LEAST($2::timestamptz + interval '" <> s_days <> " days', s.created_at + interval '" <> max_days <> " days') ELSE s.expires_at END
   FROM resolved r
   WHERE $3::boolean
     AND (r.extend OR r.clear_subject)
@@ -929,18 +809,14 @@ WITH original AS MATERIALIZED (
 SELECT r.id, r.party, r.subject_party,
   r.next_kind AS subject_kind, r.next_id AS subject_id, r.handle, r.phase,
   COALESCE(c.expires_at, r.expires_at) AS expires_at, r.created_at,
-"
-      <> entity_cols
-      <> "  ($3::boolean AND (r.extend OR r.clear_subject) AND c.expires_at IS NULL AND (r.subject_party IS NULL OR r.subject_party = r.party)) AS retry,
+" <> entity_cols <> "  ($3::boolean AND (r.extend OR r.clear_subject) AND c.expires_at IS NULL AND (r.subject_party IS NULL OR r.subject_party = r.party)) AS retry,
   (r.extend AND c.expires_at IS NOT NULL) AS extended,
   false AS suspended,
   '[]'::jsonb AS consents,
   COALESCE((
     SELECT jsonb_agg(avail.subject)
     FROM (
-"
-      <> avail_unions
-      <> "
+" <> avail_unions <> "
     ) avail
   ), '[]'::jsonb) AS subjects
 FROM resolved r LEFT JOIN changed c ON true;
@@ -978,9 +854,7 @@ WHERE e."
         })
         |> string.join("\nUNION ALL\n")
       "-- GENERATED from framework.grant_subjects — do not edit
-"
-      <> unions
-      <> ";
+" <> unions <> ";
 "
     }
   }
@@ -993,34 +867,14 @@ fn grant_resolve_sql(subjects: List(SubjectMeta)) -> String {
       "  SELECT NULL::text AS kind, NULL::text AS id, NULL::text AS party, NULL::text AS handle, NULL::text AS phase, false AS active WHERE false"
     _ ->
       subjects
-      |> list.map(fn(s) {
-        "  SELECT "
-        <> sql_literal(s.kind)
-        <> "::text AS kind,
-    e."
-        <> s.id_col
-        <> "::text AS id,
-    e."
-        <> s.party_col
-        <> " AS party,
-    "
-        <> s.handle_expr
-        <> " AS handle,
-    "
-        <> s.phase_expr
-        <> " AS phase,
-    "
-        <> s.active_sql
-        <> " AS active
-  FROM "
-        <> s.rel
-        <> " e
-  JOIN g ON g.subject_kind = "
-        <> sql_literal(s.kind)
-        <> " AND g.subject_id = e."
-        <> s.id_col
-        <> "::text"
-      })
+      |> list.map(fn(s) { "  SELECT " <> sql_literal(s.kind) <> "::text AS kind,
+    e." <> s.id_col <> "::text AS id,
+    e." <> s.party_col <> " AS party,
+    " <> s.handle_expr <> " AS handle,
+    " <> s.phase_expr <> " AS phase,
+    " <> s.active_sql <> " AS active
+  FROM " <> s.rel <> " e
+  JOIN g ON g.subject_kind = " <> sql_literal(s.kind) <> " AND g.subject_id = e." <> s.id_col <> "::text" })
       |> string.join("\n  UNION ALL\n")
   }
   let entity_cols =
@@ -1038,8 +892,7 @@ fn grant_resolve_sql(subjects: List(SubjectMeta)) -> String {
     })
     |> string.concat
   let avail_unions = case subjects {
-    [] ->
-      "      SELECT NULL::jsonb AS subject WHERE false"
+    [] -> "      SELECT NULL::jsonb AS subject WHERE false"
     _ ->
       subjects
       |> list.map(fn(s) {
@@ -1065,21 +918,15 @@ fn grant_resolve_sql(subjects: List(SubjectMeta)) -> String {
   "-- GENERATED from framework.grant_resolve — do not edit
 WITH g AS MATERIALIZED (
   SELECT g.*, f.version AS credential_floor
-  FROM "
-  <> f
-  <> ".\"grant\" g
-  LEFT JOIN "
-  <> f
-  <> ".credential_floor f ON f.party = g.party
+  FROM " <> f <> ".\"grant\" g
+  LEFT JOIN " <> f <> ".credential_floor f ON f.party = g.party
   WHERE g.access_hash = $1
     AND g.revoked_at IS NULL
     AND g.access_expires_at > $2::timestamptz
     AND g.expires_at > $2::timestamptz
     AND g.credential_version >= COALESCE(f.version, 0)
 ), subject AS MATERIALIZED (
-"
-  <> subject_cte
-  <> "
+" <> subject_cte <> "
 ), resolved AS MATERIALIZED (
   SELECT g.*,
     CASE WHEN t.id IS NULL OR NOT t.active THEN NULL ELSE t.party END AS subject_party,
@@ -1092,18 +939,14 @@ WITH g AS MATERIALIZED (
 SELECT r.id, r.party, r.subject_party,
   r.next_kind AS subject_kind, r.next_id AS subject_id, r.handle, r.phase,
   r.expires_at, r.created_at,
-"
-  <> entity_cols
-  <> "  false AS retry,
+" <> entity_cols <> "  false AS retry,
   false AS extended,
   false AS suspended,
   '[]'::jsonb AS consents,
   COALESCE((
     SELECT jsonb_agg(avail.subject)
     FROM (
-"
-  <> avail_unions
-  <> "
+" <> avail_unions <> "
     ) avail
   ), '[]'::jsonb) AS subjects,
   r.entry, r.id AS grant_id, r.client, r.credential_version, r.credential_floor,

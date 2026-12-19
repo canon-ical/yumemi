@@ -70,7 +70,9 @@ export function guardedDatabase(makeDb, { side, sql, bindingName = null }) {
       }
     }
 
+    // 包みの下の DB の `connector`(`postgres.mjs` は 'postgres')を写す。runtime の 503 の診断が引く
     return {
+      connector: db.connector,
       async query(text, params, key) {
         await ensureIsolated();
         return db.query(text, params, key);

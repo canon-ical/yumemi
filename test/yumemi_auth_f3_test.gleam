@@ -106,11 +106,7 @@ pub fn shared_host_mcp_defaults_and_wiring_test() {
           "import gleam/option.{None}\nimport yumemi/auth_text\nimport yumemi/server",
         ),
         #("src/server.gleam", header, shared_auth_decl <> "\n" <> header),
-        #(
-          "src/server.gleam",
-          "ReadSession(attached: \"fixture_session\"),",
-          "",
-        ),
+        #("src/server.gleam", "ReadSession(attached: \"fixture_session\"),", ""),
         #(
           "src/entry.gleam",
           "Authenticated, Http, ReadOnly,",
@@ -284,14 +280,13 @@ pub fn key(s: Second) -> String {
           "import gleam/option.{None}\nimport yumemi/auth_text\nimport yumemi/server",
         ),
         #("src/server.gleam", header, shared_auth_decl <> "\n" <> header),
-        #(
-          "src/server.gleam",
-          "ReadSession(attached: \"fixture_session\"),",
-          "",
-        ),
+        #("src/server.gleam", "ReadSession(attached: \"fixture_session\"),", ""),
       ],
       [
-        #("src/entity/first.gleam", string.replace(second_subject, "Second", "First")),
+        #(
+          "src/entity/first.gleam",
+          string.replace(second_subject, "Second", "First"),
+        ),
         #("src/entity/second.gleam", second_subject),
       ],
     )
