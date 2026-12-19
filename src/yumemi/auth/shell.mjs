@@ -1,5 +1,6 @@
 // yumemi yumemi/auth ── IdP 基盤ディスパッチャ(Workers / Lambda 共用、spec-03 / spec-05)。
-// 後続便(F6・F9・F10・F11・F12a・F12b)が `routes` 拡張点へハンドラを差し込める構造。
+// 全コア部品(ui / password_flow / guard / mail / sweep / browser / revoke)および
+// Wave 6/7 初期フック 6 本を静的 import で配線する。
 // `cloudflare:workers` は import しない(Node テストと Lambda 束の両方でそのまま動く)。
 
 import { envTarget } from '../server/target/env.mjs';
@@ -10,6 +11,24 @@ import {
   resolveMcpResources,
   validateAuthConfig,
 } from './config.mjs';
+import { resolveBrowser } from './browser.mjs';
+import { ensureRevokeFlushed, pushPendingRevoke } from './revoke.mjs';
+import { verifyHumanCheck } from './guard.mjs';
+import { createRecordedMailer, createWorkersEmailSender } from './mail.mjs';
+import { sweepAuth } from './sweep.mjs';
+import { handleDisallowedGet, renderErrorPage } from './ui.mjs';
+import { handlePassword } from './password_flow.mjs';
+import { handleUpstream, systemUnlink } from './upstream.mjs';
+import {
+  handlePhone,
+  systemCheckFinish,
+  systemCheckSiteKey,
+  systemCheckStart,
+} from './phone.mjs';
+import { handleOauth } from './oauth.mjs';
+import { handleJwks, systemProofRevoke, systemToken } from './exchange.mjs';
+import { handleViewer } from './viewer.mjs';
+import { handleIdentityClient } from './identity_client.mjs';
 
 const SYSTEM_PREFIX = '/auth/_yumemi/system/auth/';
 
@@ -24,6 +43,27 @@ const ROUTE_ORDER = [
   'extra',
 ];
 
+const DEFAULT_ROUTES = {
+  identity: handleIdentityClient,
+  jwks: handleJwks,
+  viewer: handleViewer,
+  oauth: handleOauth,
+  upstream: handleUpstream,
+  phone: handlePhone,
+  password: handlePassword,
+};
+
+export const SYSTEM_HOOKS = Object.freeze({
+  unlink: systemUnlink,
+  check_site_key: systemCheckSiteKey,
+  check_start: systemCheckStart,
+  check_finish: systemCheckFinish,
+  token: systemToken,
+  proof_revoke: systemProofRevoke,
+});
+
+export { resolveBrowser, ensureRevokeFlushed, pushPendingRevoke, verifyHumanCheck };
+
 function jsonError(status, code) {
   return Response.json(
     { code },
@@ -31,30 +71,21 @@ function jsonError(status, code) {
   );
 }
 
-function escapeHtml(text) {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function isJsonRequest(request) {
   return (request.headers.get('content-type') ?? '').toLowerCase().includes('application/json');
 }
 
-function htmlError(status, title, message, lang = 'ja') {
-  const html =
-    `<!doctype html><html lang="${escapeHtml(lang)}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head>` +
-    `<body><main><h1>${escapeHtml(title)}</h1><p role="alert" class="error">${escapeHtml(message)}</p></main></body></html>`;
-  return new Response(html, {
+function htmlError(status, title, message, config) {
+  const rendered = renderErrorPage({
+    config,
     status,
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    },
+    title,
+    message,
+    screen: 'error',
+  });
+  return new Response(rendered.html, {
+    status: rendered.status,
+    headers: rendered.headers,
   });
 }
 
@@ -65,7 +96,7 @@ function unavailableResponse(request, config) {
       503,
       config?.texts?.error_unavailable_title ?? 'Unavailable',
       config?.texts?.error_unavailable ?? 'Service is temporarily unavailable.',
-      config?.texts?.lang ?? 'ja',
+      config,
     );
   }
   return jsonError(503, 'unavailable');
@@ -77,7 +108,7 @@ function forbiddenResponse(request, config) {
       403,
       config?.texts?.error_unavailable_title ?? 'Forbidden',
       config?.texts?.error_forbidden ?? 'Forbidden.',
-      config?.texts?.lang ?? 'ja',
+      config,
     );
   }
   return jsonError(403, 'forbidden');
@@ -90,6 +121,12 @@ function requiresSameOrigin(pathname) {
   return false;
 }
 
+function defaultWorkersMailerFactory({ target, config }) {
+  if (!config?.mail?.binding) return null;
+  const rawEnv = target[envOf];
+  return createRecordedMailer(createWorkersEmailSender(rawEnv, config.mail.binding));
+}
+
 export function authHandlers({
   config,
   sql = {},
@@ -97,9 +134,13 @@ export function authHandlers({
   observe = () => {},
   app = null,
   passwordHasher = null,
+  mailer = null,
+  mailerFactory = defaultWorkersMailerFactory,
   routes = {},
   system = null,
-  sweep = null,
+  sweep = sweepAuth,
+  now = null,
+  fetcher = undefined,
 }) {
   const resolveTarget = (maybeTarget, ctx) =>
     isTarget(maybeTarget) ? maybeTarget : envTarget(maybeTarget, ctx);
@@ -109,6 +150,14 @@ export function authHandlers({
     const rawEnv = target[envOf];
     return database(rawEnv, observe);
   };
+
+  const mergedRoutes =
+    typeof routes === 'function'
+      ? routes
+      : {
+          ...DEFAULT_ROUTES,
+          ...routes,
+        };
 
   async function dispatch(request, target) {
     let idpHost;
@@ -127,6 +176,9 @@ export function authHandlers({
     const security = handleSecurityTxt(request, url, idpHost, config.securityTxt);
     if (security) return security;
 
+    const disallowedGet = handleDisallowedGet(request, url);
+    if (disallowedGet) return disallowedGet;
+
     if (request.method === 'POST' && requiresSameOrigin(url.pathname)) {
       if (!isSameOriginPost(request, idpHost)) {
         return forbiddenResponse(request, config);
@@ -134,6 +186,13 @@ export function authHandlers({
     }
 
     const db = openDb(target);
+    const activeMailer =
+      typeof mailer === 'function'
+        ? mailer
+        : typeof mailerFactory === 'function'
+          ? mailerFactory({ target, config })
+          : null;
+
     const context = {
       target,
       config,
@@ -143,7 +202,11 @@ export function authHandlers({
       observe,
       app,
       passwordHasher,
+      mailer: activeMailer,
       resources: resolveMcpResources(target, config),
+      systemHooks: SYSTEM_HOOKS,
+      ...(typeof now === 'function' ? { now } : {}),
+      ...(fetcher !== undefined ? { fetcher } : {}),
     };
 
     if (url.pathname.startsWith(SYSTEM_PREFIX)) {
@@ -158,25 +221,25 @@ export function authHandlers({
       return jsonError(404, 'not_found');
     }
 
-    for (const slot of ROUTE_ORDER) {
-      const handler = routes?.[slot];
-      if (typeof handler !== 'function') continue;
+    if (typeof mergedRoutes === 'function') {
       try {
-        const response = await handler(request, url, context);
+        const response = await mergedRoutes(request, url, context);
         if (response) return response;
       } catch (error) {
         if (error?.status === 503) return unavailableResponse(request, config);
         throw error;
       }
-    }
-
-    if (typeof routes === 'function') {
-      try {
-        const response = await routes(request, url, context);
-        if (response) return response;
-      } catch (error) {
-        if (error?.status === 503) return unavailableResponse(request, config);
-        throw error;
+    } else {
+      for (const slot of ROUTE_ORDER) {
+        const handler = mergedRoutes?.[slot];
+        if (typeof handler !== 'function') continue;
+        try {
+          const response = await handler(request, url, context);
+          if (response) return response;
+        } catch (error) {
+          if (error?.status === 503) return unavailableResponse(request, config);
+          throw error;
+        }
       }
     }
 
