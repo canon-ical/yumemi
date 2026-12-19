@@ -971,8 +971,382 @@ WHERE kind = 'dcr'
         ]
       }
 
+      let system_revoke_extra =
+        conditional_revoke_ctes("bumped", oauth, identity, tokens, viewer)
+      let system_entries = [
+        #(
+          "auth/system_nonce_take",
+          "WITH swept AS (
+  DELETE FROM auth.system_nonce WHERE at < $3::timestamptz
+)
+INSERT INTO auth.system_nonce (nonce, at)
+VALUES ($1, $2::timestamptz)
+ON CONFLICT (nonce) DO NOTHING
+RETURNING 1;",
+        ),
+        #(
+          "auth/verification",
+          "SELECT
+  (
+    EXISTS (
+      SELECT 1 FROM auth.email e
+      WHERE e.party = p.id
+        AND e.verified_at IS NOT NULL
+        AND e.email_ciphertext IS NOT NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM auth.identity i
+      WHERE i.party = p.id
+    )
+  ) AS email,
+  (ph.party IS NOT NULL) AS phone,
+  ph.verified_at AS phone_at,
+  ARRAY(
+    SELECT i.provider
+    FROM auth.identity i
+    WHERE i.party = p.id
+    ORDER BY i.created_at ASC, i.provider ASC
+  ) AS providers
+FROM auth.party p
+LEFT JOIN auth.phone ph ON ph.party = p.id
+WHERE p.id = $1
+  AND p.disabled_at IS NULL;",
+        ),
+        #(
+          "auth/party_of_email_verified",
+          "SELECT p.id AS party, COALESCE(pw.reset_required, false) AS bound
+FROM auth.party p
+LEFT JOIN auth.password pw ON pw.party = p.id
+WHERE p.disabled_at IS NULL
+  AND (
+    EXISTS (
+      SELECT 1 FROM auth.email e
+      WHERE e.party = p.id
+        AND e.email_hmac = $1
+        AND e.verified_at IS NOT NULL
+        AND e.email_ciphertext IS NOT NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM auth.identity i
+      WHERE i.party = p.id
+        AND i.email_hmac = $1
+        AND i.email_verified = true
+        AND i.email_ciphertext IS NOT NULL
+    )
+  )
+LIMIT 2;",
+        ),
+        #(
+          "auth/party_of_email_any",
+          "SELECT p.id AS party, COALESCE(pw.reset_required, false) AS bound
+FROM auth.party p
+LEFT JOIN auth.password pw ON pw.party = p.id
+WHERE p.disabled_at IS NULL
+  AND (
+    EXISTS (
+      SELECT 1 FROM auth.email e
+      WHERE e.party = p.id
+        AND e.email_hmac = $1
+    )
+    OR EXISTS (
+      SELECT 1 FROM auth.identity i
+      WHERE i.party = p.id
+        AND i.email_hmac = $1
+        AND i.email_verified = true
+        AND i.email_ciphertext IS NOT NULL
+    )
+  )
+LIMIT 2;",
+        ),
+        #(
+          "auth/party_of_github_login",
+          "SELECT p.id AS party, COALESCE(pw.reset_required, false) AS bound
+FROM auth.identity i
+JOIN auth.party p ON p.id = i.party
+LEFT JOIN auth.password pw ON pw.party = p.id
+WHERE i.provider = 'github'
+  AND i.login IS NOT NULL
+  AND lower(i.login) = lower($1)
+  AND p.disabled_at IS NULL
+LIMIT 2;",
+        ),
+        #(
+          "auth/party_info",
+          "SELECT
+  p.id AS party,
+  (pw.password_hash IS NOT NULL AND NOT pw.reset_required) AS has_password,
+  encode(e.email_ciphertext, 'hex') AS pw_email_ct,
+  encode(e.email_nonce, 'hex') AS pw_email_nonce,
+  (e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL) AS pw_email_verified,
+  COALESCE((
+    SELECT jsonb_agg(
+      jsonb_build_object(
+        'provider', i.provider,
+        'login', i.login,
+        'name', i.name,
+        'email_ct', encode(i.email_ciphertext, 'hex'),
+        'email_nonce', encode(i.email_nonce, 'hex'),
+        'email_verified', i.email_verified,
+        'created_at', i.created_at,
+        'last_sign_in_at', i.last_sign_in_at
+      )
+      ORDER BY i.last_sign_in_at DESC, i.created_at ASC, i.provider ASC
+    )
+    FROM auth.identity i
+    WHERE i.party = p.id
+  ), '[]'::jsonb) AS identities
+FROM auth.party p
+LEFT JOIN auth.password pw ON pw.party = p.id
+LEFT JOIN auth.email e ON e.party = p.id
+WHERE p.id = $1
+  AND p.disabled_at IS NULL;",
+        ),
+        #(
+          "auth/party_names",
+          "SELECT
+  p.id AS party,
+  encode(e.email_ciphertext, 'hex') AS pw_email_ct,
+  encode(e.email_nonce, 'hex') AS pw_email_nonce,
+  (e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL) AS pw_email_verified,
+  (
+    SELECT i.login
+    FROM auth.identity i
+    WHERE i.party = p.id AND i.provider = 'github' AND i.login IS NOT NULL AND i.login <> ''
+    LIMIT 1
+  ) AS github_login,
+  (
+    SELECT i.name
+    FROM auth.identity i
+    WHERE i.party = p.id AND i.name IS NOT NULL AND i.name <> ''
+    ORDER BY i.last_sign_in_at DESC, i.provider ASC
+    LIMIT 1
+  ) AS display_name,
+  (
+    SELECT jsonb_build_object('ct', encode(i.email_ciphertext, 'hex'), 'nonce', encode(i.email_nonce, 'hex'))
+    FROM auth.identity i
+    WHERE i.party = p.id AND i.email_verified = true AND i.email_ciphertext IS NOT NULL
+    ORDER BY i.last_sign_in_at DESC, i.provider ASC
+    LIMIT 1
+  ) AS id_verified_email
+FROM auth.party p
+LEFT JOIN auth.email e ON e.party = p.id
+WHERE p.id = ANY($1::text[])
+  AND p.disabled_at IS NULL;",
+        ),
+        #(
+          "auth/client_names",
+          "SELECT id, name
+FROM auth.oauth_client
+WHERE id = ANY($1::text[]);",
+        ),
+        #(
+          "auth/invite_lookup",
+          "SELECT
+  e.party,
+  p.disabled_at IS NOT NULL AS disabled,
+  COALESCE(pw.reset_required, false) AS reset_required,
+  EXISTS (
+    SELECT 1 FROM auth.identity i
+    JOIN auth.party ip ON ip.id = i.party
+    WHERE $2::boolean
+      AND i.email_hmac = $1
+      AND i.email_verified = true
+      AND i.email_ciphertext IS NOT NULL
+  ) AS identity_taken
+FROM (VALUES (1)) v
+LEFT JOIN auth.email e ON e.email_hmac = $1
+LEFT JOIN auth.party p ON p.id = e.party
+LEFT JOIN auth.password pw ON pw.party = e.party;",
+        ),
+        #(
+          "auth/invite_insert",
+          "WITH p AS (
+  INSERT INTO auth.party (id, created_at)
+  VALUES ($1, now())
+  RETURNING id
+), em AS (
+  INSERT INTO auth.email (party, email_hmac, email_ciphertext, email_nonce, verified_at, updated_at)
+  SELECT id, $2, decode($3, 'hex'), decode($4, 'hex'), NULL, now() FROM p
+  RETURNING party
+)
+INSERT INTO auth.password (
+  party, password_hash, password_scheme, failed_attempts, locked_until,
+  reset_required, initial_code_expires_at, updated_at
+)
+SELECT party, $5, $6, 0, NULL, true, now() + interval '7 days', now() FROM em
+RETURNING party;",
+        ),
+        #(
+          "auth/reissue",
+          "WITH target AS MATERIALIZED (
+  SELECT p.id AS party
+  FROM auth.party p
+  JOIN auth.email e ON e.party = p.id
+  JOIN auth.password pw ON pw.party = p.id
+  WHERE p.id = $1
+    AND p.disabled_at IS NULL
+    AND e.email_hmac = $2
+    AND pw.reset_required = true
+  FOR UPDATE OF p, pw
+), bumped AS (
+  UPDATE auth.party p
+  SET credential_version = p.credential_version + 1
+  FROM target t
+  WHERE p.id = t.party
+  RETURNING p.id
+), updated AS (
+  UPDATE auth.password pw
+  SET password_hash = $3,
+      password_scheme = $4,
+      initial_code_expires_at = now() + interval '7 days',
+      failed_attempts = 0,
+      locked_until = NULL,
+      updated_at = now()
+  FROM bumped b
+  WHERE pw.party = b.id
+  RETURNING pw.party
+), spent AS (
+  UPDATE auth.ticket tk
+  SET used_at = COALESCE(tk.used_at, now()),
+      pending_password = NULL,
+      pending_scheme = NULL
+  FROM updated u
+  WHERE tk.party = u.party
+    AND tk.channel = 'email'
+    AND tk.used_at IS NULL
+  RETURNING tk.hash
+)
+SELECT party FROM updated;",
+        ),
+        #(
+          "auth/mail_recipient",
+          "SELECT
+  p.disabled_at IS NOT NULL AS disabled,
+  p.mail_stopped_at IS NOT NULL AS stopped,
+  COALESCE(
+    CASE
+      WHEN e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL AND e.email_nonce IS NOT NULL
+      THEN jsonb_build_object('ct', encode(e.email_ciphertext, 'hex'), 'nonce', encode(e.email_nonce, 'hex'))
+    END,
+    (
+      SELECT jsonb_build_object('ct', encode(i.email_ciphertext, 'hex'), 'nonce', encode(i.email_nonce, 'hex'))
+      FROM auth.identity i
+      WHERE i.party = p.id
+        AND i.email_verified = true
+        AND i.email_ciphertext IS NOT NULL
+        AND i.email_nonce IS NOT NULL
+      ORDER BY i.last_sign_in_at DESC, i.provider ASC
+      LIMIT 1
+    )
+  ) AS recipient
+FROM auth.party p
+LEFT JOIN auth.email e ON e.party = p.id
+WHERE p.id = $1;",
+        ),
+        #(
+          "auth/day_budget_take_mail",
+          "INSERT INTO auth.day_budget (day, kind, used, updated_at)
+SELECT $1::date, 'mail', 1, now()
+WHERE $2::bigint * $3::bigint > 0
+ON CONFLICT (day, kind) DO UPDATE
+SET used = auth.day_budget.used + 1,
+    updated_at = now()
+WHERE auth.day_budget.used * 100 < $2::bigint * $3::bigint
+RETURNING used;",
+        ),
+        #("auth/erase_party", "WITH locked AS MATERIALIZED (
+  SELECT id FROM auth.party WHERE id = $1 FOR UPDATE
+), bumped AS (
+  UPDATE auth.party p
+  SET credential_version = p.credential_version + 1,
+      revoke_pending_version = p.credential_version + 1
+  FROM locked l
+  WHERE p.id = l.id
+  RETURNING p.id AS party, p.credential_version AS version
+), pw AS (
+  UPDATE auth.password w
+  SET password_hash = NULL,
+      password_scheme = NULL,
+      failed_attempts = 0,
+      locked_until = NULL,
+      reset_required = false,
+      initial_code_expires_at = NULL,
+      updated_at = now()
+  FROM bumped b
+  WHERE w.party = b.party
+), em AS (
+  UPDATE auth.email e
+  SET email_ciphertext = NULL,
+      email_nonce = NULL,
+      verified_at = NULL,
+      updated_at = now()
+  FROM bumped b
+  WHERE e.party = b.party
+), ph AS (
+  DELETE FROM auth.phone WHERE party IN (SELECT party FROM bumped)
+), idents AS (
+  DELETE FROM auth.identity WHERE party IN (SELECT party FROM bumped)
+), tickets AS (
+  DELETE FROM auth.ticket WHERE party IN (SELECT party FROM bumped)
+), browsers AS (
+  UPDATE auth.browser
+  SET revoked_at = now()
+  WHERE party IN (SELECT party FROM bumped) AND revoked_at IS NULL
+)" <> system_revoke_extra <> "
+SELECT party, version FROM bumped;"),
+        #("auth/drop_party", "WITH locked AS MATERIALIZED (
+  SELECT id FROM auth.party WHERE id = $1 FOR UPDATE
+), bumped AS (
+  UPDATE auth.party p
+  SET credential_version = p.credential_version + 1,
+      revoke_pending_version = p.credential_version + 1
+  FROM locked l
+  WHERE p.id = l.id
+  RETURNING p.id AS party, p.credential_version AS version
+), pw AS (
+  DELETE FROM auth.password WHERE party IN (SELECT party FROM bumped)
+), em AS (
+  DELETE FROM auth.email WHERE party IN (SELECT party FROM bumped)
+), ph AS (
+  DELETE FROM auth.phone WHERE party IN (SELECT party FROM bumped)
+), idents AS (
+  DELETE FROM auth.identity WHERE party IN (SELECT party FROM bumped)
+), tickets AS (
+  DELETE FROM auth.ticket WHERE party IN (SELECT party FROM bumped)
+), browsers AS (
+  UPDATE auth.browser
+  SET revoked_at = now()
+  WHERE party IN (SELECT party FROM bumped) AND revoked_at IS NULL
+)" <> system_revoke_extra <> "
+SELECT party, version FROM bumped;"),
+        #("auth/disable_party", "WITH locked AS MATERIALIZED (
+  SELECT id FROM auth.party WHERE id = $1 FOR UPDATE
+), bumped AS (
+  UPDATE auth.party p
+  SET disabled_at = COALESCE(p.disabled_at, now()),
+      credential_version = p.credential_version + 1,
+      revoke_pending_version = p.credential_version + 1
+  FROM locked l
+  WHERE p.id = l.id
+  RETURNING p.id AS party, p.credential_version AS version
+), tickets AS (
+  UPDATE auth.ticket
+  SET used_at = COALESCE(used_at, now()),
+      pending_password = NULL,
+      pending_scheme = NULL,
+      replay = NULL
+  WHERE party IN (SELECT party FROM bumped) AND used_at IS NULL
+), browsers AS (
+  UPDATE auth.browser
+  SET revoked_at = now()
+  WHERE party IN (SELECT party FROM bumped) AND revoked_at IS NULL
+)" <> system_revoke_extra <> "
+SELECT party, version FROM bumped;"),
+      ]
+
       list.flatten([
         base,
+        system_entries,
         oauth_sweeps,
         identity_sweeps,
         token_sweeps,

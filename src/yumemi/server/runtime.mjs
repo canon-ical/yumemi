@@ -54,6 +54,7 @@ import { value as secretValue, labelOf as secretLabel } from '../secret_ffi.mjs'
 import { encrypt as seal } from '../sealed_ffi.mjs';
 import { sealForOwner, openOut, canonicalKey } from './seal.mjs';
 import { targetOf } from './target/env.mjs';
+import { stageAuthTask, flushAuthTasks } from './auth_task.mjs';
 
 // `SECRET_HMAC` が短いときの警告を出したか(isolate に 1 つ。`runtime(spec)` を何度呼んでも 1 度)
 const shortHmac={warned:false};
@@ -549,6 +550,7 @@ export function runtime(spec) {
    memo:{}};
   const created=[];
   const ctx={pending,root,async stage(name,input) {
+   if(name.startsWith('auth_task:')) return stageAuthTask(name.slice(10),input,x);
    if(spec.manualVerbs.names.has(name)) return spec.manualVerbs.stage(name,input,x);
    const verb=spec.verbs[name];
    if(!verb) throw new Error('unregistered verb: '+name);
@@ -693,6 +695,11 @@ export function runtime(spec) {
    const result=await transactionWithRetry(db,pending);
    // 入口の合図(0.14)の印。commit した後に 1 回(写しの state でも入口の元の要求に立つ)
    state.afterCommit?.();
+   if(SQL['framework/auth_task_claim_one']&&state.authTaskIds?.length&&t.after) {
+    const ids=[...state.authTaskIds];
+    state.authTaskIds.length=0;
+    t.after(flushAuthTasks({db:state.unclaimedDb??db,target:t,env:state.env,run,ids}));
+   }
    for(let index=0;index<pending.length;index++) {
     const operation=pending[index],value=operation.created;
     if(!value) continue;

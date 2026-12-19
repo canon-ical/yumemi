@@ -9,6 +9,7 @@ import { createLambdaSesSender } from '../server/aws/ses.mjs';
 import { createRecordedMailer } from './mail.mjs';
 import { nodePasswordHasher } from './password_node.mjs';
 import { authHandlers } from './shell.mjs';
+import { defaultAppClientFactory } from './app_client.mjs';
 
 function defaultLambdaMailerFactory({ target, config }) {
   if (!config?.mail) return null;
@@ -20,6 +21,7 @@ export function authLambdaApp(options = {}) {
   return authHandlers({
     passwordHasher: nodePasswordHasher,
     mailerFactory: defaultLambdaMailerFactory,
+    appFactory: defaultAppClientFactory,
     ...options,
   });
 }

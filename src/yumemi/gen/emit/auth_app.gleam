@@ -29,6 +29,7 @@ pub fn files(app: App) -> List(File) {
         text: credential_floor_ddl(),
       ),
       File(path: "db/framework/session.sql", text: session_ddl()),
+      File(path: "db/framework/auth_task.sql", text: auth_task_ddl()),
     ]
   }
 }
@@ -53,6 +54,12 @@ pub fn queries(app: App) -> List(#(String, String)) {
           "framework/session_resolve_staff",
           session_resolve_staff_sql(subjects, session_days),
         ),
+        #("framework/auth_task_insert", auth_task_insert_sql()),
+        #("framework/auth_task_claim", auth_task_claim_sql()),
+        #("framework/auth_task_claim_one", auth_task_claim_one_sql()),
+        #("framework/auth_task_done", auth_task_done_sql()),
+        #("framework/auth_task_fail", auth_task_fail_sql()),
+        #("framework/auth_task_sweep", auth_task_sweep_sql()),
       ]
       case mcp.enabled(app) {
         False -> base
@@ -271,6 +278,46 @@ END $$;
 CREATE INDEX IF NOT EXISTS session_party ON "
       <> f
       <> ".session (party);
+",
+  )
+}
+
+pub fn auth_task_ddl() -> String {
+  let f = schema.framework
+  generated_ddl(
+    "auth_task",
+    "-- Apply this to the app's database before you deploy this version; yumemi does not run it.
+-- Reliable App -> IdP destructive tasks staged in the same transaction as the App write.
+CREATE SCHEMA IF NOT EXISTS "
+      <> f
+      <> ";
+
+CREATE TABLE IF NOT EXISTS "
+      <> f
+      <> ".auth_task (
+  id uuid NOT NULL,
+  method text NOT NULL CHECK (method IN ('erase', 'drop', 'disable', 'unlink', 'proof_revoke')),
+  payload jsonb NOT NULL,
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_at timestamptz NOT NULL,
+  claimed_until timestamptz,
+  done_at timestamptz,
+  failed_at timestamptz,
+  last_error text,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT auth_task_pkey PRIMARY KEY (id)
+);
+
+CREATE INDEX IF NOT EXISTS auth_task_due
+  ON "
+      <> f
+      <> ".auth_task (next_at)
+  WHERE done_at IS NULL AND failed_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS auth_task_created_at
+  ON "
+      <> f
+      <> ".auth_task (created_at);
 ",
   )
 }
@@ -952,5 +999,81 @@ SELECT r.id, r.party, r.subject_party,
   r.entry, r.id AS grant_id, r.client, r.credential_version, r.credential_floor,
   r.access_expires_at, r.revoked_at
 FROM resolved r;
+"
+}
+
+// ── `framework.auth_task` SQL(spec-02) ─────────────────────────────────────
+
+fn auth_task_insert_sql() -> String {
+  let f = schema.framework
+  "-- GENERATED from framework.auth_task_insert — do not edit
+INSERT INTO " <> f <> ".auth_task(id,method,payload,attempts,next_at,created_at)
+VALUES($1::uuid,$2,$3::jsonb,0,$4::timestamptz,$4::timestamptz);
+"
+}
+
+fn auth_task_claim_sql() -> String {
+  let f = schema.framework
+  "-- GENERATED from framework.auth_task_claim — do not edit
+WITH due AS (
+  SELECT id
+  FROM " <> f <> ".auth_task
+  WHERE done_at IS NULL
+    AND failed_at IS NULL
+    AND next_at <= $1::timestamptz
+    AND (claimed_until IS NULL OR claimed_until <= $1::timestamptz)
+  ORDER BY next_at ASC, created_at ASC
+  LIMIT $3::integer
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE " <> f <> ".auth_task t
+SET claimed_until = $2::timestamptz
+FROM due
+WHERE t.id = due.id
+RETURNING t.id, t.method, t.payload, t.attempts, t.created_at;
+"
+}
+
+fn auth_task_claim_one_sql() -> String {
+  let f = schema.framework
+  "-- GENERATED from framework.auth_task_claim_one — do not edit
+UPDATE " <> f <> ".auth_task
+SET claimed_until = $3::timestamptz
+WHERE id = $1::uuid
+  AND done_at IS NULL
+  AND failed_at IS NULL
+  AND (claimed_until IS NULL OR claimed_until <= $2::timestamptz)
+RETURNING id, method, payload, attempts, created_at;
+"
+}
+
+fn auth_task_done_sql() -> String {
+  let f = schema.framework
+  "-- GENERATED from framework.auth_task_done — do not edit
+UPDATE " <> f <> ".auth_task
+SET done_at = $2::timestamptz, claimed_until = NULL
+WHERE id = $1::uuid AND done_at IS NULL;
+"
+}
+
+fn auth_task_fail_sql() -> String {
+  let f = schema.framework
+  "-- GENERATED from framework.auth_task_fail — do not edit
+UPDATE " <> f <> ".auth_task
+SET attempts = attempts + 1,
+    next_at = $2::timestamptz,
+    claimed_until = NULL,
+    last_error = $3,
+    failed_at = $4::timestamptz
+WHERE id = $1::uuid AND done_at IS NULL;
+"
+}
+
+fn auth_task_sweep_sql() -> String {
+  let f = schema.framework
+  "-- GENERATED from framework.auth_task_sweep — do not edit
+DELETE FROM " <> f <> ".auth_task
+WHERE (done_at IS NOT NULL AND done_at < $1::timestamptz)
+   OR (failed_at IS NOT NULL AND failed_at < $1::timestamptz - interval '23 days');
 "
 }

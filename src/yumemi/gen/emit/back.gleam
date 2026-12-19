@@ -1607,16 +1607,17 @@ fn hook_local(all: List(model.CronJob), hook: String) -> String {
 const shell_names = [
   "handlers", "appSystem", "durableObject", "workersTarget", "systemEntrypoint",
   "health", "build", "purgeIdempotency", "rollupPageviews", "takeLease",
-  "sweepLeases", "sweepCounters", "scheduledAt", "database", "postgres",
-  "postgresPool", "rawDatabase", "guardedDatabase", "APP_ISOLATION_SQL",
-  "dispatch", "issueSession", "resolveSession", "revokeParty", "run",
-  "grantSubjects", "issueGrant", "refreshGrant", "revokeGrant", "mcpEntries",
-  "sweep", "consume", "systemHttp", "httpSystems", "appMethods", "systemMethods",
-  "systemTable", "systemRegistry", "systemCodec", "systemDecode", "systemEncode",
-  "systemFailureStatus", "systemInvoke", "systemStep", "systems", "system",
-  "front", "observe", "worker", "AppSystem", "YumemiLive", "lambda", "lambdaApp",
-  "takeCount", "crons", "secrets", "app", "count", "sockets", "faces", "statics",
-  "handler", "controller", "env", "execution", "db", "t", "at", "cron", "work",
+  "sweepLeases", "sweepCounters", "sweepAuthTasks", "scheduledAt", "database",
+  "postgres", "postgresPool", "rawDatabase", "guardedDatabase",
+  "APP_ISOLATION_SQL", "dispatch", "issueSession", "resolveSession",
+  "revokeParty", "run", "grantSubjects", "issueGrant", "refreshGrant",
+  "revokeGrant", "mcpEntries", "sweep", "consume", "systemHttp", "httpSystems",
+  "appMethods", "systemMethods", "systemTable", "systemRegistry", "systemCodec",
+  "systemDecode", "systemEncode", "systemFailureStatus", "systemInvoke",
+  "systemStep", "systems", "system", "front", "observe", "worker", "AppSystem",
+  "YumemiLive", "lambda", "lambdaApp", "takeCount", "crons", "secrets", "app",
+  "count", "sockets", "faces", "statics", "handler", "controller", "env",
+  "execution", "db", "t", "at", "cron", "work",
 ]
 
 /// 殻で仕事を指す名。ふつうは仕事の名(`releaseDue`)。殻が自分で持つ名(`shell_names`)か gear の DO の adapter の名に当たる
@@ -1918,6 +1919,11 @@ pub fn lambda_shell(
   <> "counter.mjs';\n"
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
+  <> case option.is_some(app.server.auth) {
+    True ->
+      "import { sweepAuthTasks } from '" <> framework <> "auth_task.mjs';\n"
+    False -> ""
+  }
   <> gear_imports(app, "lambda", [])
   <> system_imports
   <> before_imports
@@ -1954,6 +1960,10 @@ pub fn lambda_shell(
   <> "  const work=[purgeIdempotency({db,env:t,run,at}),sweepLeases({db,run,at})"
   <> case counted(app) {
     True -> ",sweepCounters({db,run,at})"
+    False -> ""
+  }
+  <> case option.is_some(app.server.auth) {
+    True -> ",sweepAuthTasks({db,target:t,env:t,run,at})"
     False -> ""
   }
   <> "];\n"
@@ -2037,10 +2047,12 @@ fn shell_text(app: App, input: String) -> String {
       <> "]));\n  else"
     })
   // cron の仕事には execution を持つ Target を渡す(0.16.0、yumemi-016-c4a ── env だけでは仕事の `x.after` が待たれない)。
-  // cron の式の無い app の shell は変わらない
-  let #(cron_target_import, cron_target) = case branches {
-    [] -> #("", "")
-    _ -> #(", workersTarget", "  const t=workersTarget(env,execution);\n")
+  // cron の式の無い app の shell は変わらない(`auth != None` は `sweepAuthTasks` にも使う)
+  let #(cron_target_import, cron_target) = case
+    branches != [] || option.is_some(app.server.auth)
+  {
+    False -> #("", "")
+    True -> #(", workersTarget", "  const t=workersTarget(env,execution);\n")
   }
   let objects =
     list.map(app.server.gear_objects, fn(object) {
@@ -2090,6 +2102,11 @@ fn shell_text(app: App, input: String) -> String {
   }
   <> cron_imports
   <> "import { sweep,consume } from './queue_runtime.mjs';\n"
+  <> case option.is_some(app.server.auth) {
+    True ->
+      "import { sweepAuthTasks } from '" <> framework <> "auth_task.mjs';\n"
+    False -> ""
+  }
   <> string.concat(object_imports)
   <> gear_imports(
     app,
@@ -2124,6 +2141,13 @@ fn shell_text(app: App, input: String) -> String {
   <> "  execution.waitUntil(purgeIdempotency({db,env,run"
   <> at_arg
   <> "}));\n"
+  <> case option.is_some(app.server.auth) {
+    True ->
+      "  execution.waitUntil(sweepAuthTasks({db,target:t,env,run"
+      <> at_arg
+      <> "}));\n"
+    False -> ""
+  }
   <> case leased(app) {
     True -> "  execution.waitUntil(sweepLeases({db,run,at}));\n"
     False -> ""
@@ -2265,7 +2289,10 @@ fn connector_text(found: model.Connector) -> String {
   let calls =
     list.any(found.ports, fn(port) {
       case port {
-        model.CallPort(..) | model.SendPort(..) | model.SystemPort(..) -> True
+        model.CallPort(..)
+        | model.SendPort(..)
+        | model.SystemPort(..)
+        | model.AuthCallPort(..) -> True
         _ -> False
       }
     })
@@ -2276,6 +2303,13 @@ fn connector_text(found: model.Connector) -> String {
         _ -> False
       }
     })
+  let stages =
+    list.any(found.ports, fn(port) {
+      case port {
+        model.AuthTaskPort(..) -> True
+        _ -> False
+      }
+    })
   let context =
     list.any(found.ports, fn(port) {
       case port {
@@ -2283,13 +2317,92 @@ fn connector_text(found: model.Connector) -> String {
         _ -> True
       }
     })
-  let head = case context {
-    True -> [
-      "import yumemi/connector",
-      "import yumemi/io.{type Context, type Promise}",
-    ]
-    False -> []
-  }
+  let uses_dict =
+    list.any(found.ports, fn(port) {
+      case port {
+        model.AuthCallPort(method: model.AuthNames, ..)
+        | model.AuthCallPort(method: model.AuthClientNames, ..) -> True
+        _ -> False
+      }
+    })
+  let uses_option =
+    list.any(found.ports, fn(port) {
+      case port {
+        model.AuthCallPort(method: model.AuthPartyOf, ..)
+        | model.AuthCallPort(method: model.AuthPartyInfo, ..)
+        | model.AuthCallPort(method: model.AuthCheckSiteKey, ..) -> True
+        _ -> False
+      }
+    })
+  let uses_auth =
+    list.any(found.ports, fn(port) {
+      case port {
+        model.AuthCallPort(method: model.AuthNames, ..)
+        | model.AuthCallPort(method: model.AuthClientNames, ..)
+        | model.AuthCallPort(method: model.AuthCheckSiteKey, ..) -> False
+        model.AuthCallPort(..) -> True
+        model.AuthTaskPort(method: model.AuthUnlink, ..) -> True
+        _ -> False
+      }
+    })
+  let uses_connector =
+    list.any(found.ports, fn(port) {
+      case port {
+        model.PurePort(..) | model.AuthTaskPort(..) -> False
+        _ -> True
+      }
+    })
+  let uses_party =
+    list.any(found.ports, fn(port) {
+      case port {
+        model.AuthCallPort(method: model.AuthVerification, ..)
+        | model.AuthCallPort(method: model.AuthPartyInfo, ..)
+        | model.AuthCallPort(method: model.AuthNames, ..)
+        | model.AuthCallPort(method: model.AuthReissue, ..)
+        | model.AuthCallPort(method: model.AuthMail, ..)
+        | model.AuthCallPort(method: model.AuthCheckStart, ..)
+        | model.AuthCallPort(method: model.AuthCheckFinish, ..)
+        | model.AuthCallPort(method: model.AuthEraseCall, ..)
+        | model.AuthCallPort(method: model.AuthDropCall, ..)
+        | model.AuthCallPort(method: model.AuthDisableCall, ..)
+        | model.AuthTaskPort(method: model.AuthErase, ..)
+        | model.AuthTaskPort(method: model.AuthDrop, ..)
+        | model.AuthTaskPort(method: model.AuthDisable, ..)
+        | model.AuthTaskPort(method: model.AuthUnlink, ..) -> True
+        _ -> False
+      }
+    })
+  let head =
+    list.flatten([
+      case uses_dict {
+        True -> ["import gleam/dict.{type Dict}"]
+        False -> []
+      },
+      case uses_option {
+        True -> ["import gleam/option.{type Option}"]
+        False -> []
+      },
+      case uses_auth {
+        True -> ["import yumemi/auth"]
+        False -> []
+      },
+      case uses_connector {
+        True -> ["import yumemi/connector"]
+        False -> []
+      },
+      case context {
+        True -> ["import yumemi/io.{type Context, type Promise}"]
+        False -> []
+      },
+      case uses_party {
+        True -> ["import yumemi/party.{type PartyId}"]
+        False -> []
+      },
+      case stages {
+        True -> ["import yumemi/verb"]
+        False -> []
+      },
+    ])
   let call_port = case calls {
     True -> [
       "@external(javascript, \"../operations_ffi.mjs\", \"call\")\nfn call(ctx: Context, name: String, input: a) -> Promise(b)",
@@ -2302,6 +2415,12 @@ fn connector_text(found: model.Connector) -> String {
     ]
     False -> []
   }
+  let stage_port = case stages {
+    True -> [
+      "@external(javascript, \"../operations_ffi.mjs\", \"stage\")\nfn stage(ctx: Context, name: String, input: a) -> Promise(Nil)",
+    ]
+    False -> []
+  }
   let ports = list.map(found.ports, port_text)
   string.join(
     list.flatten([
@@ -2311,11 +2430,102 @@ fn connector_text(found: model.Connector) -> String {
       },
       call_port,
       enqueue_port,
+      stage_port,
       ports,
     ]),
     "\n\n",
   )
   <> "\n"
+}
+
+fn auth_call_port_text(name: String, method: model.AuthCallKind) -> String {
+  case method {
+    model.AuthVerification ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> connector.Read(auth.Verification) {\n  connector.read(fn(ctx) { call(ctx, \"auth:verification\", party) })\n}"
+    model.AuthPartyOf ->
+      "pub fn "
+      <> name
+      <> "(lookup: auth.PartyLookup) -> connector.Read(Option(auth.Account)) {\n  connector.read(fn(ctx) { call(ctx, \"auth:party_of\", lookup) })\n}"
+    model.AuthPartyInfo ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> connector.Read(Option(auth.PartyInfo)) {\n  connector.read(fn(ctx) { call(ctx, \"auth:party_info\", party) })\n}"
+    model.AuthNames ->
+      "pub fn "
+      <> name
+      <> "(parties: List(PartyId)) -> connector.Read(Dict(String, String)) {\n  connector.read(fn(ctx) { call(ctx, \"auth:names\", parties) })\n}"
+    model.AuthClientNames ->
+      "pub fn "
+      <> name
+      <> "(clients: List(String)) -> connector.Read(Dict(String, String)) {\n  connector.read(fn(ctx) { call(ctx, \"auth:client_names\", clients) })\n}"
+    model.AuthCheckSiteKey ->
+      "pub fn "
+      <> name
+      <> "() -> connector.Read(Option(String)) {\n  connector.read(fn(ctx) { call(ctx, \"auth:check_site_key\", Nil) })\n}"
+    model.AuthInvite ->
+      "pub fn "
+      <> name
+      <> "(email: String) -> connector.Read(auth.Invitation) {\n  connector.read(fn(ctx) { call(ctx, \"auth:invite\", email) })\n}"
+    model.AuthReissue ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId, email: String) -> connector.Read(auth.Invitation) {\n  connector.read(fn(ctx) { call(ctx, \"auth:reissue\", #(party, email)) })\n}"
+    model.AuthMail ->
+      "pub fn "
+      <> name
+      <> "(\n  party: PartyId,\n  kind: auth.MailKind,\n  subject: String,\n  text: String,\n) -> connector.Read(auth.MailResult) {\n  connector.read(fn(ctx) {\n    call(ctx, \"auth:mail\", #(party, kind, subject, text))\n  })\n}"
+    model.AuthCheckStart ->
+      "pub fn "
+      <> name
+      <> "(\n  party: PartyId,\n  phone: String,\n  recaptcha: String,\n  context: String,\n) -> connector.Read(auth.CheckStart) {\n  connector.read(fn(ctx) {\n    call(ctx, \"auth:check_start\", #(party, phone, recaptcha, context))\n  })\n}"
+    model.AuthCheckFinish ->
+      "pub fn "
+      <> name
+      <> "(\n  party: PartyId,\n  ticket: String,\n  code: String,\n  context: String,\n) -> connector.Read(auth.CheckFinish) {\n  connector.read(fn(ctx) {\n    call(ctx, \"auth:check_finish\", #(party, ticket, code, context))\n  })\n}"
+    model.AuthExchangeToken ->
+      "pub fn "
+      <> name
+      <> "(resource: String) -> connector.Read(auth.ExchangeResult) {\n  connector.read(fn(ctx) { call(ctx, \"auth:token\", resource) })\n}"
+    model.AuthEraseCall ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> connector.Read(auth.EraseResult) {\n  connector.read(fn(ctx) { call(ctx, \"auth:erase\", party) })\n}"
+    model.AuthDropCall ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> connector.Read(auth.DropResult) {\n  connector.read(fn(ctx) { call(ctx, \"auth:drop\", party) })\n}"
+    model.AuthDisableCall ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> connector.Read(auth.DisableResult) {\n  connector.read(fn(ctx) { call(ctx, \"auth:disable\", party) })\n}"
+  }
+}
+
+fn auth_task_port_text(name: String, method: model.AuthTaskKind) -> String {
+  case method {
+    model.AuthErase ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> verb.Verb(Nil) {\n  verb.staged(fn(ctx) { stage(ctx, \"auth_task:erase\", party) })\n}"
+    model.AuthDrop ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> verb.Verb(Nil) {\n  verb.staged(fn(ctx) { stage(ctx, \"auth_task:drop\", party) })\n}"
+    model.AuthDisable ->
+      "pub fn "
+      <> name
+      <> "(party: PartyId) -> verb.Verb(Nil) {\n  verb.staged(fn(ctx) { stage(ctx, \"auth_task:disable\", party) })\n}"
+    model.AuthUnlink ->
+      "pub fn "
+      <> name
+      <> "(\n  party: PartyId,\n  provider: auth.UpstreamProvider,\n) -> verb.Verb(Nil) {\n  verb.staged(fn(ctx) { stage(ctx, \"auth_task:unlink\", #(party, provider)) })\n}"
+    model.AuthProofRevoke ->
+      "pub fn "
+      <> name
+      <> "(grant_id: String) -> verb.Verb(Nil) {\n  verb.staged(fn(ctx) { stage(ctx, \"auth_task:proof_revoke\", grant_id) })\n}"
+  }
 }
 
 fn port_text(port: model.ConnectorPort) -> String {
@@ -2375,7 +2585,10 @@ fn port_text(port: model.ConnectorPort) -> String {
     // 0.16.0 の B10 の口(yumemi-016-c9)。runtime の connector の表の `system:<入口>/<口>` を引く
     model.SystemPort(name: name, system: target, method: method) ->
       system.port_text(name, target, method)
-    model.AuthCallPort(..) | model.AuthTaskPort(..) -> ""
+    model.AuthCallPort(name: name, method: method) ->
+      auth_call_port_text(name, method)
+    model.AuthTaskPort(name: name, method: method) ->
+      auth_task_port_text(name, method)
   }
 }
 
