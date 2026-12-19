@@ -1210,3 +1210,7 @@ export function emit_auth_wasm(outDir, appDir) {
   fs.writeFileSync(path.join(destDir, "argon2_wasm.mjs"), header + replaced);
   return "";
 }
+
+export function sha256_base64(text) {
+  return createHash("sha256").update(text, "utf8").digest("base64");
+}
