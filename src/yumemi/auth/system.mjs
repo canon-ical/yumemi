@@ -840,12 +840,10 @@ export function createAuthSystem({
       return jsonResponse(result === undefined ? null : result, 200);
     } catch (error) {
       const norm = normalizeSystemError(method, error);
+      // 内部障害は HTTP では `503 {"code":"unavailable"}` だけを返す(spec-04 検証順序 7。RPC の形は `connector` を持つまま)
+      if (norm.status >= 500) return jsonResponse({ code: 'unavailable' }, 503);
       return jsonResponse(
-        {
-          code: norm.error,
-          ...(norm.field ? { field: norm.field } : {}),
-          ...(norm.status === 503 && norm.connector ? { connector: norm.connector } : {}),
-        },
+        { code: norm.error, ...(norm.field ? { field: norm.field } : {}) },
         norm.status,
       );
     }
