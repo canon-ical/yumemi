@@ -20,7 +20,7 @@ Extracted from the `framework/` directory of a production application on 2026-09
 
 ```sh
 mkdir -p ~/.yumemi/kits ~/.yumemi/src && cd ~/.yumemi
-printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.20.0 and < 0.21.0"\n' > gleam.toml
+printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.21.0 and < 0.22.0"\n' > gleam.toml
 gleam deps download
 echo 'yumemi() { set -- "$PWD" "$@"; (cd "${YUMEMI_HOME:-$HOME/.yumemi}" && gleam run --no-print-progress -m yumemi/kit -- "$@"); }' >> ~/.bashrc
 ```
@@ -399,7 +399,7 @@ A kit is a Gleam package with `[yumemi] kit = true` in its `gleam.toml`, kept in
 
 ```sh
 mkdir -p ~/.yumemi/kits ~/.yumemi/src && cd ~/.yumemi
-printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.20.0 and < 0.21.0"\n' > gleam.toml
+printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.21.0 and < 0.22.0"\n' > gleam.toml
 gleam deps download
 echo 'yumemi() { set -- "$PWD" "$@"; (cd "${YUMEMI_HOME:-$HOME/.yumemi}" && gleam run --no-print-progress -m yumemi/kit -- "$@"); }' >> ~/.bashrc
 ```
@@ -1068,7 +1068,7 @@ el.fresh(css.class(link), [el.text("New messages")]),
 
 **Cron** — a face whose gate counts into the framework `Store` makes the generated `shell.mjs` run the rollup on the cron expression `0 1 * * *` (01:00 UTC, fixed by the framework). Add that expression to the Worker's `triggers.crons`.
 
-**Worker env** — `MCP_AUTHORIZATION_SERVER` (0.15.0, the authorization server URL the MCP endpoint's metadata names; empty until the IdP has one), `SECRET_HMAC` (also the grant tokens' digests), `DATABASE_URL` (Neon HTTP) or, with `database: Postgres(env)` (0.20.0), the Hyperdrive binding or connection string secret named by `env`, optionally `DATABASE_READ_TIMEOUT_MS` (0.11.4, a read's limit in ms, default 10000), optionally `DLEAM_SQL_ENDPOINT` (0.13, the SQL endpoint; Neon HTTP only) and `IDEMPOTENCY_RETENTION_HOURS` (0.13, default 24), `IDEMPOTENCY_HASH_KEY` (0.13.2, required for keyed writes; a Secret Store binding or a secret, at least 32 characters) and optionally `IDEMPOTENCY_HASH_KEY_PREVIOUS` (0.13.2, while rotating), `COOKIE_DOMAIN`, `OUTBOX` (queue binding), `<ENTRY>_HOST` per entrance, the `key_binding` of `browser` (a Secret Store binding or, since 0.16.0, a plain secret; at least 32 characters since 0.16.0), the KEK bindings of `Sealed` properties, optionally `YUMEMI_LIVE` (0.14, the `YumemiLive` Durable Object namespace) with `YUMEMI_LIVE_KEY` (0.14, a Secret Store binding or a secret, at least 32 characters) and optionally `YUMEMI_LIVE_KEY_PREVIOUS` (0.14, while rotating), and optionally `ISOLATE_MARKER=1` (test header). 0.16.0 adds the names its declarations read (see "Targets" and "the 0.16.0 declarations"); for a Lambda target `src/gen/targets.json` lists every name, marked `vars` or `secret`.
+**Worker env** — `MCP_AUTHORIZATION_SERVER` (0.15.0, the authorization server URL the MCP endpoint's metadata names; empty until the IdP has one), `SECRET_HMAC` (also the grant tokens' digests), `DATABASE_URL` (Neon HTTP) or, with `database: Postgres(env)` (0.20.0), the Hyperdrive binding or connection string secret named by `env`, optionally `DATABASE_READ_TIMEOUT_MS` (0.11.4, a read's limit in ms, default 10000), optionally `DLEAM_SQL_ENDPOINT` (0.13, the SQL endpoint; Neon HTTP only) and `IDEMPOTENCY_RETENTION_HOURS` (0.13, default 24), `IDEMPOTENCY_HASH_KEY` (0.13.2, required for keyed writes; a Secret Store binding or a secret, at least 32 characters) and optionally `IDEMPOTENCY_HASH_KEY_PREVIOUS` (0.13.2, while rotating), `COOKIE_DOMAIN` (omit when `auth.cookie` is `HostOnly` on a `SharedHost`), `OUTBOX` (queue binding), `<ENTRY>_HOST` per entrance, the `key_binding` of `browser` (a Secret Store binding or, since 0.16.0, a plain secret; at least 32 characters since 0.16.0), the KEK bindings of `Sealed` properties, optionally `YUMEMI_LIVE` (0.14, the `YumemiLive` Durable Object namespace) with `YUMEMI_LIVE_KEY` (0.14, a Secret Store binding or a secret, at least 32 characters) and optionally `YUMEMI_LIVE_KEY_PREVIOUS` (0.14, while rotating), and optionally `ISOLATE_MARKER=1` (test header). 0.16.0 adds the names its declarations read (see "Targets" and "the 0.16.0 declarations"); for a Lambda target `src/gen/targets.json` lists every name, marked `vars` or `secret`.
 
 ## `yumemi/server` ── Storage: where an Entity's table is and what it holds (0.14.5, 0.14.6)
 
@@ -1298,3 +1298,45 @@ pub const browser: BrowserCookie = BrowserCookie(
 **Colours in Args.** A Service's `Args` field typed `color.Color` (or `Option(color.Color)`) is decoded with `color.parse`; a broken colour answers `400 invalid_argument` with its field and never reaches the Service.
 
 **Image variants.** `pub const media: Media = Media(path:, variants: [ImageVariant(name:, width:, height: Option(Int), fit: ScaleDown | Cover | Contain)], theme_background:)` in `src/server.gleam` makes the generator write `<face>/src/gen/media.gleam` per face: a closed `Variant` type, `name(variant)`, `theme_background` and `url(blob, variant)` (`<path>/<key, each "/"-separated segment percent-encoded>?v=<name>`). Duplicate or badly spelled names, or a `theme_background` outside the table, stop with exit 4 (rule 39). Serving, caching and purging stay in the app.
+
+## Built-in Authentication & IdP (0.21.0)
+
+Declaring `pub const auth: server.Auth` in `src/server.gleam` generates a standalone identity provider (IdP) alongside the application, plus the App-side authentication defaults, OAuth 2.1 MCP authorization server, ES256 short-lived token issuance, and outbox-backed revocation tasks. **An app without `server.auth` gets the same generated files as 0.20.0, byte for byte** (apart from the version string).
+
+### Separation of IdP and App
+
+- **Separate databases/roles.** The IdP reads and writes only the `auth` schema (`db/auth/auth.sql`, plus `db/auth/oauth.sql` when `clients` is non-empty and `db/auth/short_tokens.sql` when `short_tokens` is declared). The generated shell wraps the database handle with a schema isolation guard refusing `USAGE` on `app` and `framework`.
+- **Internal RPC / signed HTTP.** The App calls `AuthSystem` over Workers Service Binding (`env.AUTH`) or `yumemi-system-v2` signed POST (`AUTH_URL`, `YUMEMI_AUTH_SYSTEM_KEY`, distinct from `YUMEMI_APP_SYSTEM_KEY`). The IdP calls `AppSystem` (`env.APP` or `APP_URL`, `YUMEMI_APP_SYSTEM_KEY`) to flush revocations (`revoke_pending_version`) and resolve MCP grant subjects.
+- **Host and `COOKIE_DOMAIN`.** With `OwnHost(env:)`, `CookieDomain(env:)` is required and `COOKIE_DOMAIN` must be a suffix domain covering the IdP host. With `SharedHost(entry:)`, `HostOnly` is allowed: omit `COOKIE_DOMAIN` so session cookies carry no `Domain` attribute.
+- **Cron scheduling.** The IdP runs `0 * * * *` (guarded by `auth.cron_lease`) to sweep expired rows and rotate ES256 signing keys. On Lambda, any app declaring `server.auth` always receives a `* * * * *` schedule for retrying `framework.auth_task` (unless a `* * * * *` schedule is already present).
+
+### Key environment variables and secrets
+
+- **Core IdP secrets:** `PEPPER`, `EMAIL_HMAC`, `PROOF_HMAC` (32+ characters each), `KEK_IDP` (base64/base64url 32-byte AES-GCM key), plus `PHONE_HMAC` when `phone` is declared.
+- **System keys:** `YUMEMI_APP_SYSTEM_KEY` and `YUMEMI_AUTH_SYSTEM_KEY` (32+ characters, must differ), with optional `*_PREVIOUS` keys for rotation.
+- **App HTTP fallback (Lambda):** `AUTH_URL` and `YUMEMI_AUTH_SYSTEM_KEY`.
+- **OAuth / short tokens:** optional `MCP_RESOURCES` (JSON override map from resource URL to `SessionMcp` entry name), env vars named by `Dcr` / `Cimd` / `Static` / `IdentityClient`, and `short_tokens.kek` / audience / viewer domain env vars.
+
+### OAuth 2.1 MCP server, ES256 keys, Token Exchange, Viewer, and `IdentityClient`
+
+- **OAuth 2.1 MCP (`/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`).** Supports DCR (public clients only with IP sliding-window rate limit), CIMD (strict SSRF guard and 1-hour cache), and Static clients (loopback, fixed URIs, `FromEnv`, optional confidential secret). Authorization codes are single-use PKCE `S256`; code reuse or cross-client refresh forcibly revokes the grant and linked `auth.proof` rows. `/oauth/revoke` filters token shape (`yma_...` / `ymr_...`) and calls 2-arg `grant_revoke(token, client.id)`.
+- **ES256 signing key rotation and JWKS (`/.well-known/jwks.json`).** Keys are WebCrypto ECDSA P-256 (`ES256`), sealed with AES-GCM (AAD = `kid`) under `short_tokens.kek`, and managed across `current`, `next`, `previous`, and `retired`. Signatures are emitted as raw 64-byte IEEE P1363 (`r || s`). Promotion happens after 30 days (with `next` published for at least 24 hours); `previous` retires after 15 minutes and a new `next` is generated. JWKS returns only public JWKs (`d` never exposed) with `Cache-Control: public, max-age=300` and CORS headers.
+- **RFC 8693 Token Exchange and `AuthTask.ProofRevoke`.** The App extracts only the token matching `medium` (`mcp` Bearer `yma_...` or `session` App session id — never reading `__Host-auth`), verifies `sub` and `aud` on the returned JWT, and caches short-lived tokens per isolate. The IdP validates the audience pattern and live ledger row (`auth.proof` / `auth.browser.app_session_hash`), adds declared `names` claims, signs the JWT, and records `auth.mint`. `AuthSystem.proof_revoke` is idempotent and returns `{ revoked }` with HTTP 200.
+- **Viewer Token (`/oauth/viewer`, `/oauth/viewer/token`).** Browser/server-only (no CORS headers, `OPTIONS` returns 404). Enforces single-label `host` (`plausibleViewerHost`), 60-second one-time `auth.viewer_code` with PKCE `S256` (burned on verifier mismatch), and issues ES256 JWTs with the declared `typ`, `aud`, and TTL (omitting `client_id` and `act`).
+- **`IdentityClient` (`src/yumemi/auth/identity_client.mjs`).** Strictly isolated in one file (never imported by `oauth.mjs`, `exchange.mjs`, `viewer.mjs`, `upstream.mjs`, or `password_flow.mjs`). Exposes `GET <path>` and `POST <path>/token` with no CORS headers, stays closed when env vars are empty, verifies client secrets with constant-time SHA-256 comparison, uses 60-second one-time `auth.access_code`, and returns only verified email addresses (`{ email: null, email_verified: false }` otherwise).
+
+### Articles 92–104 (static checks for `server.auth`)
+
+- **Article 92** (exit 4): `auth.methods` is empty or repeats a method; `session_days` is outside `1..365`; `PasswordPolicy` fields are out of bounds; `auth.names` repeats an item.
+- **Article 93** (exit 3): `auth.same_email` is missing (must be chosen explicitly: `Separate` or `Merge`).
+- **Article 94** (exit 4): `OwnHost` is paired with `HostOnly`; `SharedHost` does not point to a `Session`/`SessionMcp` entry with `AllPages`; an entry/media/route/alias path overlaps `/auth`, `/oauth`, or reserved IdP `/.well-known/*` paths.
+- **Article 95** (exit 4): `mail: None` with Password or `Invite`/`Reissue`/`SendMail` ports, or invalid `daily_budget` / empty `zone`.
+- **Article 96** (exit 4): `human` declared without `pub const challenge`, or `human.on` is empty or has duplicates.
+- **Article 97** (exit 4): phone ports declared while `auth.phone` is `None`, or `allowed_prefixes` is empty / not valid E.164 prefixes.
+- **Article 98** (exit 4): mismatch between `SessionMcp` entries and MCP `auth.clients`; duplicate `Dcr`/`Cimd`/static id; invalid `Static` fields or entries; entry overlap between `Static` and third-party `Dcr`/`Cimd`; invalid or reserved `IdentityClient` path.
+- **Article 99** (exit 3/4): invalid `brand` face or empty name; missing or unsafe (script/active-content) logo SVG; `no_subject: SendTo` pointing outside the brand face's routes; malformed `security_txt`.
+- **Article 100** (exit 4): `ExchangeToken`/`ProofRevoke` without matching `auth.short_tokens`; neither `exchange` nor `viewer`; shared `typ`; `ttl_seconds` outside `1..86400`; `LowerAlnum` outside `1..63`; or `callback_path` not starting with `/`.
+- **Article 101** (exit 4): subject Entity or `storage` schema conflicts with `"auth"`.
+- **Article 102** (exit 4): invalid, reserved, or colliding env / secret / binding names across auth declarations.
+- **Article 103** (exit 4): `AuthTask` used outside a Write Service, or destructive `AuthCall` (`EraseCall`/`DropCall`/`DisableCall`) used in a Service whose `allow` is not `[System]`.
+- **Article 104** (exit 4): `pub const auth` declared outside `src/server.gleam`, or `src/entry.gleam` has no `Session` or `SessionMcp` entry.

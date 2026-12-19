@@ -2,6 +2,25 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.21.0 (2026-12-20)
+
+Built-in authentication and standalone IdP generation arrive via `pub const auth: server.Auth` in `src/server.gleam`, covering password and upstream OAuth (Google/GitHub), Firebase SMS checks, an OAuth 2.1 MCP authorization server, ES256 signing key rotation with JWKS, RFC 8693 Token Exchange, `AuthTask.ProofRevoke`, Viewer Tokens, and an isolated `IdentityClient`. **An app without `server.auth` gets the same generated files as 0.20.0, byte for byte** (apart from the version line). See "Built-in Authentication & IdP (0.21.0)" in the README.
+
+### Added
+
+- **Authentication declarations and static checks (Articles 92–104).** `src/yumemi/gen/emit/auth_notes.gleam` validates methods, explicit `same_email`, `OwnHost`/`SharedHost` and `HostOnly`/`CookieDomain`, mail/human/phone gates, MCP `clients` separation, brand SVG safety, `short_tokens`, schema/env isolation, `AuthCall`/`AuthTask` boundaries, and `pub const auth` placement.
+- **Standalone IdP generation (`db/auth/{auth,oauth,short_tokens}.sql`, `src/gen/auth/*`).** Password auth (Argon2id/PBKDF2), email verification/reset, Google/GitHub upstream OAuth with `Separate`/`Merge` and link/unlink, Firebase SMS checks with `day_budget` row locks and 60-second replay sealing, App/IdP schema isolation guards, and `yumemi-system-v2` signed HTTP + Workers RPC (`AuthSystem` / `AppSystem`).
+- **OAuth 2.1 MCP authorization server (`src/yumemi/auth/oauth.mjs`).** RFC 8414 metadata, public-only DCR with sliding-window IP limits, CIMD with strict SSRF checks and 1-hour cache, Static clients (loopback, fixed URIs, `FromEnv`, optional confidential secret), PKCE `S256`, atomic code consumption, reuse/cross-client forced revocation linked with `auth.proof`, and shape-filtered `/oauth/revoke`.
+- **ES256 signing keys and JWKS (`src/yumemi/auth/keys.mjs`, `src/yumemi/gen/emit/auth_sql_tokens.gleam`).** WebCrypto P-256 key generation sealed with AES-GCM (`AAD = kid`) under `short_tokens.kek`, automatic `current` + `next` initialization, 30-day promotion / 15-minute `previous` retirement / `next` refill under cron `takeLease`, raw 64-byte IEEE P1363 JWT signing, and public-only `GET /.well-known/jwks.json` (`Cache-Control: public, max-age=300` + CORS).
+- **RFC 8693 Token Exchange and `AuthTask.ProofRevoke` (`src/yumemi/auth/exchange.mjs`, `src/yumemi/server/auth_client.mjs`).** Strict `medium`-bound subject token extraction (never reading `__Host-auth`), `sub`/`aud` re-verification on the App side, `AudiencePattern` enforcement, `auth.proof` / `auth.browser.app_session_hash` ledger checks, declared `names` claims, `auth.mint` logging, and idempotent `proof_revoke`. System hook refusals (4xx/503) throw structured errors for consistent RPC and HTTP normalization.
+- **Viewer Token (`src/yumemi/auth/viewer.mjs`).** Non-CORS `GET /oauth/viewer` and `POST /oauth/viewer/token` with single-label `plausibleViewerHost` validation, 60-second one-time `auth.viewer_code` (burned on verifier mismatch), and ES256 JWT issuance omitting `client_id` and `act`.
+- **Isolated `IdentityClient` (`src/yumemi/auth/identity_client.mjs`).** Strictly isolated in one file (never reverse-imported by `oauth.mjs`, `exchange.mjs`, `viewer.mjs`, `upstream.mjs`, or `password_flow.mjs`). Non-CORS `GET <path>` and `POST <path>/token`, closed when env vars are empty, constant-time SHA-256 secret verification, 60-second one-time `auth.access_code`, and verified-email-only disclosure.
+- **README / version.** Updated `README.md` with the Auth section, `COOKIE_DOMAIN` omission note for `HostOnly`, Articles 92–104, and `>= 0.21.0 and < 0.22.0` setup requirement.
+
+### Fixed
+
+- **Lambda cron scheduling for `auth_task` retry (`src/yumemi/gen/emit/lambda.gleam`).** Apps declaring `server.auth` now always receive the `* * * * *` `auth_task` retry schedule when no `* * * * *` schedule is already present, even when other daily/custom crons are declared.
+
 ## 0.20.0 (2026-12-20)
 
 An app can reach an ordinary Postgres (Supabase, RDS, Cloud SQL, a Postgres of your own) over the wire protocol instead of Neon's HTTP endpoint, with one declaration: `pub const database: server.Database = server.Postgres(env: "HYPERDRIVE")`. On Workers it goes through Hyperdrive; on Lambda the same declaration reads a connection string from the env and keeps its connection within the execution environment. **An app without the declaration gets the same generated files as 0.19.0, byte for byte, and its database connector (`driver.mjs`) behaves as in 0.19.0.** See "The database: plain Postgres, Hyperdrive and Lambda (0.20.0)" in the README.
