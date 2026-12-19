@@ -1107,7 +1107,7 @@ fn config_mjs(
       #("securityTxt", security_txt_json),
       #("texts", texts_json(auth.texts)),
     ])
-  "// GENERATED from server.auth — do not edit\n"
+  "//// GENERATED from server.auth — do not edit\n"
   <> "export const config = "
   <> render_json(config_json, "")
   <> ";\n"
@@ -1315,7 +1315,7 @@ fn sql_mjs(app: App) -> String {
       auth_sql_oauth.entries(app),
       auth_sql_tokens.entries(app),
     ])
-  "// GENERATED from yumemi auth SQL dictionaries — do not edit\n"
+  "//// GENERATED from yumemi auth SQL dictionaries — do not edit\n"
   <> "export const SQL = "
   <> render_json(
     Fields(list.map(entries, fn(entry) { #(entry.0, Text(entry.1)) })),
@@ -1368,7 +1368,7 @@ fn raw_database_import(line: String) -> String {
 
 fn workers_shell_mjs(app: App, header: String) -> String {
   let db_line = raw_database_import(database.import_line(app, server_root))
-  "// GENERATED from server.auth [sha256:"
+  "//// GENERATED from server.auth [sha256:"
   <> header
   <> "] — do not edit\n"
   <> "import { authHandlers } from '"
@@ -1404,7 +1404,7 @@ fn lambda_shell_mjs(
     env_rows
     |> list.filter(fn(row) { row.1 == "secret" })
     |> list.map(fn(row) { Text(row.0) })
-  "// GENERATED from server.auth [sha256:"
+  "//// GENERATED from server.auth [sha256:"
   <> header
   <> "] — do not edit\n"
   <> "import { authLambda } from '"
@@ -1444,7 +1444,7 @@ fn build_mjs(declared_targets: List(model.Target), header: String) -> File {
     })
   File(
     path: "src/gen/auth/build.mjs",
-    text: "// GENERATED from server.auth [sha256:"
+    text: "//// GENERATED from server.auth [sha256:"
       <> header
       <> "] — do not edit\n"
       <> "export const build = { yumemi: "
