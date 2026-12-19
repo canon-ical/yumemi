@@ -26,8 +26,8 @@ import {
   timingSafeEqualHex,
   timingSafeEqualString,
 } from './crypto.mjs';
-import { ensureRevokeFlushed, pushPendingRevoke } from './revoke.mjs';
-import { firstPartyFormOrigins, renderErrorPage, renderPage } from './ui.mjs';
+import { pushPendingRevoke } from './revoke.mjs';
+import { escapeHtml, firstPartyFormOrigins, renderErrorPage, renderPage } from './ui.mjs';
 
 export const UPSTREAM_COOKIE = '__Host-auth_up';
 export const UPSTREAM_COOKIE_MAX_AGE = 600;
@@ -750,7 +750,7 @@ async function handleLinkStart(request, url, context, provider) {
       status: 403,
       title: texts.link_fresh_required_title ?? 'Re-authentication required',
       message: texts.link_fresh_required_message ?? 'Please sign in again to link an account.',
-      extraHtml: `<p class="link"><a href="/auth/sign-in?redirect_uri=${encodeURIComponent(`https://${idpHost}/auth/link`)}">${texts.back_to_sign_in ?? 'Sign in'}</a></p>`,
+      extraHtml: `<p class="link"><a href="/auth/sign-in?redirect_uri=${encodeURIComponent(`https://${idpHost}/auth/link`)}">${escapeHtml(texts.back_to_sign_in ?? 'Sign in')}</a></p>`,
       formActionOrigins: firstPartyFormOrigins(target, config),
     });
   }
@@ -1144,8 +1144,8 @@ async function handleUnlink(request, url, context, provider) {
     return redirectResponse('/auth/sign-in?done=unlinked', clearCookies);
   }
 
-  // Keep the current browser signed in by re-issuing an App session at newVersion.
-  await ensureRevokeFlushed(db, sql, app, browser.party, null);
+  // Keep the current browser signed in by re-issuing an App session at newVersion
+  // (pushPendingRevoke above has already flushed newVersion).
   if (!app || typeof app.session !== 'function') {
     throw fail(503, 'upstream_unavailable', { connector: 'app' });
   }
