@@ -817,6 +817,48 @@ if (isMain) {
       assert.equal(cimdAdminAuth.status, 303);
       assert.equal(new URL(cimdAdminAuth.headers.get('location')).searchParams.get('error'), 'invalid_target');
 
+      // CIMD requesting Static-only admin_mcp at token -> invalid_target (client is cached by the call above)
+      const cimdAdminTok = await cimdHandler.fetch(
+        formPost(`${ISSUER}/oauth/token`, {
+          grant_type: 'authorization_code',
+          client_id: cimdUrl,
+          code: 'dummy',
+          redirect_uri: ALLOWED_REDIRECT_HTTPS,
+          code_verifier: pkce.verifier,
+          resource: ADMIN_RESOURCE,
+        }),
+        env,
+      );
+      assert.equal(cimdAdminTok.status, 400);
+      assertCorsPresent(cimdAdminTok);
+      assert.equal((await cimdAdminTok.json()).error, 'invalid_target');
+
+      // Static (admin_mcp only) requesting the third-party mcp entry -> invalid_target at authorize & token
+      const staticMcpAuth = await handler.fetch(
+        new Request(
+          `${ISSUER}/oauth/authorize?response_type=code&client_id=conf_static&redirect_uri=${encodeURIComponent(FROM_ENV_REDIRECT)}&state=st_s&code_challenge=${pkce.challenge}&code_challenge_method=S256&resource=${encodeURIComponent(MCP_RESOURCE)}`,
+          { headers: { cookie } },
+        ),
+        env,
+      );
+      assert.equal(staticMcpAuth.status, 303);
+      assert.equal(new URL(staticMcpAuth.headers.get('location')).searchParams.get('error'), 'invalid_target');
+      const staticMcpTok = await handler.fetch(
+        formPost(`${ISSUER}/oauth/token`, {
+          grant_type: 'authorization_code',
+          client_id: 'conf_static',
+          client_secret: STATIC_SECRET,
+          code: 'dummy',
+          redirect_uri: FROM_ENV_REDIRECT,
+          code_verifier: pkce.verifier,
+          resource: MCP_RESOURCE,
+        }),
+        env,
+      );
+      assert.equal(staticMcpTok.status, 400);
+      assertCorsPresent(staticMcpTok);
+      assert.equal((await staticMcpTok.json()).error, 'invalid_target');
+
       // Cross-origin POST /oauth/authorize refused with 403 HTML
       const csrfRes = await handler.fetch(
         formPost(
@@ -1046,6 +1088,46 @@ if (isMain) {
       const pendingCheck = await pool.query(`SELECT revoke_pending_version FROM auth.party WHERE id = $1`, [party]);
       assert.equal(pendingCheck.rows[0].revoke_pending_version, null);
       assert.ok(fakeApp.state.revokedParties.some((r) => r.party === party && r.version === 1));
+
+      // POST /oauth/authorize: a DB outage at code issue closes with 503 HTML (no JSON, no redirect)
+      const flakyDb = {
+        ...db,
+        async query(text, params = [], key) {
+          if (key === 'oauth_issue_code') {
+            throw Object.assign(new Error('db down'), { status: 503, connector: 'postgres' });
+          }
+          return db.query(text, params, key);
+        },
+      };
+      const flakyHandler = authHandlers({
+        config,
+        sql,
+        database: () => flakyDb,
+        app: fakeApp,
+        fetcher: ssrfGuardFetch,
+      });
+      const flakyIssue = await flakyHandler.fetch(
+        formPost(
+          `${ISSUER}/oauth/authorize`,
+          {
+            response_type: 'code',
+            client_id: dcrClient.client_id,
+            redirect_uri: ALLOWED_REDIRECT_HTTPS,
+            state: 'st_dbdown',
+            code_challenge: pkce.challenge,
+            code_challenge_method: 'S256',
+            resource: MCP_RESOURCE,
+            subject_kind: 'staff',
+            subject_id: 's1',
+          },
+          { cookie, origin: ISSUER, 'sec-fetch-site': 'same-origin' },
+        ),
+        env,
+      );
+      assert.equal(flakyIssue.status, 503);
+      assert.equal(flakyIssue.headers.get('location'), null);
+      assertCorsAbsent(flakyIssue);
+      assert.match(await flakyIssue.text(), /<!doctype html>/i);
     });
     console.log('critical_detection ok');
     return;

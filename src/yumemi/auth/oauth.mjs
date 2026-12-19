@@ -1286,9 +1286,16 @@ export async function handleOauth(request, url, context) {
 
   if (pathname === '/oauth/authorize') {
     if (!enabled) return jsonNotFound();
-    if (request.method === 'GET') return handleAuthorizeGet(request, url, context);
-    if (request.method === 'POST') return handleAuthorizePost(request, context);
-    return jsonNotFound();
+    if (request.method !== 'GET' && request.method !== 'POST') return jsonNotFound();
+    // Browser-only endpoint: every 503 (DB or App) closes with the HTML refusal page, never JSON.
+    try {
+      return request.method === 'GET'
+        ? await handleAuthorizeGet(request, url, context)
+        : await handleAuthorizePost(request, context);
+    } catch (error) {
+      if (error?.status === 503) return unavailableHtml(config);
+      throw error;
+    }
   }
 
   if (pathname === '/oauth/token') {
