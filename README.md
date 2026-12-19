@@ -20,7 +20,7 @@ Extracted from the `framework/` directory of a production application on 2026-09
 
 ```sh
 mkdir -p ~/.yumemi/kits ~/.yumemi/src && cd ~/.yumemi
-printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.19.0 and < 0.20.0"\n' > gleam.toml
+printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.20.0 and < 0.21.0"\n' > gleam.toml
 gleam deps download
 echo 'yumemi() { set -- "$PWD" "$@"; (cd "${YUMEMI_HOME:-$HOME/.yumemi}" && gleam run --no-print-progress -m yumemi/kit -- "$@"); }' >> ~/.bashrc
 ```
@@ -31,7 +31,7 @@ Open a new terminal (with zsh, add the same line to `~/.zshrc`).
 
 ```
 $ yumemi new hello
-Created hello (yumemi >= 0.19.0 and < 0.20.0)
+Created hello (yumemi >= 0.20.0 and < 0.21.0)
 Next:
   cd hello
   gleam run -m yumemi/gen -- . .
@@ -174,7 +174,7 @@ A service that works on one row reads that row with your `db/queries/<service>/r
 
 ### The backend Worker and the `APP` binding
 
-An app with `src/server.gleam` gets a backend: the generator writes `src/gen/shell.mjs`. The backend's Wrangler config sets `main` to `build/dev/javascript/<app package>/gen/shell.mjs` and `build.command` to `gleam build`, and its `package.json` lists `@neondatabase/serverless`. Without `src/server.gleam` there is no backend shell (the `yumemi new` app).
+An app with `src/server.gleam` gets a backend: the generator writes `src/gen/shell.mjs`. The backend's Wrangler config sets `main` to `build/dev/javascript/<app package>/gen/shell.mjs` and `build.command` to `gleam build`, and its `package.json` lists `@neondatabase/serverless` (or `pg` when the app declares plain Postgres, see "The database: plain Postgres and Hyperdrive (0.20.0)"). Without `src/server.gleam` there is no backend shell (the `yumemi new` app).
 
 A face reaches the backend only through a Service binding named `APP` (`env.APP`): its Wrangler config has `"services": [{ "binding": "APP", "service": "<the backend Worker>" }]`. A face whose pages read no service and no `Session` var never calls `env.APP`, so it runs without the binding. yumemi writes no Wrangler `routes`: give the backend `<host><prefix>` and `<host><prefix>/*` for each entry (see "Faces on Lambda"), and the face the rest of the host.
 
@@ -216,6 +216,45 @@ COMMIT;
 ```
 
 Apply it with `psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f <file>`. Features beyond the floor read tables of their own whose statements you write in `db/queries/framework/<name>.sql` (sessions, API keys, the outbox of queues; the keys and their holes are in the SQL table of "what the app must provide") or whose DDL the generator writes to `db/framework/` (live sockets, counters, blobs, cron leases, nonces, page views, and the MCP grants, whose `grant_resolve` and `grant_subjects` statements are still yours). The generated `framework/outbox_claim` reads `framework.outbox(id, sent_at, done_at)`; the outbox's other columns follow your `outbox_*` statements. A file of your own in `db/queries/framework/` wins over a generated statement of the same key, so an existing table with other column names (`event`, `outcome`) is met by writing `audit_entry.sql` against it.
+
+## The database: plain Postgres and Hyperdrive (0.20.0)
+
+By default the backend talks to the database over Neon's HTTP endpoint (`POST /sql`, `yumemi/server/driver.mjs`, env `DATABASE_URL`). A database without that endpoint — Supabase, RDS, Aurora, Cloud SQL, a Postgres of your own — is reached over the ordinary Postgres wire protocol instead. Choose it with one declaration in `src/server.gleam`:
+
+```gleam
+import yumemi/server
+
+pub const database: server.Database = server.Postgres(env: "HYPERDRIVE")
+```
+
+- **`Postgres(env)`** — `env` names the Worker env that holds the connection: a Hyperdrive binding (its `connectionString` is used) or a plain connection string (a secret). The declaration is the same whichever Postgres sits behind it.
+- **`NeonHttp`** — the Neon HTTP endpoint. Writing it is the same as not declaring `database`; an app without the declaration gets the same generated files as 0.19.0, byte for byte.
+- **What changes.** Only the generated `src/gen/shell.mjs`: it imports `postgres` from `yumemi/server/postgres.mjs` and builds `database` with it, instead of importing `database` from `driver.mjs`. The generated SQL, the app's code and the answers (rows, statuses, bodies) do not change. Rows come back in the same shape (a `date` stays text; `jsonb`, arrays and `timestamptz` are parsed; `bigint` and `numeric` stay text) and holes are sent the same way (arrays, `null`, JSON text, vector text), because both connectors use `pg`'s value preparation and `pg-types`' parsers.
+- **Stops (article 91, exit 4).** The env name must be `[A-Z][A-Z0-9_]*`. `Postgres` together with a `Lambda` target stops until a later yumemi wires Postgres on Lambda; keep Neon HTTP on Lambda until then.
+- **Failures.** An error the database answers (a SQLSTATE such as `23505` or a `RAISE`'s `P0001`) is thrown as it is, with its `code` and `constraint`, as with Neon. A connection that cannot be made, is cut or times out, and a server that drops the connection (`57P01` from `pg_terminate_backend` or a shutdown, `57P02`, `57P03`, `57P05`, `25P03`, `53300`, class `08`), is a 503 with `connector: "postgres"` (Neon's is `"neon"`). A failure while connecting is a 503 even with a SQLSTATE (a wrong password is `28P01`). A read (`read_retry.readOnly`) is cut after `DATABASE_READ_TIMEOUT_MS` (default 10000) by closing its connection, and a read that failed outside the database is tried once more on a new connection. Writes and transactions are not retried. A transaction runs on one connection from `BEGIN` to `COMMIT`; when it fails or is cut, its connection is dropped, so the database rolls it back and no row of it stays.
+- **Connections.** Each statement (each transaction) opens one connection and closes it when it is done; nothing is kept between statements or carried across requests, which Workers does not allow. The work after the response (`t.after`), queues, cron, `AppSystem` and health open their own connections the same way, and reads that run side by side in one request each get their own. Hyperdrive keeps the pool to the database, so a connection from the Worker to Hyperdrive is cheap.
+
+### Workers with Hyperdrive
+
+1. Install `pg` 8.16.3 or later in the backend (`npm install pg`). The backend no longer needs `@neondatabase/serverless`, and its bundle does not contain it.
+2. Turn on Node.js compatibility in the backend's Wrangler config: `"compatibility_flags": ["nodejs_compat"]` (with a `compatibility_date` before 2026-08-04; it is on by default from that date).
+3. Create a Hyperdrive configuration for the database **with caching off**, and bind it under the name you declared:
+
+   ```sh
+   npx wrangler hyperdrive create <name> --connection-string="postgres://<user>:<password>@<host>:<port>/<database>" --caching-disabled
+   ```
+
+   ```jsonc
+   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<the id wrangler printed>" }]
+   ```
+
+   For an existing configuration: `npx wrangler hyperdrive update <id> --caching-disabled`. Hyperdrive caches reads for 60 seconds by default and a write does not clear them, so with caching on a read right after a write could return the old value. As a second guard, every statement `postgres.mjs` sends starts with the comment `/* yumemi: random() */`: Hyperdrive does not cache a query whose text names a volatile function, and it matches the text, comments included. Keep caching off anyway; the comment is the fallback for a configuration where it was left on.
+4. Place the Worker near the database. Each request makes several round trips to it, so turn on Smart Placement (`"placement": { "mode": "smart" }` in the Wrangler config), which runs the Worker where its round trips to Hyperdrive and the database are shortest, or, where your account has them, a placement region hint for the database's region.
+5. Apply the DDL of "The database: what you create" to the database as with Neon (`psql "<connection string>" -f <file>`).
+
+Hyperdrive pools in transaction mode, so the app's SQL must not depend on session state: no SQL `PREPARE`, no session-level advisory locks (`pg_advisory_lock`; the transaction-level `pg_advisory_xact_lock` works), no `LISTEN` / `NOTIFY`, no `SET` outside a transaction. yumemi's own statements use none of these.
+
+**Checked databases.** The connector is tested against PostgreSQL 18 on Workers (workerd with a Hyperdrive binding) and on Node. Databases checked through a real Hyperdrive are listed here once they are; others (RDS, Aurora, Cloud SQL and the rest) are expected to work and not yet checked.
 
 ## Where Services and Entities live (0.17.0)
 
@@ -278,6 +317,7 @@ Without `targets` the app reads as `[Workers]`, and the generated output is that
 - Article 59 (exit 4, only with `Lambda`): every `server.cron` expression must translate to Scheduler — five fields, not both day-of-month and day-of-week set, weekdays by name only (`SUN`–`SAT`, ranges such as `MON-FRI`, lists such as `TUE,THU`, and `FRI#2`). Weekday numbers (`0`–`7`) and a lone `L` are refused because the two targets may read them differently.
 - Article 61 (exit 4): no route, alias or attached path may sit under an entry's `<prefix>/_yumemi/`; that space (`health`, `live`, `mcp`, `system/…` and the other framework paths) is yumemi's. 0.15.0 did not check this.
 - Article 62 (exit 4): every env name a declaration reads is `[A-Z][A-Z0-9_]*`, and with `Lambda` none of them is a name Lambda reserves (`AWS_…`, `_HANDLER`, `LAMBDA_TASK_ROOT` and the rest of Lambda's defined variables).
+- Article 91 (exit 4, 0.20.0): `database: Postgres(env)` is declared together with a `Lambda` target. Its other half, an env name that is not `[A-Z][A-Z0-9_]*`, stops with or without `targets` (see "The database: plain Postgres and Hyperdrive (0.20.0)").
 - Not stopped: when the app declares `Lambda` and its ★ JS touches Workers parts (`env.X.get(…)`, `caches.default`, `new HTMLRewriter`, `new WebSocketPair`, …), the generator prints one `exit 0` warning with the first place and the count. ★ is the app's code, so the generator only warns.
 
 ### The Lambda shell
@@ -332,7 +372,7 @@ A kit is a Gleam package with `[yumemi] kit = true` in its `gleam.toml`, kept in
 
 ```sh
 mkdir -p ~/.yumemi/kits ~/.yumemi/src && cd ~/.yumemi
-printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.19.0 and < 0.20.0"\n' > gleam.toml
+printf 'name = "yumemi_home"\nversion = "0.1.0"\ntarget = "javascript"\n\n[dependencies]\nyumemi = ">= 0.20.0 and < 0.21.0"\n' > gleam.toml
 gleam deps download
 echo 'yumemi() { set -- "$PWD" "$@"; (cd "${YUMEMI_HOME:-$HOME/.yumemi}" && gleam run --no-print-progress -m yumemi/kit -- "$@"); }' >> ~/.bashrc
 ```
@@ -958,7 +998,9 @@ el.fresh(css.class(link), [el.text("New messages")]),
 
 | Import | Imported by | Provided by |
 |---|---|---|
-| `@neondatabase/serverless` | `yumemi/server/driver.mjs` (Neon HTTP transport, `database(env, observe)`) | the app's `package.json` |
+| `@neondatabase/serverless` | `yumemi/server/driver.mjs` (Neon HTTP transport, `database(env, observe)`); only an app that does not declare `database: Postgres(..)` | the app's `package.json` |
+| `pg` (8.16.3 or later, 0.20.0) | `yumemi/server/postgres.mjs` (the Postgres wire connector, `postgres(env name)`); only an app that declares `database: Postgres(..)` | the app's `package.json` |
+| `cloudflare:sockets` | `pg-cloudflare` (through `pg`, on Workers) | the Workers runtime with `nodejs_compat` |
 | `cloudflare:workers` | `yumemi/server/worker.mjs` (`DurableObject` / `WorkerEntrypoint`) | the Workers runtime (wrangler / workerd); not an npm package, so modules that import `worker.mjs` (the generated `shell.mjs`) do not load under plain node |
 
 **SQL** — the runtime runs these keys through the app's SQL bundle (`src/gen/sql.mjs`, built from `db/queries/**`). The app writes them as `db/queries/framework/<name>.sql` against its own `framework` schema (DDL is the app's). Holes are positional, in the order below.
@@ -999,7 +1041,7 @@ el.fresh(css.class(link), [el.text("New messages")]),
 
 **Cron** — a face whose gate counts into the framework `Store` makes the generated `shell.mjs` run the rollup on the cron expression `0 1 * * *` (01:00 UTC, fixed by the framework). Add that expression to the Worker's `triggers.crons`.
 
-**Worker env** — `MCP_AUTHORIZATION_SERVER` (0.15.0, the authorization server URL the MCP endpoint's metadata names; empty until the IdP has one), `SECRET_HMAC` (also the grant tokens' digests), `DATABASE_URL`, optionally `DLEAM_SQL_ENDPOINT` (0.13, the SQL endpoint) and `IDEMPOTENCY_RETENTION_HOURS` (0.13, default 24), `IDEMPOTENCY_HASH_KEY` (0.13.2, required for keyed writes; a Secret Store binding or a secret, at least 32 characters) and optionally `IDEMPOTENCY_HASH_KEY_PREVIOUS` (0.13.2, while rotating), `COOKIE_DOMAIN`, `OUTBOX` (queue binding), `<ENTRY>_HOST` per entrance, the `key_binding` of `browser` (a Secret Store binding or, since 0.16.0, a plain secret; at least 32 characters since 0.16.0), the KEK bindings of `Sealed` properties, optionally `YUMEMI_LIVE` (0.14, the `YumemiLive` Durable Object namespace) with `YUMEMI_LIVE_KEY` (0.14, a Secret Store binding or a secret, at least 32 characters) and optionally `YUMEMI_LIVE_KEY_PREVIOUS` (0.14, while rotating), and optionally `ISOLATE_MARKER=1` (test header). 0.16.0 adds the names its declarations read (see "Targets" and "the 0.16.0 declarations"); for a Lambda target `src/gen/targets.json` lists every name, marked `vars` or `secret`.
+**Worker env** — `MCP_AUTHORIZATION_SERVER` (0.15.0, the authorization server URL the MCP endpoint's metadata names; empty until the IdP has one), `SECRET_HMAC` (also the grant tokens' digests), `DATABASE_URL` (Neon HTTP) or, with `database: Postgres(env)` (0.20.0), the Hyperdrive binding or connection string secret named by `env`, optionally `DATABASE_READ_TIMEOUT_MS` (0.11.4, a read's limit in ms, default 10000), optionally `DLEAM_SQL_ENDPOINT` (0.13, the SQL endpoint; Neon HTTP only) and `IDEMPOTENCY_RETENTION_HOURS` (0.13, default 24), `IDEMPOTENCY_HASH_KEY` (0.13.2, required for keyed writes; a Secret Store binding or a secret, at least 32 characters) and optionally `IDEMPOTENCY_HASH_KEY_PREVIOUS` (0.13.2, while rotating), `COOKIE_DOMAIN`, `OUTBOX` (queue binding), `<ENTRY>_HOST` per entrance, the `key_binding` of `browser` (a Secret Store binding or, since 0.16.0, a plain secret; at least 32 characters since 0.16.0), the KEK bindings of `Sealed` properties, optionally `YUMEMI_LIVE` (0.14, the `YumemiLive` Durable Object namespace) with `YUMEMI_LIVE_KEY` (0.14, a Secret Store binding or a secret, at least 32 characters) and optionally `YUMEMI_LIVE_KEY_PREVIOUS` (0.14, while rotating), and optionally `ISOLATE_MARKER=1` (test header). 0.16.0 adds the names its declarations read (see "Targets" and "the 0.16.0 declarations"); for a Lambda target `src/gen/targets.json` lists every name, marked `vars` or `secret`.
 
 ## `yumemi/server` ── Storage: where an Entity's table is and what it holds (0.14.5, 0.14.6)
 

@@ -1,6 +1,7 @@
-// yumemi yumemi/server ── 読みの timeout と 1 回の再試行(0.11.4、H10)。`driver.mjs` が読みの文だけに使う。
+// yumemi yumemi/server ── 読みの timeout と 1 回の再試行(0.11.4、H10)。`driver.mjs` と `postgres.mjs`(0.20.0)が読みの文だけに使う。
 // 書き(INSERT / UPDATE / DELETE を含む文、transaction)は再試行しない ── 1 回目が commit 済みで応答だけ落ちたとき二重に書くため。
 // 再試行するのは DB の外の失敗(timeout・fetch の失敗・HTTP の 5xx)だけ。SQLSTATE を持つ失敗は同じ文で同じ結果なので 1 回で返す。
+// ただし `postgres.mjs` は、サーバが接続を落とす SQLSTATE(57P01 ほか)とつなぐ途中の失敗も DB の外に数える(`transient` の option)。
 
 /// 既定の 1 回の読みの上限(ms)。env `DATABASE_READ_TIMEOUT_MS` で上書きする。
 /// metrics(`percentile_cont`・`generate_series`)や vector の近さのような重い読みも切らない幅(r2 で 5000 → 10000)。
@@ -124,7 +125,8 @@ export function failureLine(key, attempt, ms, error, kind = 'read') {
 
 /// 読みを `timeoutMs` で切り、DB の外の失敗なら 1 回だけやり直す。`run(signal)` は 1 回の読み。
 /// 2 回とも落ちたら 2 回目の失敗を投げる。DB の外の失敗は各回 `log` に 1 行ずつ出す(SQLSTATE の失敗は app が読む)。
-export async function readWithRetry(run, { key, timeoutMs = defaultReadTimeoutMs, log = line => console.error(line), now = () => performance.now() } = {}) {
+/// `isTransient`(0.20.0)は DB の外の失敗かの見分け。既定は `transient`(Neon の HTTP)。`postgres.mjs` は `pg` の口の側の見分けを渡す。
+export async function readWithRetry(run, { key, timeoutMs = defaultReadTimeoutMs, log = line => console.error(line), now = () => performance.now(), transient: isTransient = transient } = {}) {
  for (let attempt = 1; ; attempt++) {
   const controller = new AbortController();
   let timer;
@@ -140,7 +142,7 @@ export async function readWithRetry(run, { key, timeoutMs = defaultReadTimeoutMs
   try {
    return await Promise.race([run(controller.signal), timeout]);
   } catch (error) {
-   if (!transient(error)) throw error;
+   if (!isTransient(error)) throw error;
    log(failureLine(key, attempt, now() - start, error));
    if (attempt >= 2) throw error;
   } finally {

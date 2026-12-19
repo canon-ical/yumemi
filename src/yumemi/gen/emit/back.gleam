@@ -29,6 +29,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import yumemi/gen/database
 import yumemi/gen/digest
 import yumemi/gen/emit/before
 import yumemi/gen/emit/blobs
@@ -1603,11 +1604,11 @@ fn hook_local(all: List(model.CronJob), hook: String) -> String {
 const shell_names = [
   "handlers", "appSystem", "durableObject", "workersTarget", "systemEntrypoint",
   "health", "build", "purgeIdempotency", "rollupPageviews", "takeLease",
-  "sweepLeases", "sweepCounters", "scheduledAt", "database", "dispatch",
-  "issueSession", "resolveSession", "revokeParty", "run", "grantSubjects",
-  "issueGrant", "refreshGrant", "revokeGrant", "mcpEntries", "sweep", "consume",
-  "systemHttp", "httpSystems", "appMethods", "systemMethods", "systemTable",
-  "systemRegistry", "systemCodec", "systemDecode", "systemEncode",
+  "sweepLeases", "sweepCounters", "scheduledAt", "database", "postgres",
+  "dispatch", "issueSession", "resolveSession", "revokeParty", "run",
+  "grantSubjects", "issueGrant", "refreshGrant", "revokeGrant", "mcpEntries",
+  "sweep", "consume", "systemHttp", "httpSystems", "appMethods", "systemMethods",
+  "systemTable", "systemRegistry", "systemCodec", "systemDecode", "systemEncode",
   "systemFailureStatus", "systemInvoke", "systemStep", "systems", "system",
   "front", "observe", "worker", "AppSystem", "YumemiLive", "lambda", "lambdaApp",
   "takeCount", "crons", "secrets", "app", "count", "sockets", "faces", "statics",
@@ -1863,9 +1864,7 @@ pub fn lambda_shell(
   <> " } from '"
   <> framework
   <> "cron.mjs';\n"
-  <> "import { database } from '"
-  <> framework
-  <> "driver.mjs';\n"
+  <> database.import_line(app, framework)
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->
@@ -2038,9 +2037,7 @@ fn shell_text(app: App, input: String) -> String {
     True -> "import { scheduledAt } from '" <> framework <> "seed.mjs';\n"
     False -> ""
   }
-  <> "import { database } from '"
-  <> framework
-  <> "driver.mjs';\n"
+  <> database.import_line(app, framework)
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->

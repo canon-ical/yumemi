@@ -81,7 +81,7 @@ export function target(fields,env) {
 export const isTarget=value=>Boolean(value)&&value[mark]===true;
 
 /**
- * 契約の口が落ちたときの失敗。DB の外の失敗(`driver.mjs` の `connector:'neon', status:503`)と同じ形にして、入口の
+ * 契約の口が落ちたときの失敗。DB の外の失敗(`driver.mjs` の `connector:'neon', status:503`、`postgres.mjs` の `connector:'postgres'`)と同じ形にして、入口の
  * 失敗の写し(`http.mjs` の `failure`)を変えない。`code` は `secret_unreadable` ほか。
  */
 export class TargetError extends Error {

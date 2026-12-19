@@ -68,6 +68,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
       use seals <- result.try(items(module, "seals", seal_of))
       use failures <- result.try(items(module, "failures", failure_of))
       use intake <- result.try(items(module, "intake", intake_of))
+      use database <- result.try(single(module, "database", database_of))
       use subject_free <- result.try(
         items(module, "subject_free", fn(item) {
           g.string_value(item) |> option.to_result("not a String literal")
@@ -106,6 +107,7 @@ pub fn read(units: List(Unit)) -> Result(Read, String) {
           intake: intake,
           gear_shells: [],
           gear_objects: [],
+          database: database,
         ),
         attached: attached,
       ))
@@ -720,6 +722,24 @@ fn manual_read_of(expression: glance.Expression) -> Result(ReadRow, String) {
     }
     _ -> Error("an item that is not ManualRead / Read")
   }
+}
+
+// ── 0.20.0 の語(便 D1)──────────────────────────────────────────────────────
+
+fn database_of(
+  expression: glance.Expression,
+) -> Result(model.Database, String) {
+  case g.ctor_name(expression) {
+    Some("NeonHttp") -> Ok(model.NeonHttpDatabase)
+    Some("Postgres") ->
+      text(expression, "env")
+      |> result.map(fn(env) { model.PostgresDatabase(env: env) })
+    _ -> Error("not NeonHttp / Postgres")
+  }
+  |> result.map_error(fn(detail) {
+    detail
+    <> " — write database as server.Postgres(env: \"HYPERDRIVE\") with the env name that holds the connection, or server.NeonHttp (deleting the const is the same as NeonHttp)"
+  })
 }
 
 // ── 0.16.0 の語(便 D0)──────────────────────────────────────────────────────

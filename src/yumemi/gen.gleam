@@ -21,6 +21,7 @@ import gleam/result
 import gleam/string
 import simplifile
 import yumemi/gen/emit/allow as allow_emit
+import yumemi/gen/database
 import yumemi/gen/emit/back
 import yumemi/gen/emit/before as before_emit
 import yumemi/gen/emit/draft
@@ -374,6 +375,8 @@ fn generate_placed(
         }),
         fn(path) { simplifile.is_file(path) == Ok(True) },
       ),
+      // 0.20.0:DB の口の宣言(第 91 条)。`database` を宣言しない app は 1 行も出さない
+      database.notes(app),
       // 0.16.0:gear の条文(第 53〜57 条)。gear を使わない app は 1 行も出さない
       gear.notes(app, app_dir),
       // 0.16.0:入口の前段(第 74・75 条、yumemi-016-b7)。`before` を宣言しない app は ★ を読まず 1 行も出さない
