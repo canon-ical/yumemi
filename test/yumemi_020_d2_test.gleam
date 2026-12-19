@@ -269,11 +269,12 @@ pub fn postgres_pool_test() {
 /// r2(D3 の実機の穴):Hyperdrive の binding の読みだけに使わない CTE の `random()` の呼び出しが載り、字の接続文字列と Lambda は
 /// 替えない。替えた文が PostgreSQL で同じ行・列を返し、生成の fixture の文が替えた後も parse できる。つないだ後の 28P01・28000・
 /// 3D000 は 503・connector postgres。
+/// r3(D3 の 2 回目の実機):つないだ後の 58000 は 503・connector postgres、文の 08P01(穴の数の誤り)は DB のエラーのまま。
 pub fn hyperdrive_guard_and_auth_failures_test() {
   let out = d2r2_check()
   let lines = string.split(out, "\n")
   lines
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
-  list.length(lines) |> should.equal(32)
+  list.length(lines) |> should.equal(43)
 }

@@ -10,6 +10,9 @@
 //    `PREPARE` で替える前と同じ結果(通るか、同じ SQLSTATE ── 表の無い fixture は 42P01 で、構文の段は通っている)になる
 // 3. つないだ後の ErrorResponse の `28P01`・`28000`・`3D000`(Hyperdrive が返す形)は接続の失敗:503・`connector: "postgres"`。
 //    中継が startup は本物の PostgreSQL に通し、その後の文に ErrorResponse を返して作る
+// 4. r3(D3 の 2 回目の実機):つないだ後の `58000`(origin が止まって名前が引けない時に Hyperdrive が返す)は接続の失敗。
+//    文の `08P01`(穴の数の書き損じ ── 本物の PostgreSQL が返す)は DB のエラーのまま投げ、読みをやり直さない。
+//    つなぐ途中の `08P01` は今どおり接続の失敗。class 58 の他(`58P01`)と class 08 の他は今どおり
 // - PostgreSQL は 18(無ければ在る中の一番新しい版)を空きの port で build の下に起こし、終わりに pid で止める(信号で落ちた時も)
 // - 合否は真か偽の性質だけ(送った字・行の値・code・status・connector)。ms・回数の線は置かない
 import fs from "node:fs";
@@ -67,11 +70,12 @@ const count = async (sql, params = []) => (await admin.query(sql, params)).rows[
 // ── 中継 ────────────────────────────────────────────────────────────────────────
 // 送りの frame を読む(始めの 1 つは型の字の無い startup)。`fail` の無い中継は Parse('P')と簡易の Query('Q')の字を
 // `sent` に記録して DB へ通す。`fail` の在る中継は startup を DB に通し(認証は本物)、その後の文を DB へ渡さず、
-// Parse・Query に `fail` の SQLSTATE の ErrorResponse、Sync・Query に ReadyForQuery を返す(Hyperdrive がつないだ後に返す形)
+// Parse・Query に `fail` の SQLSTATE の ErrorResponse、Sync・Query に ReadyForQuery を返す(Hyperdrive がつないだ後に返す形)。
+// `startup` の在る中継は startup を DB に通さず、その SQLSTATE の ErrorResponse を返して閉じる(r3)
 const message = (type, body) => { const head = Buffer.alloc(5); head.write(type, 0, "latin1"); head.writeInt32BE(body.length + 4, 1); return Buffer.concat([head, body]); };
 const errorResponse = (code) => message("E", Buffer.concat([...["SERROR", "VERROR", `C${code}`, `M${code} from the relay`].map((field) => Buffer.from(field + "\0", "utf8")), Buffer.from([0])]));
 const ready = message("Z", Buffer.from("I", "latin1"));
-async function relayOn({ fail = null } = {}) {
+async function relayOn({ fail = null, startup = null } = {}) {
   const sent = [];
   const relayServer = net.createServer((client) => {
     const upstream = net.connect(pgPort, "127.0.0.1");
@@ -87,6 +91,8 @@ async function relayOn({ fail = null } = {}) {
           if (state.buffer.length < 4) return;
           const length = state.buffer.readInt32BE(0);
           if (state.buffer.length < length) return;
+          // `startup` の在る中継は startup に ErrorResponse を返して閉じる(つなぐ途中のサーバの断り)
+          if (startup) { client.end(errorResponse(startup)); return; }
           upstream.write(state.buffer.subarray(0, length));
           state.buffer = state.buffer.subarray(length); state.started = true; continue;
         }
@@ -226,6 +232,49 @@ check("postgres.mjs exports uncached", typeof postgresModule.uncached === "funct
     check(`Lambda: ${code} answered after connecting is 503 with connector postgres`, isDeepStrictEqual(shape(lambdaWrite.error), want), show(shape(lambdaWrite.error)));
   }
   check("nothing reached the table through the failing relays", await count("select count(*)::int as n from d2r2_w where v = 'bad'") === 0);
+}
+
+// ── 4. r3:58000 は接続の失敗、文の 08P01 は DB のエラー ───────────────────────────────────
+{
+  const shape = (error) => ({ status: error?.status, connector: error?.connector, code: error?.code, statement: statementError(error) });
+  check("58000 is a connection failure, 58P01 is not (dropping)", dropping("58000") === true && dropping("58P01") === false, show({ "58000": dropping("58000"), "58P01": dropping("58P01") }));
+  check("08P01 is not dropping; the rest of class 08 still is", dropping("08P01") === false && ["08000", "08003", "08006", "08001", "08004"].every((code) => dropping(code)), show(["08P01", "08000", "08003", "08006", "08001", "08004"].map((code) => [code, dropping(code)])));
+  {
+    const bad = await relay({ fail: "58000" });
+    const binding = postgres("HYPERDRIVE")({ HYPERDRIVE: { connectionString: bad.url } });
+    const read = await caught(() => binding.query("select 1 as one", [], "r3/58_read"));
+    const write = await caught(() => binding.query("insert into d2r2_w(v) values ($1)", ["bad58"], "r3/58_write"));
+    const tx = await caught(() => binding.transaction([{ sql: "insert into d2r2_w(v) values ($1)", params: ["bad58"], key: "r3/58_tx" }]));
+    const want = { status: 503, connector: "postgres", code: "58000", statement: false };
+    check("binding: 58000 answered after connecting fails a read, a write and a transaction with 503 and connector postgres", [read, write, tx].every((result) => isDeepStrictEqual(shape(result.error), want)), show([read, write, tx].map((result) => shape(result.error))));
+    const lambdaWrite = await caught(() => postgresPool("DATABASE_URL")({ DATABASE_URL: bad.url }).query("insert into d2r2_w(v) values ($1)", ["bad58"], "r3/58_lambda"));
+    check("Lambda: 58000 answered after connecting is 503 with connector postgres", isDeepStrictEqual(shape(lambdaWrite.error), want), show(shape(lambdaWrite.error)));
+  }
+  {
+    // 本物の PostgreSQL:穴の無い文に値を 1 つ送る → Bind が 08P01。中継は通すだけで、届いた文の字を記録する
+    const rec = await relay();
+    const want = { status: undefined, connector: undefined, code: "08P01", statement: true };
+    const binding = postgres("HYPERDRIVE")({ HYPERDRIVE: { connectionString: rec.url } });
+    const read = await caught(() => binding.query("select 1 as one /* d2r3m_bind_08p01 */", ["extra"], "r3/08p01_read"));
+    check("binding: a read whose holes do not match gets PostgreSQL's 08P01 as a database error (no 503, no connector)", isDeepStrictEqual(shape(read.error), want), show(shape(read.error)));
+    check("binding: that read is not tried again (sent once)", sentWith(rec.sent, "d2r3m_bind_08p01").length === 1, show(sentWith(rec.sent, "d2r3m_bind_08p01")));
+    const plain = postgres("DATABASE_URL")({ DATABASE_URL: rec.url });
+    const write = await caught(() => plain.query("insert into d2r2_w(v) values ('x08') /* d2r3m_text_08p01 */", ["extra"], "r3/08p01_write"));
+    const tx = await caught(() => plain.transaction([{ sql: "insert into d2r2_w(v) values ('x08') /* d2r3m_tx_08p01 */", params: ["extra"], key: "r3/08p01_tx" }]));
+    check("connection string: a write and a transaction whose holes do not match throw 08P01 as a database error", [write, tx].every((result) => isDeepStrictEqual(shape(result.error), want)), show([write, tx].map((result) => shape(result.error))));
+    const lambdaDb = postgresPool("DATABASE_URL")({ DATABASE_URL: rec.url });
+    const lambdaRead = await caught(() => lambdaDb.query("select 1 as one /* d2r3m_pool_08p01 */", ["extra"], "r3/08p01_pool"));
+    check("Lambda: a read whose holes do not match throws 08P01 as a database error, sent once", isDeepStrictEqual(shape(lambdaRead.error), want) && sentWith(rec.sent, "d2r3m_pool_08p01").length === 1, show({ error: shape(lambdaRead.error), sent: sentWith(rec.sent, "d2r3m_pool_08p01") }));
+    const after = await caught(() => lambdaDb.query("select 2 as two", [], "r3/08p01_after"));
+    check("Lambda: the next statement after that 08P01 answers on a new connection", isDeepStrictEqual(after.value, [{ two: 2 }]), show(after.error?.message));
+  }
+  {
+    // つなぐ途中の 08P01(startup への断り)は今どおり接続の失敗
+    const refusing = await relay({ startup: "08P01" });
+    const read = await caught(() => postgres("DATABASE_URL")({ DATABASE_URL: refusing.url }).query("select 1 as one", [], "r3/08p01_startup"));
+    check("08P01 while connecting is still a connection failure (503, connector postgres)", isDeepStrictEqual(shape(read.error), { status: 503, connector: "postgres", code: "08P01", statement: false }), show(shape(read.error)));
+  }
+  check("nothing reached the table through r3's failing statements", await count("select count(*)::int as n from d2r2_w where v in ('bad58', 'x08')") === 0);
 }
 
 await admin.end();

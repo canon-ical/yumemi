@@ -22,7 +22,7 @@ export const SQL = {
   "framework/system_nonce_take": "-- GENERATED from framework.system_nonce_take — do not edit\nWITH swept AS (DELETE FROM framework.system_nonce WHERE at<$3::timestamptz)\nINSERT INTO framework.system_nonce(nonce,at) VALUES($1,$2::timestamptz) ON CONFLICT DO NOTHING RETURNING 1;\n",
   "note_media/root": "-- ★ root の 1 文。主体も相も無いので、id で 1 行読むだけ。\n-- root: arg:id\nSELECT n.* FROM app.note n WHERE n.id=$1::uuid;\n",
   "note_read/root": "-- ★ root の 1 文。主体も相も無いので、id で 1 行読むだけ。\n-- root: arg:id\nSELECT n.* FROM app.note n WHERE n.id=$1::uuid;\n",
-  "note_wake/due": "-- ★ 起床の列挙(B5)。$1 = 起床の予定の時刻。題が pending の覚え書き\nSELECT n.id FROM app.note n WHERE n.title='pending';\n",
+  "note_wake/due": "-- ★ 起床の列挙(B5)。$1 = 起床の予定の時刻(使わない穴は Postgres が 08P01 で断るので、必ず使う)。題が pending の覚え書き\nSELECT n.id FROM app.note n WHERE n.title='pending' AND $1::timestamptz IS NOT NULL;\n",
   "note_wake/root": "-- ★ root の 1 文。主体も相も無いので、id で 1 行読むだけ。\n-- root: arg:id\nSELECT n.* FROM app.note n WHERE n.id=$1::uuid;\n",
   "verb/create_note": "-- GENERATED from entity.note [sha256:ee800727ee5e] — do not edit\nINSERT INTO app.note(id,title,body)\nVALUES($1::uuid,$2,$3) RETURNING id,title,body;\n",
   "verb/delete_note": "-- GENERATED from entity.note [sha256:ee800727ee5e] — do not edit\nDELETE FROM app.note WHERE id=$1::uuid;\n",

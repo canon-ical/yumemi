@@ -36,15 +36,21 @@ const types = { getTypeParser(oid, format) { if (Number(oid) === 1082) return va
 
 /**
  * サーバが接続を落とすときの SQLSTATE。接続の失敗に数える(503、読みはやり直す)。
- * class 08(connection_exception)、57P01 admin_shutdown(`pg_terminate_backend`・サーバの停止)、57P02 crash_shutdown、
+ * class 08(connection_exception、08P01 を除く)、57P01 admin_shutdown(`pg_terminate_backend`・サーバの停止)、57P02 crash_shutdown、
  * 57P03 cannot_connect_now(起動中・復旧中)、57P05 idle_session_timeout、25P03 idle_in_transaction_session_timeout、
  * 53300 too_many_connections。28P01 invalid_password・28000 invalid_authorization_specification・3D000 invalid_catalog_name
  * (DB が無い)も ── 直の `pg` ではつなぐ途中に来る(`connecting` の印で既に接続の失敗)が、Hyperdrive はつないだ後の
  * ErrorResponse で返す(0.20.0 D2 r2、D3 の実機)。DB に届かない設定の誤りで、文の失敗でない(読みは 1 回やり直す)。
+ * 58000 system_error も ── origin の DB が止まって名前が引けない時、Hyperdrive がつないだ後の文に返す
+ * (`Server connection attempt failed: …`、D2 r3、D3 の 2 回目の実機)。class 58 の他(58P01 undefined_file ほか)は DB の中の
+ * 失敗なので足さない。
+ * 08P01 protocol_violation は外す:つないだ後に来るのは文の Bind の誤り(穴の数が SQL と合わない ── `bind message supplies 1
+ * parameters, but prepared statement requires 0`)で、app の SQL の誤り。接続の失敗に数えるとやり直しと 503 で隠れる(D2 r3)。
+ * つなぐ途中の 08P01 は `connecting` の印で今どおり接続の失敗。
  * 57014 query_canceled(statement_timeout)は文の失敗で、Neon の HTTP と同じく DB のエラーのまま
  */
 export function dropping(code) {
- return typeof code === 'string' && (code.startsWith('08') || ['57P01', '57P02', '57P03', '57P05', '25P03', '53300', '28P01', '28000', '3D000'].includes(code));
+ return typeof code === 'string' && ((code.startsWith('08') && code !== '08P01') || ['57P01', '57P02', '57P03', '57P05', '25P03', '53300', '28P01', '28000', '3D000', '58000'].includes(code));
 }
 
 /** DB のエラー(文の失敗、SQLSTATE を持ってそのまま投げる)か。それ以外は接続の失敗 */
