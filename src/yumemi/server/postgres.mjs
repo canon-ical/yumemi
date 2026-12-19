@@ -110,7 +110,10 @@ async function onClient(source, run, signal, kind) {
  }
 }
 
-/** 読みのキャッシュを避けるために足す CTE の名。app の表・CTE の名(Gleam の名から作る、`_` で始まらない)と重ならない */
+/**
+ * 読みのキャッシュを避けるために足す CTE の名。生成の SQL はこの名を使わない。利用者の SQL(`db/queries` は手書き)が修飾なしの
+ * 表の名・CTE の名にこれを使うと、Hyperdrive の binding の時だけ CTE が表を覆うか名が重なる(42712)── README がこの名を yumemi の物と書く
+ */
 export const freshName = '_yumemi_fresh';
 
 // 頭の空白と注釈(`--` の行、入れ子の block の注釈)を飛ばした所(`read_retry.mjs` の `strip` と同じ読み方)

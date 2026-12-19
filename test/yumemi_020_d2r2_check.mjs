@@ -1,5 +1,6 @@
 // yumemi-020-d2 r2(0.20.0 の便 D2 の r2)── D3 の実機(Supabase と本物の Hyperdrive)で出た 2 つの穴の直しを、母艦の本物の
-// PostgreSQL で確かめる。出力は 1 行 1 件の `ok <名>` / `NG <名> ── <理由>`。`yumemi_020_d2r2_test.gleam` が子の node で回す。
+// PostgreSQL で確かめる。出力は 1 行 1 件の `ok <名>` / `NG <名> ── <理由>`。`yumemi_020_d2_test.gleam` の
+// `hyperdrive_guard_and_auth_failures_test` が子の node で回す。
 //
 // 1. 読みのキャッシュの守り(`postgres.mjs` の `uncached`):Hyperdrive の binding(object の `connectionString`)で送る読みにだけ、
 //    使わない CTE `_yumemi_fresh as (select random())` が載る。字の接続文字列(`postgres`)と Lambda(`postgresPool`)は替えない。

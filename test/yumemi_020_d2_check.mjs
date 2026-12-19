@@ -307,7 +307,7 @@ await staleWrite("pool closed it while idle", "/write", "pool_closed", (id) => r
 
 // ── 5. プールの下 ────────────────────────────────────────────────────────────────────
 check("no named prepared statement was sent (every Parse is unnamed)", relay.named.length === 0, show(relay.named.slice(0, 5)));
-check("the only simple-protocol statement besides BEGIN/COMMIT is the SELECT 1 check; no SET, PREPARE, LISTEN or session lock", relay.simple.every((text) => /^(\/\* yumemi: random\(\) \*\/ )?(BEGIN|COMMIT)$|^SELECT 1$/.test(text)) && relay.simple.includes("SELECT 1"), show([...new Set(relay.simple)].slice(0, 8)));
+check("the only simple-protocol statement besides BEGIN/COMMIT is the SELECT 1 check; no SET, PREPARE, LISTEN or session lock", relay.simple.every((text) => /^(BEGIN|COMMIT|SELECT 1)$/.test(text)) && relay.simple.includes("SELECT 1"), show([...new Set(relay.simple)].slice(0, 8)));
 
 // ── 6. handler が持ち越した接続のせいで返れなくならない(子の node が自分で終わる)──────────────────
 {
