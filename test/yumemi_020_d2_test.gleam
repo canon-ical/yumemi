@@ -21,6 +21,9 @@ fn edit(dir: String, path: String, from: String, to: String) -> Bool
 @external(javascript, "./yumemi_020_d2_test_ffi.mjs", "d2_check")
 fn d2_check() -> String
 
+@external(javascript, "./yumemi_020_d2_test_ffi.mjs", "d2r2_check")
+fn d2r2_check() -> String
+
 @external(javascript, "./yumemi_020_d2_test_ffi.mjs", "env_names")
 fn env_names(targets_json: String) -> List(String)
 
@@ -261,4 +264,16 @@ pub fn postgres_pool_test() {
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
   list.length(lines) |> should.equal(39)
+}
+
+/// r2(D3 の実機の穴):Hyperdrive の binding の読みだけに使わない CTE の `random()` の呼び出しが載り、字の接続文字列と Lambda は
+/// 替えない。替えた文が PostgreSQL で同じ行・列を返し、生成の fixture の文が替えた後も parse できる。つないだ後の 28P01・28000・
+/// 3D000 は 503・connector postgres。
+pub fn hyperdrive_guard_and_auth_failures_test() {
+  let out = d2r2_check()
+  let lines = string.split(out, "\n")
+  lines
+  |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
+  |> should.equal([])
+  list.length(lines) |> should.equal(32)
 }

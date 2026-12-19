@@ -165,5 +165,5 @@ pub fn postgres_connector_test() {
   string.split(out, "\n")
   |> list.filter(fn(line) { !string.starts_with(line, "ok ") })
   |> should.equal([])
-  string.split(out, "\n") |> list.length |> should.equal(38)
+  string.split(out, "\n") |> list.length |> should.equal(39)
 }
