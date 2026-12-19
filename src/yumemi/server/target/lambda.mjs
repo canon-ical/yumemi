@@ -48,6 +48,7 @@ import { guarded } from '../blobs.mjs';
 import { cloudfrontCache } from '../aws/cloudfront.mjs';
 import { faceRouter } from './faces.mjs';
 import { socketSignal, isSocketEvent, socketEvent, endpointName } from '../live_socket.mjs';
+import { stripAuthCookies } from '../cookie_strip.mjs';
 
 // 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
 export const secretTtlMs=5*60*1000;
@@ -178,10 +179,11 @@ const drained=stream=>new Promise(resolve=>{
  * `before`(yumemi-016-b7)は `before.mjs` の `front` が返す口で、Workers の `handlers` と同じく system の次、dispatch の前に
  * 宣言の順の ★ の前段を呼ぶ(Response で閉じればそれを返し、Request なら dispatch にその Request を渡す)。
  */
-export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled,system,before}) {
+export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled,system,before,stripAuthCookies: stripCookies = false}) {
  let invocation=0;
  return {
   async fetch(request,t) {
+   if(stripCookies) request=stripAuthCookies(request);
    const env=t[envOf];
    const answered=health?await health(request,()=>database(env,observe)):null;
    if(answered) return answered;

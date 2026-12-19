@@ -15,6 +15,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import yumemi/gen/model
+import yumemi/gen/naming
 import yumemi/gen/reader/gate.{
   type Check, type Fail, type Gate, type Match, type Redirect, type Rule,
   reads_session,
@@ -150,6 +151,143 @@ pub type Failure {
   FailurePage
 }
 
+/// 認証付きアプリ (`app.server.auth == Some(auth)`) で、手書き `src/gate.gleam` が無い
+/// `Session` / `SessionMcp` 入口を持つ面に対して既定の門を導出する。
+/// - `auth == None`、`gate.declared == True`、または対象入口が `AuthenticatedAdmit` な
+///   `Session` / `SessionMcp` でない場合は元の `gate` と `None` を返す。
+/// - `OwnHost(env)` または `SharedHost(shared_entry)` で別面の場合、
+///   `ToSignIn(302, True)` と `sign_in_host_env = Some(...)` を返す。
+/// - `SharedHost(shared_entry)` で同一面の場合、
+///   `RedirectBack("/auth/sign-in", "return")` と `sign_in_host_env = None` を返す。
+/// - `no_subject == SendToNoSubject(path)` かつ `path` が `route_paths` に含まれ、
+///   検査対象の主体種別が空でない場合は、`path` を `SubjectKind` 検査の `except` に含める。
+pub fn auth_default_gate(
+  gate: Gate,
+  auth: option.Option(model.Auth),
+  face_name: String,
+  entries: List(model.Entry),
+  all_subject_kinds: List(String),
+  route_paths: List(String),
+) -> #(Gate, option.Option(String)) {
+  case auth, gate.declared {
+    None, _ | _, True -> #(gate, None)
+    Some(auth_decl), False ->
+      case list.find(entries, fn(entry) { entry.name == face_name }) {
+        Ok(model.Entry(
+          admit: model.AuthenticatedAdmit,
+          subject: subject,
+          credential: credential,
+          ..,
+        ))
+          if credential == model.SessionCredential
+          || credential == model.SessionMcpCredential
+        -> {
+          let #(sign_in_host_env, sign_in_fail) = case auth_decl.host {
+            model.SharedHost(entry: shared_entry) if face_name == shared_entry -> #(
+              None,
+              gate.RedirectBack(location: "/auth/sign-in", param: "return"),
+            )
+            model.SharedHost(entry: shared_entry) -> #(
+              Some(string.uppercase(shared_entry) <> "_HOST"),
+              gate.ToSignIn(status: 302, back: True),
+            )
+            model.OwnHost(env: h_env) -> #(
+              Some(h_env),
+              gate.ToSignIn(status: 302, back: True),
+            )
+          }
+          let target_kinds = case subject {
+            model.NamedEntrySubjects(names) -> list.map(names, naming.snake)
+            model.AnyEntrySubject -> all_subject_kinds
+          }
+          let rules = case auth_decl.no_subject, target_kinds {
+            model.SendToNoSubject(path: onboard_path), [_, ..] ->
+              case list.contains(route_paths, onboard_path) {
+                True -> [
+                  gate.Rule(pages: [gate.Every], except: [], checks: [
+                    gate.SignedIn(fail: sign_in_fail),
+                  ]),
+                  gate.Rule(
+                    pages: [gate.Every],
+                    except: [gate.Exact(onboard_path)],
+                    checks: [
+                      gate.SubjectKind(
+                        kinds: target_kinds,
+                        fail: gate.RedirectBack(
+                          location: onboard_path,
+                          param: "return",
+                        ),
+                      ),
+                    ],
+                  ),
+                ]
+                False -> fallback_subject_rules(subject, sign_in_fail)
+              }
+            _, _ -> fallback_subject_rules(subject, sign_in_fail)
+          }
+          #(gate.Gate(..gate, rules: rules), sign_in_host_env)
+        }
+        _ -> #(gate, None)
+      }
+  }
+}
+
+fn fallback_subject_rules(
+  subject: model.EntrySubjects,
+  sign_in_fail: Fail,
+) -> List(Rule) {
+  case subject {
+    model.NamedEntrySubjects(names) -> [
+      gate.Rule(pages: [gate.Every], except: [], checks: [
+        gate.SignedIn(fail: sign_in_fail),
+        gate.SubjectKind(
+          kinds: list.map(names, naming.snake),
+          fail: gate.Deny(status: 403, body: "forbidden"),
+        ),
+      ]),
+    ]
+    model.AnyEntrySubject -> [
+      gate.Rule(pages: [gate.Every], except: [], checks: [
+        gate.SignedIn(fail: sign_in_fail),
+      ]),
+    ]
+  }
+}
+
+/// `app.server.auth` を受けて既定門の導出と `gate.mjs` 出力をまとめて行う。
+/// `auth == None` または手書き `src/gate.gleam` がある面の出力は `text_with` と 1 バイトも変わらない。
+pub fn text_with_auth(
+  header: String,
+  gate: Gate,
+  auth: option.Option(model.Auth),
+  face_name: String,
+  entries: List(model.Entry),
+  all_subject_kinds: List(String),
+  route_paths: List(String),
+  live: Bool,
+  failure: Failure,
+  browser_cookie: option.Option(String),
+) -> String {
+  let #(resolved_gate, sign_in_host_env) =
+    auth_default_gate(
+      gate,
+      auth,
+      face_name,
+      entries,
+      all_subject_kinds,
+      route_paths,
+    )
+  text_with_host(
+    header,
+    resolved_gate,
+    route_paths,
+    live,
+    failure,
+    browser_cookie,
+    sign_in_host_env,
+  )
+}
+
 /// `text_cookies` の失敗の扱いを 3 つの値で選ぶ形(0.19.0)。生成器は `FailurePage` か `StandardFailure` を渡す。
 pub fn text_with(
   header: String,
@@ -159,6 +297,19 @@ pub fn text_with(
   failure: Failure,
   browser_cookie: option.Option(String),
 ) -> String {
+  text_with_host(header, gate, route_paths, live, failure, browser_cookie, None)
+}
+
+/// `text_with` に `sign_in_host_env` を足した形。`None` の出力は `text_with` と 1 バイトも変わらない。
+pub fn text_with_host(
+  header: String,
+  gate: Gate,
+  route_paths: List(String),
+  live: Bool,
+  failure: Failure,
+  browser_cookie: option.Option(String),
+  sign_in_host_env: option.Option(String),
+) -> String {
   let reads_session = reads_session(gate)
   let #(pageview_routes, pageview_only) = case gate.pageview {
     Some(pageview) -> #(
@@ -167,6 +318,24 @@ pub fn text_with(
     )
     None -> #([], [])
   }
+  let base_runtime = case live {
+    True ->
+      string.replace(
+        runtime_for(gate, failure),
+        "if (!tracksPageview(context) ||",
+        "if (request.headers.has(blockHeader) || !tracksPageview(context) ||",
+      )
+    False -> runtime_for(gate, failure)
+  }
+  let host_runtime = case sign_in_host_env {
+    None -> base_runtime
+    Some(_) ->
+      string.replace(
+        base_runtime,
+        sign_in_response_plain,
+        sign_in_response_host,
+      )
+  }
   header
   <> "\n\n"
   <> "import * as route from \"./route.mjs\";\n\n"
@@ -174,6 +343,10 @@ pub fn text_with(
   <> quoted(gate.sign_in_path)
   <> ", fallback: "
   <> quoted(gate.sign_in_fallback)
+  <> case sign_in_host_env {
+    Some(env_name) -> ", hostEnv: " <> quoted(env_name)
+    None -> ""
+  }
   <> "};\n"
   <> "const readsSession = "
   <> bool(reads_session)
@@ -218,15 +391,7 @@ pub fn text_with(
   <> js_list(pageview_only, " ")
   <> ";\n"
   <> "\n"
-  <> case live {
-    True ->
-      string.replace(
-        runtime_for(gate, failure),
-        "if (!tracksPageview(context) ||",
-        "if (request.headers.has(blockHeader) || !tracksPageview(context) ||",
-      )
-    False -> runtime_for(gate, failure)
-  }
+  <> host_runtime
   |> with_cookies(browser_cookie, failure)
 }
 
@@ -689,6 +854,25 @@ fn quoted(value: String) -> String {
   |> string.replace("\n", "\\n")
   <> "\""
 }
+
+const sign_in_response_plain =
+  "function signInResponse(fail, request, env) {
+  const origin = env.PUBLIC_IDP_ORIGIN || signIn.fallback;
+  const target = origin + signIn.path + (fail.back ? \"?redirect_uri=\" + encodeURIComponent(request.url) : \"\");
+  return redirectTo(fail.status, target);
+}"
+
+const sign_in_response_host =
+  "function signInResponse(fail, request, env) {
+  const host = signIn.hostEnv ? env[signIn.hostEnv] : \"\";
+  const origin = env.PUBLIC_IDP_ORIGIN || (host ? \"https://\" + host : signIn.fallback);
+  if (!origin) {
+    console.error(\"yumemi gate: sign-in origin is missing (set \" + (signIn.hostEnv || \"PUBLIC_IDP_ORIGIN\") + \")\");
+    return text(503, \"unavailable\");
+  }
+  const target = origin + signIn.path + (fail.back ? \"?redirect_uri=\" + encodeURIComponent(request.url) : \"\");
+  return redirectTo(fail.status, target);
+}"
 
 const runtime =
   "const contexts = new WeakMap();

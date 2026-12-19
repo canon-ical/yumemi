@@ -7,6 +7,7 @@ import { recording, conflictRepeated } from './outbox.mjs';
 import { expHeader, partyHeader } from './live.mjs';
 import { workersTarget } from './target/workers.mjs';
 import { appMethods, rpcResult } from './system.mjs';
+import { stripAuthCookies } from './cookie_strip.mjs';
 
 // 生成の `shell.mjs` の scheduled が cron の仕事へ渡す Target を組む口(0.16.0、yumemi-016-c4a)
 export { workersTarget };
@@ -25,10 +26,11 @@ export { workersTarget };
  * system の次、dispatch の前に宣言の順の ★ の前段を呼ぶ。Response で閉じればそれを返し(dispatch も sweep も無い)、
  * Request なら dispatch にその Request を渡す。
  */
-export function handlers({ dispatch, database, observe, sweep, consume, health, system, before }) {
+export function handlers({ dispatch, database, observe, sweep, consume, health, system, before, stripAuthCookies: stripCookies = false }) {
  let invocation=0;
  return {
   async fetch(request,env,execution) {
+   if(stripCookies) request=stripAuthCookies(request);
    const answered=health?await health(request,()=>database(env,observe)):null;
    if(answered) return answered;
    const called=system?await system(request,workersTarget(env,execution)):null;
