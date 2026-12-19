@@ -237,14 +237,15 @@ export async function rotateSigningKeys(db, sql, target, config, at = new Date()
       atMs >= nextCreatedMs + NEXT_MIN_AGE_MS
     ) {
       if (typeof db.transaction === 'function') {
+        // Operation shape `{ sql, params, key }` is the driver contract (server/driver.mjs, server/postgres.mjs).
         await db.transaction([
           {
-            text: sql['auth/signing_key_demote_current'],
+            sql: sql['auth/signing_key_demote_current'],
             params: [current.kid],
             key: 'signing_key_demote_current',
           },
           {
-            text: sql['auth/signing_key_promote_next'],
+            sql: sql['auth/signing_key_promote_next'],
             params: [next.kid, atIso],
             key: 'signing_key_promote_next',
           },

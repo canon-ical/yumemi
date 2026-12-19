@@ -354,7 +354,9 @@ if (isMain) {
               await client.query('BEGIN');
               const out = [];
               for (const op of ops) {
-                const res = await client.query(op.text, op.params ?? []);
+                // Same operation shape as server/driver.mjs and server/postgres.mjs: { sql, params, key }.
+                assert.equal(typeof op.sql, 'string', `transaction operation ${op.key ?? '?'} must carry .sql`);
+                const res = await client.query(op.sql, op.params ?? []);
                 out.push(res.rows);
               }
               await client.query('COMMIT');

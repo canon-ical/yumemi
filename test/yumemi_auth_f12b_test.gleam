@@ -24,18 +24,16 @@ fn sample_app(
       host: model.OwnHost(env: "AUTH_HOST"),
       cookie: model.CookieDomain(env: "COOKIE_DOMAIN"),
       methods: [
-        model.PasswordMethod(
-          policy: model.PasswordPolicy(
-            memory_kib: 4096,
-            iterations: 1,
-            parallelism: 1,
-            lock_failures: 5,
-            lock_seconds: 900,
-            min_length: 6,
-            max_length: 256,
-            require_letter_and_digit: True,
-          ),
-        ),
+        model.PasswordMethod(policy: model.PasswordPolicy(
+          memory_kib: 4096,
+          iterations: 1,
+          parallelism: 1,
+          lock_failures: 5,
+          lock_seconds: 900,
+          min_length: 6,
+          max_length: 256,
+          require_letter_and_digit: True,
+        )),
         model.GitHubMethod,
       ],
       same_email: model.Separate,
@@ -190,7 +188,8 @@ pub fn lambda_cron_auth_task_retry_test() {
   schedules2 |> should.equal(["* * * * *", "0 3 * * *"])
 }
 
-/// 仕様整合性: 42 gen/fixtures 無変更・JWKS d 非含有・IEEE P1363 64-byte JWT 署名検証・隔離 import 検査。
+/// 仕様整合性: JWKS d 非含有・IEEE P1363 64-byte JWT 署名検証・隔離 import 検査。
+/// (auth == None の 42 gen/fixtures 無変更はこの section では検査しない ── `gen/scripts/regen-fixture.mjs --check` で確かめる)
 pub fn spec_consistency_test() {
   run_section("spec_consistency") |> should.equal("")
 }

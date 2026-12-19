@@ -1,6 +1,6 @@
 // yumemi yumemi/auth ── Viewer Token endpoints (GET /oauth/viewer, POST /oauth/viewer/token) (spec-05, F12b).
 // Browser/server-only endpoints: NEVER emit CORS headers, and OPTIONS returns 404.
-// Never import identity_client.mjs here.
+// Never import the IdentityClient module here (it must stay removable as one file).
 // Note: src/**/*.mjs string literals must stay ASCII/English only (yumemi_019_english_check).
 
 import { base64url, randomBase64url, sha256Bytes, sha256Hex } from './crypto.mjs';

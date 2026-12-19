@@ -1,7 +1,7 @@
 // yumemi yumemi/auth ── JWKS endpoint, RFC 8693 Token Exchange, and ProofRevoke (spec-05, F12b).
 // Important (F9 gate 2 P1-4): systemToken / systemProofRevoke MUST throw Error with
 // { status, code, field? } on business refusal (4xx) or unavailability (503) — never return { error, status }.
-// Never import identity_client.mjs here.
+// Never import the IdentityClient module here (it must stay removable as one file).
 // Note: src/**/*.mjs string literals must stay ASCII/English only (yumemi_019_english_check).
 
 import { resolveIdpHost } from './config.mjs';
