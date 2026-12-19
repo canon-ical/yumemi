@@ -276,7 +276,12 @@ Steps:
 5. **Count the connections.** Each warm execution environment holds one connection, so set the function's reserved concurrency (or watch its peak concurrency) below what the pooler accepts from clients. With `[Workers, Lambda]` add the connections Hyperdrive keeps.
 6. Apply the DDL of "The database: what you create" as with Neon.
 
-**Checked databases.** The connector is tested against PostgreSQL 18 on Workers (workerd with a Hyperdrive binding) and on Node, and the Lambda connector against PostgreSQL 18 through the Lambda shell on Node, with connections cut between invocations (reset, silent, closed by the other side, `pg_terminate_backend`). Databases checked through a real Hyperdrive are listed here once they are; others (RDS, Aurora, Cloud SQL and the rest) are expected to work and not yet checked.
+**Checked databases.** The tests run the connector against PostgreSQL 18 on Workers (workerd with a Hyperdrive binding), on Node, and through the Lambda shell on Node, with connections cut between invocations (reset, silent, closed by the other side, `pg_terminate_backend`). Checked on real services with a generated app (list, create, update, delete, writes of several statements, constraint violations, idempotency keys), which answered with the same statuses and bodies as on a local PostgreSQL 18:
+
+- **Supabase (PostgreSQL 17, the Free plan) from Workers through Hyperdrive**, on the direct connection string (port 5432, IPv6), with the cache off and left on. A transaction stays on one database connection, nothing of a failed or cut one stays. `wakes` ran from a Cron Trigger, and a queue delivered through Cloudflare Queues.
+- **Supabase from the Lambda shell through its transaction-mode pooler** (port 6543, `sslmode=verify-full` with Supabase's CA certificate). The shell ran on Node on a machine of ours, with Function URL and SQS events made by hand; it has not been run on AWS with this connector yet.
+
+RDS, Aurora, Cloud SQL and other Postgres databases are expected to work and have not been checked.
 
 ## Where Services and Entities live (0.17.0)
 

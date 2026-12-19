@@ -2,7 +2,7 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
-## 0.20.0 (unreleased)
+## 0.20.0 (2026-12-20)
 
 An app can reach an ordinary Postgres (Supabase, RDS, Cloud SQL, a Postgres of your own) over the wire protocol instead of Neon's HTTP endpoint, with one declaration: `pub const database: server.Database = server.Postgres(env: "HYPERDRIVE")`. On Workers it goes through Hyperdrive; on Lambda the same declaration reads a connection string from the env and keeps its connection within the execution environment. **An app without the declaration gets the same generated files as 0.19.0, byte for byte, and its database connector (`driver.mjs`) behaves as in 0.19.0.** See "The database: plain Postgres, Hyperdrive and Lambda (0.20.0)" in the README.
 
