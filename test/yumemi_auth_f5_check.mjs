@@ -57,6 +57,10 @@ const VALID_SECRETS = {
   SHORT_KEK: Buffer.alloc(32, 0x24).toString('base64url'),
 };
 
+// VALID_SECRETS.PEPPER・'CorrectHorse1'・salt [0..15] の MuseArch 式の PHC(check_spec_consistency の注)
+const MUSEARCH_GOLDEN_PHC =
+  '$argon2id$v=19$m=19456,t=2,p=1$AAECAwQFBgcICQoLDA0ODw$Xq7oJUr0eKvIUpaVU/cFKy4Kq7udFyMGsOuyyaW33XU';
+
 const SAME_SECRET_VALUE = 'same-hmac-secret-for-domain-sep-0123';
 const SAME_KEY_SECRETS = {
   PEPPER: SAME_SECRET_VALUE,
@@ -196,6 +200,13 @@ export function check_spec_consistency() {
       nodePhc,
       /^\$argon2id\$v=19\$m=19456,t=2,p=1\$AAECAwQFBgcICQoLDA0ODw\$[A-Za-z0-9+/]+$/,
     );
+    // 固定ベクタ: 上の PEPPER・password・salt [0..15] を MuseArch の式(musearch/auth/src/gen/password.mjs の hmac
+    // = HMAC-SHA256(UTF8(PEPPER), UTF8(password)) の生 32 byte)のまま hash-wasm 4.12.0 の argon2id へ通した PHC。
+    // A0-1 の `T0rH+…` は PEPPER・password が正典に残っていないため再現できず、同じ式で入力を固定した値で 1 バイトを縛る
+    assert.equal(nodePhc, MUSEARCH_GOLDEN_PHC, 'node argon2 must match the MuseArch-formula golden PHC byte for byte');
+    const goldenRow = { password_hash: MUSEARCH_GOLDEN_PHC, password_scheme: 'argon2id$v=19$m=19456,t=2,p=1' };
+    assert.equal(await nodeVerifyPassword(password, goldenRow, target), true);
+    assert.equal(await nodeVerifyPassword('CorrectHorse2', goldenRow, target), false);
 
     // hex 化した pepper では検証が通らないこと(生 32 byte 必須)
     const hexPepperedDerived = await new Promise((resolve, reject) => {
@@ -260,6 +271,14 @@ export function check_spec_consistency() {
           outputType: 'encoded',
         });
         assert.equal(wasmPhc, nodePhc, 'Workers static Wasm and Node argon2 must produce identical PHC');
+        assert.equal(
+          await workersHasher.verifyPassword(
+            password,
+            { password_hash: MUSEARCH_GOLDEN_PHC, password_scheme: 'argon2id$v=19$m=19456,t=2,p=1' },
+            target,
+          ),
+          true,
+        );
 
         // 相互検証: Node 生成 -> Workers 検証 / Workers 生成 -> Node 検証
         assert.equal(
