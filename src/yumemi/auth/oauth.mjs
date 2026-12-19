@@ -4,7 +4,6 @@
 // /oauth/token (PKCE S256, atomic code consume, reuse/cross-client forced revoke, pendingRevoke),
 // and /oauth/revoke (shape filter + 2-arg grant_revoke(token, client.id)).
 // Note: src/**/*.mjs string literals must stay ASCII/English only (yumemi_019_english_check).
-// auth.proof ledger wiring is handled by F12b.
 
 import {
   AUTH_COOKIE,
@@ -1132,6 +1131,9 @@ async function handleToken(request, context) {
     if (row.reused === true) {
       if (row.grant_id !== null && row.grant_id !== undefined) {
         await app.grant_revoke(row.grant_id);
+        if (config?.shortTokens != null && sql?.['auth/proof_revoke_grant']) {
+          await db.query(sql['auth/proof_revoke_grant'], [row.grant_id], 'proof_revoke_grant');
+        }
       }
       return oauthError(400, 'invalid_grant', 'code is invalid');
     }
@@ -1177,6 +1179,18 @@ async function handleToken(request, context) {
       return oauthError(400, 'invalid_grant', 'grant was refused');
     }
     await db.query(sql['auth/oauth_code_set_grant'], [codeHash, issued.grant], 'oauth_code_set_grant');
+    if (config?.shortTokens != null && sql?.['auth/proof_insert']) {
+      const pHash = await proofHash(target, issued.access_token);
+      const rHash =
+        typeof issued.refresh_token === 'string' && issued.refresh_token.length > 0
+          ? await proofHash(target, issued.refresh_token)
+          : null;
+      await db.query(
+        sql['auth/proof_insert'],
+        [pHash, issued.grant, row.party, client.id, row.entry, rHash, issued.access_expires_at],
+        'proof_insert',
+      );
+    }
     return oauthJson({
       access_token: issued.access_token,
       token_type: 'Bearer',
@@ -1205,10 +1219,21 @@ async function handleToken(request, context) {
 
     const issued = await app.grant_refresh(input.refresh_token, grantEnd);
     if (!issued) {
+      if (
+        config?.shortTokens != null &&
+        sql?.['auth/proof_revoke_by_refresh'] &&
+        /^ymr_[A-Za-z0-9_-]{43}$/.test(input.refresh_token)
+      ) {
+        const rHash = await proofHash(target, input.refresh_token);
+        await db.query(sql['auth/proof_revoke_by_refresh'], [rHash], 'proof_revoke_by_refresh');
+      }
       return oauthError(400, 'invalid_grant', 'refresh_token is invalid');
     }
     if (issued.client !== client.id) {
       await app.grant_revoke(issued.grant);
+      if (config?.shortTokens != null && sql?.['auth/proof_revoke_grant']) {
+        await db.query(sql['auth/proof_revoke_grant'], [issued.grant], 'proof_revoke_grant');
+      }
       return oauthError(400, 'invalid_grant', 'refresh_token is invalid');
     }
     if (
@@ -1216,7 +1241,48 @@ async function handleToken(request, context) {
       (input.resource !== undefined && resources.get(input.resource) !== issued.entry)
     ) {
       await app.grant_revoke(issued.grant);
+      if (config?.shortTokens != null && sql?.['auth/proof_revoke_grant']) {
+        await db.query(sql['auth/proof_revoke_grant'], [issued.grant], 'proof_revoke_grant');
+      }
       return oauthError(400, 'invalid_target', 'resource does not match');
+    }
+
+    if (config?.shortTokens != null && sql?.['auth/proof_owner_by_grant']) {
+      const ownerRows = await db.query(
+        sql['auth/proof_owner_by_grant'],
+        [issued.grant],
+        'proof_owner',
+      );
+      if (!ownerRows?.[0] || ownerRows[0].disabled_at !== null) {
+        await app.grant_revoke(issued.grant);
+        if (sql?.['auth/proof_revoke_grant']) {
+          await db.query(sql['auth/proof_revoke_grant'], [issued.grant], 'proof_revoke_grant');
+        }
+        return oauthError(400, 'invalid_grant', 'refresh_token is invalid');
+      }
+      if (sql?.['auth/proof_revoke_grant']) {
+        await db.query(sql['auth/proof_revoke_grant'], [issued.grant], 'proof_revoke_grant');
+      }
+      if (sql?.['auth/proof_insert']) {
+        const pHash = await proofHash(target, issued.access_token);
+        const rHash =
+          typeof issued.refresh_token === 'string' && issued.refresh_token.length > 0
+            ? await proofHash(target, issued.refresh_token)
+            : null;
+        await db.query(
+          sql['auth/proof_insert'],
+          [
+            pHash,
+            issued.grant,
+            ownerRows[0].party,
+            client.id,
+            issued.entry,
+            rHash,
+            issued.access_expires_at,
+          ],
+          'proof_insert',
+        );
+      }
     }
 
     await db.query(sql['auth/oauth_touch_client'], [client.id], 'oauth_touch_client');
@@ -1249,7 +1315,20 @@ async function handleRevoke(request, context) {
   if (!GRANT_TOKEN_SHAPE.test(input.token)) {
     return oauthEmptyOk();
   }
-  await app.grant_revoke(input.token, client.id);
+  const revokedGrantId = await app.grant_revoke(input.token, client.id);
+  if (config?.shortTokens != null) {
+    if (typeof revokedGrantId === 'string' && revokedGrantId && sql?.['auth/proof_revoke_grant']) {
+      await db.query(sql['auth/proof_revoke_grant'], [revokedGrantId], 'proof_revoke_grant');
+    }
+    if (sql?.['auth/proof_revoke_by_client_token']) {
+      const tokHash = await proofHash(target, input.token);
+      await db.query(
+        sql['auth/proof_revoke_by_client_token'],
+        [tokHash, client.id],
+        'proof_revoke_by_client_token',
+      );
+    }
+  }
   return oauthEmptyOk();
 }
 

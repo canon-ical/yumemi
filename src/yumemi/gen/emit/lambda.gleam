@@ -446,11 +446,20 @@ pub fn crons(app: App) -> List(#(String, String, String)) {
           }
       }
     })
-  case base, app.server.auth {
-    [], Some(_) -> [
-      #("* * * * *", "cron(* * * * ? *)", "framework: auth_task retry"),
-    ]
-    _, _ -> base
+  case app.server.auth {
+    Some(_) ->
+      case
+        list.any(base, fn(row: #(String, String, String)) {
+          row.0 == "* * * * *"
+        })
+      {
+        True -> base
+        False ->
+          list.append(base, [
+            #("* * * * *", "cron(* * * * ? *)", "framework: auth_task retry"),
+          ])
+      }
+    None -> base
   }
 }
 

@@ -1,5 +1,7 @@
 // yumemi yumemi/auth ── cron リース付き期限切れ行一括掃除(spec-03 / spec-05 / spec-07)。
 
+import { rotateSigningKeys } from './keys.mjs';
+
 export const CORE_SWEEP_KEYS = Object.freeze([
   'auth/sweep_tickets',
   'auth/sweep_browsers',
@@ -72,8 +74,13 @@ export async function sweepAuth({
   const atIso = at instanceof Date ? at.toISOString() : String(at);
   const acquired = await takeAuthCronLease(db, sql, cron, atIso);
   if (!acquired) return { skipped: true, executed: [] };
-  if (config?.shortTokens != null && typeof rotateKeys === 'function') {
-    await rotateKeys(db, target, config, new Date(Date.parse(atIso)));
+  if (config?.shortTokens != null) {
+    const atDate = new Date(Date.parse(atIso));
+    if (typeof rotateKeys === 'function') {
+      await rotateKeys(db, target, config, atDate);
+    } else if (sql?.['auth/signing_keys_live']) {
+      await rotateSigningKeys(db, sql, target, config, atDate);
+    }
   }
   const executed = await sweepAuthDatabase(db, sql, config, atIso);
   return { skipped: false, executed };
