@@ -124,7 +124,8 @@ export function failureLine(key, attempt, ms, error, kind = 'read') {
 
 /// 読みを `timeoutMs` で切り、DB の外の失敗なら 1 回だけやり直す。`run(signal)` は 1 回の読み。
 /// 2 回とも落ちたら 2 回目の失敗を投げる。DB の外の失敗は各回 `log` に 1 行ずつ出す(SQLSTATE の失敗は app が読む)。
-export async function readWithRetry(run, { key, timeoutMs = defaultReadTimeoutMs, log = line => console.error(line), now = () => performance.now() } = {}) {
+/// `isTransient`(0.20.0)は DB の外の失敗かの見分け。既定は `transient`(Neon の HTTP)。`postgres.mjs` は `pg` の口の側の見分けを渡す。
+export async function readWithRetry(run, { key, timeoutMs = defaultReadTimeoutMs, log = line => console.error(line), now = () => performance.now(), transient: isTransient = transient } = {}) {
  for (let attempt = 1; ; attempt++) {
   const controller = new AbortController();
   let timer;
@@ -140,7 +141,7 @@ export async function readWithRetry(run, { key, timeoutMs = defaultReadTimeoutMs
   try {
    return await Promise.race([run(controller.signal), timeout]);
   } catch (error) {
-   if (!transient(error)) throw error;
+   if (!isTransient(error)) throw error;
    log(failureLine(key, attempt, now() - start, error));
    if (attempt >= 2) throw error;
   } finally {

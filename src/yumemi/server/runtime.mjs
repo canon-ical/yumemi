@@ -660,7 +660,7 @@ export function runtime(spec) {
    try {await stageRejected(isolated);await isolated.finish(outcome);}
    catch(cause) {
     if(cause?.code==='P0001') throw cause;
-    throw Object.assign(new Error('upstream_unavailable',{cause}),{status:503,connector:cause.connector??'neon'});
+    throw Object.assign(new Error('upstream_unavailable',{cause}),{status:503,connector:cause.connector??state.db?.connector??'neon'});
    }
   },async finish(outcome) {
    if(!pending.length&&!state.eventId) return;

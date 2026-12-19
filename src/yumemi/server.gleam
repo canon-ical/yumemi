@@ -40,6 +40,7 @@
 //// - `pub const seals: List(Seal)` ── `Sealed` の持ち主ごとの鍵(B12)。鍵の替えは cron の `Rekey`
 //// - `pub const failures: List(Failure)` ── 失敗の符号と status、制約名と符号(B13)
 //// - `pub const intake: List(Intake)` ── 入力の形と入口の検査(B15)
+//// - `pub const database: Database` ── DB の口(0.20.0)。無ければ Neon の HTTP(`NeonHttp`)と読み、生成物は 0.19.0 と同じ
 ////
 //// framework の JS が app に求めるもの(npm の依存と `db/queries/framework/**` の SQL)は README を見よ。
 ////
@@ -461,4 +462,16 @@ pub type Intake {
   Idempotent(service: String, enabled: Bool)
   /// 入口 `entry`(`entry.entries` の名)が受ける origin の表を env `env` から読む(B15b)
   Origins(entry: String, env: String)
+}
+
+// ── 0.20.0 ──────────────────────────────────────────────────────────────────
+
+/// DB の口(`pub const database: Database`、0.20.0)。宣言が無ければ `NeonHttp` と読む。
+/// - `NeonHttp` ── Neon の HTTP(`POST /sql`、`yumemi/server/driver.mjs`、env `DATABASE_URL`)。0.19.0 までの口
+/// - `Postgres(env)` ── 普通の Postgres の wire(`pg`、`yumemi/server/postgres.mjs`)。`env` は接続を引く env の名で、
+///   Workers は Hyperdrive の binding(`connectionString` を持つ)か接続文字列の秘密、Lambda・RDS ほかは接続文字列。
+///   DB の業者(Supabase・RDS・Cloud SQL・Neon の TCP)に依らず同じ宣言
+pub type Database {
+  NeonHttp
+  Postgres(env: String)
 }

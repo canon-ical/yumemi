@@ -29,6 +29,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import yumemi/gen/database
 import yumemi/gen/digest
 import yumemi/gen/emit/before
 import yumemi/gen/emit/blobs
@@ -1863,9 +1864,7 @@ pub fn lambda_shell(
   <> " } from '"
   <> framework
   <> "cron.mjs';\n"
-  <> "import { database } from '"
-  <> framework
-  <> "driver.mjs';\n"
+  <> database.import_line(app, framework)
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->
@@ -2038,9 +2037,7 @@ fn shell_text(app: App, input: String) -> String {
     True -> "import { scheduledAt } from '" <> framework <> "seed.mjs';\n"
     False -> ""
   }
-  <> "import { database } from '"
-  <> framework
-  <> "driver.mjs';\n"
+  <> database.import_line(app, framework)
   <> "import { dispatch } from './entry/http.mjs';\n"
   <> case mcp.enabled(app) {
     True ->

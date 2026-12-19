@@ -683,7 +683,15 @@ pub type Server {
     /// gear の Durable Object(0.18.0)。`src/server.gleam` の宣言でなく、生成器が app の lock の gear の `gleam.toml` から
     /// 足す(`gear_shells` と同じ)。Workers を宣言しない app と、DO を宣言した gear の無い app は []
     gear_objects: List(GearObject),
+    /// DB の口(`database`、0.20.0)。宣言が無ければ `None` で、Neon の HTTP と読み、生成物は 0.19.0 と 1 字も変わらない
+    database: Option(Database),
   )
+}
+
+/// DB の口(0.20.0)。`PostgresDatabase` の `env` は接続を引く env の名
+pub type Database {
+  NeonHttpDatabase
+  PostgresDatabase(env: String)
 }
 
 /// 面の門の `pageview`(0.12)。`face` は面(= 入口)の名。
@@ -789,6 +797,7 @@ pub fn empty_server() -> Server {
     intake: [],
     gear_shells: [],
     gear_objects: [],
+    database: None,
   )
 }
 

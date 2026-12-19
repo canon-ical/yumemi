@@ -2,6 +2,24 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.20.0 (unreleased)
+
+An app can reach an ordinary Postgres (Supabase, RDS, Cloud SQL, a Postgres of your own) over the wire protocol instead of Neon's HTTP endpoint, with one declaration: `pub const database: server.Database = server.Postgres(env: "HYPERDRIVE")`. On Workers it goes through Hyperdrive. **An app without the declaration gets the same generated files as 0.19.0, byte for byte, and its database connector (`driver.mjs`) behaves as in 0.19.0.** See "The database: plain Postgres and Hyperdrive (0.20.0)" in the README.
+
+### Added
+
+- **`yumemi/server.Database`** (`NeonHttp`, `Postgres(env)`) and the const `database` in `src/server.gleam`. `NeonHttp` is the same as not declaring it.
+- **`yumemi/server/postgres.mjs`**: `postgres(name)` returns `database(env, observe)` with the same `query(text, params, key)` and `transaction(operations)` as `driver.mjs`, over `pg` (8.16.3 or later). The connection comes from `env[name]`: a Hyperdrive binding's `connectionString` or a connection string. One connection per statement (per transaction), closed when done; nothing is carried across requests. `postgresDatabase(source, options)` takes another way of holding connections.
+- **Failures on the Postgres connector are told apart on its side.** A database error is thrown as it is (`code`, `constraint`); a refused, cut or timed-out connection, a failure while connecting, and the SQLSTATEs a server sends when it drops the connection (`57P01`, `57P02`, `57P03`, `57P05`, `25P03`, `53300`, class `08`) are a 503 with `connector: "postgres"`. Reads are cut after `DATABASE_READ_TIMEOUT_MS` by closing the connection and retried once on a new connection; writes and transactions are not retried; a failed transaction's connection is dropped, so nothing of it stays.
+- **Every statement the Postgres connector sends starts with `/* yumemi: random() */`**, so Hyperdrive's read cache, if it was left on, does not answer a read right after a write with an old value. The README still says to turn the cache off.
+- **Article 91** (exit 4): the env name of `Postgres(env)` must be `[A-Z][A-Z0-9_]*`; `Postgres` with a `Lambda` target stops until a later release wires Postgres on Lambda.
+- README: "The database: plain Postgres and Hyperdrive (0.20.0)" (Workers with Hyperdrive, `pg` and `nodejs_compat`, turning the cache off, placing the Worker near the database), and `pg` in "Imports outside the package" and the Worker env. The home's requirement in the one-time setup is `>= 0.20.0 and < 0.21.0`.
+
+### Changed
+
+- `read_retry.readWithRetry` takes an optional `transient` (how to tell a failure outside the database). Without it, it is the 5-character SQLSTATE test of 0.19.0, so `driver.mjs` behaves as before.
+- A `reject` stage's failure without a `connector` is labelled with the database handle's connector (`postgres` on the Postgres connector), still `neon` with `driver.mjs`.
+
 ## 0.19.0 (2026-12-13)
 
 A face that does not write `src/failure.gleam` shows yumemi's standard failure page instead of plain text when a page fails. **A face with `src/failure.gleam`, and every request that does not want a page, gets the same answer as 0.18.0, byte for byte.** See "The standard failure page (0.19.0)" in the README. **`yumemi new <name>` starts an app** with one page, and the README gains "Getting started".
