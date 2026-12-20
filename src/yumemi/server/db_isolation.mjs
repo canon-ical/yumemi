@@ -3,8 +3,20 @@
 // SQLSTATE 3F000 例外になるため、必ず pg_namespace の oid を経由した has_schema_privilege(n.oid, 'USAGE') を用いる。
 // 失敗(forbidden === true または通信エラー)は絶対にキャッシュしない。
 
+export const dbCacheKey = Symbol.for('yumemi.db.cacheKey');
+
 const verifiedUrls = new Set();
 const verifiedEnvs = new WeakMap();
+
+export function normalizeConnectionIdentity(conn) {
+  if (typeof conn !== 'string' || !conn) return '';
+  try {
+    const parsed = new URL(conn);
+    return `${parsed.protocol}//${parsed.username}@${parsed.host}${parsed.pathname}${parsed.search}`;
+  } catch {
+    return conn;
+  }
+}
 
 export const APP_ISOLATION_SQL =
   "SELECT EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname = 'auth' AND has_schema_privilege(n.oid, 'USAGE')) AS forbidden;";
@@ -43,6 +55,9 @@ export function guardedDatabase(makeDb, { side, sql, bindingName = null }) {
           ? env[bindingName]
           : env
         : null;
+    const cacheIdentity = conn
+      ? `${side}:${normalizeConnectionIdentity(conn)}`
+      : holder ?? makeDb;
 
     async function ensureIsolated() {
       if (urlKey && verifiedUrls.has(urlKey)) return;
@@ -73,6 +88,7 @@ export function guardedDatabase(makeDb, { side, sql, bindingName = null }) {
     // 包みの下の DB の `connector`(`postgres.mjs` は 'postgres')を写す。runtime の 503 の診断が引く
     return {
       connector: db.connector,
+      [dbCacheKey]: cacheIdentity,
       async query(text, params, key) {
         await ensureIsolated();
         return db.query(text, params, key);

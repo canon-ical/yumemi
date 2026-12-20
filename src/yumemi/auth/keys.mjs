@@ -4,6 +4,8 @@
 // Do NOT convert to ASN.1 DER.
 // Note: src/**/*.mjs string literals must stay ASCII/English only (yumemi_019_english_check).
 
+import { dbCacheKey } from '../server/db_isolation.mjs';
+import { resolveIdpHost } from './config.mjs';
 import { base64url, decodeBase64Any } from './crypto.mjs';
 
 const encoder = new TextEncoder();
@@ -12,12 +14,47 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 const KEY_CACHE_TTL_MS = 60000;
 const PROMOTE_AFTER_MS = 30 * 86400 * 1000;
 const NEXT_MIN_AGE_MS = 86400 * 1000;
+const MAX_LIVE_KEY_CACHE_ENTRIES = 32;
 
-let liveKeyCache = null;
+const liveKeyCache = new Map(); // cacheKey -> { atMs, rows }
+const ownerIds = new WeakMap(); // object | function -> integer id
+let nextOwnerId = 1;
 const importedPrivateKeyCache = new Map();
 
+function resolveCacheKey(db, target, config) {
+  const owner =
+    db && (typeof db === 'object' || typeof db === 'function')
+      ? (db[dbCacheKey] ?? db)
+      : db;
+  let ownerPart;
+  if (typeof owner === 'string' && owner) {
+    ownerPart = `url:${owner}`;
+  } else if (owner && (typeof owner === 'object' || typeof owner === 'function')) {
+    let id = ownerIds.get(owner);
+    if (!id) {
+      id = nextOwnerId;
+      nextOwnerId += 1;
+      ownerIds.set(owner, id);
+    }
+    ownerPart = `ref:${id}`;
+  } else {
+    ownerPart = 'unknown';
+  }
+  const hostPart = target ? resolveIdpHost(target, config).toLowerCase() : '';
+  const kekPart = String(config?.shortTokens?.kek ?? 'KEK_IDP');
+  return `${ownerPart}\0${hostPart}\0${kekPart}`;
+}
+
+function setLiveKeyCache(cacheKey, atMs, rows) {
+  if (liveKeyCache.size >= MAX_LIVE_KEY_CACHE_ENTRIES && !liveKeyCache.has(cacheKey)) {
+    const oldestKey = liveKeyCache.keys().next().value;
+    if (oldestKey !== undefined) liveKeyCache.delete(oldestKey);
+  }
+  liveKeyCache.set(cacheKey, { atMs, rows });
+}
+
 export function clearKeyCache() {
-  liveKeyCache = null;
+  liveKeyCache.clear();
   importedPrivateKeyCache.clear();
 }
 
@@ -168,13 +205,10 @@ export async function ensureSigningKeys(db, sql, target, config, at = new Date()
   const atMs = atDate.getTime();
   const atIso = atDate.toISOString();
 
-  if (
-    liveKeyCache &&
-    liveKeyCache.db === db &&
-    atMs >= liveKeyCache.atMs &&
-    atMs - liveKeyCache.atMs < KEY_CACHE_TTL_MS
-  ) {
-    return liveKeyCache.rows;
+  const cacheKey = resolveCacheKey(db, target, config);
+  const hit = liveKeyCache.get(cacheKey);
+  if (hit && atMs >= hit.atMs && atMs - hit.atMs < KEY_CACHE_TTL_MS) {
+    return hit.rows;
   }
 
   let rows = await loadLiveRows(db, sql);
@@ -197,7 +231,7 @@ export async function ensureSigningKeys(db, sql, target, config, at = new Date()
     rows = await loadLiveRows(db, sql);
   }
 
-  liveKeyCache = { db, atMs, rows };
+  setLiveKeyCache(cacheKey, atMs, rows);
   return rows;
 }
 
@@ -205,6 +239,7 @@ export async function rotateSigningKeys(db, sql, target, config, at = new Date()
   const atDate = toDate(at);
   const atMs = atDate.getTime();
   const atIso = atDate.toISOString();
+  const cacheKey = resolveCacheKey(db, target, config);
 
   // 1. Retire `previous` once `current` has been promoted for >= 15 minutes.
   await db.query(
@@ -213,8 +248,8 @@ export async function rotateSigningKeys(db, sql, target, config, at = new Date()
     'signing_key_retire_previous',
   );
 
-  // 2. Clear cache and reload live keys; auto-create if `current` is absent.
-  clearKeyCache();
+  // 2. Clear cache entry and reload live keys; auto-create if `current` is absent.
+  liveKeyCache.delete(cacheKey);
   let rows = await loadLiveRows(db, sql);
   const current = rows.find((r) => r.state === 'current');
   if (!current) {
@@ -262,7 +297,7 @@ export async function rotateSigningKeys(db, sql, target, config, at = new Date()
           'signing_key_promote_next',
         );
       }
-      clearKeyCache();
+      liveKeyCache.delete(cacheKey);
       return 'promoted';
     }
   }
@@ -276,7 +311,7 @@ export async function rotateSigningKeys(db, sql, target, config, at = new Date()
       [generated.kid, JSON.stringify(generated.publicJwk), generated.sealed, atIso],
       'signing_key_insert_next_if_absent',
     );
-    clearKeyCache();
+    liveKeyCache.delete(cacheKey);
     return 'next';
   }
 

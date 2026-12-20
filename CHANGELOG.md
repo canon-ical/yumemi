@@ -2,6 +2,18 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.21.1 (2026-12-20)
+
+### Fixed
+
+- **`yumemi/auth` cron sweep resilience**: Run expired-row database cleanup before `ShortTokens` key rotation in `sweepAuth` and isolate key-rotation errors so database cleanup is never skipped when key rotation fails.
+- **`yumemi/auth` signing-key cache across per-request database wrappers**: Key `liveKeyCache` by normalized database identity, IdP host, and KEK binding name so `guardedDatabase` wrappers hit the 60-second cache per request without cross-tenant or cross-database cache pollution.
+- **`yumemi/auth` deterministic email selection in `IdentityClient`**: Order verified email candidates by `ord, ts DESC, provider ASC` in `auth/access_code_consume`.
+- **`yumemi/auth` return target allowlist for `/auth/link`**: Allow `https://<idpHost>/auth/link` in `resolveReturnTarget` on both `OwnHost` and `SharedHost` IdPs.
+- **`yumemi/auth` `credential_version` CAS on `auth/browser_issue`**: Require `auth.party.credential_version` match and `disabled_at IS NULL` when inserting `auth.browser`, rejecting stale mid-flight sign-ins with `401 invalid_credentials`.
+- **`yumemi/auth` constant-time Argon2id verification on Workers**: Derive raw bytes with `outputType: 'binary'` in `createWorkersPasswordHasher` and compare digests via `timingSafeEqualBytes` instead of `argon2Verify` string `===`.
+- **Dev dependency isolation**: Pin `hash-wasm@4.12.0` in `devDependencies` and remove cross-repository `node_modules` lookups from tests.
+
 ## 0.21.0 (2026-12-20)
 
 Built-in authentication and standalone IdP generation arrive via `pub const auth: server.Auth` in `src/server.gleam`, covering password and upstream OAuth (Google/GitHub), Firebase SMS checks, an OAuth 2.1 MCP authorization server, ES256 signing key rotation with JWKS, RFC 8693 Token Exchange, `AuthTask.ProofRevoke`, Viewer Tokens, and an isolated `IdentityClient`. **An app without `server.auth` gets the same generated files as 0.20.0, byte for byte** (apart from the version line). See "Built-in Authentication & IdP (0.21.0)" in the README.

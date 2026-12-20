@@ -63,7 +63,7 @@ SELECT p.party,
           'provider', src.provider,
           'ciphertext', encode(src.ciphertext, 'hex'),
           'nonce', encode(src.nonce, 'hex')
-        ))
+        ) ORDER BY src.ord, src.ts DESC, src.provider ASC)
         FROM (
           SELECT 'identity'::text AS source, i.provider, i.email_ciphertext AS ciphertext, i.email_nonce AS nonce, 1 AS ord, i.last_sign_in_at AS ts
           FROM auth.identity i

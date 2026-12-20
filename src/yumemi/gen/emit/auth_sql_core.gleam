@@ -804,7 +804,12 @@ WHERE id = $1;",
         #(
           "auth/browser_issue",
           "INSERT INTO auth.browser (hash, party, app_session_hash, provider, created_at, expires_at)
-VALUES ($1, $2, $3, $4, now(), $5::timestamptz);",
+SELECT $1, p.id, $3, $4, now(), $5::timestamptz
+FROM auth.party p
+WHERE p.id = $2
+  AND p.credential_version = $6::integer
+  AND p.disabled_at IS NULL
+RETURNING hash;",
         ),
         #(
           "auth/browser_resolve",
