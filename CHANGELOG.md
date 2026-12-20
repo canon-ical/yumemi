@@ -2,6 +2,12 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.21.3 (2026-12-20)
+
+### Fixed
+
+- **`yumemi/auth` legacy empty-AAD `auth.email` decryption fallback**: `decryptEmail` accepts legacy empty-AAD `auth.email` ciphertexts only when `HMAC(EMAIL_HMAC, plaintext)` matches the stored `email_hmac` in constant time, and all `auth.email` read queries/callers pass `lower(e.email_hmac)` as `expectedEmailHmac`. `encryptEmail` continues to seal with `AAD = "email"`.
+
 ## 0.21.2 (2026-12-20)
 
 ### Fixed

@@ -62,14 +62,15 @@ SELECT p.party,
           'source', src.source,
           'provider', src.provider,
           'ciphertext', encode(src.ciphertext, 'hex'),
-          'nonce', encode(src.nonce, 'hex')
+          'nonce', encode(src.nonce, 'hex'),
+          'hmac', src.hmac
         ) ORDER BY src.ord, src.ts DESC, src.provider ASC)
         FROM (
-          SELECT 'identity'::text AS source, i.provider, i.email_ciphertext AS ciphertext, i.email_nonce AS nonce, 1 AS ord, i.last_sign_in_at AS ts
+          SELECT 'identity'::text AS source, i.provider, i.email_ciphertext AS ciphertext, i.email_nonce AS nonce, NULL::text AS hmac, 1 AS ord, i.last_sign_in_at AS ts
           FROM auth.identity i
           WHERE i.party = p.party AND i.email_verified = true AND i.email_ciphertext IS NOT NULL AND i.email_nonce IS NOT NULL
           UNION ALL
-          SELECT 'email'::text AS source, 'password'::text AS provider, e.email_ciphertext AS ciphertext, e.email_nonce AS nonce, 2 AS ord, e.verified_at AS ts
+          SELECT 'email'::text AS source, 'password'::text AS provider, e.email_ciphertext AS ciphertext, e.email_nonce AS nonce, lower(e.email_hmac) AS hmac, 2 AS ord, e.verified_at AS ts
           FROM auth.email e
           WHERE e.party = p.party AND e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL AND e.email_nonce IS NOT NULL
         ) src) AS verified_emails
@@ -216,7 +217,7 @@ LIMIT 1;",
    ORDER BY CASE WHEN i.provider = 'github' THEN 0 ELSE 1 END, i.last_sign_in_at DESC
    LIMIT 1) AS display_name,
   COALESCE(
-    (SELECT jsonb_build_object('ciphertext', encode(e.email_ciphertext, 'hex'), 'nonce', encode(e.email_nonce, 'hex'))
+    (SELECT jsonb_build_object('ciphertext', encode(e.email_ciphertext, 'hex'), 'nonce', encode(e.email_nonce, 'hex'), 'hmac', lower(e.email_hmac))
      FROM auth.email e
      WHERE e.party = $1 AND e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL AND e.email_nonce IS NOT NULL),
     (SELECT jsonb_build_object('ciphertext', encode(i.email_ciphertext, 'hex'), 'nonce', encode(i.email_nonce, 'hex'))

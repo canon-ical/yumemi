@@ -235,14 +235,41 @@ export async function encryptEmail(normalizedEmail, target) {
   return { ciphertextHex: hex(encrypted), nonceHex: hex(nonce) };
 }
 
-export async function decryptEmail(ciphertextHex, nonceHex, target) {
+export async function decryptEmail(ciphertextHex, nonceHex, target, expectedEmailHmac = null) {
   const key = await importAesKey(target, 'KEK_IDP');
-  const plain = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: unhex(nonceHex), additionalData: EMAIL_AAD },
-    key,
-    unhex(ciphertextHex),
-  );
-  return decoder.decode(plain);
+  const iv = unhex(nonceHex);
+  const ct = unhex(ciphertextHex);
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: EMAIL_AAD },
+      key,
+      ct,
+    );
+    return decoder.decode(plain);
+  } catch (err) {
+    if (
+      typeof expectedEmailHmac === 'string' &&
+      /^[0-9a-f]{64}$/.test(expectedEmailHmac.toLowerCase())
+    ) {
+      const expected = expectedEmailHmac.toLowerCase();
+      let plain;
+      try {
+        const legacyPlain = await crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv },
+          key,
+          ct,
+        );
+        plain = decoder.decode(legacyPlain);
+      } catch {
+        throw err;
+      }
+      const got = await emailHmac(target, plain);
+      if (timingSafeEqualHex(got, expected)) {
+        return plain;
+      }
+    }
+    throw err;
+  }
 }
 
 export async function sealReplayHex(target, ticketHash, valueObj) {
