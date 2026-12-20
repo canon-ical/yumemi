@@ -45,6 +45,7 @@ if (isMain) {
     const { issueBrowserAndAppSession } = await load('src/yumemi/auth/browser.mjs');
     const { createWorkersPasswordHasher } = await load('src/yumemi/auth/password_workers.mjs');
     const { authHandlers } = await load('src/yumemi/auth/shell.mjs');
+    const { createAuthSystem } = await load('src/yumemi/auth/system.mjs');
     const { emailHmac, encryptEmail, sha256Hex } = await load('src/yumemi/auth/crypto.mjs');
     const { guardedDatabase, authIsolationSql } = await load('src/yumemi/server/db_isolation.mjs');
     const { envTarget } = await load('build/dev/javascript/yumemi/yumemi/server/target/env.mjs');
@@ -893,6 +894,51 @@ if (isMain) {
       assert.deepEqual(directHit.keys.map((k) => k.kid), ['kid-hd-1', 'kid-hd-2']);
       assert.equal(liveKeyQueries, 1, 'cached livePublicJwks must not hit DB');
       assert.equal(secretReads, 0, 'cached livePublicJwks must not call target.secret');
+
+      // Y1-r2: AuthSystem.mail() reads config.mail.fromEnv (without legacy `from` key) emitted by the generator.
+      await withPostgres(async (db) => {
+        const modelApp = buildModelApp();
+        await applyDdls(db, modelApp);
+        const sql = buildSqlDict(modelApp);
+        const mailFrom = 'no-reply@example.test';
+        const env = makeEnv({ MAIL_FROM: mailFrom });
+        const target = envTarget(env);
+        const cfg = makeConfig({
+          mail: { binding: 'EMAIL', fromEnv: 'MAIL_FROM', dailyBudget: 100, zone: 'UTC' },
+        });
+        const mailEmail = 'notify-fromenv@example.test';
+        const mailHmac = await emailHmac(target, mailEmail);
+        const encEmail = await encryptEmail(mailEmail, target);
+        await db.query(
+          'INSERT INTO auth.party (id, credential_version, created_at) VALUES ($1, 1, now())',
+          ['p-mail-fromenv'],
+        );
+        await db.query(
+          `INSERT INTO auth.email (email_hmac, party, email_ciphertext, email_nonce, verified_at, updated_at)
+           VALUES ($1, $2, decode($3, 'hex'), decode($4, 'hex'), now(), now())`,
+          [mailHmac, 'p-mail-fromenv', encEmail.ciphertextHex, encEmail.nonceHex],
+        );
+        const sent = [];
+        const authSys = createAuthSystem({
+          config: cfg,
+          sql,
+          mailer: async (msg) => {
+            sent.push(msg);
+          },
+          now: () => new Date('2026-12-10T00:00:00.000Z').getTime(),
+        });
+        const mailRes = await authSys.invokeRpc({
+          target,
+          db,
+          method: 'mail',
+          args: ['p-mail-fromenv', 'transactional', 'Hello', 'Body text'],
+        });
+        assert.deepEqual(mailRes, { sent: true });
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].from, mailFrom);
+        assert.equal(sent[0].to, mailEmail);
+        assert.equal(sent[0].subject, 'Hello');
+      });
 
       return;
     }

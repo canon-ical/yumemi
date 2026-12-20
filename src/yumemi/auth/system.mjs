@@ -541,7 +541,7 @@ export function buildAuthSystemMethods({
         kind === 'notice'
           ? await appendMailStopFooter(text, target, config, idpHost, party)
           : text;
-      const from = target.vars(config.mail.from);
+      const from = target.vars(config.mail.fromEnv ?? config.mail.from);
       try {
         await mailer({ to, from, subject, text: bodyText });
         return { sent: true };
