@@ -70,11 +70,10 @@ const SAME_KEY_SECRETS = {
   KEK_IDP: VALID_SECRETS.KEK_IDP,
 };
 
-// MuseArch の hash-wasm パッケージが存在するディレクトリを探す
+// Local devDependency の hash-wasm パッケージが存在するディレクトリを探す
 function findHashWasmAppDir() {
   const candidates = [
     path.resolve(process.cwd(), 'node_modules/hash-wasm'),
-    '/home/yumemism/yumemism_repo/musearch/auth/node_modules/hash-wasm',
   ];
   const hit = candidates.find((p) => fs.existsSync(path.join(p, 'package.json')));
   return hit ? path.resolve(hit, '../..') : null;
@@ -568,12 +567,15 @@ export function check_functional_completeness() {
     assert.equal(sealedJwk.split('.').length, 2);
     assert.equal(await openText(target, 'SHORT_KEK', 'kid-2026-12', sealedJwk), jwk);
 
-    // emit_auth_wasm: hash-wasm が無い appDir では英語エラー文字列を返す
+    // emit_auth_wasm: hash-wasm が無い appDir では英語エラー文字列を返す(cwd フォールバックも空にする)
     const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yumemi-f5-empty-'));
+    const prevCwd = process.cwd();
     try {
+      process.chdir(emptyDir);
       const missingErr = emit_auth_wasm(emptyDir, emptyDir);
       assert.match(missingErr, /hash-wasm/);
     } finally {
+      process.chdir(prevCwd);
       fs.rmSync(emptyDir, { recursive: true, force: true });
     }
   });

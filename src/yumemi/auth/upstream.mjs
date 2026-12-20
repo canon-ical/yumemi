@@ -1054,21 +1054,29 @@ async function handleUpstreamCallback(request, url, context, provider) {
     });
   }
 
-  const issued = await issueBrowserAndAppSession({
-    db,
-    sql,
-    target,
-    config,
-    app,
-    party: resolved.party,
-    credentialVersion: Number(resolved.version),
-    revokePendingVersion:
-      resolved.revoke_pending_version === null || resolved.revoke_pending_version === undefined
-        ? null
-        : Number(resolved.revoke_pending_version),
-    provider: profile.provider,
-    nowMs,
-  });
+  let issued;
+  try {
+    issued = await issueBrowserAndAppSession({
+      db,
+      sql,
+      target,
+      config,
+      app,
+      party: resolved.party,
+      credentialVersion: Number(resolved.version),
+      revokePendingVersion:
+        resolved.revoke_pending_version === null || resolved.revoke_pending_version === undefined
+          ? null
+          : Number(resolved.revoke_pending_version),
+      provider: profile.provider,
+      nowMs,
+    });
+  } catch (error) {
+    if (error?.status === 401) {
+      return upstreamFailedResponse();
+    }
+    throw error;
+  }
 
   const cookies = [...issued.cookies, clearCookie];
   const needsPhone =

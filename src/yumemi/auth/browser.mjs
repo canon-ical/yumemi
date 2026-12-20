@@ -141,11 +141,14 @@ export async function issueBrowserAndAppSession({
   const rawBrowserToken = randomBase64url(32);
   const bHash = await browserHmac(target, rawBrowserToken);
   const appHash = await appSessionHmac(target, appSessionId);
-  await db.query(
+  const issuedRows = await db.query(
     sql['auth/browser_issue'],
-    [bHash, party, appHash, provider, expiresAt],
+    [bHash, party, appHash, provider, expiresAt, Number(credentialVersion)],
     'browser_issue',
   );
+  if (!issuedRows?.length) {
+    throw fail(401, 'invalid_credentials');
+  }
 
   const cookieDomain = resolveCookieDomain(target, config);
   return {

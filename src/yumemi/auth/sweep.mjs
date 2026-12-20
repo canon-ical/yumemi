@@ -74,15 +74,28 @@ export async function sweepAuth({
   const atIso = at instanceof Date ? at.toISOString() : String(at);
   const acquired = await takeAuthCronLease(db, sql, cron, atIso);
   if (!acquired) return { skipped: true, executed: [] };
+  const executed = await sweepAuthDatabase(db, sql, config, atIso);
   if (config?.shortTokens != null) {
     const atDate = new Date(Date.parse(atIso));
-    if (typeof rotateKeys === 'function') {
-      await rotateKeys(db, target, config, atDate);
-    } else if (sql?.['auth/signing_keys_live']) {
-      await rotateSigningKeys(db, sql, target, config, atDate);
+    try {
+      if (typeof rotateKeys === 'function') {
+        await rotateKeys(db, target, config, atDate);
+      } else if (sql?.['auth/signing_keys_live']) {
+        await rotateSigningKeys(db, sql, target, config, atDate);
+      }
+    } catch (error) {
+      try {
+        console.error(
+          JSON.stringify({
+            yumemi: 'auth_cron.key_rotation_failed',
+            cron,
+            at: atIso,
+            reason: typeof error?.reason === 'string' ? error.reason : 'error',
+          }),
+        );
+      } catch {}
     }
   }
-  const executed = await sweepAuthDatabase(db, sql, config, atIso);
   return { skipped: false, executed };
 }
 

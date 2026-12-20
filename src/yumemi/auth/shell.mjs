@@ -3,6 +3,7 @@
 // Wave 6/7 初期フック 6 本を静的 import で配線する。
 // `cloudflare:workers` は import しない(Node テストと Lambda 束の両方でそのまま動く)。
 
+import { dbCacheKey, normalizeConnectionIdentity } from '../server/db_isolation.mjs';
 import { envTarget } from '../server/target/env.mjs';
 import { envOf, isTarget } from '../server/target.mjs';
 import {
@@ -150,10 +151,21 @@ export function authHandlers({
   const resolveTarget = (maybeTarget, ctx) =>
     isTarget(maybeTarget) ? maybeTarget : envTarget(maybeTarget, ctx);
 
+  const attachCacheKey = (db, rawEnv) => {
+    if (db && typeof db === 'object' && !(dbCacheKey in db)) {
+      const conn =
+        typeof rawEnv?.DATABASE_URL === 'string' && rawEnv.DATABASE_URL
+          ? normalizeConnectionIdentity(rawEnv.DATABASE_URL)
+          : null;
+      db[dbCacheKey] = conn || database;
+    }
+    return db;
+  };
+
   const openDb = (target) => {
     if (typeof database !== 'function') return null;
     const rawEnv = target[envOf];
-    return database(rawEnv, observe);
+    return attachCacheKey(database(rawEnv, observe), rawEnv);
   };
 
   const resolveApp = (target) =>
@@ -346,7 +358,15 @@ export function authSystem({
     Object.defineProperty(AuthSystem.prototype, method, {
       value(...args) {
         const target = isTarget(this.env) ? this.env : envTarget(this.env, this.ctx);
-        const db = typeof database === 'function' ? database(target[envOf], observe) : null;
+        const rawEnv = target[envOf];
+        const db = typeof database === 'function' ? database(rawEnv, observe) : null;
+        if (db && typeof db === 'object' && !(dbCacheKey in db)) {
+          const conn =
+            typeof rawEnv?.DATABASE_URL === 'string' && rawEnv.DATABASE_URL
+              ? normalizeConnectionIdentity(rawEnv.DATABASE_URL)
+              : null;
+          db[dbCacheKey] = conn || database;
+        }
         return activeSystem.invokeRpc({ target, db, method, args });
       },
       writable: true,

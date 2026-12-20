@@ -232,6 +232,7 @@ export function resolveReturnTarget({ redirectUri, returnPath } = {}, target, co
       const isFirstPartyFace = allowedFaceHosts.includes(targetHost);
       const allowedIdpPaths = [
         '/oauth/authorize',
+        '/auth/link',
         ...(config.hasViewer ? ['/oauth/viewer'] : []),
         ...(config.identityClientPaths ?? []),
       ];

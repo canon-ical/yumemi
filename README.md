@@ -31,7 +31,7 @@ Open a new terminal (with zsh, add the same line to `~/.zshrc`).
 
 ```
 $ yumemi new hello
-Created hello (yumemi >= 0.20.0 and < 0.21.0)
+Created hello (yumemi >= 0.21.0 and < 0.22.0)
 Next:
   cd hello
   gleam run -m yumemi/gen -- . .
