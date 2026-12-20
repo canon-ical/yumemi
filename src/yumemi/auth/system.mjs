@@ -343,11 +343,11 @@ export function buildAuthSystemMethods({
       let email = null;
       if (showEmail) {
         if (pwVerified) {
-          email = await decryptEmail(pwCt, pwNonce, target);
+          email = await decryptEmail(pwCt, pwNonce, target, row.pw_email_hmac ?? null);
         } else if (idVerified) {
           email = await decryptEmail(idVerified.email_ct, idVerified.email_nonce, target);
         } else if (pwCt !== null && pwNonce !== null) {
-          email = await decryptEmail(pwCt, pwNonce, target);
+          email = await decryptEmail(pwCt, pwNonce, target, row.pw_email_hmac ?? null);
         } else {
           const idAny = identities.find(
             (i) => typeof i.email_ct === 'string' && i.email_ct && typeof i.email_nonce === 'string' && i.email_nonce,
@@ -389,7 +389,7 @@ export function buildAuthSystemMethods({
             const pwCt = bufToHex(row.pw_email_ct);
             const pwNonce = bufToHex(row.pw_email_nonce);
             if (row.pw_email_verified === true && pwCt && pwNonce) {
-              resolved = await decryptEmail(pwCt, pwNonce, target);
+              resolved = await decryptEmail(pwCt, pwNonce, target, row.pw_email_hmac ?? null);
             } else if (row.id_verified_email?.ct && row.id_verified_email?.nonce) {
               resolved = await decryptEmail(
                 row.id_verified_email.ct,
@@ -535,7 +535,7 @@ export function buildAuthSystemMethods({
       if (typeof mailer !== 'function') {
         return { sent: false, failed: true, reason: 'send_failed' };
       }
-      const to = await decryptEmail(recipient.ct, recipient.nonce, target);
+      const to = await decryptEmail(recipient.ct, recipient.nonce, target, recipient.hmac ?? null);
       const idpHost = resolveIdpHost(target, config);
       const bodyText =
         kind === 'notice'

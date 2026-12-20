@@ -506,7 +506,7 @@ async function resendEmailCode({
   if (!open) {
     throw mailClosedError();
   }
-  const toEmail = await decryptEmail(addr.ciphertext, addr.nonce, target);
+  const toEmail = await decryptEmail(addr.ciphertext, addr.nonce, target, addr.email_hmac ?? null);
   await sendCodeMail(mailer, target, config, toEmail, code);
   return true;
 }
@@ -744,7 +744,7 @@ async function handleSignIn(request, url, context) {
     // 分岐 A: 運営招待の初期コード通過(reset_required = true)
     if (bound) {
       await countEmailHit(db, sql, target, config, email, nowMs);
-      const toEmail = await decryptEmail(row.ciphertext, row.nonce, target);
+      const toEmail = await decryptEmail(row.ciphertext, row.nonce, target, row.email_hmac ?? null);
       let ticket;
       try {
         ticket = await issueEmailCode({
@@ -776,7 +776,7 @@ async function handleSignIn(request, url, context) {
     // 分岐 B: メール未確認アカウント
     if (row.verified_at === null) {
       await countEmailHit(db, sql, target, config, email, nowMs);
-      const toEmail = await decryptEmail(row.ciphertext, row.nonce, target);
+      const toEmail = await decryptEmail(row.ciphertext, row.nonce, target, row.email_hmac ?? null);
       const ticket = await issueEmailCode({
         db,
         sql,
@@ -1012,7 +1012,7 @@ async function handleResetRequest(request, url, context) {
       row.nonce
     ) {
       const work = (async () => {
-        const toEmail = await decryptEmail(row.ciphertext, row.nonce, target);
+        const toEmail = await decryptEmail(row.ciphertext, row.nonce, target, row.email_hmac ?? null);
         await issueEmailCode({
           db,
           sql,

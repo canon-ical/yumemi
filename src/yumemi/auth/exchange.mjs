@@ -191,7 +191,7 @@ export async function systemToken(db, sql, target, config, args = [], opts = {})
             ? JSON.parse(claimRow.verified_email)
             : claimRow.verified_email;
         if (ve?.ciphertext && ve?.nonce) {
-          const decrypted = await decryptEmail(ve.ciphertext, ve.nonce, target);
+          const decrypted = await decryptEmail(ve.ciphertext, ve.nonce, target, ve.hmac ?? null);
           const normalized = decrypted.trim().toLowerCase();
           if (normalized) {
             extraClaims.email = normalized;

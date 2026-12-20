@@ -198,6 +198,7 @@ FOR UPDATE OF p;",
   p.mail_stopped_at,
   encode(e.email_ciphertext, 'hex') AS ciphertext,
   encode(e.email_nonce, 'hex') AS nonce,
+  lower(e.email_hmac) AS email_hmac,
   e.verified_at,
   pw.password_hash,
   pw.password_scheme,
@@ -494,6 +495,10 @@ WHERE t.hash = $1
     encode(e.email_nonce, 'hex'),
     CASE WHEN $2::boolean THEN encode(id_mail.email_nonce, 'hex') END
   ) AS nonce,
+  CASE
+    WHEN e.email_ciphertext IS NOT NULL THEN lower(e.email_hmac)
+    ELSE NULL
+  END AS email_hmac,
   CASE
     WHEN e.email_ciphertext IS NOT NULL THEN e.verified_at IS NOT NULL
     WHEN $2::boolean AND id_mail.email_ciphertext IS NOT NULL THEN true
@@ -1082,6 +1087,7 @@ LIMIT 2;",
   (pw.password_hash IS NOT NULL AND NOT pw.reset_required) AS has_password,
   encode(e.email_ciphertext, 'hex') AS pw_email_ct,
   encode(e.email_nonce, 'hex') AS pw_email_nonce,
+  lower(e.email_hmac) AS pw_email_hmac,
   (e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL) AS pw_email_verified,
   COALESCE((
     SELECT jsonb_agg(
@@ -1112,6 +1118,7 @@ WHERE p.id = $1
   p.id AS party,
   encode(e.email_ciphertext, 'hex') AS pw_email_ct,
   encode(e.email_nonce, 'hex') AS pw_email_nonce,
+  lower(e.email_hmac) AS pw_email_hmac,
   (e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL) AS pw_email_verified,
   (
     SELECT i.login
@@ -1231,7 +1238,7 @@ SELECT party FROM updated;",
   COALESCE(
     CASE
       WHEN e.verified_at IS NOT NULL AND e.email_ciphertext IS NOT NULL AND e.email_nonce IS NOT NULL
-      THEN jsonb_build_object('ct', encode(e.email_ciphertext, 'hex'), 'nonce', encode(e.email_nonce, 'hex'))
+      THEN jsonb_build_object('ct', encode(e.email_ciphertext, 'hex'), 'nonce', encode(e.email_nonce, 'hex'), 'hmac', lower(e.email_hmac))
     END,
     (
       SELECT jsonb_build_object('ct', encode(i.email_ciphertext, 'hex'), 'nonce', encode(i.email_nonce, 'hex'))

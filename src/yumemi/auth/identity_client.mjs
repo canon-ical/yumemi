@@ -265,7 +265,7 @@ async function handleTokenPost(request, context, decl) {
     typeof row.provider === 'string' && row.provider ? row.provider : 'password';
   const entry = pickVerifiedEmailEntry(row.verified_emails, provider);
   if (entry) {
-    const mail = (await decryptEmail(entry.ciphertext, entry.nonce, target))
+    const mail = (await decryptEmail(entry.ciphertext, entry.nonce, target, entry.hmac ?? null))
       .trim()
       .toLowerCase();
     if (mail) {

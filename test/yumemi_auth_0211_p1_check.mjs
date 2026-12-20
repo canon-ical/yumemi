@@ -46,7 +46,7 @@ if (isMain) {
     const { createWorkersPasswordHasher } = await load('src/yumemi/auth/password_workers.mjs');
     const { authHandlers } = await load('src/yumemi/auth/shell.mjs');
     const { createAuthSystem } = await load('src/yumemi/auth/system.mjs');
-    const { emailHmac, encryptEmail, sha256Hex } = await load('src/yumemi/auth/crypto.mjs');
+    const { decryptEmail, emailHmac, encryptEmail, hex, sha256Hex, unhex } = await load('src/yumemi/auth/crypto.mjs');
     const { guardedDatabase, authIsolationSql } = await load('src/yumemi/server/db_isolation.mjs');
     const { envTarget } = await load('build/dev/javascript/yumemi/yumemi/server/target/env.mjs');
     const authMod = await load('build/dev/javascript/yumemi/yumemi/auth.mjs');
@@ -294,7 +294,43 @@ if (isMain) {
       return false;
     }
 
+    async function encryptLegacyEmptyAad(email, target) {
+      const raw = await target.secret('KEK_IDP');
+      const key = await crypto.subtle.importKey(
+        'raw',
+        Buffer.from(raw, 'base64'),
+        'AES-GCM',
+        false,
+        ['encrypt'],
+      );
+      const nonce = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(
+        await crypto.subtle.encrypt(
+          { name: 'AES-GCM', iv: nonce },
+          key,
+          new TextEncoder().encode(email),
+        ),
+      );
+      return { ciphertextHex: hex(ct), nonceHex: hex(nonce) };
+    }
+
     if (section === 'spec_consistency') {
+      // Y1-r3 (0.21.3): AAD="email" decrypts with or without expectedEmailHmac;
+      // legacy empty-AAD decrypts only when matching expectedEmailHmac is provided.
+      {
+        const target = envTarget(makeEnv());
+        const mail = 'legacy-spec@example.test';
+        const mac = await emailHmac(target, mail);
+        const standardEnc = await encryptEmail(mail, target);
+        assert.equal(await decryptEmail(standardEnc.ciphertextHex, standardEnc.nonceHex, target), mail);
+        assert.equal(await decryptEmail(standardEnc.ciphertextHex, standardEnc.nonceHex, target, mac), mail);
+        assert.equal(await decryptEmail(standardEnc.ciphertextHex, standardEnc.nonceHex, target, '0'.repeat(64)), mail);
+
+        const legacyEnc = await encryptLegacyEmptyAad(mail, target);
+        assert.equal(await decryptEmail(legacyEnc.ciphertextHex, legacyEnc.nonceHex, target, mac), mail);
+        assert.equal(await decryptEmail(legacyEnc.ciphertextHex, legacyEnc.nonceHex, target, mac.toUpperCase()), mail);
+      }
+
       // Y1-4: resolveReturnTarget allows https://<idpHost>/auth/link on OwnHost & SharedHost,
       // while continuing to reject relative /auth/*, foreign hosts, and other IdP paths.
       const ownTarget = envTarget(makeEnv());
@@ -442,6 +478,28 @@ if (isMain) {
     }
 
     if (section === 'critical_detection') {
+      // Y1-r3 (0.21.3): Legacy empty-AAD ciphertext must be rejected without matching 64-hex expectedEmailHmac or when tampered.
+      {
+        const target = envTarget(makeEnv());
+        const mail = 'legacy-crit@example.test';
+        const mac = await emailHmac(target, mail);
+        const otherMac = await emailHmac(target, 'other@example.test');
+        const legacyEnc = await encryptLegacyEmptyAad(mail, target);
+
+        await assert.rejects(() => decryptEmail(legacyEnc.ciphertextHex, legacyEnc.nonceHex, target));
+        await assert.rejects(() => decryptEmail(legacyEnc.ciphertextHex, legacyEnc.nonceHex, target, null));
+        await assert.rejects(() => decryptEmail(legacyEnc.ciphertextHex, legacyEnc.nonceHex, target, 'not-a-hex-hmac'));
+        await assert.rejects(() => decryptEmail(legacyEnc.ciphertextHex, legacyEnc.nonceHex, target, otherMac));
+
+        const ctBytes = unhex(legacyEnc.ciphertextHex);
+        ctBytes[0] ^= 0x01;
+        await assert.rejects(() => decryptEmail(hex(ctBytes), legacyEnc.nonceHex, target, mac));
+
+        const nonceBytes = unhex(legacyEnc.nonceHex);
+        nonceBytes[0] ^= 0x01;
+        await assert.rejects(() => decryptEmail(legacyEnc.ciphertextHex, hex(nonceBytes), target, mac));
+      }
+
       // Y1-6: Workers Argon2id uses outputType: 'binary' + constant-time comparison and never calls argon2Verify.
       const { argon2id } = await import('hash-wasm');
       let binaryCalls = 0;
@@ -938,6 +996,108 @@ if (isMain) {
         assert.equal(sent[0].from, mailFrom);
         assert.equal(sent[0].to, mailEmail);
         assert.equal(sent[0].subject, 'Hello');
+      });
+
+      // Y1-r3 (0.21.3): Legacy empty-AAD auth.email row works end-to-end on real Postgres
+      // for AuthSystem.mail(), POST /auth/reset/request, AuthSystem.party_info, and AuthSystem.names.
+      await withPostgres(async (db) => {
+        const modelApp = buildModelApp();
+        await applyDdls(db, modelApp);
+        const sql = buildSqlDict(modelApp);
+        const mailFrom = 'no-reply@example.test';
+        const env = makeEnv({ MAIL_FROM: mailFrom });
+        const target = envTarget(env);
+        const cfg = makeConfig({
+          mail: { binding: 'EMAIL', fromEnv: 'MAIL_FROM', dailyBudget: 100, zone: 'UTC' },
+          nameOrder: ['show_login', 'show_name', 'show_email'],
+        });
+        const legacyEmail = 'legacy-e2e@example.test';
+        const legacyHmac = await emailHmac(target, legacyEmail);
+        const legacyEnc = await encryptLegacyEmptyAad(legacyEmail, target);
+        const { argon2id } = await import('hash-wasm');
+        const pwHasher = createWorkersPasswordHasher({ argon2id });
+        const hashed = await pwHasher.hashPassword('CorrectHorse1', target, cfg.methods.password);
+
+        await db.query(
+          'INSERT INTO auth.party (id, credential_version, created_at) VALUES ($1, 1, now())',
+          ['p-legacy-aad'],
+        );
+        await db.query(
+          `INSERT INTO auth.email (email_hmac, party, email_ciphertext, email_nonce, verified_at, updated_at)
+           VALUES ($1, $2, decode($3, 'hex'), decode($4, 'hex'), now(), now())`,
+          [legacyHmac, 'p-legacy-aad', legacyEnc.ciphertextHex, legacyEnc.nonceHex],
+        );
+        await db.query(
+          `INSERT INTO auth.password (party, password_hash, password_scheme, failed_attempts, updated_at)
+           VALUES ($1, $2, $3, 0, now())`,
+          ['p-legacy-aad', hashed.passwordHash, hashed.passwordScheme],
+        );
+
+        const sentMail = [];
+        const authSys = createAuthSystem({
+          config: cfg,
+          sql,
+          mailer: async (msg) => {
+            sentMail.push(msg);
+          },
+          now: () => new Date('2026-12-10T00:00:00.000Z').getTime(),
+        });
+
+        const mailRes = await authSys.invokeRpc({
+          target,
+          db,
+          method: 'mail',
+          args: ['p-legacy-aad', 'transactional', 'Legacy Subject', 'Legacy Body'],
+        });
+        assert.deepEqual(mailRes, { sent: true });
+        assert.equal(sentMail.length, 1);
+        assert.equal(sentMail[0].to, legacyEmail);
+        assert.equal(sentMail[0].from, mailFrom);
+
+        const info = await authSys.invokeRpc({
+          target,
+          db,
+          method: 'party_info',
+          args: ['p-legacy-aad'],
+        });
+        assert.equal(info.email, legacyEmail);
+        assert.equal(info.email_verified, true);
+        assert.equal(info.has_password, true);
+
+        const names = await authSys.invokeRpc({
+          target,
+          db,
+          method: 'names',
+          args: [['p-legacy-aad']],
+        });
+        assert.deepEqual(names, { 'p-legacy-aad': legacyEmail });
+
+        const resetMail = [];
+        const handlers = authHandlers({
+          config: cfg,
+          sql,
+          database: () => db,
+          mailer: async (msg) => {
+            resetMail.push(msg);
+          },
+          passwordHasher: pwHasher,
+          now: () => new Date('2026-12-10T00:05:00.000Z').getTime(),
+        });
+        const resetRes = await handlers.fetch(
+          new Request(`https://${IDP_HOST}/auth/reset/request`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              origin: `https://${IDP_HOST}`,
+              'sec-fetch-site': 'same-origin',
+            },
+            body: JSON.stringify({ email: legacyEmail }),
+          }),
+          env,
+        );
+        assert.equal(resetRes.status, 200);
+        assert.equal(resetMail.length, 1);
+        assert.equal(resetMail[0].to, legacyEmail);
       });
 
       return;
