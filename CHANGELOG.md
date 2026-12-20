@@ -2,6 +2,12 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.21.2 (2026-12-20)
+
+### Fixed
+
+- **`yumemi/auth` `AuthSystem.mail()` reads `config.mail.fromEnv`**: Read `config.mail.fromEnv` emitted by the generator (with fallback to `config.mail.from` for legacy callers/tests) instead of `undefined` `config.mail.from`.
+
 ## 0.21.1 (2026-12-20)
 
 ### Fixed
