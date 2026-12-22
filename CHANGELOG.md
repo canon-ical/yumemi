@@ -2,6 +2,12 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.21.4 (2026-12-22)
+
+### Changed
+
+- **Repository cleanup**: Remove internal working notes (`briefs/`) from the tree and rename test fixtures, sample apps and development scripts to neutral sample names. No change to the public API, the generated output or runtime behavior.
+
 ## 0.21.3 (2026-12-20)
 
 ### Fixed
