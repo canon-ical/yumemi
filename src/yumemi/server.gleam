@@ -117,7 +117,7 @@ pub type Job {
   /// hook が Args を作り、Service を 1 回呼ぶ(期間の計算など、宣言から導けない行)。
   Hooked(service: String, hook: String)
   /// 起床の予定の時刻から窓を計算して Args の欄に入れ、Service を 1 回呼ぶ(B14、0.16.0)。`Hooked` の期間の計算を宣言にしたもの。
-  /// 叩き台の `window: Window` 1 つを `windows: List(Window)` にした ── musearch の rollup は 1 つの Args に前日・前月・
+  /// 叩き台の `window: Window` 1 つを `windows: List(Window)` にした ── 既存アプリの rollup は 1 つの Args に前日・前月・
   /// 保持の境の 3 欄を入れるので、窓が欄ごとに要る。欄の名は `Window` の `arg` が持つ
   Windowed(service: String, windows: List(Window))
   /// `Seal` の前の鍵で包んだ DEK を今の鍵で包み直す(B12b、0.16.0)。`seal` は `seals` の `name`
@@ -125,7 +125,7 @@ pub type Job {
 }
 
 /// `Windowed` の Args の 1 欄(B14、0.16.0)。`arg` は Service の Args の欄の名、`zone` は暦の区切りの時刻帯(`Asia/Tokyo`)。
-/// 叩き台の 3 つに `HoursBefore`・`ScheduledAt` を足した ── musearch の `hooks.mjs` 1〜56 の掃除の境(`ttl_hours` 前、起床の時刻)も
+/// 叩き台の 3 つに `HoursBefore`・`ScheduledAt` を足した ── 既存アプリの `hooks.mjs` 1〜56 の掃除の境(`ttl_hours` 前、起床の時刻)も
 /// 同じ hook で作っていて、これが無いと 1〜56 が消えない。
 pub type Window {
   /// 予定の時刻の前日(`Date`)
@@ -390,7 +390,7 @@ pub type Target {
 
 pub type FaceEntry {
   /// 面の入口を ★ の module にする(無ければ生成の `src/gen/shell.mjs`)。`face` は面(= 入口)の名、`module` は面の dir
-  /// からの道(拡張子無し、`.mjs` の file)。面の `src/` の `.mjs` は第 5・6 条が止めるので `src/` の外に置く(例:musearch の
+  /// からの道(拡張子無し、`.mjs` の file)。面の `src/` の `.mjs` は第 5・6 条が止めるので `src/` の外に置く(例:既存アプリの
   /// `www/worker/entry.mjs` は `module: "worker/entry"`)。module は Workers の main と同じ形 ── `default` の `fetch(request,
   /// env, ctx)` か、名前の `fetch` を export する(yumemi-016-c8)
   FaceEntry(face: String, module: String)

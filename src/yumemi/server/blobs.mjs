@@ -288,7 +288,7 @@ export async function verifyPart(t,token,at) {
 
 /**
  * 書きの Service の Args の `Blob` の key に付いた印を、Service の書きの transaction の中で立てる(B11a r2 ── ゲート 2 の P1-1、
- * musearch の `claimPostBlobsStatements` と同じ形)。`s.db` を包み、次に commit する transaction の lock の文の後に
+ * 既存アプリの `claimPostBlobsStatements` と同じ形)。`s.db` を包み、次に commit する transaction の lock の文の後に
  * `framework/blob_attach` の 1 文を足す。その文は行を `FOR UPDATE` で引き、全部の key が「在る・まだ付いていない・
  * `orphan_hours` の内」(`record_party` なら「在る・上げた party と書く party が同じ・付いているか `orphan_hours` の内」──
  * B11a r3、編集の画面の送り直し)を満たすときだけ `attached_at` を立て(付いた時刻は最初のまま)、外れれば

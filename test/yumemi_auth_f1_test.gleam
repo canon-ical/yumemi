@@ -142,7 +142,7 @@ pub fn default_constants_match_spec_test() {
   ])
 }
 
-pub fn reader_reads_musearch_style_with_spreads_and_aliases_test() {
+pub fn reader_reads_app_style_with_spreads_and_aliases_test() {
   let src =
     "
 import gleam/option.{None, Some}
@@ -184,7 +184,7 @@ pub const auth: s.Auth = s.Auth(
   ],
   no_subject: s.SendTo(path: \"/register\"),
   names: [s.ShowLogin, s.ShowName],
-  brand: s.Brand(name: \"MuseArch\", face: \"public\", logo: Some(\"logo.svg\")),
+  brand: s.Brand(name: \"SampleApp\", face: \"public\", logo: Some(\"logo.svg\")),
   texts: custom_texts,
   security_txt: Some(s.SecurityTxt(contact: \"mailto:sec@example.com\", expires: \"2027-01-01T00:00:00Z\", languages: \"ja, en\")),
   short_tokens: None,

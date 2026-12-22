@@ -462,7 +462,7 @@ From the app, point at a gear's module as `"<gear>:<path>"` (the path from the g
 [yumemi.targets.workers]
 module = "egress_do"
 durable_objects = [
-  { class = "MusearchHeavenEgressDo", adapter = "HeavenEgressDoAdapter", methods = ["get"] },
+  { class = "SampleHeavenEgressDo", adapter = "HeavenEgressDoAdapter", methods = ["get"] },
 ]
 
 [yumemi.targets.lambda]

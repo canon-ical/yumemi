@@ -4,7 +4,7 @@
 
 P0 は 1 件。allow 句の読み手(`reader/clauses.gleam`)が、**句を定数に包む書き方と list の spread を「絞らない句」と読み違える。**このとき読みの SQL から allow 句が消え、exit 0・診断 0 件で通る。Gleam 1.18.1 で compile が通る普通の書き方で、BRIEF の失敗例「allow 句を落としたまま exit 0 で通す」そのものにあたる。直す範囲は狭い(下の P0-1)。
 
-基点 `c2519de`、先端 `d732b58`。柏木の証拠は全部 `gen/build/kw/`(git 管理外)。musearch は `git archive 728adfa` で写しただけで、終了時の `git -C ~/yumemism_repo/musearch status --porcelain` は 0 行。
+基点 `c2519de`、先端 `d732b58`。柏木の証拠は全部 `gen/build/kw/`(git 管理外)。sample は `git archive 728adfa` で写しただけで、終了時の `git -C ~/yumemism_repo/sample status --porcelain` は 0 行。
 
 ## 検収の再走(柏木が出した値)
 
@@ -31,7 +31,7 @@ P0 は 1 件。allow 句の読み手(`reader/clauses.gleam`)が、**句を定数
   - `allow: [allow.staff, ..public_clauses]` → 同じ(`kw/fxs/article` → `kw/out-spread`)
   - どちらの書き方も Gleam 1.18.1 で compile が通る(`kw/constcheck`、`const` の中の record と list の spread)
   - 再現の注意:fixture の `gleam.toml` の path 依存は `../../../..` なので、写しは `gen/build/article` に、`fixtures/docs` は `gen/build/docs` に置いて走らせた(走らせた後に消した)
-- なぜ P0 か:認可が緩む向きに働き、しかも黙って通る。runtime は `-- allow:` の行が無い読みに句を渡さないので、公開前の相の行がそのまま返る。本便が約束した「入れられない形は exit 4」(report の 3 に「句が読めない」とある、`clauses.gleam` の module doc にも「読めない句は捨てずに UnreadClause」とある)が、この 2 つの形で守られていない。Hex 0.11.0 で外の利用者に出す生成器なので、句を定数に括り出す(musearch の `allow.Clause` 140 個には同じ形が多いので、起きやすい整理)だけで漏れる
+- なぜ P0 か:認可が緩む向きに働き、しかも黙って通る。runtime は `-- allow:` の行が無い読みに句を渡さないので、公開前の相の行がそのまま返る。本便が約束した「入れられない形は exit 4」(report の 3 に「句が読めない」とある、`clauses.gleam` の module doc にも「読めない句は捨てずに UnreadClause」とある)が、この 2 つの形で守られていない。Hex 0.11.0 で外の利用者に出す生成器なので、句を定数に括り出す(sample の `allow.Clause` 140 個には同じ形が多いので、起きやすい整理)だけで漏れる
 - 基点との関係:基点は allow 句をどの読みにも入れていなかったので、戻り(regression)ではない。ただし BRIEF 3 の「どこまで」を満たしていない形で、BRIEF の失敗例そのもの
 - 同じ便の中で扱いが割れている:矢印の読み(`reader.gleam` の `arrow_names`)は、小文字の `Variable` / `FieldAccess` と `Call` を「読めない項」として exit 4 に回している。allow の読みにはそれが無い
 - 直し方の方向(範囲は `reader/clauses.gleam` だけ):
@@ -70,17 +70,17 @@ fail-closed を確かめた点:`phases` の key が無い句は `NULL` なので
 | 案 | 中身 | 認可 | 壊れるもの |
 |---|---|---|---|
 | (a) 契約に主体の鍵 `$K` を足し、行から allow の Entity へ辿って `E.key=$K` で照らす | 真壁の案 | 緩まない | **行の範囲が変わって壊れる読みがある。**`roster_claim/by_code` は未 claim の roster(`muse: Link(Muse)` が NULL)を code で引く読みで、`r.muse_id` から muse へ辿ると 0 行になり、claim ができなくなる。`heaven_link/by_shop` は他の muse の行も見て `GirlTaken` を判定する(`service/heaven_link.gleam:113-115`)。自分の行だけに絞ると、この検査が素通りになり、同じ嬢を 2 人の muse が取れる。加えて E ≠ 主体の形(`gen/allow/roster` × `AsStore` の Self = `r.store_id`)に広げるには、句の jsonb に `who` が要る |
-| (b) exit 4 のまま、28 本は musearch の ▲ に残す | 今の実装 | 緩まない | 追随便で ▲ の 3 本を外せない。musearch の生成は既存の 22 行で既に exit 4 なので、門の状態は変わらない |
+| (b) exit 4 のまま、28 本は sample の ▲ に残す | 今の実装 | 緩まない | 追随便で ▲ の 3 本を外せない。sample の生成は既存の 22 行で既に exit 4 なので、門の状態は変わらない |
 | **(c) 主体の門として分類する** | root を持たない Service で `who: As<E>` × `owner: Self`(E は allow の Entity)の句は、行の SQL に入れない。主体の相と主体そのものの確かめは、主体を解く門(hw-2 の Actor の統一)が主体自身の行で照らす。生成器は契約の 1 行(例 `-- allow: actor`)を出すか、何も出さないで exit 0。主体の門と行の絞り(`Anyone × Only`)が同じ allow に混ざる形は、jsonb に `who` が載るまで exit 4 | 緩まない(この句は元から行を絞っていない。相は主体に対して照らす) | 無い。28 本とも今の ▲ と同じ本文の SQL が生成物で置ける |
 
 **推奨は (c)。**実装は hw-2 に入れる(主体の門は hw-2 の持ち分なので)。hw-2 が「root を持たない Service で主体の相を照らす」ことを確かめてから、28 本を exit 0 に戻す。**それまでは (b) が正しい状態で、本便の merge はこのままでよい。**(a) は、上の 2 本で行の意味を変えてしまうので採らない。
 
-併せて見つけたこと(本便の外、musearch 側):▲ の root SQL は、muse では `Self` を `m.id=$3::uuid` で照らすが、store(`store_read/root.sql`・`store_schedule_list/root.sql`)では `s.party=$3` で照らす。`api/db/schema.sql:66` の `store.party` には UNIQUE が無い。1 つの party が複数の store を持てるなら、この照らし方は Self より広い。仕様として意図したものか、musearch で確かめてほしい。
+併せて見つけたこと(本便の外、sample 側):▲ の root SQL は、muse では `Self` を `m.id=$3::uuid` で照らすが、store(`store_read/root.sql`・`store_schedule_list/root.sql`)では `s.party=$3` で照らす。`api/db/schema.sql:66` の `store.party` には UNIQUE が無い。1 つの party が複数の store を持てるなら、この照らし方は Self より広い。仕様として意図したものか、sample で確かめてほしい。
 
 ### 4. 鷹野宛 3 ── Pick を `gen/query.gleam` にだけ足した件 ── **親ゴールは達成する。推奨:framework には足さず、「1 対 1」の注記を直す**
 
 - 生成 SQL の `SELECT r.*` は、選んだ列の指定に変わる(上の表の Pick の行。柏木が写しで走らせた)。P0 ではない
-- framework の `Select` を使う利用者は 0。musearch の ★ の 72 本も fixture も `import gen/query as q` で書いている。生成の `gen/query.gleam` は `framework/query` を import しておらず、生成器が読むのはソースの構文木。だから framework に `Pick` が無くても、利用者は選ぶ口を使える。musearch の ★ で、`Select` の値を literal 以外に使う箇所(欄の参照・pattern)も 0 件で、構成子を足しても壊れない
+- framework の `Select` を使う利用者は 0。sample の ★ の 72 本も fixture も `import gen/query as q` で書いている。生成の `gen/query.gleam` は `framework/query` を import しておらず、生成器が読むのはソースの構文木。だから framework に `Pick` が無くても、利用者は選ぶ口を使える。sample の ★ で、`Select` の値を literal 以外に使う箇所(欄の参照・pattern)も 0 件で、構成子を足しても壊れない
 - **推奨:0.11.0 では framework の `Select` に足さない**(型引数が増えて Hex の利用者に破壊的変更になるのに、使う人が居ない)。代わりに、今は嘘になった「構成子は framework/query.gleam と 1 対 1」の注記(`model.gleam:250`、`emit/query.gleam:7`)を「`Pick` は生成側だけ」と直す(P2-1)。`framework/query` を参照の形として残すかは、別に 1 行の裁定でよい
 - 親ゴールに対して残るもの(P1-3):with の子は `to_jsonb(p)` で全列を返す。Pick を使わない join は `to_jsonb(x)` で全列を返す。★ の `x.*` 153 本が細くなるのは、追随便で ★ に Pick を書いてから
 

@@ -2,7 +2,9 @@
 // 変えたのは接続先と生成物の在処だけ(環境変数 PGPORT / PGDATABASE / ARTICLE_OUT)── 経路と検査はそのまま。
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import pg from '/home/yumemism/yumemism_repo/musearch/app/node_modules/pg/lib/index.js';
+const SAMPLE_APP_DIR = process.env.SAMPLE_APP_DIR;
+if (!SAMPLE_APP_DIR) { console.error('SAMPLE_APP_DIR is required (checkout of the sample app)'); process.exit(2); }
+const { default: pg } = await import(`${SAMPLE_APP_DIR}/app/node_modules/pg/lib/index.js`);
 const client = new pg.Client({host:process.env.PGHOST??'127.0.0.1',port:Number(process.env.PGPORT??55432),user:process.env.PGUSER??'yumemism',database:process.env.PGDATABASE??'gate2c_kashiwagi_3947'});
 await client.connect();
 const read = name => fs.readFileSync(`${process.env.ARTICLE_OUT}/db/queries/verb/${name}.sql`,'utf8').replaceAll('app.', 'gate2c_reorder.').replaceAll('framework.require_rows','gate2c_reorder.require_rows');

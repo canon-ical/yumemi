@@ -4,7 +4,7 @@
 
 段 3 を R0〜R5 に変更した。Entity は module 名の末尾語列で候補化し、ER 外 module は `pub const collection: String` を持つトップレベル module の完全一致だけで候補化する。同じ最長長の候補、無一致、空動詞、Entity＋予約動詞の入れ子は exit 4 で止める。root の fallback と `matched = False` の動詞枝は無くした。
 
-現物の `musearch/app` は変更していない。原状 run は 635 ファイルを書いて停止コード 4、台帳 2 (`ledger_store_add/search`) と metrics 2 (`metrics_muse/store`)を `collection` 無しの exit 4 として含む。scratchpad は app の写しだけに `ledger.gleam → ledger_store.gleam`、台帳 collection、metrics collection、参照名の機械置換を施した。
+現物の `sample/app` は変更していない。原状 run は 635 ファイルを書いて停止コード 4、台帳 2 (`ledger_store_add/search`) と metrics 2 (`metrics_muse/store`)を `collection` 無しの exit 4 として含む。scratchpad は app の写しだけに `ledger.gleam → ledger_store.gleam`、台帳 collection、metrics collection、参照名の機械置換を施した。
 
 ゲート2で独立 build した scratchpad の route 表は **87 Service 中 82 が出力され、5 が止まる**。route 行は 326、registry は 98 行。下表の「正しく出る」は規則との照合・現行突合器による分類であり、突合器の検出限界は P1 に記載した。止まった Service は理由を名指ししている。
 
@@ -135,9 +135,9 @@ gen-4 の内訳は、黙って誤り 3、対象を引けずに停止 5、正し�
 ## 残差
 
 - `schedule_add/list/withdraw` の同長候補3本は、Logic や reads を読まずに候補名を出して停止する。曖昧さの裁定は別便。
-- `pageview_record` は `page_view` の末尾語列に無く、ER 外 collection 宣言も無い不能1本。`pageviews` の扱いは musearch 側の module/命名便で決める。
+- `pageview_record` は `page_view` の末尾語列に無く、ER 外 collection 宣言も無い不能1本。`pageviews` の扱いは sample 側の module/命名便で決める。
 - `store_roster_list` は R4 の入れ子停止。改名または対象を明示する仕様判断は別便。
-- registry の URL 末尾形・綴り・prefix・root/key の割れは musearch 側の別便。台帳 module の改名と collection 宣言も scratchpad での検算だけで、main へは書いていない。
+- registry の URL 末尾形・綴り・prefix・root/key の割れは sample 側の別便。台帳 module の改名と collection 宣言も scratchpad での検算だけで、main へは書いていない。
 
 ## 20:952 への記述案
 

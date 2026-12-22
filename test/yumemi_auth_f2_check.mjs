@@ -140,9 +140,9 @@ async function runRuntimeChecks() {
   {
     const allow = [
       ["id.test", "test"],
-      ["auth.musearch.jp", "musearch.jp"],
-      ["musearch.jp", "musearch.jp"],
-      ["AUTH.MUSEARCH.JP", "MUSEARCH.JP"],
+      ["auth.sample.jp", "sample.jp"],
+      ["sample.jp", "sample.jp"],
+      ["AUTH.SAMPLE.JP", "SAMPLE.JP"],
     ];
     for (const [host, domain] of allow) {
       check(`validOwnHostCookieDomain allow ${host}/${domain}`, validOwnHostCookieDomain(host, domain) === true);

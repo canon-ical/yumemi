@@ -412,7 +412,7 @@ file 数が減った3 file は、base にのみ存在する `console/src/gen/wid
 ### `env` の名前(鷹野の裁定 4)
 
 - `Origin(face)` → `PUBLIC_<FACE>_ORIGIN`(face を大文字にする。console の `Var("www_origin", Origin("www"))` は `PUBLIC_WWW_ORIGIN`)、`AuthOrigin` → `PUBLIC_IDP_ORIGIN`。殻は env から読み、無いか空なら 500 で env の名を返す(既定値は持たない)。
-- musearch で origin を置く Layout は console だけで、console の `wrangler.jsonc:26-27,32-33` が 2 つとも持つ。F6 で wrangler を改名しない。www / muses の wrangler に origin は無い(上の表で www / muses の Layout は `[]`)。
+- sample で origin を置く Layout は console だけで、console の `wrangler.jsonc:26-27,32-33` が 2 つとも持つ。F6 で wrangler を改名しない。www / muses の wrangler に origin は無い(上の表で www / muses の Layout は `[]`)。
 
 ### BRIEF との差と検証結果
 

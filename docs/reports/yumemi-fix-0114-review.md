@@ -16,11 +16,11 @@
 
 ## 2. H10 の再試行が書きを 2 回打たないか
 
-**今の framework と musearch の SQL には、書きを 2 回打つ文が無い。**字で判定する形そのものには外れがあるので P1-1 に書いた。
+**今の framework と sample の SQL には、書きを 2 回打つ文が無い。**字で判定する形そのものには外れがあるので P1-1 に書いた。
 
 - 写し `cd9731f8` の `api/src/gen/sql.mjs` の 562 本に `readOnly` を当てると、読み 257 本・書き 305 本で、真壁と同じ数になった。読みに入った 257 本の関数の呼びは全部組み込み(`and`・`any`・`bool_or`・`coalesce`・`count`・`concat_ws`・`exists`・`generate_series`・`jsonb_*`・`lpad`・`max`・`now`・`nullif`・`percentile_cont`・`to_char`・`to_jsonb` ほか)。生の文に `insert` / `update` / `delete` / `merge` / `into` / `lock` / `for update|share` を持つ読みは 0 本(`h10/scan.mjs` → `h10/scan-base.txt`)
 - framework の SQL で読みに入るのは `framework/api_key_resolve`・`outbox_get`・`outbox_sweep` の 3 本だけで、どれも SELECT。`outbox_sweep` も行の鍵を取らない。`WITH … INSERT/UPDATE` の文(`session_issue`・`session_resolve(_staff)`・`session_subject(_staff)`・`session_onboard`)はどれも書きに入る(`h10/fw.mjs`)
-- `query` を呼ぶのは runtime の `run`(SQL 表の key)と relation の読み(`runtime.mjs:56`、同じ SQL 表)、それに musearch の手書き `api/src/media_runtime.mjs:74`(`SELECT EXISTS`、読み)だけ。`transaction` は分類を通らず、やり直さない(`driver.mjs:22`)
+- `query` を呼ぶのは runtime の `run`(SQL 表の key)と relation の読み(`runtime.mjs:56`、同じ SQL 表)、それに sample の手書き `api/src/media_runtime.mjs:74`(`SELECT EXISTS`、読み)だけ。`transaction` は分類を通らず、やり直さない(`driver.mjs:22`)
 - 字の判定の外れ方(`h10/edge.mjs` → `h10/edge.txt`)。読みに数えてしまう書きは次の 5 つ。`SELECT do_write($1)`(schema の無い利用者の関数)、`SELECT * FROM bump_counter($1)`、`SELECT * INTO app.snapshot FROM …`(表を作る)、`'--'` の literal の後ろで同じ行にある CTE の `UPDATE`、引用付き schema の `"framework"."insert_x"(`。`FOR NO KEY UPDATE`・`$$update$$`・`E'\''` の後ろの UPDATE は、迷う側の書きに数える
 
 ## 3. 公開型と既存の生成物
@@ -31,9 +31,9 @@
 
 ## 4. H5・H6・H7
 
-- **H5。**`copy_from` は `{from: url}`(JSON の文字列)を送る。musearch の口(`api/src/http_hooks.mjs:58〜60`)は `raw.from` が文字列であることを求め、`c.parse('page_url', …)` に通す。成功は `decode.at(["key"], decode.string)` で読み、失敗は本文の `code` を使う。`url == ""` と送っている間(`waiting`)は送らない
+- **H5。**`copy_from` は `{from: url}`(JSON の文字列)を送る。sample の口(`api/src/http_hooks.mjs:58〜60`)は `raw.from` が文字列であることを求め、`c.parse('page_url', …)` に通す。成功は `decode.at(["key"], decode.string)` で読み、失敗は本文の `code` を使う。`url == ""` と送っている間(`waiting`)は送らない
 - **H6。**attached の宣言は Args を持たない(`framework/server.gleam:89` の `Attached(name, method, path, who)`)。本文の形を決めているのは役。server は `raw.kind` が `spec.subjects` に含まれることと `c.parse(kind + '_id', raw.id)`(`http.mjs:289〜295`)を確かめ、`framework/session_subject_staff` に `$3` / `$4::uuid` として渡す(`:337〜340`)。live の `Args(kind: String, id: String)` はこれと合う。役の無い attached の live は、fixture と写しで差 0
-- **H7。**`option((r.message_chat==null?null:{chat:…,message:…}), v=>…)`。musearch の `Split` の宣言(`api/src/server.gleam:297〜303`)と schema の CHECK `(message_chat IS NULL) = (message_id IS NULL)`(`schema.sql:489`)の下では、先頭の列の null を見る判定で足りる。未定義の識別子 `message_id` は消えた
+- **H7。**`option((r.message_chat==null?null:{chat:…,message:…}), v=>…)`。sample の `Split` の宣言(`api/src/server.gleam:297〜303`)と schema の CHECK `(message_chat IS NULL) = (message_id IS NULL)`(`schema.sql:489`)の下では、先頭の列の null を見る判定で足りる。未定義の識別子 `message_id` は消えた
 
 ## 5. H8 が、自分で render する島の DOM を変えないか
 
@@ -70,7 +70,7 @@ api の PG は 5 回目の起動で上がった。止まった 4 回はどれも
 
 ## P1(技術的負債、サマリに残す)
 
-1. **H10 の読みの判定は字で見ていて、書きを読みに数える形がある。**`read_retry.mjs:9〜25` の `readOnly` は、次の文を読みとして 1 回やり直す。schema の無い利用者の関数(`SELECT do_write($1)`・`FROM bump_counter($1)`)、`SELECT … INTO`、引用付き schema の関数(`"framework"."fn"(`)。それに、`bare` が注釈を文字列より先に消すため(`:10` が `:12` より先)、literal の中の `--` から行末までが消え、同じ行の後ろにある CTE の `UPDATE` が見えなくなる。1 回目が commit 済みで応答だけが落ちると、2 回書く。今の framework と musearch の SQL にこの形は 0 本(上の 2)。後の patch で返すなら、文字列・引用識別子・注釈を 1 回の走査で外す、組み込みの許可表に無い関数の呼びは書きに数える、`into` を書きの語に足す、の 3 つ
+1. **H10 の読みの判定は字で見ていて、書きを読みに数える形がある。**`read_retry.mjs:9〜25` の `readOnly` は、次の文を読みとして 1 回やり直す。schema の無い利用者の関数(`SELECT do_write($1)`・`FROM bump_counter($1)`)、`SELECT … INTO`、引用付き schema の関数(`"framework"."fn"(`)。それに、`bare` が注釈を文字列より先に消すため(`:10` が `:12` より先)、literal の中の `--` から行末までが消え、同じ行の後ろにある CTE の `UPDATE` が見えなくなる。1 回目が commit 済みで応答だけが落ちると、2 回書く。今の framework と sample の SQL にこの形は 0 本(上の 2)。後の patch で返すなら、文字列・引用識別子・注釈を 1 回の走査で外す、組み込みの許可表に無い関数の呼びは書きに数える、`into` を書きの語に足す、の 3 つ
 2. **読みの timeout の既定 5000 ms は、重い読みにもかかる。**`metrics_muse/metrics`・`metrics_store/metrics`(`percentile_cont`・`generate_series`)や `article_search/nearest`(vector)のように、正しく 5 秒を越える読みは、0.11.3 なら通ったものが約 10 秒後に 503 になる。env `DATABASE_READ_TIMEOUT_MS` で上げられる。deploy の前に staging の遅い読みの実測を見てほしい(記録には無い)
 3. **H9 で頁の読み込みに落ちる行き先は、同じ GET を 2 回受ける。**redirect・200 でない応答・CSP・pageview の script・client 以外の script のときは、fetch の後に頁の読み込みが続く(`navigate.mjs:92・96・99・102`)。門の session の読みと SSR が 2 回走る。GET の Page が読みだけなら結果は変わらない。写しの Page も読みだけで、`/rosters/:id/remove` などは確認の頁。GET に副作用を持つ Page を足すと 2 回走る。Page ごとに client 遷移から外す口も無い(記録の「採る時の手」5)
 4. **H9 の # の読みで例外が出ると、島の登録が走らない。**`navigate.mjs:107` の `decodeURIComponent(url.hash.slice(1))` は、壊れた百分率の符号(`#%E0%A4%A`)で URIError を投げる。差し替えと `pushState` の後なので、`boot()` と `yumemi-navigated` が飛び、その頁で初めて出る島の tag が登録されないまま残る。try で包めば返せる

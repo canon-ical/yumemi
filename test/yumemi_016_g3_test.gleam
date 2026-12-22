@@ -408,9 +408,9 @@ const heaven_row =
 const connectors =
   "\npub const connectors: List(server.Connector) = [\n  server.Connector(name: \"heaven\", ports: [\n    server.Fetch(name: \"read\", module: \"heaven:read\", js: \"heavenRead\", arity: 1),\n  ]),\n]\n"
 
-/// gear heaven の DO の宣言(0.18.0、gear の toml。musearch の heaven と同じ字)
+/// gear heaven の DO の宣言(0.18.0、gear の toml。sample の heaven と同じ字)
 const heaven_objects =
-  "durable_objects = [\n  { class = \"MusearchHeavenEgressDo\", adapter = \"HeavenEgressDoAdapter\", methods = [\"get\"] },\n]\n"
+  "durable_objects = [\n  { class = \"SampleHeavenEgressDo\", adapter = \"HeavenEgressDoAdapter\", methods = [\"get\"] },\n]\n"
 
 /// lambda_target の写しに gear `heaven` を lock で足し、`hooks` の行と `server.gleam` の足しを入れて生成した (file, notes)。
 /// `workers_only` は `targets` を消す(Workers と読む)
@@ -499,7 +499,7 @@ pub fn target_modules_go_to_their_own_shell_test() {
   |> should.be_true
   string.contains(
     workers,
-    "export const MusearchHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);\n",
+    "export const SampleHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);\n",
   )
   |> should.be_true
   // DO の行が同じ file を import しているので、配りの import は足さない

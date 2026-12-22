@@ -1,6 +1,6 @@
-# yumemi-fix-0114 ── musearch を yumemi で止めない最後の patch、版 0.11.4(真壁[IM]、2026-09-26)
+# yumemi-fix-0114 ── sample を yumemi で止めない最後の patch、版 0.11.4(真壁[IM]、2026-09-26)
 
-基点は yumemi main `4c1f908`(v0.11.3)、branch は `impl/yumemi-fix-0114`。穴は BRIEF の H5〜H10。musearch には書いていない。検収は `git archive cd9731f8` の写し(`gen/build/fix0114/ms/`、4 package の yumemi を作業木への path 依存に)でやった。証跡は `gen/build/fix0114/` に置いた(gitignore の下なので commit には入らない)。
+基点は yumemi main `4c1f908`(v0.11.3)、branch は `impl/yumemi-fix-0114`。穴は BRIEF の H5〜H10。sample には書いていない。検収は `git archive cd9731f8` の写し(`gen/build/fix0114/ms/`、4 package の yumemi を作業木への path 依存に)でやった。証跡は `gen/build/fix0114/` に置いた(gitignore の下なので commit には入らない)。
 
 ## 直したもの
 
@@ -14,7 +14,7 @@
 | H10 | driver の読みに timeout も再試行も無く、失敗の本文を log に出さない | `framework/server/read_retry.mjs`(新)。**読みの判定は文から:**1 文で `SELECT` / `WITH` / `VALUES` / `TABLE` で始まり、書きの語(`FOR UPDATE`・nextval を含む)も schema で修飾した関数の呼び出し(`framework.insert_links_guarded(` のような app の関数)も持たない文。迷う文は書きに数える。読みは 1 回を `DATABASE_READ_TIMEOUT_MS`(既定 5000)で切り、DB の外の失敗(timeout・fetch の失敗・HTTP 5xx)なら 1 回だけやり直す。SQLSTATE の失敗はやり直さない。書きと transaction はやり直さず timeout も付けない。DB の外の失敗は読みも書きも本文を 1 行の JSON で log に出す(`{"yumemi":"driver.failed",kind,key,attempt,ms,code,status,name,body}`) | `server/driver.mjs`、`driver_reads_retry_once_on_timeout_test` |
 | 版 | ── | `gleam.toml` を 0.11.4 に、`gen/manifest.toml` の path 依存も 0.11.4 に。README の framework/server の節に 0.11.4 の 6 行 | ── |
 
-**H6 で宣言を足さなかった理由。**`Attached` の型に欄を足すと公開型が変わる。本文の形を決めているのは framework の役(`SwitchSubject`)なので、役から Args を導いた。役の無い attached の口の hook が本文を読む形は今回の射程に無い(musearch の残りは session_subject ×2 だけ)。
+**H6 で宣言を足さなかった理由。**`Attached` の型に欄を足すと公開型が変わる。本文の形を決めているのは framework の役(`SwitchSubject`)なので、役から Args を導いた。役の無い attached の口の hook が本文を読む形は今回の射程に無い(sample の残りは session_subject ×2 だけ)。
 
 **H10 の読みの判定を key の名で決めなかった理由。**`framework/session_resolve_staff`・`credential_floor` は `query()` を通るが UPDATE / INSERT を含み、`verb/create_free_space` は `SELECT * FROM framework.insert_free_space_guarded(..)` で書く。key の接頭辞では分けられない。写しの SQL 562 本では読み 257 本・書き 305 本に分かれ、`verb/` で読みに入るのは `verb/pageview_duplicate`(`SELECT id FROM app.page_view …`)だけだった(`gen/build/fix0114/classify.mjs`)。staging で止まった `session_resolve_staff`(UPDATE を含む)は BRIEF の「書きは再試行しない」に従って対象外で、log だけ出る。
 
@@ -32,7 +32,7 @@
 | `muses/priv/static/_yumemi/client.mjs` | H8・H9 | 同上 |
 | `console/priv/static/_yumemi/client.mjs` | H8・H9 | 同上 |
 
-console の `gen/live/blob_copy` は写しに無い(console の `blob_copy` 島は live を使わない)。api の他・`db/queries`・他の live・`_diagnostics` は差 0。session_subject の live は写しの島が target を宣言していないので生成されない(下の「musearch が採る時の手」で生まれる)。
+console の `gen/live/blob_copy` は写しに無い(console の `blob_copy` 島は live を使わない)。api の他・`db/queries`・他の live・`_diagnostics` は差 0。session_subject の live は写しの島が target を宣言していないので生成されない(下の「sample が採る時の手」で生まれる)。
 
 fixture(`gen/fixtures/article`)の tracked の生成物も 2 本変わった(`public/src/gen/live/blob_copy.gleam`・`public/priv/static/_yumemi/client.mjs`)。本便で取り直して commit した。
 
@@ -65,11 +65,11 @@ fixture(`gen/fixtures/article`)の tracked の生成物も 2 本変わった(`pu
 | H5 | 許す host に無い URL | 400 `invalid_argument` / `from`、保存は送らない | 同上 |
 | H10 | 写しの api の build の `driver.mjs` を bridge → PG 55562 に繋ぎ、Neon の `fetchFunction` に遅延と失敗を注入(`DATABASE_READ_TIMEOUT_MS=1000`) | 読み:1 回目が止まる → 1001 ms で timeout → 再試行 → 成功(log 1 行 `body: timeout`)。2 回とも落ちる → 2 回目の 503 を投げ、`connector: neon` / `status: 503`、log 2 行(2 行目に 503 の本文)。3 秒かかる読みは 1 秒で切って 2 回目で返る。書き:503 でもやり直さず log 1 行、3 秒かかる書きも切らずに通る。SQLSTATE(22012)の読みはやり直さず log 0 | `h10.tsv` |
 
-**local だけの道具(`real/`、repo に入れていない)。**yumemi-8 の `build/y8/real/` を写し、port と DB を替えた。`api-worker.mjs` に 1 つ足した:blob の写しの取得先 `prd.storage.lit.link` を外へ出さず 1x1 の PNG を返す fetch の差し替えと、R2 の binding `MEDIA`(wrangler の local)。wrangler は写しの node_modules の 4.129.0 が compatibility date 2026-09-11 を読めないので、`musearch-yumemi-8` の 4.137.0 を使った。
+**local だけの道具(`real/`、repo に入れていない)。**yumemi-8 の `build/y8/real/` を写し、port と DB を替えた。`api-worker.mjs` に 1 つ足した:blob の写しの取得先 `prd.storage.lit.link` を外へ出さず 1x1 の PNG を返す fetch の差し替えと、R2 の binding `MEDIA`(wrangler の local)。wrangler は写しの node_modules の 4.129.0 が compatibility date 2026-09-11 を読めないので、`sample-yumemi-8` の 4.137.0 を使った。
 
 **H9 の外向きの 1 本。**sign-in の無い browser の手で、Chromium が 302 に従って `https://auth.yumemism.dev/auth/sign-in` を GET で開いた(頁の読み込みに落ちたことの確かめ)。送ったのは GET 1 本で、入力はしていない。
 
-## musearch が採る時の手
+## sample が採る時の手
 
 `adopt-source.patch`(写しで build 0・format 0、muses test 30 / 30、console test 24 / 24 を見た形)。
 
@@ -101,7 +101,7 @@ PG 55562 は本便で起こした(写しの `api/test/postgres.sh`、pid 3384830
 
 ## r2 ── 全面 SPA(pageview の Page と書いた後の読み直しも client 遷移)と柏木 P1 の前倒し(真壁[IM]、2026-09-26)
 
-基点は r1 `78e699b` + 柏木 `f84ae87`、branch は同じ `impl/yumemi-fix-0114`。版は 0.11.4 のまま(未 publish)。musearch には書いていない。証跡は `gen/build/fix0114r2/`(gitignore の下)。写しは r1 の `gen/build/fix0114/ms`(`cd9731f8` の `git archive`)を使い回した。
+基点は r1 `78e699b` + 柏木 `f84ae87`、branch は同じ `impl/yumemi-fix-0114`。版は 0.11.4 のまま(未 publish)。sample には書いていない。証跡は `gen/build/fix0114r2/`(gitignore の下)。写しは r1 の `gen/build/fix0114/ms`(`cd9731f8` の `git archive`)を使い回した。
 
 ### 直したもの
 
@@ -131,7 +131,7 @@ PG 55562 は本便で起こした(写しの `api/test/postgres.sh`、pid 3384830
 | file | r1 との差 | 中身 |
 |---|---|---|
 | `www/src/gen/gate.mjs`・`muses/src/gen/gate.mjs`・`console/src/gen/gate.mjs` | 有 | `navigateHeader` / `pageviewMark` と `after_response` の印の分岐・vary。www は pageview の script の `shown`(muses・console は pageview を持たないので script の差は無い) |
-| 3 面の `priv/static/_yumemi/client.mjs` | 有 | navigate の r2(esbuild の束)、`listenReload` が `reloadPage()`、www の `start` に pageview の Page 9 本を足した 31 本の route 表と `pageview: {endpoint: "/api/pageviews", source: "r", key: "musearch:last-pageview"}` |
+| 3 面の `priv/static/_yumemi/client.mjs` | 有 | navigate の r2(esbuild の束)、`listenReload` が `reloadPage()`、www の `start` に pageview の Page 9 本を足した 31 本の route 表と `pageview: {endpoint: "/api/pageviews", source: "r", key: "sample:last-pageview"}` |
 | `api/src/gen/codec.mjs`・`muses/src/gen/live/blob_copy.gleam` | 無(r1 の H7・H5) | ── |
 
 www の route 表から外れるのは CSP の `/`・`/about/external`・`/for_stores/api/v1` の 3 本だけになった。fixture の tracked の生成物は 3 本変わり(`admin/src/gen/gate.mjs`・`public/src/gen/gate.mjs`・`public/priv/static/_yumemi/client.mjs`)、取り直して commit した。
@@ -151,7 +151,7 @@ www の route 表から外れるのは CSP の `/`・`/about/external`・`/for_s
 
 console の `gleam build` は 1 回目に Hex の rate limit で落ちた。写しの `console/manifest.toml` が yumemi 0.11.3(hex)の形に戻っていて、依存の幅を変えたので版を解き直しに行ったため。muses の manifest と同じ path 依存の行に揃えて取り直した(写しの中だけ)。
 
-**実 API で**(写しの面 wrangler 9682〜9684、proxy 9692〜9694、API 9691、bridge 9690 → PG 55565 / `musearchfix0114r2`、inspector 10131〜10134。Chromium は headless の UA だと musearch の `pageviewSuppressed` で 202 だけ返り行が入らないので、通常の Chrome の UA を渡した。「docs」は main frame の document の request の数):
+**実 API で**(写しの面 wrangler 9682〜9684、proxy 9692〜9694、API 9691、bridge 9690 → PG 55565 / `samplefix0114r2`、inspector 10131〜10134。Chromium は headless の UA だと sample の `pageviewSuppressed` で 202 だけ返り行が入らないので、通常の Chrome の UA を渡した。「docs」は main frame の document の request の数):
 
 | 手 | 結果 | 証跡(`real/`) |
 |---|---|---|
@@ -169,12 +169,12 @@ console の `gleam build` は 1 回目に Hex の rate limit で落ちた。写�
 
 H10 の手の表と関数(`public.r2_h10`・`public.r2_h10_copy`・`public.r2_bump()`)は test の DB に作り、手の終わりで消した。写しの `api/db` には書いていない。
 
-### musearch が採る時の手の差分(r1 の「採る時の手」に対して)
+### sample が採る時の手の差分(r1 の「採る時の手」に対して)
 
 1. 生成器の 1 手で変わるのは r1 の 5 本に加えて 3 面の `src/gen/gate.mjs`(計 8 本)。3 面の client は r1 の束から r2 の束に替わる
-2. pageview:www の pageview の Page 9 本も client 遷移になる。`app.page_view` に `kind` の `spa` と `reload` が入り始める(schema の CHECK は既に 3 値を許す)。書いた後の読み直しは、数える Page では今まで頁の読み込みで `initial` だったのが `reload` になる。集計が `initial` だけを見ているなら見直しが要る(musearch 側で確かめていない)
+2. pageview:www の pageview の Page 9 本も client 遷移になる。`app.page_view` に `kind` の `spa` と `reload` が入り始める(schema の CHECK は既に 3 値を許す)。書いた後の読み直しは、数える Page では今まで頁の読み込みで `initial` だったのが `reload` になる。集計が `initial` だけを見ているなら見直しが要る(sample 側で確かめていない)
 3. 門の応答に `vary: x-yumemi-navigate` が付く(adult の session の数える Page だけ)
-4. `sketch_lustre` は 3.1 系に限られる。musearch の 4 package の manifest は 3.1.2 で、そのまま解ける
+4. `sketch_lustre` は 3.1 系に限られる。sample の 4 package の manifest は 3.1.2 で、そのまま解ける
 5. `adopt-source.patch` は当て直し不要(r2 で当てて 3 面 build・test を見た)
 6. timeout を 10 秒より上げ下げしたい時は Worker の env `DATABASE_READ_TIMEOUT_MS`
 

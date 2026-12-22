@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# 0.18.0 の musearch の殻の照らし(契約 2026-12-02_10 の D0 §7 の Y1 の受け入れ (4))。musearch の staging を worktree に写し、
+# 0.18.0 の sample の殻の照らし(契約 2026-12-02_10 の D0 §7 の Y1 の受け入れ (4))。sample の staging を worktree に写し、
 # gear の DO を app の `server.gleam` の `durable_objects` から gear heaven の `gleam.toml` へ移して、path の yumemi で `api` を
 # 生成する。`api/src/gen/shell.mjs` の commit した字との差が次だけなら合格:
 #
 #   - 頭の hash の 1 行(`//// GENERATED from … [sha256:…]`。`server.gleam` の字が替わるので替わる)
-#   - app の DO 4 つ(MusearchUserDo・MusearchChatDo・MusearchReleaseDo・MusearchSearchQuotaDo)の import 4 行と export 4 行が抜ける
+#   - app の DO 4 つ(SampleUserDo・SampleChatDo・SampleReleaseDo・SampleSearchQuotaDo)の import 4 行と export 4 行が抜ける
 #
 # heaven の 2 行(`import { HeavenEgressDoAdapter } from '../../heaven/egress_do.mjs';` と
-# `export const MusearchHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);`)は 1 字も替わらない。
+# `export const SampleHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);`)は 1 字も替わらない。
 #
 # 生成の止め(exit 1〜4 の行)は、照らしの台の都合で出る次の 2 種だけなら合否に数えない(殻にも gear にも関わらない)。
 # それ以外の止めの行が 1 つでもあれば、生成器が止めの道を通らずに落ちた(`停止コード:` の行が無い)なら不合格:
 #
 #   - 第 28・43 条の「file が priv/static に無い」(exit 3):面の priv/static の git に無い file(.gitignore)は worktree に写らない
 #   - 面の client Out decoder の build の失敗(exit 1)のうち、kit が yumemi の旧い minor の範囲を要求するもの:生成器の作業用の
-#     写しは git の kit(musearch-kit-image・ui)を git から降ろし直すので、下の範囲の書き替えが届かない(kit の範囲を上げるのは
-#     musearch を 0.18 へ上げる便の仕事)
+#     写しは git の kit(sample-kit-image・ui)を git から降ろし直すので、下の範囲の書き替えが届かない(kit の範囲を上げるのは
+#     sample を 0.18 へ上げる便の仕事)
 #
-# 使い方: gen/scripts/compat-018-musearch.sh <musearch の checkout> <作業 dir> <新しい yumemi の dir> [commit]
-#   commit の既定は origin/staging。作業 dir は空か無い dir を渡す。musearch の checkout の branch は替えない
+# 使い方: gen/scripts/compat-018-sample.sh <sample の checkout> <作業 dir> <新しい yumemi の dir> [commit]
+#   commit の既定は origin/staging。作業 dir は空か無い dir を渡す。sample の checkout の branch は替えない
 #   (`git worktree add --detach` で写す)。worktree は残す(差を見るため)。片付けは最後に出す `git worktree remove` の 1 行
 #
-# 重い(musearch 1 本分の生成)ので各段を `systemd-run --user --scope -p MemoryMax=8G` で包む。
+# 重い(sample 1 本分の生成)ので各段を `systemd-run --user --scope -p MemoryMax=8G` で包む。
 #
 # 依存の解き方は compat-old-layout.sh の new の側と同じ:lock どおりに一度降ろして kit の写しを置き、木の中と降ろした写しの
 # gleam.toml の yumemi の範囲を新しい版の minor(`>= 0.18.0 and < 0.19.0`)へ書き替え、yumemi を持つ package(api と面)は
@@ -29,10 +29,10 @@
 set -u
 
 if [ $# -lt 3 ]; then
-  echo "使い方: $0 <musearch の checkout> <作業 dir> <新しい yumemi の dir> [commit]" >&2
+  echo "使い方: $0 <sample の checkout> <作業 dir> <新しい yumemi の dir> [commit]" >&2
   exit 2
 fi
-MUSEARCH=$(cd "$1" && pwd)
+SAMPLE=$(cd "$1" && pwd)
 mkdir -p "$2"
 W=$(cd "$2" && pwd)
 YUMEMI=$(cd "$3" && pwd)
@@ -54,10 +54,10 @@ NEW_MINOR=${YUMEMI_VERSION#*.}
 NEW_MINOR=${NEW_MINOR%%.*}
 NEW_RANGE=">= $NEW_MAJOR.$NEW_MINOR.0 and < $NEW_MAJOR.$((NEW_MINOR + 1)).0"
 
-git -C "$MUSEARCH" worktree add --detach "$N" "$COMMIT" || exit 1
+git -C "$SAMPLE" worktree add --detach "$N" "$COMMIT" || exit 1
 
 # 面の束ね(esbuild)は package の node_modules を使う。git に無いので、checkout に在るものを繋ぐ
-for modules in "$MUSEARCH"/*/node_modules; do
+for modules in "$SAMPLE"/*/node_modules; do
   [ -d "$modules" ] || continue
   package=$(basename "$(dirname "$modules")")
   [ -d "$N/$package" ] && [ ! -e "$N/$package/node_modules" ] && ln -s "$modules" "$N/$package/node_modules"
@@ -78,7 +78,7 @@ if ! grep -q '^module = "egress_do"$' "$HEAVEN"; then
 fi
 sed -i '/^module = "egress_do"$/a\
 durable_objects = [\
-  { class = "MusearchHeavenEgressDo", adapter = "HeavenEgressDoAdapter", methods = ["get"] },\
+  { class = "SampleHeavenEgressDo", adapter = "HeavenEgressDoAdapter", methods = ["get"] },\
 ]' "$HEAVEN"
 
 # api の server.gleam:durable_objects の const を丸ごと(`pub const durable_objects` から次の行頭の `]` まで)と、
@@ -157,10 +157,10 @@ ADDED_HEAD=$(grep -c "$HEAD_LINE" "$W/shell.added")
 REMOVED=$(wc -l < "$W/shell.removed")
 REMOVED_HEAD=$(grep -c "$HEAD_LINE" "$W/shell.removed")
 REMOVED_IMPORTS=$(grep -cE "^import \{ (UserDoAdapter|ChatDoAdapter|ReleaseDoAdapter|SearchQuotaDoAdapter) \} from '\.\./[a-z_]+\.mjs';$" "$W/shell.removed")
-REMOVED_EXPORTS=$(grep -cE "^export const Musearch(User|Chat|Release|SearchQuota)Do=durableObject\((UserDoAdapter|ChatDoAdapter|ReleaseDoAdapter|SearchQuotaDoAdapter),\[" "$W/shell.removed")
+REMOVED_EXPORTS=$(grep -cE "^export const Sample(User|Chat|Release|SearchQuota)Do=durableObject\((UserDoAdapter|ChatDoAdapter|ReleaseDoAdapter|SearchQuotaDoAdapter),\[" "$W/shell.removed")
 SHELL="$N/api/src/gen/shell.mjs"
 HEAVEN_IMPORT=$(grep -cFx "import { HeavenEgressDoAdapter } from '../../heaven/egress_do.mjs';" "$SHELL")
-HEAVEN_EXPORT=$(grep -cFx "export const MusearchHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);" "$SHELL")
+HEAVEN_EXPORT=$(grep -cFx "export const SampleHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);" "$SHELL")
 echo "殻の差: 足した $ADDED 行(頭の hash $ADDED_HEAD)、抜けた $REMOVED 行(頭の hash $REMOVED_HEAD・app の DO の import $REMOVED_IMPORTS・export $REMOVED_EXPORTS)($W/shell.diff)"
 echo "heaven の行: import $HEAVEN_IMPORT・export $HEAVEN_EXPORT"
 echo "ほかの生成物の差(参考。0.17.1 の client.mjs の分などが出うる、受け入れは殻だけ):"
@@ -174,5 +174,5 @@ else
   echo "不合格: 上の数を見る(期待は 生成 rc=0 か止めの行が台の都合の 2 種だけ、足した 1 行(頭の hash)、抜けた 9 行(頭の hash 1・import 4・export 4)、heaven の行 1・1)"
   RESULT=1
 fi
-echo "片付け: git -C $MUSEARCH worktree remove --force $N"
+echo "片付け: git -C $SAMPLE worktree remove --force $N"
 exit $RESULT

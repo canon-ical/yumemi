@@ -154,7 +154,7 @@ pub fn queries(app: App) -> List(#(String, String)) {
       True -> rekey_queries(seal, table, column)
       False -> []
     }
-    // 持ち主の鍵の穴に型を付けない ── 既にある表の列(musearch の `framework.chat_key` は uuid)にも text の列にも合う
+    // 持ち主の鍵の穴に型を付けない ── 既にある表の列(既存アプリの `framework.chat_key` は uuid)にも text の列にも合う
     list.append([
       #(
         "framework/seal_" <> seal.name <> "_get",

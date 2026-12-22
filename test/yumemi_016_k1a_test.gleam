@@ -319,7 +319,7 @@ const escape_js =
   "export function mount(element) { element.dataset.on = \"1\"; }\n"
 
 pub fn article_50_stops_a_hand_written_generated_file_test() {
-  // 生成の印の行を手で書いた file(musearch の heaven_ffi.mjs の形)は、印を信じず作り直して比べる
+  // 生成の印の行を手で書いた file(sample の heaven_ffi.mjs の形)は、印を信じず作り直して比べる
   kit_case("k5_stop", "kit_e", "", [
     #("kits/kit_e/src/kit_e.gleam", clean_kit),
     #("kits/kit_e/src/escapes/pick.mjs", escape_js),

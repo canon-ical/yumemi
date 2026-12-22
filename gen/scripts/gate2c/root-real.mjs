@@ -2,8 +2,10 @@
 // 変えたのは接続先と生成物の在処だけ(環境変数 PGPORT / PGDATABASE / ROOT_HARNESS)── 経路と検査はそのまま。
 // harness の 3 import は在処が環境変数なので dynamic import に書き換えた(順序・中身は同じ)。
 import assert from 'node:assert/strict';
-import { decodeArticle } from '/home/yumemism/yumemism_repo/musearch/app/build/dev/javascript/musearch_app/gen/codec.mjs';
-import { makeContext } from '/home/yumemism/yumemism_repo/musearch/app/build/dev/javascript/musearch_app/gen/runtime.mjs';
+const SAMPLE_APP_DIR = process.env.SAMPLE_APP_DIR;
+if (!SAMPLE_APP_DIR) { console.error('SAMPLE_APP_DIR is required (checkout of the sample app)'); process.exit(2); }
+const { decodeArticle } = await import(`${SAMPLE_APP_DIR}/app/build/dev/javascript/sample_app/gen/codec.mjs`);
+const { makeContext } = await import(`${SAMPLE_APP_DIR}/app/build/dev/javascript/sample_app/gen/runtime.mjs`);
 const { Root } = await import(`${process.env.ROOT_HARNESS}/build/dev/javascript/gate_root/gen/root/article_read.mjs`);
 const { to_muse } = await import(`${process.env.ROOT_HARNESS}/build/dev/javascript/gate_root/gen/reads/article_read.mjs`);
 const { interpret, fail } = await import(`${process.env.ROOT_HARNESS}/build/dev/javascript/yumemi/yumemi/step.mjs`);

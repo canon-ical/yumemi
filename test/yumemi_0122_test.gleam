@@ -1,4 +1,4 @@
-//// yumemi-0122(0.12.2)── musearch の形でない最小の app が、生成→起動→一覧まで通らない 4 つの穴。★ の書き方は変えない。
+//// yumemi-0122(0.12.2)── sample の形でない最小の app が、生成→起動→一覧まで通らない 4 つの穴。★ の書き方は変えない。
 //// 1 入口の host を入口の名で引く、2 `gen/verb.gleam` の FFI を生成物へ向ける、3 queue の kind・subject の Entity が
 //// 無い app の import が解ける、4 `Paged(size: Param(..))` の頁を要求ごとの size で切る。
 //// 題材は `gen/fixtures/notes`(Host `ApiHost` と入口 `api`、queue・subject なし、手書きの橋なし)。

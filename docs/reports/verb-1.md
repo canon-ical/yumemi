@@ -1,6 +1,6 @@
 # verb-1 巡 4 結果
 
-P0-6 と鷹野裁定3の表記を反映した。固定の `musearch-main` は読み取り専用、仮宣言コピーには新しい宣言を足していない。DDL は本番・staging・production へ適用していない。
+P0-6 と鷹野裁定3の表記を反映した。固定の `sample-main` は読み取り専用、仮宣言コピーには新しい宣言を足していない。DDL は本番・staging・production へ適用していない。
 
 ## 検証結果
 
@@ -141,10 +141,10 @@ Draft は呼び手が作成時に与える Property だけを持つ。`auto_key`
 - `create_article` / `create_consent` / `create_muse` / `create_muse_heaven` / `create_screen_reject` は手書き `*Created` と不一致だが、錨は生成型である。
 - `update_article_posted_on`、`update_roster_by_external`、`update_store_verified`、`reorder_widgets` は上表の契約差を残す。
 
-musearch `src/gen/sql.mjs` は verb 69 entry、`gen/sql/queries/verb/` は 61 本。**実体無しの 8 本**は
+sample `src/gen/sql.mjs` は verb 69 entry、`gen/sql/queries/verb/` は 61 本。**実体無しの 8 本**は
 `create_muse_schedule`、`advance_muse_schedule`、`create_shift_target`、`delete_shift_target`、
 `create_store_request`、`resolve_store_request`、`advance_store_request`、`create_ledger_store`。
-これは F3 の宿題であり、本便では musearch 本体を変更していない(贄川が巡 4 に entry と .sql の差で再実測)。
+これは F3 の宿題であり、本便では sample 本体を変更していない(贄川が巡 4 に entry と .sql の差で再実測)。
 
 ## DDL
 
@@ -176,11 +176,11 @@ Entity-local の `handwritten_verbs` は、その Entity 自身の `candidate_na
 | `cd gen && gleam test` | 80 passed, no failures |
 | route table | 7 rows PASS |
 | gate 2 SQL | 既存7 + CreateMany 3 = 10 PASS |
-| root FFI | 8 checks PASS (`MUSEARCH_APP` は指定の `musearch-ffi/app`) |
+| root FFI | 8 checks PASS (`SAMPLE_APP` は指定の `sample-ffi/app`) |
 | verb SQL self-test | 4 PASS |
 | 固定写し clean run | 635 files / exit 4 / exit 4 診断34行 |
 | 巡4との差 | `out-n4` と `diff -r` 差0、`out-decl-n4` と `diff -rq` 差0 |
 | 固定写し突合 | 段2一致10 / missing-cast by-type 4本・5 cast |
 | 仮宣言突合 | 段2一致11 / missing-cast by-type 1本・1 cast |
 
-証拠は `/home/yumemism/.codex-agents/runs/niekawa-20260921-054627-1324991-3859/evidence/a5-*.txt`、生成物は同 run の `out-a5-*` に置いた。固定の `musearch-main/app` と `musearch-decl/app` は読み取りだけで、framework の語彙、musearch 本体、staging、production は変更していない。
+証拠は `/home/yumemism/.codex-agents/runs/niekawa-20260921-054627-1324991-3859/evidence/a5-*.txt`、生成物は同 run の `out-a5-*` に置いた。固定の `sample-main/app` と `sample-decl/app` は読み取りだけで、framework の語彙、sample 本体、staging、production は変更していない。

@@ -221,7 +221,7 @@ const gate = "public/src/gate.gleam"
 
 const resolve = "src/service/page_resolve.gleam"
 
-/// cms の写しの数える口を `ToService("page_resolve")` に替える(musearch の pageview_record の形の Args)。
+/// cms の写しの数える口を `ToService("page_resolve")` に替える(sample の pageview_record の形の Args)。
 fn to_service() -> List(#(String, String, String)) {
   [
     #(

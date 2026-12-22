@@ -70,7 +70,7 @@ const check = (name, ok, got) => console.log((ok ? "ok " : "NG ") + name + (ok ?
 export function fetch_sweeps() {
   return node(`${fake}
 const { handlers } = await import(${server("worker.mjs")});
-// 手書きの SQL(musearch の verb/notice_link と同じ形)と、生成の outbox_parent / outbox_child
+// 手書きの SQL(sample の verb/notice_link と同じ形)と、生成の outbox_parent / outbox_child
 const manual = "-- S-4b: 知らせを積む\\nWITH noticed AS (SELECT 1) INSERT INTO framework.outbox(id,kind,payload,parent_event_id,created_at)\\nVALUES($1,$2,'{}'::jsonb,NULL,now());";
 const run = async (dispatch) => {
   const db = makeDb();

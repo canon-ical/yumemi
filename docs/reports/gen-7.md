@@ -1,4 +1,4 @@
-# gen-7 ── musearch の面を生成物で差し替えるために閉じる生成器の穴
+# gen-7 ── sample の面を生成物で差し替えるために閉じる生成器の穴
 
 ## DDL
 
@@ -6,19 +6,19 @@
 
 ## 鷹野宛
 
-- **束 D の名指し例外は exit 3 × 1(www のみ)に訂正**。plan v2 は「musearch snapshot の3面に `shell.gleam` が無い」を前提にしていたが、実物では www にのみ無く、muses / console には存在した。yumemi-5 が www に `shell.gleam` を置くまで exit 3 が1本出るのは仕様。
+- **束 D の名指し例外は exit 3 × 1(www のみ)に訂正**。plan v2 は「sample snapshot の3面に `shell.gleam` が無い」を前提にしていたが、実物では www にのみ無く、muses / console には存在した。yumemi-5 が www に `shell.gleam` を置くまで exit 3 が1本出るのは仕様。
 - **3面とも本物の bundle という前報は誤り**。旧手順は生成された `src/gen` を一時 package に重ねず、入力側の古い `src/gen` を bundle に含めていた。巡9で生成物を重ね、`import-is-undefined` を esbuild の error にした。fixture は生成物由来の bundle が通る。snapshot `9c2b0bd` は生成物を使う runtime build で www / muses / console が各 exit 1 × 1となり、3面とも `client.mjs` を残さない。前報の byte 数は入力側を組んだ値で、生成物の bundle 成功を示さない。
 - **client 由来 exit 1 の名指し例外は www 1 / muses 1 / console 1**。www は生成 `api.gleam` の `front.Target` が snapshot 面の依存する yumemi 0.7.0 に無いなどの型エラー。muses は生成 `unclaim_confirm.view(Nil)` が `In` を要求し、console は `session_switch.view(Nil)` が `In` を要求する。www の ★ component 5本は `view` のみで `app` が無いことも確認したが、今回は runtime build が先に止まり、esbuild の import 検査までは到達していない。これらの整合は追随便に渡す。
-- **musearch で URL が動いたのは add 9 / edit 7 / remove 6**。BRIEF 見込みの10/7/6から add が1減った。`schedule_add` は既存の target ambiguity (exit 4)で前後とも route が無い。face 展開後は36/28/25。
+- **sample で URL が動いたのは add 9 / edit 7 / remove 6**。BRIEF 見込みの10/7/6から add が1減った。`schedule_add` は既存の target ambiguity (exit 4)で前後とも route が無い。face 展開後は36/28/25。
 - **registry との method/path 一致は47 → 53**。BRIEF の「採用済み290一致」は `c99c107` snapshot の値であり、基点 `9c2b0bd` とは直接比較できない。
 - **Hex 0.8.0 の publish は鷹野**(承認後、yumemi-5 の前)。
 
 ## 追随便への申し送り
 
-- **P1-G1-1: 束 B が yumemi-5 に強いる書き換え**。musearch snapshot の3面で Page 39・Layout 3・Frame 57・Fixed 69 の const 構築と `calls` 46本が書き換え対象。Gleam の record に欄の既定値がないため、新しい欄 `reads: []` / `cell: Flow` / `cols: []` / `rows: []` / `template: []` を明示する必要がある。
+- **P1-G1-1: 束 B が yumemi-5 に強いる書き換え**。sample snapshot の3面で Page 39・Layout 3・Frame 57・Fixed 69 の const 構築と `calls` 46本が書き換え対象。Gleam の record に欄の既定値がないため、新しい欄 `reads: []` / `cell: Flow` / `cols: []` / `rows: []` / `template: []` を明示する必要がある。
 - **P1-G1-2: 14種目の付属入口表の源が生成物の中**(`api/src/gen/http_runtime.mjs:413`、GENERATED header)。back の世代を揃える便で、この源は消えるか移る。
 - **P1-E-1: route registry 監査の固定値**。`gen/scripts/audit-route-registry.mjs` の非 system service 数87は snapshot `9c2b0bd` の103と合わない。snapshot で registry 監査を回す便で直す。
-- **decoder 由来 exit 1 = 2** (`metrics_muse` / `metrics_store`: `entity/visit.Source` の複数 variant を判別不能)。束 A1 の「判別不能 union は停止する」検査が musearch 実物で2件発火した。基線では黙って先頭 variant に落として生成されており、BRIEF の障害そのものが表面化した。yumemi-5 で `visit.Source` に共通欄 `kind` を宣言するか、判別規則を決める。
+- **decoder 由来 exit 1 = 2** (`metrics_muse` / `metrics_store`: `entity/visit.Source` の複数 variant を判別不能)。束 A1 の「判別不能 union は停止する」検査が sample 実物で2件発火した。基線では黙って先頭 variant に落として生成されており、BRIEF の障害そのものが表面化した。yumemi-5 で `visit.Source` に共通欄 `kind` を宣言するか、判別規則を決める。
 - **`transport_ffi.mjs` の sha256 は入力不変でも一度動く**。hash 入力は `hash.entry <> string.inspect(front.components)`。束 B' の reader model 変更で inspect 文字列が変わったため。規約「入力が変われば hash が変わる」の逆向きが model 変更で一次的に崩れる点を注記する。
 - **minify (gen-6 P1-6、`client.mjs` 181,827 B)は未着手**。申し送り列の最後尾。
 - **per-element given (gen-6 P1-13)は Lustre 待ち**。
@@ -64,7 +64,7 @@ gen-6 P1 13件と本便の追加分をすべて分類した。**未分類は0件
 | sha256 header | 欠け0 | 欠け0 |
 | 生成物 `gleam format --check` | 未適用 | 0 |
 
-## musearch snapshot 再走
+## sample snapshot 再走
 
 - 巡9の最終値: exit 2 = 0 / exit 3 = 1 (www shell) / exit 4 = 20行 / exit 1 = 5 (decoder 2、client の www / muses / console 各1) / warning 29。生成器は1181 file と報告し、失敗した3面の素の `client.mjs` を消した後の実体は1178 file。run_dir 内の `out-gen7-g2-f` と `out-gen7-g2-g` の再走 diff は空。
 - 診断集合の推移: exit 4 は21 → 20 (束 B' で reader が `Entry` を読めるようになり `未知の Service variant: Entry` の誤診断が消えた)。warning は30 → 29 (束 D で shell 既定値 warning が消えた)。exit 3 × 1 は束 D の名指し例外。exit 1 は既存の decoder 2件に、生成物の runtime build で表面化した client 3件が加わった。各面の診断は `_diagnostics.txt` と stderr に別行で残る。

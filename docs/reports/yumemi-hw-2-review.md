@@ -11,7 +11,7 @@
 | `cd gen && gleam test` | **212 passed, no failures**(exit 0) | `test.txt` |
 | root `gleam build` | exit 0、警告 1(既存の `src/framework/secret.gleam`) | `root-build.txt` |
 | Article fixture を 2 回生成 | 2 回とも exit 0 で 113 file、`diff -r` 0 行。tracked の生成物 51 本は byte 一致。増えたのは `src/gen/allow/article.gleam` だけ | `fx1.log` `fx2.log` |
-| 写し `728adfa` に 2 回当てる(`git archive` から `/tmp` へ取った。musearch は読んだだけで、`git status` は clean) | 2 回とも exit 4 で 1394 file。差は `{muses,www}/_diagnostics/*-runtime.txt` の `Downloaded 11 packages in 0.01s / 0.02s` の 2 行だけ(P2-2) | `s1.log` `s2.log` `snap-diff.txt` |
+| 写し `728adfa` に 2 回当てる(`git archive` から `/tmp` へ取った。sample は読んだだけで、`git status` は clean) | 2 回とも exit 4 で 1394 file。差は `{muses,www}/_diagnostics/*-runtime.txt` の `Downloaded 11 packages in 0.01s / 0.02s` の 2 行だけ(P2-2) | `s1.log` `s2.log` `snap-diff.txt` |
 | 基線の生成器(`c2519de` の木を丸ごと取った)で写しに当てる | 1372 file。**`_diagnostics.txt` は本便の出力と完全に一致**(164 行、exit 4 は 111 行、警告 48)。差は `src/gen/allow` の 22 本の追加と、Sum の root 21 本だけ | `sb.log` `sb-s1.txt` |
 | 写しの `api/` に生成物を被せて `gleam build` | allow 21 本(`page_view` 以外)と root 103 本(報告の 19 本以外)を被せて **exit 0**。★ は 1 字も直していない。生成した allow / root から出る警告は 0(警告が出た root 2 本 `muse_edit_profile` / `muse_onboard` は被せていない ▲)。全部被せると exit 1 で、落ちるのは `service/{pageview_record,schedule_availability,roster_remove}` と `gen/reads/{roster_read,store_request_notify}` ── 除いた 19 本と allow `page_view` の理由と合う | `ov-build.txt` `ov-all-build.txt` |
 | 生成物の書式とヘッダ | 写しの `src/gen/{allow,root}` は `gleam format --check` 0。sha256 ヘッダの欠けは 0 | ― |
@@ -21,14 +21,14 @@
 ## 見ること 1〜5
 
 1. **「どこまで」と「検収」:満たしている。**読む口は `reader/allow.gleam` に閉じ、登録は `yumemi_gen.gleam` の emit / notes と import(+12 −2)、input hash は `emit/allow.gleam` の中。検収は上の表のとおり再走で確かめた
-2. **生成 allow の判定と `Via<X>Party` は、musearch の ▲ と意味で一致している。認可が緩む向きの差は無い**
+2. **生成 allow の判定と `Via<X>Party` は、sample の ▲ と意味で一致している。認可が緩む向きの差は無い**
    - 句の評価は `http_runtime.mjs:560-580` が `c.tag(x.who)` / `c.tag(x.at)` / `c.tag(x.owner)` で構成子の class 名から取る(`codec.mjs:135`)。生成物の `Who` / `At` / `Owner` の構成子の名は ★ の句から取っているので、tag は ▲ と同じになる。★ が使わない構成子を出さないことは、評価を変えない
    - `is_self`:muse / store は `muse_id.to_string(a) == muse_id.to_string(b)` が `a == b` になった。`MuseId(value: String)` の `to_string` は `value.value` を返すだけなので、同値。roster は比べる左右が入れ替わっただけ。どれも最後の枝は `_ -> False`
    - `is_staff`(store / roster)と `party_of`(muse)は ▲ と同一。course の `is_staff` は ★ が呼ばないので出ない(被せた build が 0 で裏付く)
    - `Via<X>Party` の規則は診断(exit 4 / 5)にしか効かない。owner の意味は tag(`via_muse_party` / `via_store_party`)で SQL 側が決める。規則の綴りは hw-1 と 1 点ずれている(P2-1)
    - `runtime.mjs` と `queue_runtime.mjs` が名指しで組む allow の構成子 23 種と、`runtime.mjs:228` が module を選んで組む `PartyActor`(fan / consent / subscription / notification / muse)を生成物と照合した。無いのは `article.AuthenticatedActor` と `page_view.AuthenticatedActor` の 2 つだけで、報告と一致
 3. **鷹野宛 1(既存 test 3 行の書き換え)は、裁定 3 の必然。**`root_bundle_uses_allow_and_args_key_test` は fixture の `article_read`(Anyone + Staff の Sum)が `pub type Actor {` / `Anonymous` / `AsStaff(staff.Staff)` を持つことを固定している。「Sum なら別名」にすると 3 行とも偽になるので、test を直すか fixture を変えるしかない。3 行をその場で置き換えたのが最小の変更。hw-1 の同じ file の変更(1619 行付近と末尾の追記)とは hunk が重ならず、試し merge は衝突しない。失敗例に当たることを隠さず鷹野宛に上げた扱いも正しい
-4. **鷹野宛 3 は、musearch が生成物を採ったときに実行時の失敗になる。認可の穴にはならない。**
+4. **鷹野宛 3 は、sample が生成物を採ったときに実行時の失敗になる。認可の穴にはならない。**
    - `runtime.mjs:233` の既定の枝に落ちる HTTP の Service は、写しの 122 本のうち `article_read` だけ(`reservation_notify` / `store_request_notify` は `queue_runtime.mjs` が actor を組む)
    - 被せた build の JS で `new allowArticle.AuthenticatedActor(...)` を実際に呼ぶと、`TypeError: a.AuthenticatedActor is not a constructor` で投げる。例外は `http_runtime.mjs:422` の catch が失敗応答にするので、閉じる向きに倒れる。ログインした利用者の `article_read` が失敗応答になる、という形の不具合
    - ★ `article_read` は `_by` を使わない。匿名の枝の `allowArticle.AnyActor` は生成物にも在る

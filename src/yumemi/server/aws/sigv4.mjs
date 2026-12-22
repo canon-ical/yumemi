@@ -1,5 +1,5 @@
 // yumemi yumemi/server/aws ── AWS Signature Version 4(0.16、Lambda の指し先の口)。WebCrypto(`crypto.subtle`)だけ、依存なし。
-// musearch の `api/src/sigv4.mjs`(GET だけ・本文なし・session token なし)に、POST・本文の SHA-256・session token・
+// 既存アプリの `api/src/sigv4.mjs`(GET だけ・本文なし・session token なし)に、POST・本文の SHA-256・session token・
 // 呼ぶ側が足す header(content-type・x-amz-target)の署名を足した。同じ入力が botocore(`botocore.auth.SigV4Auth`)と
 // 同じ `authorization` を出すことを `test/yumemi_aws_check.mjs` が縛る(値は `test/fixtures/make_sigv4_botocore.py` が作る)。
 // 正規化の規則と S3 の presign は yumemi-016-b11a で botocore に揃えた(`presign` の値も同じ fixture が縛る)。

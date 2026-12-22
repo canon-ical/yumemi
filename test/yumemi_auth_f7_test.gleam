@@ -63,9 +63,9 @@ fn string_paths_contain(files: List(types.File), prefix: String) -> Bool {
   }
 }
 
-/// 機能充足性: MuseArch 色・Dleam 色・ダーク背景色の 3 パターンでの全 11 CSS 変数導出。
+/// 機能充足性: SampleApp 色・Dleam 色・ダーク背景色の 3 パターンでの全 11 CSS 変数導出。
 pub fn palette_derivation_three_themes_test() {
-  // MuseArch (bg:#faf7f0, text:#3d2419, accent:#a93632)
+  // SampleApp (bg:#faf7f0, text:#3d2419, accent:#a93632)
   let muse = auth_ui.derive_palette_from_colors("#FAF7F0", "#3D2419", "#A93632")
   muse.bg |> should.equal("#faf7f0")
   muse.text |> should.equal("#3d2419")

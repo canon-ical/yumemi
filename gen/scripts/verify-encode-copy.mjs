@@ -8,7 +8,7 @@ const genDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(genDir, "..");
 const sourcePath = process.argv[2]
   ? path.resolve(process.argv[2])
-  : path.resolve(repoRoot, "../musearch-yumemi-5/api/src/gen/codec.mjs");
+  : path.resolve(repoRoot, "../sample-yumemi-5/api/src/gen/codec.mjs");
 const copyPath = path.join(genDir, "scripts/codec-encode.mjs");
 const outputPath = path.join(genDir, "build/yd1-encode-diff.txt");
 const source = fs.readFileSync(sourcePath, "utf8");

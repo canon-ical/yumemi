@@ -134,7 +134,7 @@ const one_object =
 
 const fixture = "gen/fixtures/lambda_target"
 
-/// gear `heaven`(musearch の heaven と同じ形:Workers の module に DO の adapter、Lambda の module は直の取り込み)
+/// gear `heaven`(sample の heaven と同じ形:Workers の module に DO の adapter、Lambda の module は直の取り込み)
 fn heaven_files(objects: String) -> List(#(String, String)) {
   [
     #(
@@ -158,7 +158,7 @@ fn heaven_files(objects: String) -> List(#(String, String)) {
 }
 
 const heaven_objects =
-  "durable_objects = [\n  { class = \"MusearchHeavenEgressDo\", adapter = \"HeavenEgressDoAdapter\", methods = [\"get\"] },\n]\n"
+  "durable_objects = [\n  { class = \"SampleHeavenEgressDo\", adapter = \"HeavenEgressDoAdapter\", methods = [\"get\"] },\n]\n"
 
 const heaven_row =
   "  { name = \"heaven\", version = \"0.1.0\", build_tools = [\"gleam\"], requirements = [], source = \"local\", path = \"../pkgs/heaven\" },\n"
@@ -208,12 +208,12 @@ pub fn gear_objects_go_to_the_workers_shell_only_test() {
   |> should.be_true
   string.contains(
     workers,
-    "export const MusearchHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);\n",
+    "export const SampleHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);\n",
   )
   |> should.be_true
   let assert Ok(#(_, after_live)) =
     string.split_once(workers, "export { YumemiLive } from '")
-  string.contains(after_live, "export const MusearchHeavenEgressDo=")
+  string.contains(after_live, "export const SampleHeavenEgressDo=")
   |> should.be_true
   // adapter の import が Workers の module を引くので、指し先ごとの module の import は足さない
   string.contains(workers, "import '../../heaven/egress_do.mjs';")
@@ -225,7 +225,7 @@ pub fn gear_objects_go_to_the_workers_shell_only_test() {
     case file.0 == "src/gen/shell.mjs" {
       True -> Nil
       False -> {
-        #(file.0, string.contains(file.1, "MusearchHeavenEgressDo"))
+        #(file.0, string.contains(file.1, "SampleHeavenEgressDo"))
         |> should.equal(#(file.0, False))
         #(file.0, string.contains(file.1, "HeavenEgressDoAdapter"))
         |> should.equal(#(file.0, False))
@@ -240,7 +240,7 @@ pub fn workers_app_exports_gear_objects_test() {
   clause(notes) |> should.equal([])
   text_of(files, "src/gen/shell.mjs")
   |> string.contains(
-    "export const MusearchHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);\n",
+    "export const SampleHeavenEgressDo=durableObject(HeavenEgressDoAdapter,['get']);\n",
   )
   |> should.be_true
 }
@@ -254,7 +254,7 @@ pub fn lambda_only_app_has_no_gear_objects_test() {
     )
   clause(notes) |> should.equal([])
   list.each(files, fn(file) {
-    #(file.0, string.contains(file.1, "MusearchHeavenEgressDo"))
+    #(file.0, string.contains(file.1, "SampleHeavenEgressDo"))
     |> should.equal(#(file.0, False))
     #(file.0, string.contains(file.1, "HeavenEgressDoAdapter"))
     |> should.equal(#(file.0, False))

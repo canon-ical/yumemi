@@ -1,6 +1,6 @@
 # gen-3 の検収と報告
 
-発注は `tech/_drafts/gleam-framework/43-gen-holes.v0.md` 穴 1・2 と、gen-3 の実装指示。検収日は 2026-09-20、branch は `gen-3`。musearch は読み取りだけで、生成先は `gen/build/r7-final-musearch-SmGAmt` に置いた。
+発注は `tech/_drafts/gleam-framework/43-gen-holes.v0.md` 穴 1・2 と、gen-3 の実装指示。検収日は 2026-09-20、branch は `gen-3`。sample は読み取りだけで、生成先は `gen/build/r7-final-sample-SmGAmt` に置いた。
 
 gen-3 は verb / root / phase を生成束へ足した。入口(`registry` / `faces` / `prefix` / `entry.gleam`)は gen-4 の射程であり、本便では触っていない。
 
@@ -10,13 +10,13 @@ gen-3 は verb / root / phase を生成束へ足した。入口(`registry` / `fa
 
 ```
 cd gen && gleam test
-gleam run -m yumemi_gen -- ~/yumemism_repo/musearch/app build/r7-final-musearch-SmGAmt
-scripts/probe-compile.sh ~/yumemism_repo/musearch/app build/r7-final-musearch-SmGAmt build/r7-final-probe3-ED75Rj
-node scripts/verify-root-ffi.mjs build/r7-final-musearch-SmGAmt
-PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres node scripts/verify-gate2-sql.mjs build/r7-final-musearch-SmGAmt build/r7-final-article-5pU9D8 build/r7-final-flag-NbY0FD
+gleam run -m yumemi_gen -- ~/yumemism_repo/sample/app build/r7-final-sample-SmGAmt
+scripts/probe-compile.sh ~/yumemism_repo/sample/app build/r7-final-sample-SmGAmt build/r7-final-probe3-ED75Rj
+node scripts/verify-root-ffi.mjs build/r7-final-sample-SmGAmt
+PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres node scripts/verify-gate2-sql.mjs build/r7-final-sample-SmGAmt build/r7-final-article-5pU9D8 build/r7-final-flag-NbY0FD
 ```
 
-ログは `build/gleam-test-r7-final.txt`、`build/musearch-run-r7.txt`、`build/probe-r7-final.txt`、`build/root-ffi-r7.txt`、`build/gate2-sql-r7.txt`、`build/sql-service-name-r7.txt`、診断は `gen/build/r7-final-musearch-SmGAmt/_diagnostics.txt` にある。
+ログは `build/gleam-test-r7-final.txt`、`build/sample-run-r7.txt`、`build/probe-r7-final.txt`、`build/root-ffi-r7.txt`、`build/gate2-sql-r7.txt`、`build/sql-service-name-r7.txt`、診断は `gen/build/r7-final-sample-SmGAmt/_diagnostics.txt` にある。
 
 | 検収 | 結果 |
 |---|---|
@@ -25,13 +25,13 @@ PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres node scripts/v
 | 生成物の内訳 | draft 33 本、root 81 本、verb SQL 241 本、`src/gen/verb.gleam` 1 本、`src/gen/phase.gleam` 1 本 |
 | 警告 | **21 件**。すべて module 名の `_` 前と root Entity の不一致 |
 | exit 1 notes | **4 件**。`Has` / `HasNone` 2 件、`with(...)` 2 件 |
-| musearch の後状態 | **未変更**。生成先と隔離 probe だけへ書き込み |
+| sample の後状態 | **未変更**。生成先と隔離 probe だけへ書き込み |
 
 上記の生成本数と `r7` ログを今回の基準とする。52 tests は生成結果などを検査する Gleam test の件数である。PostgreSQL / Context の実行検査は別の Node スクリプトであり、この52件には含まれない。
 
 今回の実測は probe 基準0・段1/2/3が **338/134/129**。段3の `src/gen/verb.gleam` / `src/gen/phase.gleam` / `src/gen/draft/*` / `src/gen/reads/*` 由来 error は **0件**で、残る129件は Service 側の未追従である。生成 verb の draft参照は33 moduleを生成し、Entity alias・同名 Kind・Property 型引数も probe の対象から消えた。root read の既存検証は実 `makeContext` に検証側で作った resolver を渡したもの。生成 read と実 Entity の検証では `Muse` の代わりに `Held(Muse)` が返り、P0-5 / G2 は未閉鎖である。
 
-検証ログは `build/gleam-test-r7-final.txt`、`build/musearch-run-r7.txt`、`build/probe-r7-final.txt`、`build/gate2-sql-r7.txt`、`build/root-ffi-r7.txt`、`build/sql-service-name-r7.txt`。初回ゲート2の所見は `/home/yumemism/.codex-agents/runs/niekawa-20260920-015538-60185-849/evidence/gate2/gate2.md` に残し、今回の実行証拠は `build` と `gen/build` に置いた。
+検証ログは `build/gleam-test-r7-final.txt`、`build/sample-run-r7.txt`、`build/probe-r7-final.txt`、`build/gate2-sql-r7.txt`、`build/root-ffi-r7.txt`、`build/sql-service-name-r7.txt`。初回ゲート2の所見は `/home/yumemism/.codex-agents/runs/niekawa-20260920-015538-60185-849/evidence/gate2/gate2.md` に残し、今回の実行証拠は `build` と `gen/build` に置いた。
 
 ### 束ごとの diff
 
@@ -78,12 +78,12 @@ PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres node scripts/v
 
 ### 巡6 P0 修正の実装境界
 
-- **P0-7**: `Entity.auto_key` の明示宣言を reader が読み、Draft は宣言された key だけ除外する。宣言が無い Article.slug / flag の複合 key は Draft に残る。提供スクリプトは手書き引数配列で create SQL を実行する。型付き複合 key の経路は追加監査の `build/gate2c/evidence/draft-typed.txt` で確認した。musearch runtime の追従を検証したものではない。
-- **P0-5 未閉鎖**: framework `io_ffi.mjs` は relation resolver が無い場合に関係値をそのまま返す。実 Entity の Held は key だけを持つため、関係先の取得・復号が未実装。musearch は変更していない。
+- **P0-7**: `Entity.auto_key` の明示宣言を reader が読み、Draft は宣言された key だけ除外する。宣言が無い Article.slug / flag の複合 key は Draft に残る。提供スクリプトは手書き引数配列で create SQL を実行する。型付き複合 key の経路は追加監査の `build/gate2c/evidence/draft-typed.txt` で確認した。sample runtime の追従を検証したものではない。
+- **P0-5 未閉鎖**: framework `io_ffi.mjs` は relation resolver が無い場合に関係値をそのまま返す。実 Entity の Held は key だけを持つため、関係先の取得・復号が未実装。sample は変更していない。
 - **P0-2**: version-bearing put は `target.version = 入力版` を conflict 条件にし、成功時だけ `version+1`。changed が 0 行なら framework conflict として transaction を abort する。
 - **P0-3**: reorder は `reorder_*_stage` で負の一時値へ退避し、続く `reorder_*` で要求値を確定する compound verb。同一 transaction の UNIQUE 衝突は rollback され、上限値への加算はしない。ただし負の一時値は有効な Int 値と衝突し、非負 CHECK がある場合も失敗するため P0-3 は未閉鎖。
 
-今回の再測定(`7812b47`、musearch `fe7c53f`)では、既存の Created 型付き Draft を保持した probe 段3は **129**、Draft 全量置換は **162**。いずれもエラーの主位置は Service のみで、生成ファイルの主位置は0件。旧稿の全量置換140は今回の値ではない。証拠は `build/gate2c/evidence/probe.txt` と `full-draft-build.txt`。
+今回の再測定(`7812b47`、sample `fe7c53f`)では、既存の Created 型付き Draft を保持した probe 段3は **129**、Draft 全量置換は **162**。いずれもエラーの主位置は Service のみで、生成ファイルの主位置は0件。旧稿の全量置換140は今回の値ではない。証拠は `build/gate2c/evidence/probe.txt` と `full-draft-build.txt`。
 
 ## gen-2 からの増減
 
@@ -101,7 +101,7 @@ gen-3 の増分 446 ファイルのうち、draft 33、verb SQL 241、root 81、
 
 ## verb SQL の本数と穴 1 の 25 本
 
-musearch の Entity には `verbs` 宣言が無い。したがって生成器が musearch から読んだ verb SQL は、基礎 4 規則だけで出している。生成物 241 本の内訳は `create` 33、`update` 165、`advance` 10、`delete` 33。`ordered_by` / `upsert_key` / 追加 `verbs` 宣言は musearch 側に無いので、生成物側にはまだ `reorder_*` / `put_*` / 名前付き Update の束は出ていない。
+sample の Entity には `verbs` 宣言が無い。したがって生成器が sample から読んだ verb SQL は、基礎 4 規則だけで出している。生成物 241 本の内訳は `create` 33、`update` 165、`advance` 10、`delete` 33。`ordered_by` / `upsert_key` / 追加 `verbs` 宣言は sample 側に無いので、生成物側にはまだ `reorder_*` / `put_*` / 名前付き Update の束は出ていない。
 
 手書き SQL 61 本との同名比較は 28 本が両側にあり(本文一致 1、不一致 27)、生成器だけ 213、手書きだけ 33 だった。これは「4 規則で生成できる意味上の本数」と「手書き SQL の同名」を同じ数字にしてはいけないため分けている。
 
@@ -150,9 +150,9 @@ musearch の Entity には `verbs` 宣言が無い。したがって生成器が
 ## 残差(閉じないもの)
 
 - `pageview_record`: root が Entity でない `Browser`。現行の allow Entity + Args key 規則だけでは閉じない。
-- `phase.gleam`: 生成側の構成子は Entity 修飾(`ArticleDraftToPublished`)で、手書き musearch の構成子(`DraftToPublished`)とは命名が異なる。意味は対応するが、文字列差分は残る。
+- `phase.gleam`: 生成側の構成子は Entity 修飾(`ArticleDraftToPublished`)で、手書き sample の構成子(`DraftToPublished`)とは命名が異なる。意味は対応するが、文字列差分は残る。
 - Root の余分な欄 3 種: `article_read` の `muse`、`article_pin` の `slot_count`、`pageview_record` の `browser`。
-- `gen/draft/*`: 33 Entity 分を生成する。musearch の既存 draft に固有 constructor がある場合は、probe では既存束を保持しつつ不足 module / Created 型だけを補っている。
+- `gen/draft/*`: 33 Entity 分を生成する。sample の既存 draft に固有 constructor がある場合は、probe では既存束を保持しつつ不足 module / Created 型だけを補っている。
 - 入口全般: `registry` / `faces` / `prefix` / `entry.gleam` は gen-4。
 - 今回の exit 1 notes 4 件: `store_schedule_list/all_slots` の `Has` / `HasNone`、`store_schedule_list/public_slots` の `Has` / `HasNone`、`store_roster_list/mine` の `with(...)`、`roster_list/listed` の `with(...)`。
 - gen-2 系の残差では、複合 key の query/SQL (`G3`) と、`with` / `Has` / `HasNone` など語彙・SQL不足 (`G5`) が残る。gen-2 の From/Field module 分割 (`G4`) 自体は `from.` / `field.` の機械置換で閉じた。
@@ -210,7 +210,7 @@ pub const upsert_key: List(String) = ["category", "order"]
 | 検算 | 結果 |
 |---|---|
 | `gleam test`(gen/) | 52 passed |
-| musearch への生成 | exit 3(`entity/ledger` の key 無し、既知の note)、572 ファイル、verb SQL 241 本、root 92 本 |
+| sample への生成 | exit 3(`entity/ledger` の key 無し、既知の note)、572 ファイル、verb SQL 241 本、root 92 本 |
 | 生成 SQL に Service 名 | 0(リテラル集合と Service 名 92 本の共通が空)。advance の引数は最大 `$5` |
 | `verify-gate2-sql.mjs`(真壁の PG 16) | P0-1 / 2 / 3(値確定・Int 上限・rollback)/ 4 / 5(rootArrow の復号)/ 7 の 6 項目 PASS |
 | 柏木 3 回目の再現 `reorder-negative.mjs` | **再現した**(P0-3 未閉鎖) |
@@ -220,11 +220,11 @@ pub const upsert_key: List(String) = ["category", "order"]
 
 - P0-3 → P1: `reorder` の交換方式。負の一時値は順序列が制限なし Int のとき実値と衝突する(23505)、非負 CHECK でも落ちる(23514)。宣言の値域・制約と整合する方式に替えるか、対応不能な宣言は生成時に名指しで止める
 - P0-5 → P1: root 相対 read が `Held`(key だけ)を Entity として継続関数へ渡し、関係先の取得・復号をしない。真壁の `verify-root-ffi.mjs` は検証側で作った resolve() を呼んでいて経路を外していた。framework の Context 契約として実装し、実 `makeContext` / decode で検証する
-- 継続:probe 段 3 の Service 側 error 129(手書き未追従、musearch 追随便)、draft module 不在、musearch main `fe7c53f` への前進、上記「未決」3 点
+- 継続:probe 段 3 の Service 側 error 129(手書き未追従、sample 追随便)、draft module 不在、sample main `fe7c53f` への前進、上記「未決」3 点
 
 ## gen-3b ── 残 P0 2 件を閉じた(役員 人見 2026-09-20 の指示、鷹野[PDM] → 庵野[EXP])
 
-**役員 人見 2026-09-20 の指示で、gen-4 へ送らず gen-3b で閉じた。**贄川も柏木のゲートも挟まず、閉じるのは鷹野の検算。branch は `gen-3b`(main `9091c02` から)、musearch は `fe7c53f` を読むだけ。作業は 2026-09-20 18:30〜、PG 16 は自前で initdb して 55432 に立て、終わったら止めた。
+**役員 人見 2026-09-20 の指示で、gen-4 へ送らず gen-3b で閉じた。**贄川も柏木のゲートも挟まず、閉じるのは鷹野の検算。branch は `gen-3b`(main `9091c02` から)、sample は `fe7c53f` を読むだけ。作業は 2026-09-20 18:30〜、PG 16 は自前で initdb して 55432 に立て、終わったら止めた。
 
 ### 何を変えたか
 
@@ -243,7 +243,7 @@ pub const upsert_key: List(String) = ["category", "order"]
 
 **P0-3(reorder)。**一意制約 `(within, order)` が deferrable でないとき、確定値を 1 文で入れると行ごとの検査で衝突する。だから退避が要るが、負の一時値は「順序列が制限なし `Int`」の実値と衝突し(23505)、非負 CHECK でも落ちる(23514)── 柏木 3 回目の再現。**生成器が知っている値域は宣言だけ**(`Int` なら int4 の全域、`Range` なら両端。DB の CHECK は生成器から見えない)ので、一時値は宣言の値域の中で選ぶ。上端から下へ選ぶのは、実務の CHECK が `>= 0` / `>= 1` の形で、上端側は宣言と DB で食い違いにくいから。窓は `held + 2N + 1` 個 ── 範囲の現在値が最大 `held` 個、確定値の帯 `[first, first+N)` を除いても鳩の巣で N 個以上の空きが残る。確定値の帯を除くのは、退避先が確定値と同じだと確定の 1 文で(退避中の別の行と)衝突するから(試作で実測)。**値域が窓より狭くて空きが足りないときは退避せず確定へ進む** ── UNIQUE が無ければ通り、あれば 23505 で rollback(Range(1,10) に 6 行のとき、検算に含めた)。それ以上は deferrable 制約の領分で、生成器では書けない。`FOR UPDATE` は同一 scope の同時実行を直列にし、2 本目が確定後の値で空きを選べるようにする(柏木の `reorder-concurrent` は Lock 待ちのまま PASS)。
 
-**P0-5(root read)。**framework は表も列も復号関数も知らない(それらはアプリの codec / runtime の持ち物)ので、関係先の取得・復号は **Context の契約** として要求し、framework は (1) 宣言の名前を渡す、(2) 鍵の取り出しを型付きの生成 Gleam で行う、(3) 本数と形(One / Option / List)を検査する、(4) 契約が無ければ名指しで落とす、を持つ。名前推測(`arrowProperty`)は消えた。**musearch の runtime(`fe7c53f`)はこの契約を未実装**なので、実 `makeContext` そのままでは framework が `relation_contract` で落ちる(= 柏木の `root-real` が「再現しない」形)。復号まで通す検算は、実 `makeContext` に契約の相手側 1 関数(生成 SQL を `db.query` に流し、実 `codec.decodeMuse` 等で復号)を足して行った ── 検証側が resolve() を自作して経路を外すのではなく、契約が要求する runtime 側の最小形。musearch の runtime へ `relation` を足すのは追随便。
+**P0-5(root read)。**framework は表も列も復号関数も知らない(それらはアプリの codec / runtime の持ち物)ので、関係先の取得・復号は **Context の契約** として要求し、framework は (1) 宣言の名前を渡す、(2) 鍵の取り出しを型付きの生成 Gleam で行う、(3) 本数と形(One / Option / List)を検査する、(4) 契約が無ければ名指しで落とす、を持つ。名前推測(`arrowProperty`)は消えた。**sample の runtime(`fe7c53f`)はこの契約を未実装**なので、実 `makeContext` そのままでは framework が `relation_contract` で落ちる(= 柏木の `root-real` が「再現しない」形)。復号まで通す検算は、実 `makeContext` に契約の相手側 1 関数(生成 SQL を `db.query` に流し、実 `codec.decodeMuse` 等で復号)を足して行った ── 検証側が resolve() を自作して経路を外すのではなく、契約が要求する runtime 側の最小形。sample の runtime へ `relation` を足すのは追随便。
 
 ### 検算の数字(2026-09-20、HEAD は commit を参照)
 
@@ -254,17 +254,17 @@ cd gen && gleam test
 gleam run -m yumemi_gen -- fixtures/article <article-out>        # 53 ファイル(45 + 矢印 SQL 8)
 gleam run -m yumemi_gen -- fixtures/flag <flag-out>              # 27 ファイル
 gleam run -m yumemi_gen -- fixtures/relation <relation-out>      # 37 ファイル
-gleam run -m yumemi_gen -- ~/yumemism_repo/musearch/app <musearch-out>
-scripts/probe-compile.sh ~/yumemism_repo/musearch/app <musearch-out> <probe>
-PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres node scripts/verify-gate2-sql.mjs <musearch-out> <article-out> <flag-out> <relation-out>
-PGHOST=... node scripts/verify-root-ffi.mjs <musearch-out> <relation-out> <work>
-PGHOST=... scripts/gate2c/run.sh <musearch-out> <article-out> <flag-out> <relation-out> <work>
+gleam run -m yumemi_gen -- ~/yumemism_repo/sample/app <sample-out>
+scripts/probe-compile.sh ~/yumemism_repo/sample/app <sample-out> <probe>
+PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres node scripts/verify-gate2-sql.mjs <sample-out> <article-out> <flag-out> <relation-out>
+PGHOST=... node scripts/verify-root-ffi.mjs <sample-out> <relation-out> <work>
+PGHOST=... scripts/gate2c/run.sh <sample-out> <article-out> <flag-out> <relation-out> <work>
 ```
 
 | 検算 | 結果 |
 |---|---|
 | `gleam test` | **59 passed, no failures**(52 + 7:矢印 SQL、Relation 契約、3 形、Int 値域、Range 値域、止まる 2 例、Range の読み) |
-| musearch への生成 | **629 ファイル**(572 + 矢印 SQL 57)、exit 3(`entity/ledger` の key 無し、既知)、警告 21、exit 1 の notes 4(gen-3 と同じ)。verb SQL 241、root 92、reads 67(矢印を持つ module 36)、draft 33 |
+| sample への生成 | **629 ファイル**(572 + 矢印 SQL 57)、exit 3(`entity/ledger` の key 無し、既知)、警告 21、exit 1 の notes 4(gen-3 と同じ)。verb SQL 241、root 92、reads 67(矢印を持つ module 36)、draft 33 |
 | 生成 SQL に Service 名 | verb SQL のリテラル ∩ Service 名 92 = **0**。全 SQL 本文(ヘッダ行を除く)でも 0。advance の引数は最大 `$5` |
 | probe-compile | 基準 0、段 1/2/3 **338 / 134 / 129**(gen-3 と同じ)、生成ファイル起点の error **0** |
 | `verify-gate2-sql.mjs` | **7 行 PASS**:P0-1 / P0-7 / P0-2 / **P0-3(交換・Int 上限・負値・両端値(int4 下限と上限が同居)・上端に詰まった scope・別 scope 不変・不明 id は 'conflict' で rollback・部分並べ替えの UNIQUE 衝突は 23505 で rollback・非負 CHECK・同一 scope 同時実行は Lock 待ちで最終値一致)** / **P0-3 Range(1,10)(逆順・上端詰まり・5/10 行・6/10 行の飽和は UNIQUE ありで 23505 rollback、無しで通る)** / P0-5(矢印 SQL:uuid / text の鍵、鍵の順、無い鍵は 0 行)/ P0-4 |
@@ -272,12 +272,12 @@ PGHOST=... scripts/gate2c/run.sh <musearch-out> <article-out> <flag-out> <relati
 | 柏木の再現 `reorder-negative.mjs` | **再現しない**:`a=-1,b=-2` に `[b,a]` → 退避 → 確定 → **`b=0, a=1` で COMMIT**(要求値そのもの)。script の `assert.equal(code,'23505')` が落ちて exit 1 |
 | 柏木の再現 `root-real.mjs` | **再現しない**:実 `decodeArticle` + 実 `makeContext` で `interpret` が `relation_contract`「Context does not implement relation(relation, keys)」で reject、`REPRODUCED` の行は出ない、exit 1 |
 | 柏木の `reorder-concurrent.mjs` / `draft-typed.mjs` | どちらも PASS(2 本目の Lock 待ちと最終値 `a=0,b=1`、`(11,7,1)` の保存) |
-| musearch の後状態 | `git status --short` は前後とも `?? docs/__pycache__/` のみ |
+| sample の後状態 | `git status --short` は前後とも `?? docs/__pycache__/` のみ |
 | `git diff --check` | 指摘なし |
 
 ### 残るもの(gen-3b で閉じない)
 
-- musearch の runtime に `relation(relation, keys)` を足す(生成 SQL `to_<prop>` を `SQL[service/query]` で引き、`target` の復号関数で復号する 1 関数)── musearch 追随便。手書き `reads/article_read.gleam` の `then(it.muse)` と Root の余分な欄 `muse` は、それまで手書きのまま
+- sample の runtime に `relation(relation, keys)` を足す(生成 SQL `to_<prop>` を `SQL[service/query]` で引き、`target` の復号関数で復号する 1 関数)── sample 追随便。手書き `reads/article_read.gleam` の `then(it.muse)` と Root の余分な欄 `muse` は、それまで手書きのまま
 - 値域が飽和した scope の reorder(空きが N 個無いとき)は、UNIQUE ありなら 23505。deferrable 制約でしか閉じない
 - 宣言の値域より狭い DB の CHECK(★ と DDL の食い違い)は生成器から見えない。DDL 生成が入るまでは運用で合わせる
 

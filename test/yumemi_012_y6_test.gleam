@@ -143,7 +143,7 @@ pub fn to_service_needs_anyone_or_party_clause_test() {
 }
 
 pub fn to_service_args_take_app_types_test() {
-  // musearch の pageview_record の形:値型・Datetime・3 値の列挙・Option の値型
+  // sample の pageview_record の形:値型・Datetime・3 値の列挙・Option の値型
   let #(code, lines) =
     broken(to_service(
       "Args(id: title.Title, client_at: time.Datetime, kind: NavKind, path: title.Title, prev: option.Option(title.Title), referrer_path: option.Option(String), referrer_host: option.Option(title.Title), source_key: option.Option(title.Title))",

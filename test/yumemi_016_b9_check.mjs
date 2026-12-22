@@ -140,7 +140,7 @@ async function bake() {
     const after = await h.verifyBrowser(targetWith(), got.cookies[0]?.slice(4, got.cookies[0].indexOf(";")), at);
     check("★ judge sets s.browser " + label + ": the bake keeps the cookie's id and region", after?.id === id && after.declared.adult === true && after.declared.region === true && calls.length === 1 && calls[0][1][0] === id, { after, calls });
   }
-  // ★ の `consent_bake` が偽を返せば焼かない(musearch の店の session の除き)。真なら焼く。既定は焼く(上の件)
+  // ★ の `consent_bake` が偽を返せば焼かない(sample の店の session の除き)。真なら焼く。既定は焼く(上の件)
   const seenKinds = [];
   calls = [];
   h = build(consented, { calls, hooks: { consent_bake: (s, kinds) => { seenKinds.push(kinds); return s.resolved?.subject_kind !== "store"; } } });

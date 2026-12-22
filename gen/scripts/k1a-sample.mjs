@@ -1,12 +1,16 @@
-// K1a:musearch の 5 面(読むだけ、生成物を書かない)に kit の条文(第 46・47・48 条と第 52 条の静的な側、第 2・5・6 条)を当て、止めを数える。
-// 使い方:gleam build の後に `node gen/scripts/k1a-musearch.mjs [<musearch の dir>]`。
+// K1a:sample の 5 面(読むだけ、生成物を書かない)に kit の条文(第 46・47・48 条と第 52 条の静的な側、第 2・5・6 条)を当て、止めを数える。
+// 使い方:gleam build の後に `node gen/scripts/k1a-sample.mjs [<sample の dir>]`。
 import { toList } from "../../build/dev/javascript/yumemi/gleam.mjs";
 import * as source from "../../build/dev/javascript/yumemi/yumemi/gen/source.mjs";
 import * as face from "../../build/dev/javascript/yumemi/yumemi/gen/face.mjs";
 import * as kit from "../../build/dev/javascript/yumemi/yumemi/gen/kit.mjs";
 import * as lock from "../../build/dev/javascript/yumemi/yumemi/gen/kit/lock.mjs";
 import * as front from "../../build/dev/javascript/yumemi/yumemi/gen/emit/front.mjs";
-const base = process.argv[2] ?? "/home/yumemism/yumemism_repo/musearch";
+const base = process.argv[2] ?? process.env.SAMPLE_APP_DIR;
+if (!base) {
+  console.error("usage: node gen/scripts/k1a-sample.mjs <sample app dir>  (or set SAMPLE_APP_DIR)");
+  process.exit(2);
+}
 let total = 0;
 for (const name of ["admin", "console", "muse_editor", "muse_link", "www"]) {
   const dir = `${base}/${name}`;
