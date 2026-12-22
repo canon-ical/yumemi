@@ -1,8 +1,8 @@
-# gen-4 ── 入口: framework / prefix / faces / route 表 / musearch 突合
+# gen-4 ── 入口: framework / prefix / faces / route 表 / sample 突合
 
 ## 結果
 
-gen-3b から入口束を2ファイル増やした。framework の `Credential` / `HttpApi` / `credential()` は musearch の写しを取り込み、`Http` / `HttpApi` に `prefix: String` を追加した。framework に `Face` は置かず、生成器が entry の name を PascalCase にして `src/gen/face.gleam` を出す。
+gen-3b から入口束を2ファイル増やした。framework の `Credential` / `HttpApi` / `credential()` は sample の写しを取り込み、`Http` / `HttpApi` に `prefix: String` を追加した。framework に `Face` は置かず、生成器が entry の name を PascalCase にして `src/gen/face.gleam` を出す。
 
 fixture article は `public`(Anonymous / AnySubject / ReadOnly / `/api`) と `admin`(Authenticated / Subjects([Staff]) / All / `/api/admin`)を持つ。Service 5本の `faces` は書き3本が `[Admin]`、読み2本が `[Public, Admin]`。生成 route は7行。
 
@@ -33,16 +33,16 @@ fixture article は 53 → 55 files。`gleam test` は 59 → 61 passed(gen-4-sq
 | gate 2 SQL | **7 checks PASS** | `build/verify-gate2-sql-final.txt` |
 | root FFI | **8 checks PASS** | `build/verify-root-ffi-final.txt` |
 | 本便4 SQL + article route表 | 修正前生成物と byte 一致 | `build/artifact-comparison-final.txt` |
-| current musearch生成 | 635 files、faces不足92、prefix不足5、exit 1=0、`.mjs`=0、停止4 | `build/generate-musearch-final.txt` / `build/r2-out/musearch/_diagnostics.txt` |
-| probe original musearch | 0 / 338 / 134 / 129 | `gen/_out/kashiwagi-gate2/evidence/probe.txt` |
+| current sample生成 | 635 files、faces不足92、prefix不足5、exit 1=0、`.mjs`=0、停止4 | `build/generate-sample-final.txt` / `build/r2-out/sample/_diagnostics.txt` |
+| probe original sample | 0 / 338 / 134 / 129 | `gen/_out/kashiwagi-gate2/evidence/probe.txt` |
 
 巡2の実測。PG は `127.0.0.1:55432`、DB `postgres` の検証用スキーマを使用した。負例は `gen/test/yumemi_gen_test.gleam` に固定した。
 
-## musearch 7a: current ★
+## sample 7a: current ★
 
-`gleam run -m yumemi_gen -- ~/yumemism_repo/musearch/app build/r2-out/musearch` は **635 files** を書いて停止4。`_diagnostics.txt` は warning **21**、exit 3 **1**、exit 4 **97**(prefix不足5 + faces const不足92)、exit 1 **0**。生成器由来の `.mjs` は0。exit 3 の文言は `entity/ledger: key 関数が無い ── ER の外の型だけの宣言は src/types.gleam へ(src/entity/** は Entity だけ)`。
+`gleam run -m yumemi_gen -- ~/yumemism_repo/sample/app build/r2-out/sample` は **635 files** を書いて停止4。`_diagnostics.txt` は warning **21**、exit 3 **1**、exit 4 **97**(prefix不足5 + faces const不足92)、exit 1 **0**。生成器由来の `.mjs` は0。exit 3 の文言は `entity/ledger: key 関数が無い ── ER の外の型だけの宣言は src/types.gleam へ(src/entity/** は Entity だけ)`。
 
-## musearch 7b: scratch の仮割当
+## sample 7b: scratch の仮割当
 
 対象は current ★の写しだけ。優先順は `method: null → faces=[] / System`、`credential: 'api_key' → [Api]`、`/api/store/ → [Store]`、`/api/staff/ → [Admin]`、残り → `[Front, Console]`。結果は Api 6 / Store 13 / Admin 5 / Front+Console 63 / System 5 = 92 Service。entry prefix は5語を明示した。生成は 631 files、route は133行。
 
@@ -59,7 +59,7 @@ fixture article は 53 → 55 files。`gleam test` は 59 → 61 passed(gen-4-sq
 | 規則の外 | 10 |
 | 合計 | 98 |
 
-規則の外10行は unique 行数。内訳のフラグは method:null 5、folded 4（article_release は method:null と重複）、entry:'front' 1、付属の入口相当(module:null) 1。全行の機械突合は `gen/_out/musearch-gen4-scratch/route-registry-compare.tsv` に残した。
+規則の外10行は unique 行数。内訳のフラグは method:null 5、folded 4（article_release は method:null と重複）、entry:'front' 1、付属の入口相当(module:null) 1。全行の機械突合は `gen/_out/sample-gen4-scratch/route-registry-compare.tsv` に残した。
 
 | # | registry | 対応 service | registry method/path | 判定 | 理由 |
 |---:|---|---|---|---|---|
@@ -178,9 +178,9 @@ fixture article は 53 → 55 files。`gleam test` は 59 → 61 passed(gen-4-sq
 
 ## 未決 / 残差
 
-- current musearch ★はprefix未追随の5入口を entry 名付き exit 4 にする。`/api`は補わない。5語を足した7b scratchが明示形。
-- current musearch ★は92 Serviceがfaces未追随で、entryの有無に依存せず exit 4 にする。
-- registryの既存URLと4段規則の割れは直していない。単複、末尾形、root / 鍵の違いはmusearch側の別便で裁定する。
+- current sample ★はprefix未追随の5入口を entry 名付き exit 4 にする。`/api`は補わない。5語を足した7b scratchが明示形。
+- current sample ★は92 Serviceがfaces未追随で、entryの有無に依存せず exit 4 にする。
+- registryの既存URLと4段規則の割れは直していない。単複、末尾形、root / 鍵の違いはsample側の別便で裁定する。
 - scratchで `対象 Entity が無い` となるサービスは、Entity外の型置き場と route の扱いを別途決める。
 - 26 検査1「同じ host に2入口で停止」と付属入口の生成は本便の射程外で未実装。
 
@@ -197,6 +197,6 @@ P1: route の入力ハッシュは Entity を含まず、collection の変更で
 
 ## 実行記録
 
-- framework差分: `diff -u ~/yumemism_repo/musearch/framework/src/framework/entry.gleam src/framework/entry.gleam`。Credential / HttpApi / credential() の構造を確認し、yumemi側の差分は prefix と doc の経路調整。
+- framework差分: `diff -u ~/yumemism_repo/sample/framework/src/framework/entry.gleam src/framework/entry.gleam`。Credential / HttpApi / credential() の構造を確認し、yumemi側の差分は prefix と doc の経路調整。
 - relation雛形: `src/framework/io.gleam` の `relation_rows` doc commentへ `verify-root-ffi.mjs:201-211` の JS 雛形を写した。`verify-root-ffi.mjs` 自体は変更していない。
 - 生成器のJS出力: 追加した生成物は `.gleam` の `face.gleam` と `entry/http.gleam`だけ。生成器から `.mjs` は出していない。

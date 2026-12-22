@@ -3,7 +3,7 @@
 //// 生成 SQL を実 PG に流す検算(柏木ゲート 2 の P0-1 / 2 / 3 / 4 / 5 / 7)。
 ////
 ////   PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres \
-////   node gen/scripts/verify-gate2-sql.mjs <musearch-out> <article-out> <flag-out> <relation-out> <negative-out>
+////   node gen/scripts/verify-gate2-sql.mjs <sample-out> <article-out> <flag-out> <relation-out> <negative-out>
 ////
 //// gen-3b:P0-3 は負値・両端値(int4 の上限 / 下限)・実 CHECK / UNIQUE・同一 scope の同時実行・失敗時 rollback、
 //// それに `Range(min: 1, max: 10)` の順序列(fixtures/relation)を足した。P0-5 はここでは矢印の生成 SQL
@@ -11,12 +11,14 @@
 
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
-import pg from "/home/yumemism/yumemism_repo/musearch/app/node_modules/pg/lib/index.js";
+const SAMPLE_APP_DIR = process.env.SAMPLE_APP_DIR;
+if (!SAMPLE_APP_DIR) { console.error('SAMPLE_APP_DIR is required (checkout of the sample app)'); process.exit(2); }
+const { default: pg } = await import(`${SAMPLE_APP_DIR}/app/node_modules/pg/lib/index.js`);
 
 const [
   ,
   ,
-  musearchOut,
+  sampleOut,
   articleOut,
   flagOut,
   relationOut,
@@ -24,14 +26,14 @@ const [
 ] = process.argv;
 
 if (
-  !musearchOut ||
+  !sampleOut ||
   !articleOut ||
   !flagOut ||
   !relationOut ||
   !negativeOut
 ) {
   console.error(
-    "usage: verify-gate2-sql.mjs <musearch-out> <article-out> <flag-out> <relation-out> <negative-out>",
+    "usage: verify-gate2-sql.mjs <sample-out> <article-out> <flag-out> <relation-out> <negative-out>",
   );
   process.exit(2);
 }
@@ -99,7 +101,7 @@ async function dropSchema(client, name) {
 }
 
 const chunkSql = readSql(
-  musearchOut,
+  sampleOut,
   "db/queries/verb/update_chunk_text.sql",
 );
 const chunk = psql(`
@@ -622,8 +624,8 @@ try {
 }
 
 // P0-5 ── 矢印の生成 SQL(鍵の列 → 関係先の行、鍵の順)。Context 契約を通した復号は verify-root-ffi.mjs。
-const arrowSql = readSql(musearchOut, "db/queries/article_read/to_muse.sql");
-const spaceSql = readSql(musearchOut, "db/queries/widget_edit/to_space.sql");
+const arrowSql = readSql(sampleOut, "db/queries/article_read/to_muse.sql");
+const spaceSql = readSql(sampleOut, "db/queries/widget_edit/to_space.sql");
 const tagsSql = readSql(articleOut, "db/queries/article_read/to_tags.sql");
 const arrowClient = gateDb();
 await arrowClient.connect();

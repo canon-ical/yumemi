@@ -1,4 +1,4 @@
-//// 0.11.4(yumemi-fix-0114)── musearch を yumemi で止めない最後の patch。
+//// 0.11.4(yumemi-fix-0114)── sample を yumemi で止めない最後の patch。
 //// H5 BlobCopy の from、H6 attached の body、H7 decodeReport の Split、H8 島の stylesheet、H9 Page 間の client 遷移。
 
 import glance

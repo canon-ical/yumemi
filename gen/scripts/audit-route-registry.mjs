@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Built route table と musearch の registry.mjs を、collection と動詞を
+// Built route table と sample の registry.mjs を、collection と動詞を
 // 中心に突き合わせる。URL の prefix / 綴り / 末尾形 / root・鍵 / folded
 // は別列へ残し、Service の分類は「正しく出る」か「止まる」の2値にする。
 

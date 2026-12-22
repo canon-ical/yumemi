@@ -1,14 +1,14 @@
 # gen-1 レビュー(柏木[CM]、2026-09-16)── 条件付き承認、critical 0
 
-**条件付き承認。**禁則 5 つ(musearch 非汚染 / 名前の非焼付け / glance 固定 / 入力は Gleam のみ / 4 束の外へ出さない)は全部守られ、報告 `gen-1.md` の数字 4 表は柏木の手元で 1 桁も違わず再現した。条件は取りこぼし 3 点 + 2 点(P2)だけ。
+**条件付き承認。**禁則 5 つ(sample 非汚染 / 名前の非焼付け / glance 固定 / 入力は Gleam のみ / 4 束の外へ出さない)は全部守られ、報告 `gen-1.md` の数字 4 表は柏木の手元で 1 桁も違わず再現した。条件は取りこぼし 3 点 + 2 点(P2)だけ。
 
 ## 禁則の検算
 
 | 見た点 | 結果 |
 |---|---|
-| musearch のワークツリー | 生成・format・probe-compile の後も `git status --porcelain` は空(3 回)。probe は `/tmp` の複製で走る |
-| diff に musearch のパス | 無い。変更は `gen/**`(30)・`docs/reports/gen-1.md`・`.gitignore`・`src/framework/query.gleam` のみ |
-| 生成器に musearch の名前 | `gen/src` の該当 16 件は全部 doc comment の例示。分岐・出力文字列には無い。例外 1 つは P2-3 |
+| sample のワークツリー | 生成・format・probe-compile の後も `git status --porcelain` は空(3 回)。probe は `/tmp` の複製で走る |
+| diff に sample のパス | 無い。変更は `gen/**`(30)・`docs/reports/gen-1.md`・`.gitignore`・`src/framework/query.gleam` のみ |
+| 生成器に sample の名前 | `gen/src` の該当 16 件は全部 doc comment の例示。分岐・出力文字列には無い。例外 1 つは P2-3 |
 | glance | `gen/gleam.toml:11` `glance = "7.0.0"` 完全固定 |
 | 入力 | `gen/src/yumemi_gen/source.gleam:29` で `gen/` を除いた `src/**/*.gleam` だけ。YAML / JSON / TOML を開く経路は無い(★ 84 ファイル) |
 | 4 束の外 | 出力 124 ファイルは 4 種のみ。root.sql / verb / entry / migration の emitter はソースにも無い |

@@ -298,7 +298,7 @@ export function check_spec_consistency() {
     assert.equal(formatRfc5322Address('Dleam <contact@dleam.io>'), '"Dleam" <contact@dleam.io>');
     // atext 外の ASCII 表示名は quoted-string に包み、`,` で宛名が割れないこと
     assert.equal(formatRfc5322Address('Acme, Inc. <a@b.test>'), '"Acme, Inc." <a@b.test>');
-    assert.equal(formatRfc5322Address('no-reply@musearch.jp'), 'no-reply@musearch.jp');
+    assert.equal(formatRfc5322Address('no-reply@sample.jp'), 'no-reply@sample.jp');
 
     // RFC 5322 MIME 生成と本文 Base64 復号
     const bodyText = '確認コード: 123456\n15 分のあいだ有効です。\n心当たりが無ければ破棄してください。';
@@ -827,7 +827,7 @@ export function check_functional_completeness() {
 
     // flat snake_case config.texts 展開と配信停止フッター付与
     const textConfig = {
-      brand: { name: 'MuseArch' },
+      brand: { name: 'SampleApp' },
       texts: {
         code_mail_subject: '{brand} の確認コード',
         code_mail_body: '確認コード:{code}',
@@ -835,7 +835,7 @@ export function check_functional_completeness() {
       },
     };
     assert.deepEqual(renderCodeMail(textConfig, '654321'), {
-      subject: 'MuseArch の確認コード',
+      subject: 'SampleApp の確認コード',
       text: '確認コード:654321',
     });
     const target = makeTarget({}, VALID_SECRETS);

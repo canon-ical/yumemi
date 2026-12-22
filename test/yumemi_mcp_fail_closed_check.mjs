@@ -7,7 +7,7 @@
 // 3. 書きの tool の `_idempotency_key` は、null なら鍵無し(header が無いのと同じ)、文字列でない値は 400 `idempotency_key`
 // 4. (r2 P1-2)`suspended`・`subject_party` の列を落とした行・NULL の行も 401
 // 5. (r2 P1-1)MCP の `_idempotency_key` は HTTP の `Idempotency-Key` と同じ置き場を通る ── ★ の `early` が HTTP の鍵を外す
-//    Service(musearch の `store_onboard` の `secret_once` と同じ形)は、MCP の鍵も外れて冪等の記録に載らない
+//    Service(sample の `store_onboard` の `secret_once` と同じ形)は、MCP の鍵も外れて冪等の記録に載らない
 // 6. (r2 P1-5)MCP の POST は本文を読む前・読みながら上限で断る(413)
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -74,10 +74,10 @@ const staffOnly = (effect) => ({ effect, service: { allow: [{ who: new Staff(), 
 const registry = [
   { name: "note_write", module: staffOnly(new Write()), method: "POST", path: "/api/notes", fields: [] },
   { name: "note_hidden", module: staffOnly(new Read()), method: "GET", path: "/api/notes/hidden", fields: [] },
-  // musearch の `store_onboard` の形:応答で一度だけ秘密を返す書き(module の `secret_once`)
+  // sample の `store_onboard` の形:応答で一度だけ秘密を返す書き(module の `secret_once`)
   { name: "secret_issue", module: { ...staffOnly(new Write()), secret_once: true }, method: "POST", path: "/api/secrets", fields: [] },
 ];
-// musearch の `http_hooks.mjs` の `early`(m013-md r2)の写し:`secret_once` の Service は `Idempotency-Key` を外す
+// sample の `http_hooks.mjs` の `early`(m013-md r2)の写し:`secret_once` の Service は `Idempotency-Key` を外す
 function early(s) {
   if (s.record?.module?.secret_once && s.request.headers.has("idempotency-key")) {
     const headers = new Headers(s.request.headers); headers.delete("idempotency-key");

@@ -9,7 +9,7 @@
 //// 第 79 条 行ごとの時刻の起床(exit 4):`wakes` の `service` が Service に無い、同じ `(service, query)` を 2 度並べた。
 //// `server.cron` の `EachDue` が `wakes` と同じ読みなら警告(exit 0)── 毎分の起床が同じ行を拾うので、その行は要らない。
 //// 第 80 条 行ごとの時刻の起床の読み(exit 3):読みが無い ── ★ の SQL `db/queries/<service>/<query>.sql` も、Service の module の
-//// `pub const <query>: q.Select`(生成の SQL、musearch の `store_blog_release.due`)も無い。
+//// `pub const <query>: q.Select`(生成の SQL、既存アプリの `store_blog_release.due`)も無い。
 
 import gleam/list
 import yumemi/gen/model.{type App}

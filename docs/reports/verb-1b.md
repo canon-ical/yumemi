@@ -11,7 +11,7 @@
 
 一括 lock は `WITH locked AS (...)` の中で親表を `ORDER BY <親鍵> FOR UPDATE` で先に行ロックし、その結果を後段の `UPDATE <親表> SET <鍵>=<鍵> WHERE <鍵> IN (SELECT <鍵> FROM locked)` に渡す2段構成にした。no-op `UPDATE` は親行の版を進めるため残している。
 
-create 本体の親 CTE は `FOR UPDATE NOWAIT` にし、単体は `parent_gate` の `count(*)`、一括は scope ごとの二重 `NOT EXISTS` を `framework.require_rows(...,'conflict')` へ渡す。開始値は `order_span` の `first` (`int.max(lo, 0)`) を使う。`verify-gate2-sql.mjs` は第5引数に負の下端 fixture 出力を必須で受け、無いと usage を出して exit 2 で止める。DDL、`src/framework/`、musearch 本体、staging、production は変更していない。
+create 本体の親 CTE は `FOR UPDATE NOWAIT` にし、単体は `parent_gate` の `count(*)`、一括は scope ごとの二重 `NOT EXISTS` を `framework.require_rows(...,'conflict')` へ渡す。開始値は `order_span` の `first` (`int.max(lo, 0)`) を使う。`verify-gate2-sql.mjs` は第5引数に負の下端 fixture 出力を必須で受け、無いと usage を出して exit 2 で止める。DDL、`src/framework/`、sample 本体、staging、production は変更していない。
 
 ## P0-9 ── 採番の競合
 
@@ -300,7 +300,7 @@ create の開始値は `int.max(lo, 0)`。`Range(-5, 10)` は 0 から始まる�
 「`Range(lo, hi)` なら `lo`」はこの裁定で更正された ── 確定値の起点は `reader.gleam:2124` の受理条件
 `hi >= int.max(lo, 0)` と診断文「値域に確定値の起点が無い」が既に定めており(gen-3 / gen-5 で承認済み)、
 reorder の確定値も同じ `order_span` から出るため、create だけ `lo` に寄せると負の下端で両者が食い違う。
-`lo >= 0` の宣言では両者は同じ値で、現物の宣言は全部 `lo >= 1` なので musearch(F3)への影響は 0。
+`lo >= 0` の宣言では両者は同じ値で、現物の宣言は全部 `lo >= 1` なので sample(F3)への影響は 0。
 試験 `T2 negative lower bound starts at 0` はこのまま正典。負の値域を「手で置く領域」として使う設計は本便の外。
 
 ## 残差

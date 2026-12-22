@@ -7,7 +7,7 @@
 Gleam は構成子を再輸出できない(`import` した名前は外から `q.X` で引けない)ので、
 `import gen/query as q` のままでは `q.Article` / `q.ArticleSlug` が引けない。
 **アプリの ★ の書き換えが1度だけ要る** ── その書き換えが機械で済むことを示すのがこの道具で、
-probe-compile の段2 が /tmp の複製に対してだけ使う。musearch のワークツリーには触らない。
+probe-compile の段2 が /tmp の複製に対してだけ使う。sample のワークツリーには触らない。
 """
 
 import os

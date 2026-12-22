@@ -136,7 +136,7 @@ export function navigation_rules() {
   return out.join("\n");
 }
 
-// H10 r2(柏木 P1-1)── 書きを読みに数える形は 0、musearch の形の読みは読みのまま
+// H10 r2(柏木 P1-1)── 書きを読みに数える形は 0、sample の形の読みは読みのまま
 export function read_classification() {
   return node(`
 import { readOnly } from ${retry};

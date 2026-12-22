@@ -1,6 +1,6 @@
 # yumemi-fix-0113 ── 生成器の穴 H4、版 0.11.3(真壁[IM]、2026-09-26)
 
-基点は yumemi main `50450bb`(v0.11.2)、branch は `impl/yumemi-fix-0113`。穴は WGm r3(musearch-yumemi-7 `2a36ce5c`)の `docs/yumemi-7/results.md` の「生成器の穴」H4。musearch には書いていない。検収は `git archive 2a36ce5c` の写し(`gen/build/fix0113/ms/`、4 package の yumemi を作業木への path 依存に)でやった。証跡は `gen/build/fix0113/` に置いた(gitignore の下なので commit には入っていない)。
+基点は yumemi main `50450bb`(v0.11.2)、branch は `impl/yumemi-fix-0113`。穴は WGm r3(sample-yumemi-7 `2a36ce5c`)の `docs/yumemi-7/results.md` の「生成器の穴」H4。sample には書いていない。検収は `git archive 2a36ce5c` の写し(`gen/build/fix0113/ms/`、4 package の yumemi を作業木への path 依存に)でやった。証跡は `gen/build/fix0113/` に置いた(gitignore の下なので commit には入っていない)。
 
 ## 直したもの
 
@@ -42,7 +42,7 @@ PG 55540 は本便で起こした(`ms/api/test/build/pgdata-public`、pid 315974
 ## 確かめていないこと
 
 - ブラウザ(Chromium)で島を出して押す形では確かめていない。確かめたのは島が持つ生成の live の send → update → after_send の effect まで
-- www の島 `reserve-request` は `Done(Ok(_))` で「申込みました」を出し、live の effect(`yumemi-done`)を `effect.none()` に替えている(島のコード、musearch の側)。だから申込の後に頁は読み直さず、文言が出る形になる。台本の手 6 の文言「申込みました」はこの形を前提にしている。muses の `reservation-actions` は live の effect を `effect.map` で返すので、承認・再調整・取消の後に頁を読み直す
+- www の島 `reserve-request` は `Done(Ok(_))` で「申込みました」を出し、live の effect(`yumemi-done`)を `effect.none()` に替えている(島のコード、sample の側)。だから申込の後に頁は読み直さず、文言が出る形になる。台本の手 6 の文言「申込みました」はこの形を前提にしている。muses の `reservation-actions` は live の effect を `effect.map` で返すので、承認・再調整・取消の後に頁を読み直す
 - 202 の本文が空の Service(写しの `pageview_record` は ★ `respond` が空の 202 を返す)は `step.commit` を持たないので対象外で、今までどおり transport が `invalid_response` にする。live で呼ぶ島は写しに無い
 - `step.commit(` の判定は Service の module の source の文字列で見ている(framework `server/contracts.mjs` の `step.commit` の判定と同じ粒度)。helper の module に commit を置いて Service から呼ぶ形は拾わない。写しの 12 本はどれも Service の module に直に書いてある
 - 生成の live の `Reply` / `Replied` / `Accepted` が、同じ module の `Field` の構成子(Args の欄名の pascal)や Error の構成子と同じ名になると、面の build が名の重複で落ちる。写しには無い(Args に `accepted` / `replied` / `reply` の欄は無い)

@@ -1,6 +1,6 @@
 # yumemi-fix-0113 ── 柏木[CM] ゲート(2026-09-26)
 
-対象は `git diff 50450bb b145215`(50450bb = v0.11.2、真壁 r1 の 1 本 `b145215`、H4)。要求は makabe の task(`makabe-20260926-074015-…/task.md`)、背景は musearch-yumemi-7 の `docs/yumemi-7/results.md` の r3 節(H4)。証跡は `gen/build/kashiwagi/`(gitignore の下)。musearch には書いていない。PG は 55541 だけを起こし、終端で止めた。
+対象は `git diff 50450bb b145215`(50450bb = v0.11.2、真壁 r1 の 1 本 `b145215`、H4)。要求は makabe の task(`makabe-20260926-074015-…/task.md`)、背景は sample-yumemi-7 の `docs/yumemi-7/results.md` の r3 節(H4)。証跡は `gen/build/kashiwagi/`(gitignore の下)。sample には書いていない。PG は 55541 だけを起こし、終端で止めた。
 
 **判定:P0 無し。**P1 を 4 件、下に残す。P2 は 1 件で、僕が直した(`4f1ed28`)。
 
@@ -53,7 +53,7 @@ transport(生成の `transport_ffi.mjs`)は `response.ok`(2xx)の本文だけを
 | `gleam format --check src test gen/src gen/test` | exit 0 | `format.txt` |
 | `cd gen && gleam test` | **292 passed, no failures** | `gen-test.txt` |
 | fixture ×2(`-- fixtures/article <out>`) | exit 0 / 0、`diff -r` 0 行。出力 127 file のうち tracked の 66 file と `cmp` して不一致 0 | `fx1`・`fx2`・`fx-diff.txt` |
-| 写し(musearch `2a36ce5c` の `git archive`、4 package の yumemi を作業木への path 依存に)の 1 手 ×2 | exit 0 / 0、4 dir・`db/queries`・3 面の `_yumemi`・`_diagnostics.txt` の `diff -r` 0 行 | `run1`・`run2`・`gen-run{1,2}.log`・`run-all.sh` |
+| 写し(sample `2a36ce5c` の `git archive`、4 package の yumemi を作業木への path 依存に)の 1 手 ×2 | exit 0 / 0、4 dir・`db/queries`・3 面の `_yumemi`・`_diagnostics.txt` の `diff -r` 0 行 | `run1`・`run2`・`gen-run{1,2}.log`・`run-all.sh` |
 | 写しの commit 済みの生成物との差 | 上の 3(live 6 本と client 2 本だけ) | `base`・`base-run1.txt` |
 | 写しの api `npm test`(PG 55541、`dropdb` からの新しい DB、auth を先に build) | **700 / 700**(`api-2`)。1 回目(`api-1`)は 699 / 700 で、落ちた `compile_fail: mixed_system` の理由は `Hex API failure … rate limit … exceeded`。3 面の build と同時に走らせたための外因で、単独で取り直して 700 / 700 | `api-1.txt`・`api-2.txt` |
 | 3 面(写し):`gleam build` / `gleam format --check src` / `npm run build` / `npm test` | www 0 / 0 / 0 / **52**、muses 0 / 0 / 0 / **16**、console 0 / 0 / 0 / **18**。console の `npm run build` は 1 回目が同じ Hex の rate limit で exit 1、単独で取り直して 0。変わった live 6 本に warning は 0。build の後の生成物は `run2` と差 0 | `face-*`・`after` |

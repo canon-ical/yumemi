@@ -1,6 +1,6 @@
 # yumemi-fix-0112 ── 生成器の穴 H1〜H3、版 0.11.2(真壁[IM]、2026-09-26)
 
-基点は yumemi main `02d6739`(v0.11.1)、branch は `impl/yumemi-fix-0112`。穴は WGm(musearch-yumemi-7 `efd93d6e`)の `docs/yumemi-7/results.md` にある「生成器の穴」H1〜H3。musearch には書いていない。検収は `git archive efd93d6e` の写し(`gen/build/fix0112/ms/`)でやった。証跡は `gen/build/fix0112/` に置いた(gitignore の下なので commit には入っていない)。
+基点は yumemi main `02d6739`(v0.11.1)、branch は `impl/yumemi-fix-0112`。穴は WGm(sample-yumemi-7 `efd93d6e`)の `docs/yumemi-7/results.md` にある「生成器の穴」H1〜H3。sample には書いていない。検収は `git archive efd93d6e` の写し(`gen/build/fix0112/ms/`)でやった。証跡は `gen/build/fix0112/` に置いた(gitignore の下なので commit には入っていない)。
 
 ## 直したもの
 
@@ -33,7 +33,7 @@ PG 55540 は本便で起こした(`ms/api/test/build/pgdata-public`、pid 308871
 
 ## 確かめていないこと
 
-- back の query の `bool` / `float` の読み(`queryRaw`)を実 request で通していない。musearch には GET で Bool / Float の Args を持つ Service が無い(Bool の Args を持つのは `course_add` / `course_edit` / `roster_add` / `roster_edit` / `roster_upsert` / `store_verify` で、どれも Write)。コードを読んだのと `node --check` だけ
+- back の query の `bool` / `float` の読み(`queryRaw`)を実 request で通していない。sample には GET で Bool / Float の Args を持つ Service が無い(Bool の Args を持つのは `course_add` / `course_edit` / `roster_add` / `roster_edit` / `roster_upsert` / `store_verify` で、どれも Write)。コードを読んだのと `node --check` だけ
 - `schedule_availability.course`(Option、path の穴 `id` の後ろ)は、写しに呼ぶ live が無い(`calls` に並べた島が無い)ので、生成物で確かめていない。規則は `article_list.cursor`(Option の GET)と同じで、そちらは test で見た
 - 3 面の `npm run build` / `npm test`、Workerd の門の表、台本の selector は回していない
 - Hex への publish、tag、push はしていない(しないことの指示どおり)

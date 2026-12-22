@@ -1,12 +1,12 @@
 # yumemi-hw-1 ── 生成器の back の宿題 6 件(真壁 r1、2026-09-25)
 
-基点は `impl/yumemi-1f` の `c2519de`。写しは musearch `728adfa` の `api/ www/ muses/ console/ docs/` を `git archive` で `gen/build/hw1/snap/` に置いた(musearch には書いていない)。証拠は全部 `gen/build/hw1/`(git 管理外)。
+基点は `impl/yumemi-1f` の `c2519de`。写しは sample `728adfa` の `api/ www/ muses/ console/ docs/` を `git archive` で `gen/build/hw1/snap/` に置いた(sample には書いていない)。証拠は全部 `gen/build/hw1/`(git 管理外)。
 
 ## 結論
 
 - 6 項とも実装した。`cd gen && gleam test` は **212 passed**(194 + 18。18 本のうち 17 本は新しい `gen/test/yumemi_gen_hw1_test.gleam`、1 本は `yumemi_gen_test.gleam` の末尾に足した)
 - 写しに 2 回当てると、どちらも exit 4 で、差は www の runtime build の記録に出る時間の 1 行だけ。**back の exit 4 は 22 → 50 行**。22 行はそのまま残り、増えた 28 行は全部 **allow 句の owner `Self`**(下の表)。警告の module 名 24 行は変わらない
-- **鷹野さんに裁いてほしい点が 1 つあります**: `Self` は party の穴で表せないので、brief どおり exit 4 にした。これで、今まで出ていた読みの SQL が 28 本出なくなる。この 28 本には、musearch が採用済みの `store_roster_list/mine`・`link_import_read/latest`・`link_import_apply/latest` も入る(「鷹野宛」)
+- **鷹野さんに裁いてほしい点が 1 つあります**: `Self` は party の穴で表せないので、brief どおり exit 4 にした。これで、今まで出ていた読みの SQL が 28 本出なくなる。この 28 本には、sample が採用済みの `store_roster_list/mine`・`link_import_read/latest`・`link_import_apply/latest` も入る(「鷹野宛」)
 
 ## DDL
 
@@ -25,7 +25,7 @@
 
 hw-2 の持ち分(`emit/root.gleam`・`emit/allow.gleam`・`reader/allow.gleam`)と front は触っていない。`emit/root.root_for` は呼ぶだけ。`yumemi_gen_test.gleam` への変更は、5 の helper 本体 4 行と末尾への追記 1 本だけ。
 
-### 契約 ── allow 句(musearch の runtime が読む)
+### 契約 ── allow 句(sample の runtime が読む)
 
 - **穴の番号は SQL の 2 行目に書く**:`-- allow: clauses=$N party=$M`。owner の句が無いときは `-- allow: clauses=$N` だけで、party の穴は無い。`N` は読みの穴(where / Paged の size / keyset / having / Nearest の `$1`)の最大の番号 + 1、`M = N + 1`
 - `$N` は、actor に合った句を `[{"phases": null | ["published", …], "owner": "no_owner" | "via_muse_party" | …}]` の jsonb で渡す。http_runtime の `s.clauses` と同じ形(相と owner は構成子名の snake)
@@ -62,7 +62,7 @@ heaven_link/by_shop, heaven_link/top_order, link_import/current_identity, link_i
 
 どれも root を持たない Service で、allow が `AsMuse` か `AsStore` の `Self`(多くは `Only([Onboarded])` 付き)。
 
-### 対照表 ── reads 5 本と `nearest.sql`(生成物 × musearch の ▲)
+### 対照表 ── reads 5 本と `nearest.sql`(生成物 × sample の ▲)
 
 | ▲ | 生成物との差(行ごと) | 理由 |
 |---|---|---|
@@ -76,14 +76,14 @@ heaven_link/by_shop, heaven_link/top_order, link_import/current_identity, link_i
 
 ## 鷹野宛
 
-1. **allow 句の owner `Self` をどう入れるか(裁定が要る)。** brief の契約(句の jsonb + party)では `Self` を表せない。muse は同じ party に複数居てよいので、`m.party=$party` にすると Self より広くなる。そのため 28 本を exit 4 にし、SQL は出していない。この 28 本には musearch が採用済みの `store_roster_list/mine` と `link_import_{read,apply}/latest` が入るので、追随便はこの 3 本の SQL を ▲ から外せない。案:3 つ目の穴 `subject=$K` を足し、`(cl->>'owner'='self' AND <allow の Entity>.<key>=$K)` にする。▲ の root SQL が既にこの形(`m.id=$3::uuid`、`$3` = subject_id)。ただし store の ▲ は `s.party=$3` で、root 側の Self も揃っていない。裁定があれば 1 関数(`emit/sql.gleam` の `party_of`)を直すだけで済む
+1. **allow 句の owner `Self` をどう入れるか(裁定が要る)。** brief の契約(句の jsonb + party)では `Self` を表せない。muse は同じ party に複数居てよいので、`m.party=$party` にすると Self より広くなる。そのため 28 本を exit 4 にし、SQL は出していない。この 28 本には sample が採用済みの `store_roster_list/mine` と `link_import_{read,apply}/latest` が入るので、追随便はこの 3 本の SQL を ▲ から外せない。案:3 つ目の穴 `subject=$K` を足し、`(cl->>'owner'='self' AND <allow の Entity>.<key>=$K)` にする。▲ の root SQL が既にこの形(`m.id=$3::uuid`、`$3` = subject_id)。ただし store の ▲ は `s.party=$3` で、root 側の Self も揃っていない。裁定があれば 1 関数(`emit/sql.gleam` の `party_of`)を直すだけで済む
 2. **with の名の規則を厳しくした。** 旧来は「その親を指す子が 1 本だけなら、名を見ずに解く」逃げ道があったが、消した。写しと fixture の with 3 種(`RosterToPhotos` / `LinkImportToCandidates` / `AlbumToPhotos`)は規則どおりの名なので、影響は 0
 3. **`framework/query.gleam` の `Select` には `Pick` を足していない。** framework の `Select` は型引数が 9 個で、Field にあたる引数を持たない。足すと型引数が増え、Hex の利用者に破壊的変更になる。生成の `gen/query.gleam` だけに足した。0.11.0 で framework 側も揃えるなら、別に 1 行の裁定が要る
 4. `gen/query.gleam` の出力は Pick を使わない入力でも変わる(`Pick` の構成子と、Arrow の上の 2 行の注記)。fixture の tracked 物には `gen/query.gleam` が無いので、tracked の差は 0
 
 ## 追随便への申し送り
 
-**生成物で置ける ▲**(musearch の F6 の後の追随便で外す):
+**生成物で置ける ▲**(sample の F6 の後の追随便で外す):
 
 - `api/src/gen/reads/roster_list.gleam` ── 生成物をそのまま置ける(型は ★ に当てて build 0)。SQL `db/queries/roster_list/listed.sql` も本文は同一
 - `api/src/gen/reads/store_roster_list.gleam`・`link_import_read.gleam`・`link_import_apply.gleam` ── reads の .gleam は置ける(build 0)。ただし同じ Service の SQL(`store_roster_list/mine`、`link_import_read/latest`、`link_import_apply/{latest,existing,top_tail}`)は、鷹野宛 1 の裁定まで ▲ のまま
@@ -99,11 +99,11 @@ heaven_link/by_shop, heaven_link/top_order, link_import/current_identity, link_i
 ## 確かめたこと / 確かめていないこと
 
 - 確かめたこと:上の検収表の全部。加えて、生成した reads 4 本と Pick の reads を写しの api に重ねた `gleam build` が 0 であること
-- 確かめていないこと:生成した SQL を Postgres で走らせていない(allow 句の EXISTS、Pick の SELECT)。musearch の runtime(`runtime.mjs` / `sql.mjs`)は `-- allow:` の行を読まない ── 契約を書いただけで、runtime 側は追随便の仕事。新しい test が直す前の生成器で落ちることは、model の欄が増えて旧コードでは compile しないため、走らせて確かめてはいない(`'draft'` の test は、旧 helper なら `'pending'` の行を 3 と数えて落ちる、と式から確認した)
+- 確かめていないこと:生成した SQL を Postgres で走らせていない(allow 句の EXISTS、Pick の SELECT)。sample の runtime(`runtime.mjs` / `sql.mjs`)は `-- allow:` の行を読まない ── 契約を書いただけで、runtime 側は追随便の仕事。新しい test が直す前の生成器で落ちることは、model の欄が増えて旧コードでは compile しないため、走らせて確かめてはいない(`'draft'` の test は、旧 helper なら `'pending'` の行を 3 と数えて落ちる、と式から確認した)
 
 ## r2(真壁、2026-09-25)── 柏木のゲートの差し戻し P0-1 と、人見の裁定・P1-3・P1-4
 
-基点は r1 の先端 `b174cbf`。証拠は全部 `gen/build/hw1r2/`(git 管理外)。写しは musearch `728adfa` を `git archive`(`api www muses console docs`)で `gen/build/hw1r2/snap/` に置いた。musearch には書いていない。
+基点は r1 の先端 `b174cbf`。証拠は全部 `gen/build/hw1r2/`(git 管理外)。写しは sample `728adfa` を `git archive`(`api www muses console docs`)で `gen/build/hw1r2/snap/` に置いた。sample には書いていない。
 
 ### 直したもの
 
@@ -116,7 +116,7 @@ heaven_link/by_shop, heaven_link/top_order, link_import/current_identity, link_i
 
 join について:Pick を使う読みでは、join した Entity は選んだ列(`<entity>_<prop>`)だけを返す。1 列も選ばなければ、JOIN はするが欄には出さない(r1 から)。Pick を使わない読みの `to_jsonb(x)` は、「書かなければ今までどおり全列」の側に入るので変えていない。親ゴールのうち join の分は、★ に Pick を書けば閉じる。
 
-`Self` の 28 本は (b) のまま(exit 4、musearch の ▲ に残す)。P1-1(allow の Entity から辿る道)は本便の指示に無いので触っていない(下の鷹野宛)。
+`Self` の 28 本は (b) のまま(exit 4、sample の ▲ に残す)。P1-1(allow の Entity から辿る道)は本便の指示に無いので触っていない(下の鷹野宛)。
 
 ### 契約の追記 ── 列の選択(with の子)
 

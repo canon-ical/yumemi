@@ -12,7 +12,7 @@
 - F5 の www 生成 load に残る型 error は route parameter `arg_code` / `arg_id` の2件だけ。`claim_head.String` と `space_title.FreeSpace` は値の出所として扱い、snapshot の既存生成例を `### 値の出所の穴` に追加した。
 - generated live の `gleam_json` / `lustre` transitive warning は、F5 面 manifest の直接依存を補った同じ probe で3面とも0。`sketch_lustre` の face-source warning は gen-6 P1-4 の追随事項に残す。
 - 生成 decoder は、欄の無い構成子を back の `tag()`(snapshot `api/src/gen/codec.mjs` の snake_case。`Draft` → `"draft"`)で読む。以前は構成子名そのもの(`"Draft"`)で読んでいて、`visit.Source` に限らず enum の応答をすべて読み違えていた。fixture の `out/article_create.gleam` と mock の応答(`gen/scripts/front-scratch/worker-entry.mjs`)を同じ形に直した。▲ の手書き decoder(例: www `gen/live/notification_mark_read.gleam:126-130`)も snake_case で読んでいる
-- `musearch` は書いていない。開始 snapshot は `a109b47`、終了時 `git status --short` は空、HEAD は `8eed4d8`。
+- `sample` は書いていない。開始 snapshot は `a109b47`、終了時 `git status --short` は空、HEAD は `8eed4d8`。
 - root `gleam.toml` と `gen/manifest.toml`、fixture manifest の `yumemi` lock はすべて 0.9.0。
 
 検証:
@@ -131,7 +131,7 @@ Y1f には役員 人見 09-24 16:52 の裁定(A 案:Page が取りに行く Serv
 | gen-6 P1-13 per-element given | 留。Lustre の対応待ち |
 | transport sha256 の一度だけの変化 | 同一 input 2回は byte 一致。B′ reader model の serialization が変わった際の一度の変化は履歴上の説明として残す |
 | decoder exit 1 (`metrics_muse`, `metrics_store`) | 閉。back の汎用 `encode` と同じ形 (`Tagged(k)` → `{"0":"card"}`、欄なし → `"external"` 等)を生成 decoder で読む。`verify-codec-roundtrip.mjs` で両 Out の各4構成子と汎用 `Choice` 和型3構成子の往復を値で照合。snapshot exit 1=3、metrics 2件は戻らない |
-| 柏木 P1: decoder にある musearch 固有の名前 | `entity/visit.Source` の名指し分岐、専用 decoder、停止判定の特例を削除。構成子の欄名・位置番号・tag を汎用規則で読む |
+| 柏木 P1: decoder にある sample 固有の名前 | `entity/visit.Source` の名指し分岐、専用 decoder、停止判定の特例を削除。構成子の欄名・位置番号・tag を汎用規則で読む |
 | route/config/session/variant/period の値 | 留。Y1f と F5 に hand-coded exception として渡す |
 
 未分類: **0**。
@@ -169,4 +169,4 @@ F5 写しの generated `gen/live` では `gleam_json` / `lustre` の `Transitive
 
 確かめたこと: root build exit 0 / warning 1、gen test 181 passed、codec 往復 11 値 PASS、fixture 2回92 files / diff 0、SSR / isolate / given / file / overlay / block preview ALL PASS、format check 56 + 951 files、snapshot 2回 exit 4 / 1347 files / diff 0。F5 3面の errors / warnings は前巡の上表の値。
 
-確かめていないこと: 巡7で F5 3面の consumer build は再実行していない。F5 consumer manifest への直接依存追加は前巡の probe copy のみ。`musearch` への適用、Hex publish、staging / production build は未実施。
+確かめていないこと: 巡7で F5 3面の consumer build は再実行していない。F5 consumer manifest への直接依存追加は前巡の probe copy のみ。`sample` への適用、Hex publish、staging / production build は未実施。

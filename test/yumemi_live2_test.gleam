@@ -416,7 +416,7 @@ pub fn live_on_any_party_read_stops_test() {
 
 /// 写しの `article_read` の allow を `allow` の字に替えて、`Live(block: Article)` の allow の名指し(停止と警告)と
 /// 札の表(`live_reads`)を返す。句は `reader/clauses` で読み、App の `clauses` だけ差し替える(主体の Entity が
-/// article に無い musearch の句も、句の読みと判定の道をそのまま通す)。
+/// article に無い sample の句も、句の読みと判定の道をそのまま通す)。
 fn allow_notes(allow: String) -> #(List(String), List(String), List(String)) {
   let assert Ok(back_units) = source.load(article_fixture)
   let assert Ok(app) = reader.read(replace(back_units, [private_read()]))
@@ -460,10 +460,10 @@ fn allow_notes(allow: String) -> #(List(String), List(String), List(String)) {
 const at =
   "public pages/article/arg_slug/page: Live(block: Article): the allow of the Block's Service article_read"
 
-/// 当事者の句(`owner` が `Self`・`Via<Entity>Party`)は通る:名指し無し、札の表に載る。musearch の `chat_read`
-/// (`~/yumemism_repo/musearch` の main の `api/src/service/chat_read.gleam` の allow を写した)も通る。
+/// 当事者の句(`owner` が `Self`・`Via<Entity>Party`)は通る:名指し無し、札の表に載る。sample の `chat_read`
+/// (`~/yumemism_repo/sample` の main の `api/src/service/chat_read.gleam` の allow を写した)も通る。
 pub fn live_allow_of_parties_passes_test() {
-  let musearch_chat_read =
+  let sample_chat_read =
     "[
     allow.Clause(
       who: allow.AsMuse,
@@ -472,7 +472,7 @@ pub fn live_allow_of_parties_passes_test() {
     ),
     allow.Clause(who: allow.AsFan, at: allow.AnyPhase, owner: allow.ViaFanParty),
   ]"
-  allow_notes(musearch_chat_read)
+  allow_notes(sample_chat_read)
   |> should.equal(#([], [], ["article_read"]))
   allow_notes(
     "[allow.Clause(who: allow.Party, at: allow.AnyPhase, owner: allow.Self)]",

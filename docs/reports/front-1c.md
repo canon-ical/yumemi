@@ -83,7 +83,7 @@ scratch に入る。scratch の import は `front/blocks` / `front/components` �
   `build/verify-front-isolate.txt` に残した。生成・test のログは
   `build/generate-front-1c.txt`、`build/gen-gleam-test-front-1c.txt` に残した。
 
-## P1 (`musearch-front-1`) への申し送り
+## P1 (`sample-front-1`) への申し送り
 
 ### 面 package の実物
 
@@ -113,7 +113,7 @@ www/
 `page` / `www` の const を固定する。
 
 `api/` を 0.6.0 に上げるなら、`entry.gleam` の全入口に `pages` と `frame_src` の
-2 欄が要る。現物の `musearch/api/gleam.toml` は `yumemi >= 0.3.0 and < 0.4.0`。
+2 欄が要る。現物の `sample/api/gleam.toml` は `yumemi >= 0.3.0 and < 0.4.0`。
 F3 が 0.5.x に上げ、**0.6.0 への bump と 2 欄は F4 / D1 の便**である。P1 は
 `www/` だけ `yumemi >= 0.6.0 and < 0.7.0` にする。
 

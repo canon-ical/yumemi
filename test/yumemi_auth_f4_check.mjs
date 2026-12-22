@@ -586,11 +586,11 @@ async function runMain() {
 
     // ── 4. config.mjs 秘密鍵長・KEK・システム鍵・OwnHost/COOKIE_DOMAIN 検査 ──
     const okTarget = makeTarget(
-      { AUTH_HOST: "id.musearch.jp", COOKIE_DOMAIN: "musearch.jp", WEB_HOST: "musearch.jp" },
+      { AUTH_HOST: "id.sample.jp", COOKIE_DOMAIN: "sample.jp", WEB_HOST: "sample.jp" },
       baseSecrets(),
     );
     const resolvedHost = await validateAuthConfig(okTarget, baseConfig());
-    check("config_valid_passes", resolvedHost === "id.musearch.jp", `host=${resolvedHost}`);
+    check("config_valid_passes", resolvedHost === "id.sample.jp", `host=${resolvedHost}`);
 
     const expect503 = async (name, cfg, target) => {
       let err = null;
@@ -608,7 +608,7 @@ async function runMain() {
         "config_short_pepper_503",
         baseConfig(),
         makeTarget(
-          { AUTH_HOST: "id.musearch.jp", COOKIE_DOMAIN: "musearch.jp" },
+          { AUTH_HOST: "id.sample.jp", COOKIE_DOMAIN: "sample.jp" },
           baseSecrets({ PEPPER: SHORT_SECRET_31 }),
         ),
       );
@@ -616,7 +616,7 @@ async function runMain() {
         "config_short_phone_hmac_503",
         baseConfig({ phone: { kind: "firebase" } }),
         makeTarget(
-          { AUTH_HOST: "id.musearch.jp", COOKIE_DOMAIN: "musearch.jp" },
+          { AUTH_HOST: "id.sample.jp", COOKIE_DOMAIN: "sample.jp" },
           baseSecrets({ PHONE_HMAC: SHORT_SECRET_31 }),
         ),
       );
@@ -624,7 +624,7 @@ async function runMain() {
         "config_invalid_kek_31bytes_503",
         baseConfig(),
         makeTarget(
-          { AUTH_HOST: "id.musearch.jp", COOKIE_DOMAIN: "musearch.jp" },
+          { AUTH_HOST: "id.sample.jp", COOKIE_DOMAIN: "sample.jp" },
           baseSecrets({ KEK_IDP: INVALID_KEK_31 }),
         ),
       );
@@ -632,7 +632,7 @@ async function runMain() {
         "config_invalid_short_token_kek_503",
         baseConfig({ shortTokens: { kek: "TOKEN_KEK" } }),
         makeTarget(
-          { AUTH_HOST: "id.musearch.jp", COOKIE_DOMAIN: "musearch.jp" },
+          { AUTH_HOST: "id.sample.jp", COOKIE_DOMAIN: "sample.jp" },
           baseSecrets({ TOKEN_KEK: "not-valid-base64!!!" }),
         ),
       );
@@ -640,7 +640,7 @@ async function runMain() {
         "config_same_system_key_503",
         baseConfig(),
         makeTarget(
-          { AUTH_HOST: "id.musearch.jp", COOKIE_DOMAIN: "musearch.jp" },
+          { AUTH_HOST: "id.sample.jp", COOKIE_DOMAIN: "sample.jp" },
           baseSecrets({
             YUMEMI_APP_SYSTEM_KEY: VALID_SECRET_D,
             YUMEMI_AUTH_SYSTEM_KEY: VALID_SECRET_D,
@@ -651,7 +651,7 @@ async function runMain() {
         "config_own_host_cookie_mismatch_503",
         baseConfig(),
         makeTarget(
-          { AUTH_HOST: "auth.evilmusearch.jp", COOKIE_DOMAIN: "musearch.jp" },
+          { AUTH_HOST: "auth.evilsample.jp", COOKIE_DOMAIN: "sample.jp" },
           baseSecrets(),
         ),
       );
@@ -662,22 +662,22 @@ async function runMain() {
     // valid base64url KEK passes
     const urlKekOk = await validateAuthConfig(
       makeTarget(
-        { AUTH_HOST: "id.musearch.jp", COOKIE_DOMAIN: "musearch.jp" },
+        { AUTH_HOST: "id.sample.jp", COOKIE_DOMAIN: "sample.jp" },
         baseSecrets({ KEK_IDP: VALID_KEK_32_URL }),
       ),
       baseConfig(),
     );
-    check("config_base64url_kek_32bytes_passes", urlKekOk === "id.musearch.jp", urlKekOk);
+    check("config_base64url_kek_32bytes_passes", urlKekOk === "id.sample.jp", urlKekOk);
 
     check(
       "config_own_host_cookie_domain_matrix",
-      validOwnHostCookieDomain("auth.musearch.jp", "musearch.jp") &&
+      validOwnHostCookieDomain("auth.sample.jp", "sample.jp") &&
         validOwnHostCookieDomain("id.test", "test") &&
-        validOwnHostCookieDomain("musearch.jp", "musearch.jp") &&
-        !validOwnHostCookieDomain("evilmusearch.jp", "musearch.jp") &&
-        !validOwnHostCookieDomain("auth.musearch.jp", ".musearch.jp") &&
+        validOwnHostCookieDomain("sample.jp", "sample.jp") &&
+        !validOwnHostCookieDomain("evilsample.jp", "sample.jp") &&
+        !validOwnHostCookieDomain("auth.sample.jp", ".sample.jp") &&
         !validOwnHostCookieDomain("127.0.0.1", "127.0.0.1") &&
-        !validOwnHostCookieDomain("auth.other.jp", "musearch.jp"),
+        !validOwnHostCookieDomain("auth.other.jp", "sample.jp"),
       "matrix mismatch",
     );
 
@@ -705,30 +705,30 @@ async function runMain() {
     check(
       "is_same_origin_post",
       isSameOriginPost(
-        new Request("https://id.musearch.jp/auth/sign-in", {
+        new Request("https://id.sample.jp/auth/sign-in", {
           method: "POST",
-          headers: { origin: "https://id.musearch.jp", "sec-fetch-site": "same-origin" },
+          headers: { origin: "https://id.sample.jp", "sec-fetch-site": "same-origin" },
         }),
-        "id.musearch.jp",
+        "id.sample.jp",
       ) &&
         !isSameOriginPost(
-          new Request("https://id.musearch.jp/auth/sign-in", {
+          new Request("https://id.sample.jp/auth/sign-in", {
             method: "POST",
             headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
           }),
-          "id.musearch.jp",
+          "id.sample.jp",
         ) &&
         !isSameOriginPost(
-          new Request("https://id.musearch.jp/auth/sign-in", { method: "POST" }),
-          "id.musearch.jp",
+          new Request("https://id.sample.jp/auth/sign-in", { method: "POST" }),
+          "id.sample.jp",
         ),
       "same-origin check mismatch",
     );
 
     const retTarget = makeTarget({
-      AUTH_HOST: "id.musearch.jp",
-      WEB_HOST: "musearch.jp",
-      ADMIN_HOST: "admin.musearch.jp",
+      AUTH_HOST: "id.sample.jp",
+      WEB_HOST: "sample.jp",
+      ADMIN_HOST: "admin.sample.jp",
     });
     const ownCfg = baseConfig();
     const sharedCfg = baseConfig({
@@ -738,33 +738,33 @@ async function runMain() {
     });
     check(
       "resolve_return_target_rejects_open_redirect_and_auth_loop",
-      resolveReturnTarget({ returnPath: "//evil.com" }, retTarget, sharedCfg, "musearch.jp") === "/" &&
-        resolveReturnTarget({ redirectUri: "https://evil.com/steal" }, retTarget, ownCfg, "id.musearch.jp") === "https://musearch.jp/" &&
-        resolveReturnTarget({ returnPath: "/auth/sign-in" }, retTarget, sharedCfg, "musearch.jp") === "/" &&
-        resolveReturnTarget({ returnPath: "/\\evil" }, retTarget, sharedCfg, "musearch.jp") === "/" &&
-        resolveReturnTarget({ redirectUri: "https://admin.musearch.jp/panel" }, retTarget, ownCfg, "id.musearch.jp") === "https://admin.musearch.jp/panel" &&
-        resolveReturnTarget({ redirectUri: "https://id.musearch.jp/oauth/authorize?x=1" }, retTarget, ownCfg, "id.musearch.jp") === "https://id.musearch.jp/oauth/authorize?x=1" &&
-        resolveReturnTarget({ returnPath: "/dashboard?tab=1" }, retTarget, sharedCfg, "musearch.jp") === "/dashboard?tab=1",
+      resolveReturnTarget({ returnPath: "//evil.com" }, retTarget, sharedCfg, "sample.jp") === "/" &&
+        resolveReturnTarget({ redirectUri: "https://evil.com/steal" }, retTarget, ownCfg, "id.sample.jp") === "https://sample.jp/" &&
+        resolveReturnTarget({ returnPath: "/auth/sign-in" }, retTarget, sharedCfg, "sample.jp") === "/" &&
+        resolveReturnTarget({ returnPath: "/\\evil" }, retTarget, sharedCfg, "sample.jp") === "/" &&
+        resolveReturnTarget({ redirectUri: "https://admin.sample.jp/panel" }, retTarget, ownCfg, "id.sample.jp") === "https://admin.sample.jp/panel" &&
+        resolveReturnTarget({ redirectUri: "https://id.sample.jp/oauth/authorize?x=1" }, retTarget, ownCfg, "id.sample.jp") === "https://id.sample.jp/oauth/authorize?x=1" &&
+        resolveReturnTarget({ returnPath: "/dashboard?tab=1" }, retTarget, sharedCfg, "sample.jp") === "/dashboard?tab=1",
       "return target validation mismatch",
     );
 
     // ── 7. security.txt (200 GET / 200 HEAD / 404 POST / 404 wrong host / 404 disabled) ──
     const secGet = handleSecurityTxt(
-      new Request("https://id.musearch.jp/.well-known/security.txt"),
-      new URL("https://id.musearch.jp/.well-known/security.txt"),
-      "id.musearch.jp",
+      new Request("https://id.sample.jp/.well-known/security.txt"),
+      new URL("https://id.sample.jp/.well-known/security.txt"),
+      "id.sample.jp",
       ownCfg.securityTxt,
     );
     const secHead = handleSecurityTxt(
-      new Request("https://id.musearch.jp/.well-known/security.txt", { method: "HEAD" }),
-      new URL("https://id.musearch.jp/.well-known/security.txt"),
-      "id.musearch.jp",
+      new Request("https://id.sample.jp/.well-known/security.txt", { method: "HEAD" }),
+      new URL("https://id.sample.jp/.well-known/security.txt"),
+      "id.sample.jp",
       ownCfg.securityTxt,
     );
     const secPost = handleSecurityTxt(
-      new Request("https://id.musearch.jp/.well-known/security.txt", { method: "POST" }),
-      new URL("https://id.musearch.jp/.well-known/security.txt"),
-      "id.musearch.jp",
+      new Request("https://id.sample.jp/.well-known/security.txt", { method: "POST" }),
+      new URL("https://id.sample.jp/.well-known/security.txt"),
+      "id.sample.jp",
       ownCfg.securityTxt,
     );
     const secBody = await secGet.text();
@@ -772,20 +772,20 @@ async function runMain() {
       "security_txt_200_and_404",
       secGet.status === 200 &&
         secBody.includes("Contact: mailto:sec@example.com") &&
-        secBody.includes("Canonical: https://id.musearch.jp/.well-known/security.txt") &&
+        secBody.includes("Canonical: https://id.sample.jp/.well-known/security.txt") &&
         secHead.status === 200 &&
         (await secHead.text()) === "" &&
         secPost.status === 404 &&
         handleSecurityTxt(
           new Request("https://other.example/.well-known/security.txt"),
           new URL("https://other.example/.well-known/security.txt"),
-          "id.musearch.jp",
+          "id.sample.jp",
           ownCfg.securityTxt,
         ) === null &&
         handleSecurityTxt(
-          new Request("https://id.musearch.jp/.well-known/security.txt"),
-          new URL("https://id.musearch.jp/.well-known/security.txt"),
-          "id.musearch.jp",
+          new Request("https://id.sample.jp/.well-known/security.txt"),
+          new URL("https://id.sample.jp/.well-known/security.txt"),
+          "id.sample.jp",
           null,
         ) === null,
       "security.txt behavior mismatch",
@@ -808,15 +808,15 @@ async function runMain() {
       },
     });
     const envOk = {
-      WEB_HOST: "musearch.jp",
+      WEB_HOST: "sample.jp",
       ...baseSecrets(),
     };
     const whoRes = await appHandler.fetch(
-      new Request("https://musearch.jp/auth/whoami"),
+      new Request("https://sample.jp/auth/whoami"),
       envOk,
     );
     const csrfBlock = await appHandler.fetch(
-      new Request("https://musearch.jp/auth/sign-in", {
+      new Request("https://sample.jp/auth/sign-in", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -827,7 +827,7 @@ async function runMain() {
       envOk,
     );
     const secViaShell = await appHandler.fetch(
-      new Request("https://musearch.jp/.well-known/security.txt"),
+      new Request("https://sample.jp/.well-known/security.txt"),
       envOk,
     );
     check(
@@ -880,9 +880,9 @@ async function runMain() {
       headers,
       requestContext: { http: { method: "GET", path: "/auth/whoami" } },
     });
-    const noSecret = await lambdaHandler(mkEvent({ "x-forwarded-host": "musearch.jp" }), {});
+    const noSecret = await lambdaHandler(mkEvent({ "x-forwarded-host": "sample.jp" }), {});
     const badSecret = await lambdaHandler(
-      mkEvent({ "x-yumemi-origin-secret": "wrong", "x-forwarded-host": "musearch.jp" }),
+      mkEvent({ "x-yumemi-origin-secret": "wrong", "x-forwarded-host": "sample.jp" }),
       {},
     );
     const noHost = await lambdaHandler(
@@ -892,7 +892,7 @@ async function runMain() {
     const validLambda = await lambdaHandler(
       mkEvent({
         "x-yumemi-origin-secret": originSecret,
-        "x-forwarded-host": "musearch.jp",
+        "x-forwarded-host": "sample.jp",
       }),
       {},
     );
@@ -902,7 +902,7 @@ async function runMain() {
         badSecret.statusCode === 403 &&
         noHost.statusCode === 403 &&
         validLambda.statusCode === 200 &&
-        seenHost === "musearch.jp",
+        seenHost === "sample.jp",
       `noSec=${noSecret.statusCode} bad=${badSecret.statusCode} noHost=${noHost.statusCode} ok=${validLambda.statusCode} host=${seenHost}`,
     );
   } finally {

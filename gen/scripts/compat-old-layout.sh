@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# 0.17.0 の旧い並びの互換の試験(N1 design §7)。musearch の移す前の staging を 2 つの worktree に置き、片方は hex の 0.16.0
+# 0.17.0 の旧い並びの互換の試験(N1 design §7)。sample の移す前の staging を 2 つの worktree に置き、片方は hex の 0.16.0
 # のまま(lock どおり)、もう片方は yumemi を持つ全 package(api と面)の依存を新しい yumemi の path へ替えて、同じ
 # `gleam run -m yumemi/gen -- . ..` を流す。生成物の木を `diff -r` して差 0 なら合格(2 つの rc が同じで、diff の出力が空。
 # `_diagnostics.txt` も含めて同じ)。
 #
-# 使い方: gen/scripts/compat-old-layout.sh <musearch の checkout> <作業 dir> <新しい yumemi の dir> [commit]
-#   commit の既定は db9901d52(musearch の移す前の staging)。作業 dir は空か無い dir を渡す
+# 使い方: gen/scripts/compat-old-layout.sh <sample の checkout> <作業 dir> <新しい yumemi の dir> [commit]
+#   commit の既定は db9901d52(sample の移す前の staging)。作業 dir は空か無い dir を渡す
 #
-# 重いので各段を `systemd-run --user --scope -p MemoryMax=8G` で包む(musearch 1 本分の生成)。worktree は残す
+# 重いので各段を `systemd-run --user --scope -p MemoryMax=8G` で包む(sample 1 本分の生成)。worktree は残す
 # (差を見るため)。片付けは最後に出す `git worktree remove` の 2 行。
 #
 # 両側とも、yumemi を持つ package(api と面)で生成の前に `gleam deps download` を流す(面の kit は build/packages に
@@ -27,10 +27,10 @@
 set -u
 
 if [ $# -lt 3 ]; then
-  echo "使い方: $0 <musearch の checkout> <作業 dir> <新しい yumemi の dir> [commit]" >&2
+  echo "使い方: $0 <sample の checkout> <作業 dir> <新しい yumemi の dir> [commit]" >&2
   exit 2
 fi
-MUSEARCH=$(cd "$1" && pwd)
+SAMPLE=$(cd "$1" && pwd)
 mkdir -p "$2"
 W=$(cd "$2" && pwd)
 YUMEMI=$(cd "$3" && pwd)
@@ -51,14 +51,14 @@ NEW_MINOR=${YUMEMI_VERSION#*.}
 NEW_MINOR=${NEW_MINOR%%.*}
 NEW_RANGE=">= $NEW_MAJOR.$NEW_MINOR.0 and < $NEW_MAJOR.$((NEW_MINOR + 1)).0"
 
-# 台: musearch の移す前の staging を 2 つの worktree に
-git -C "$MUSEARCH" worktree add --detach "$W/base" "$COMMIT" || exit 1
-git -C "$MUSEARCH" worktree add --detach "$W/new" "$COMMIT" || exit 1
+# 台: sample の移す前の staging を 2 つの worktree に
+git -C "$SAMPLE" worktree add --detach "$W/base" "$COMMIT" || exit 1
+git -C "$SAMPLE" worktree add --detach "$W/new" "$COMMIT" || exit 1
 
 # 面の束ね(esbuild)は package の node_modules を使う。git に無いので、checkout に在るものを同じく繋ぐ
 link_modules() {
   local side=$1 modules package
-  for modules in "$MUSEARCH"/*/node_modules; do
+  for modules in "$SAMPLE"/*/node_modules; do
     [ -d "$modules" ] || continue
     package=$(basename "$(dirname "$modules")")
     [ -d "$W/$side/$package" ] && [ ! -e "$W/$side/$package/node_modules" ] && ln -s "$modules" "$W/$side/$package/node_modules"
@@ -148,7 +148,7 @@ echo "diff: $DIFF_LINES 行($W/diff.txt)"
 
 if [ "$DIFF_LINES" -ne 0 ]; then
   # base 同士の差(生成器の非決定)を切り分ける
-  git -C "$MUSEARCH" worktree add --detach "$W/base2" "$COMMIT" > /dev/null 2>&1 || exit 1
+  git -C "$SAMPLE" worktree add --detach "$W/base2" "$COMMIT" > /dev/null 2>&1 || exit 1
   link_modules base2
   deps_locked base2
   generate base2
@@ -164,5 +164,5 @@ else
   echo "不合格: base rc=$BASE_RC new rc=$NEW_RC diff $DIFF_LINES 行"
   RESULT=1
 fi
-echo "片付け: git -C $MUSEARCH worktree remove --force $W/base; git -C $MUSEARCH worktree remove --force $W/new$([ -e "$W/base2" ] && echo "; git -C $MUSEARCH worktree remove --force $W/base2")"
+echo "片付け: git -C $SAMPLE worktree remove --force $W/base; git -C $SAMPLE worktree remove --force $W/new$([ -e "$W/base2" ] && echo "; git -C $SAMPLE worktree remove --force $W/base2")"
 exit $RESULT

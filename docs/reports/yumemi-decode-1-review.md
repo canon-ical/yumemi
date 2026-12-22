@@ -19,7 +19,7 @@
 | v0.9.0 の生成器との差 | 30 files(www 9 / muses 19 / console 2)。差の行は関係の decoder の断片と `kind` の分岐(−12 / +12)だけ | kw/thirty.txt |
 | snapshot に当てた 30 files | HEAD の生成器の出力と byte 一致(差 0)。www / muses / console の `gleam build` は exit 0 | kw/snap-build-*.txt |
 | 生成物に残る包み | snapshot の全 `src/gen/out` で `decode.field("value"` 0 件、`decode.field("values"` 0 件、PascalCase の分岐 0 件 | ── |
-| 守り | `src/framework` の diff 0 行、`src/` の diff 0、`db/` と `gen/fixtures/article/db/` の diff 0、DDL の file 0、`gleam.toml` 0.9.1、root package 10(基線 10)。F5 `c27f75d` status 0。musearch `bdb2ce3` status 0 と yumemi main `6581524` status 0 で、どちらも進んだ分は水無瀬・鷹野・庵野の docs commit だけ | ── |
+| 守り | `src/framework` の diff 0 行、`src/` の diff 0、`db/` と `gen/fixtures/article/db/` の diff 0、DDL の file 0、`gleam.toml` 0.9.1、root package 10(基線 10)。F5 `c27f75d` status 0。sample `bdb2ce3` status 0 と yumemi main `6581524` status 0 で、どちらも進んだ分は水無瀬・鷹野・庵野の docs commit だけ | ── |
 
 ## 2. decoder と encode の突合(見ること 2)
 
@@ -33,7 +33,7 @@
 
 - `yd1-r8/api-requests.txt` では、3 Page とも API の Args 検証が 400 `invalid_argument` を返している(`field` は widget / handle / from)。応答の本文が decoder まで届く前に止まっている
 - `yd1-api-worker-argfix.mjs` を読んだ。書き換えるのは要求の query だけ(4 本)で、応答には触っていない。この条件で 8 Page とも 200 になり、`argfix-content.txt` に置き場の本文・roster 名・日付が出ている。生成 decoder が実の応答を読めることの証跡になる。`direct-api.tsv` でも、同じ要求に Args を足すだけで 200 になる
-- 原因の在処も F5 の木(読むだけ)で確かめた。www の space Page は `name: "space_main"`(`page.gleam:36`)、api の `WidgetKey` は `MuseTopMain` だけ、route は `/api/rosters/:id`(`www/src/gen/api.gleam:272`)。どれも本便の「しないこと」(面から api への Args の encode、Y1f の値の出所、musearch への書き込み)に当たる
+- 原因の在処も F5 の木(読むだけ)で確かめた。www の space Page は `name: "space_main"`(`page.gleam:36`)、api の `WidgetKey` は `MuseTopMain` だけ、route は `/api/rosters/:id`(`www/src/gen/api.gleam:272`)。どれも本便の「しないこと」(面から api への Args の encode、Y1f の値の出所、sample への書き込み)に当たる
 - **鷹野さんへ:**検収 (iii) の字面(Args を補わずに 8 Page が 200)は満たしていない。代わりの証跡で受けるかは鷹野さんの判断。僕は受けてよいと見る。decoder の欠陥ではなく、F5 と Y1f の宿題として申し送りに原因ごとに書いてある
 
 ## 4. D1 の直し(見ること 4)── 正しい
@@ -50,7 +50,7 @@
 
 ## P1(直さない、サマリに残す)
 
-1. **(据え置き)**musearch の api は Hex yumemi 0.7.0 に固定されている。往復 test は repo の 0.9.x の framework で値を作る(報告の P1-1)
+1. **(据え置き)**sample の api は Hex yumemi 0.7.0 に固定されている。往復 test は repo の 0.9.x の framework で値を作る(報告の P1-1)
 2. **(据え置き)**`tagged_variant_decoder` は位置の欄を `"value"` で読むが、encode は `"0"` を出す(`front.gleam:6149-6153`、報告の P1-2)。snapshot の生成物では 0 件
 3. **往復の網羅が 1 つ減った。**`verify-codec-roundtrip.mjs` の削除で、Y1e が直した「位置の欄を持つ構成子と欄の無い構成子が混ざった union」(`Tagged(k) | External | …`、`Named(String) | Skipped | HTTPReady`)の往復が無くなった。新しい 29 本は `Pair`(record)と、欄の無い enum と、欄に名前がある union だけを持つ。生成物は変わっていない(metrics の 2 files は 30 files の外)ので、壊れてはいない。往復の cases に 1 本足せば返せる
 4. **単独 `Cursor` の経路は test が 0 本。**`let assert Ok(value) = cursor(raw)` は、`""` を受けると decode の失敗ではなく panic になる(`Page.next` も前から同じ形)。back の `cursor("")` は `Error` なので今は届かない

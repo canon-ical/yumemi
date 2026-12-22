@@ -2,7 +2,9 @@
 // 判定は「再現しない = P0-10 が消えた」。lock SQL を同じ transaction で先に打つ。
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import pg from "/home/yumemism/yumemism_repo/musearch/app/node_modules/pg/lib/index.js";
+const SAMPLE_APP_DIR = process.env.SAMPLE_APP_DIR;
+if (!SAMPLE_APP_DIR) { console.error('SAMPLE_APP_DIR is required (checkout of the sample app)'); process.exit(2); }
+const { default: pg } = await import(`${SAMPLE_APP_DIR}/app/node_modules/pg/lib/index.js`);
 
 const out = process.env.RELATION_OUT;
 if (!out) throw new Error("RELATION_OUT is required");

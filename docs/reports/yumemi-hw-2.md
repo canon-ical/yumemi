@@ -36,7 +36,7 @@
 | root `gleam build` | exit 0、警告 1(既存の `src/framework/secret.gleam`) | `gen/build/hw2-root-build.txt` |
 | `cd gen && gleam test` | **212 passed, no failures**(基点 194 + 18) | `gen/build/hw2-test-2.txt`(基点は `hw2-test-base.txt`) |
 | Article fixture を 2 回生成 | 2 回とも exit 0 で 113 file(Y1f の 112 + **`src/gen/allow/article.gleam`**)。`diff -r` は 0 行。tracked の生成物 51 本(`public` / `admin` の `src/gen` と `priv/static/_yumemi`)は byte 一致。`api/src/gen/http_runtime.mjs` は入力なので出力に無い | `gen/build/hw2-fx-{one,two}.log`、`hw2-fx-diff.txt` |
-| 写し `728adfa` に 2 回当てる(`/tmp/hw2/ms`、musearch は `git archive` で読んだだけ) | 2 回とも exit 4 で 1394 file(基線 1372 + `src/gen/allow` 22 本)。`diff -r` は 0 行。**`_diagnostics.txt` は基線(本便の前の生成器)と同一**:164 行、exit 4 は 111 行(うち back 22)、警告 48 | `gen/build/hw2-snap-{a,b}.txt`、`hw2-snap-diff.txt` |
+| 写し `728adfa` に 2 回当てる(`/tmp/hw2/ms`、sample は `git archive` で読んだだけ) | 2 回とも exit 4 で 1394 file(基線 1372 + `src/gen/allow` 22 本)。`diff -r` は 0 行。**`_diagnostics.txt` は基線(本便の前の生成器)と同一**:164 行、exit 4 は 111 行(うち back 22)、警告 48 | `gen/build/hw2-snap-{a,b}.txt`、`hw2-snap-diff.txt` |
 | 基線から変わった生成 root | Sum の 21 本だけ。Actor が理由の ▲ 15 本と、生成と一致していた 6 本(`article_list` / `article_read` / `link_list` / `muse_heaven_list` / `schedule_list` / `schedule_availability`) | 同上 |
 | 写しの `api/` に被せて `gleam build` | **exit 0**。被せたのは生成 allow 21 本と生成 root 103 本。▲ に残したのは allow 1 本(`page_view`)と root 19 本(`schedule_availability`、Root の欄が違う 18 本)。★ は 1 字も直していない。警告は 138 → 120 で、生成した allow / root に警告は 0 | `gen/build/hw2-overlay-build.txt`(基線は `hw2-overlay-base-build.txt`)、分類は `hw2-roots-class.txt` |
 | 生成物の `gleam format --check` と sha256 ヘッダ | 写しと fixture のどちらも format 0、`src/gen/allow` のヘッダ欠けは 0 | ― |
@@ -47,7 +47,7 @@
 - **root `schedule_availability`**:★ `schedule_availability.gleam:13` は root から構成子 `Anonymous` を import し、`:79` で `Anonymous, Some(_) ->` と割る。Sum を `allow.Actor` の別名にすると、root から `Anonymous` が消える。allow `muse_schedule` は生成物で通る
 - **Root の欄が違う root 18 本**(本便の外。Actor の宣言と `logic` の型は ▲ と一致):`article_pin` `fan_onboard` `heaven_unlink` `link_import_apply` `metrics_muse` `muse_edit_profile` `muse_onboard` `pageview_record` `roster_edit` `roster_issue_code` `roster_photo_delete` `roster_photo_put` `roster_read` `roster_remove` `roster_unclaim` `store_onboard` `store_request_handle` `store_request_notify`
 
-## 対照表 ── 写しの生成物と musearch の ▲
+## 対照表 ── 写しの生成物と sample の ▲
 
 ▲ は `gleam format` で書式を揃えてから、1 行目(ヘッダ)を除いて比べた。行ごとの diff は `gen/build/hw2-contrast/{allow,root}-<m>.diff`(820 行)にある。
 
@@ -87,13 +87,13 @@
 
 1. **矛盾:既存の test を 3 行書き換えた。**`yumemi_gen_test.gleam:727-729`(`root_bundle_uses_allow_and_args_key_test`)は、fixture の `article_read`(Anyone + Staff の Sum)が `pub type Actor {` / `Anonymous` / `AsStaff(staff.Staff)` を持つことを固定していた。指示書の 3「Sum の形なら `pub type Actor = allow.Actor`」と両立しないので、同じ 3 行を「別名が在る / `Anonymous` が無い / `AsStaff(staff.Staff)` が無い」に置き換えた(行数も関数も変えていない)。hw-1 はこの関数を触らない見込みなので、merge の衝突は起きないと見ている。新しい test は別 file(`test/allow_emit_test.gleam`)に置き、`yumemi_gen_test.gleam` への追記は 0 行
 2. **Sum を一律に別名にすると、★ 1 本が compile しない**(`schedule_availability` が root の `Anonymous` を import している)。今回は root を ▲ に残して build した。直し方は 2 つ:(a) 追随便で ★ の 1 行を `allow.AnyActor` にする、(b) 生成器で「★ が root から構成子を import する Service は旧形を保つ」という例外を作る。どちらにするかは鷹野さんの判断が要る
-3. **compile で拾えない差:runtime.mjs(本便の外)は `allowArticle.AuthenticatedActor` を組む**(`runtime.mjs:233` の既定の枝。`article_read` など、どの名指しの枝にも当たらない Service が通る)。生成した `allow/article` には `AuthenticatedActor` が無い(Party の Sum が無いため)。生成した article allow を musearch に入れるなら、runtime のこの枝も同時に直す必要がある。`allowPageView.AuthenticatedActor`(`:176`)は page_view を ▲ に残す限り問題ない
-4. 名の決定:Sum の中の `System` は `SystemCaller` にした(`SystemActor` は型の構成子と衝突する)。musearch には該当が無い
+3. **compile で拾えない差:runtime.mjs(本便の外)は `allowArticle.AuthenticatedActor` を組む**(`runtime.mjs:233` の既定の枝。`article_read` など、どの名指しの枝にも当たらない Service が通る)。生成した `allow/article` には `AuthenticatedActor` が無い(Party の Sum が無いため)。生成した article allow を sample に入れるなら、runtime のこの枝も同時に直す必要がある。`allowPageView.AuthenticatedActor`(`:176`)は page_view を ▲ に残す限り問題ない
+4. 名の決定:Sum の中の `System` は `SystemCaller` にした(`SystemActor` は型の構成子と衝突する)。sample には該当が無い
 5. `reader/allow.gleam` は、source.gleam と同じく glexer を直に import している(transitive dependency の警告が 2 件増える。前例は `source.gleam:9-10`)
 
 ## 追随便への申し送り
 
-musearch の ▲ のうち、生成物で置ける file(`728adfa` の写しで、置いた状態の `cd api && gleam build` が 0 を返した組):
+sample の ▲ のうち、生成物で置ける file(`728adfa` の写しで、置いた状態の `cd api && gleam build` が 0 を返した組):
 
 - **allow 21 本**:`article`(※ runtime.mjs:233 を同時に直す。鷹野宛 3)、`consent` `course` `fan` `free_space` `ledger` `link` `metric_rollup` `muse` `muse_heaven` `muse_schedule` `notification` `prep` `reservation` `roster` `shift_target` `store` `store_request` `store_request_notify` `subscription` `widget`。置けないのは `page_view`
 - **Actor が理由の root 13 本**:`article_search` `course_add` `course_edit` `course_retire` `muse_read` `reservation_list_mine` `roster_list` `space_list` `store_read` `store_schedule_list` `subscription_add` `subscription_read` `widget_list`。Root の欄も違う `pageview_record` / `roster_read` は、Root の欄の便の後になる

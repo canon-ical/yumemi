@@ -1,7 +1,7 @@
 // yumemi-016-b14(0.16.0)── cron の Args の窓 `Windowed`。`yumemi_016_b14_test_ffi.mjs` が子の node で走らせ、1 行 1 件の ok / NG を出す。
 //
 // 1. 窓の値:`yumemi/server/window.mjs` の 3 つの窓(と HoursBefore・ScheduledAt)を、月末・閏年・年の境・夏時間のある時刻帯
-//    (America/New_York・Europe/London)の境の時刻で見る。musearch の `hooks.mjs` の `cronPeriods`(写し)と JST で全日一致するか
+//    (America/New_York・Europe/London)の境の時刻で見る。sample の `hooks.mjs` の `cronPeriods`(写し)と JST で全日一致するか
 // 2. 両方の殻:`gen/fixtures/lambda_target` の写しの `article_title` の Args を時刻の欄にし、`0 16 * * *` に `Windowed` を足して生成する。
 //    Workers の殻(偽の controller)と Lambda の殻(偽の Scheduler の event)を同じ予定の時刻で起こし、Service に渡る Args と seed が同じ
 // 3. 遅れた起床・やり直しの起床:時計(`Date.now`・`new Date()`)を予定の時刻より後へずらしても、窓は予定の時刻から引いた値のまま
@@ -83,7 +83,7 @@ check(
   W("2026-03-01T16:00:00Z", "hours_before", null, 24) === "2026-02-28T16:00:00.000Z" && W("2026-03-29T00:30:00.000Z", "hours_before", null, 1) === "2026-03-28T23:30:00.000Z" && W("2026-03-01T16:00:00Z", "scheduled_at") === "2026-03-01T16:00:00.000Z",
 );
 {
-  // musearch api/src/hooks.mjs 8〜25(cronPeriods、2026-11-13 の main の写し)── JST 決め打ちの手書きの窓
+  // sample api/src/hooks.mjs 8〜25(cronPeriods、2026-11-13 の main の写し)── JST 決め打ちの手書きの窓
   function dateText(value) {
     return [value.getUTCFullYear(), String(value.getUTCMonth() + 1).padStart(2, "0"), String(value.getUTCDate()).padStart(2, "0")].join("-");
   }
@@ -109,7 +109,7 @@ check(
       count++;
       if (JSON.stringify(hand) !== JSON.stringify(ours) && bad.length < 5) bad.push({ at, hand, ours });
     }
-  check(`窓の値:musearch の手書きの cronPeriods(JST、保持 13 か月)と 2024〜2030 の毎日 3 つの時刻(${count} 件)で一致`, bad.length === 0 && count > 7000, bad);
+  check(`窓の値:sample の手書きの cronPeriods(JST、保持 13 か月)と 2024〜2030 の毎日 3 つの時刻(${count} 件)で一致`, bad.length === 0 && count > 7000, bad);
 }
 
 // ── 2〜4. 両方の殻 ───────────────────────────────────────────────────────────────

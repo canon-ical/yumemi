@@ -3,7 +3,9 @@
 // harness の 3 import は在処が環境変数なので dynamic import に書き換えた(順序・中身は同じ)。
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import pg from '/home/yumemism/yumemism_repo/musearch/app/node_modules/pg/lib/index.js';
+const SAMPLE_APP_DIR = process.env.SAMPLE_APP_DIR;
+if (!SAMPLE_APP_DIR) { console.error('SAMPLE_APP_DIR is required (checkout of the sample app)'); process.exit(2); }
+const { default: pg } = await import(`${SAMPLE_APP_DIR}/app/node_modules/pg/lib/index.js`);
 const { operation } = await import(`${process.env.DRAFT_HARNESS}/build/dev/javascript/gate_draft/probe.mjs`);
 const { stage } = await import(`${process.env.DRAFT_HARNESS}/build/dev/javascript/yumemi/yumemi/verb.mjs`);
 const { ChunkCreated } = await import(`${process.env.DRAFT_HARNESS}/build/dev/javascript/gate_draft/gen/draft/chunk.mjs`);
@@ -23,5 +25,5 @@ try {
   assert.deepEqual(rows,[{a:11,b:7,c:1,text:'typed-composite-key'}]);
   console.log('P0-7 PASS: compiled Gleam ChunkDraft -> generated create_chunk -> framework verb.stage -> test PG adapter -> generated SQL:',JSON.stringify(rows));
   console.log('Created:',JSON.stringify(value));
-  console.log('Adapter is audit-only; musearch runtime compatibility is not asserted.');
+  console.log('Adapter is audit-only; sample runtime compatibility is not asserted.');
 } finally {await client.query('ROLLBACK'); await client.end();}

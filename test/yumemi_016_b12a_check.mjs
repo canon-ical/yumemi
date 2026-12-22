@@ -5,7 +5,7 @@
 // `allow`:runtime の `invoke` は読みの Service で allow の句が通ったときだけ開く。句が無い・書きの Service・業務の失敗は閉じたまま
 // `previous`:今の KEK と違う key_id の DEK は previous の鍵で開く。previous が無ければ開かない。新しい DEK は今の KEK で包む
 // `lambda`:Lambda の Target(Secrets Manager の偽)でも同じに封じて開け、Workers の Target が封じた値を Lambda が開く
-// `fixed`:今の形の固定の暗号文(`test/fixtures/seal_b12a.json`、musearch chat_do.mjs の AAD で別に作った)を開く
+// `fixed`:今の形の固定の暗号文(`test/fixtures/seal_b12a.json`、sample chat_do.mjs の AAD で別に作った)を開く
 // `kek`:KEK は Target の `secret` だけで読む(env を直に読まない)。無い KEK は 503 で DEK を作らない
 import path from "node:path";
 import fs from "node:fs";
@@ -226,7 +226,7 @@ async function stage() {
 }
 
 // ── 持ち主・行の鍵を DB の返す字に揃える(r2、ゲート 2 の P0-1)──────────────────────
-/** uuid の列の偽の DB(musearch の `framework.chat_key`):引きは大文字と小文字を区別せず、行は小文字の字で持つ */
+/** uuid の列の偽の DB(sample の `framework.chat_key`):引きは大文字と小文字を区別せず、行は小文字の字で持つ */
 function uuidColumnDb() {
   const db = fakeDb();
   const query = db.query;
@@ -348,7 +348,7 @@ async function fixed() {
   const t = workers({ KEK_A: fixture.kek });
   const db = fakeDb(new Map([[fixture.owner, { dek: fixture.dek, key_id: fixture.key_id }]]));
   const plain = await opened(t, db, fixture.body, fixture.owner, fixture.row, fixture.entity);
-  check("fixed: the fixed ciphertext of the current form (musearch chat_do.mjs AAD) opens to its plaintext", plain === fixture.plain, plain);
+  check("fixed: the fixed ciphertext of the current form (sample chat_do.mjs AAD) opens to its plaintext", plain === fixture.plain, plain);
   const bytes = Buffer.from(fixture.body.slice(2), "hex");
   check("fixed: the fixture is the form of sealed_ffi.mjs (version 1, nonce 12, tag 16)", bytes[0] === 1 && bytes.length === 13 + Buffer.byteLength(fixture.plain) + 16);
   const moved = await rejects(() => opened(t, db, fixture.body, fixture.owner, fixture.owner, fixture.entity));

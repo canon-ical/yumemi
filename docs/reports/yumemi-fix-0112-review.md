@@ -1,6 +1,6 @@
 # yumemi-fix-0112 ── 柏木[CM] ゲート(2026-09-26)
 
-対象は `git diff 02d6739 6c8cba8`(02d6739 = v0.11.1、squash `6c8cba8`、真壁 r1 H1〜H3 + r2 List / record)。要求は makabe の task 2 本(便 yumemi-fix-0112 の r1・r2)、背景は musearch-yumemi-7 の `docs/yumemi-7/results.md` の H1〜H3。証跡は `gen/build/kashiwagi/`(gitignore の下)。musearch には書いていない。PG は 55541 だけを起こし、終端で止めた。
+対象は `git diff 02d6739 6c8cba8`(02d6739 = v0.11.1、squash `6c8cba8`、真壁 r1 H1〜H3 + r2 List / record)。要求は makabe の task 2 本(便 yumemi-fix-0112 の r1・r2)、背景は sample-yumemi-7 の `docs/yumemi-7/results.md` の H1〜H3。証跡は `gen/build/kashiwagi/`(gitignore の下)。sample には書いていない。PG は 55541 だけを起こし、終端で止めた。
 
 **判定:P0 無し。**P1 を 4 件、下に残す。P2 は無し(直した commit は無い)。
 
@@ -40,7 +40,7 @@
 | `gleam format --check src test gen/src gen/test` | exit 0 | `format.txt` |
 | `cd gen && gleam test` | **289 passed, no failures** | `gen-test.txt` |
 | fixture ×2(`-- fixtures/article <out>`) | exit 0 / 0、`diff -r` 0 行。出力 127 file のうち tracked の 66 file と `cmp` して不一致 0 | `fx1`・`fx2`・`fx-diff.txt` |
-| 写し(musearch `efd93d6e` の `git archive`、4 package の yumemi を作業木への path 依存に)の 1 手 ×2 | exit 0 / 0、4 dir・`db/queries`・3 面の `_yumemi` の `diff -r` 0 行 | `run1`・`run2`・`gen{1,2}.log`・`regen.sh` |
+| 写し(sample `efd93d6e` の `git archive`、4 package の yumemi を作業木への path 依存に)の 1 手 ×2 | exit 0 / 0、4 dir・`db/queries`・3 面の `_yumemi` の `diff -r` 0 行 | `run1`・`run2`・`gen{1,2}.log`・`regen.sh` |
 | 写しの commit 済みの生成物との差 | live 11 本と `runtime.mjs` の 1 行(`shift_target_public:['shift_target_list']`)だけ。`db/queries` は差 0 | `base` と `run1` |
 | 写しの api `npm test`(PG 55541、`dropdb` からの新しい DB、auth を先に build) | **698 / 698**(回避の import が在るまま) | `api-1.txt` |
 | H3 の回避の import 5 行を消して 1 手 → api `npm test` | 差は header の sha と `widget_read` の別名の順だけ。**698 / 698** | `run3`・`gen3.log`・`api-2.txt` |

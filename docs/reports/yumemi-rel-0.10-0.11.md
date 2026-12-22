@@ -62,5 +62,5 @@ version を 0.11.0 にしたのは 4 箇所。`gleam.toml`、`gen/manifest.toml`
 ## 確かめていないこと
 
 - Y1f の verify 群(SSR / isolate / given / file / overlay / Block preview)と F5 / F6 の snapshot は、merge 後に走らせていない。この brief の検収項目に入っていないため。
-- hw-1 / hw-2 の実物の写し(musearch)への適用は、触らない範囲なので見ていない。
+- hw-1 / hw-2 の実物の写し(sample)への適用は、触らない範囲なので見ていない。
 - Hex への publish の dry run(`gleam publish` 系)はしていない。

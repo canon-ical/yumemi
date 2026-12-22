@@ -387,7 +387,7 @@ pub fn client_registers_every_app_component_and_flags_missing_app_test() {
   client |> string.contains("no-app") |> should.be_false
 }
 
-// ── Attached Entry の live module(musearch の ▲ browser_adult を生成物に戻す形)────────────
+// ── Attached Entry の live module(sample の ▲ browser_adult を生成物に戻す形)────────────
 
 const attached_entry_source = "
 import yumemi/front

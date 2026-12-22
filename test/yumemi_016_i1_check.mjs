@@ -485,7 +485,7 @@ check("no statement fell outside the fake's table", unknown.size === 0, [...unkn
   };
   const found = router ? await differ(routes) : ["no router"];
   check(`routes: the fixture's wrangler routes and the generated split send the same ${2 * paths.length} URLs to the same Worker (app or face)`, found.length === 0, found);
-  // 網の目の確かめ:prefix を `<prefix>/*` だけで書いた routes(musearch の api/wrangler.jsonc の形)は素の prefix を面へ送る
+  // 網の目の確かめ:prefix を `<prefix>/*` だけで書いた routes(sample の api/wrangler.jsonc の形)は素の prefix を面へ送る
   const starOnly = routes.filter((r) => !/\/(api|media)$/.test(r.pattern));
   const caught = router ? await differ(starOnly) : [];
   check("routes: the comparison catches a table written with <prefix>/* only (the bare /api and /media go to the face on Workers)",

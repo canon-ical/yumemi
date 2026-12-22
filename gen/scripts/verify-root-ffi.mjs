@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 //// root 相対の矢印 read(P0-5)の検算。柏木ゲート 2(3 回目)の再現 `root-real.mjs` と同じ経路で書く:
 ////
-////   生成 `gen/reads/<service>.gleam` をコンパイル → musearch の実 `decodeArticle` / `decodeWidget` で root を作る
-////   → musearch の実 `makeContext` に渡す → `step.interpret` → 継続関数が受け取った値を見る
+////   生成 `gen/reads/<service>.gleam` をコンパイル → sample の実 `decodeArticle` / `decodeWidget` で root を作る
+////   → sample の実 `makeContext` に渡す → `step.interpret` → 継続関数が受け取った値を見る
 ////
 //// 関係先の取得と復号は framework の Context 契約 `relation(relation, keys)`。
 ////   (a) 実 makeContext から契約を一時的に外すと framework が名指しで落とし、Held(key だけ)を Entity として渡さないこと
@@ -12,22 +12,24 @@
 //// 検証側が resolve() を自作して経路を外すことはしない ── 検証側が足すのは契約の相手側(SQL 実行 + 復号)だけ。
 ////
 ////   PGHOST=127.0.0.1 PGPORT=55432 PGUSER=yumemism PGDATABASE=postgres \
-////   node gen/scripts/verify-root-ffi.mjs <musearch-out> <relation-out> <work-dir>
+////   node gen/scripts/verify-root-ffi.mjs <sample-out> <relation-out> <work-dir>
 ////
-//// 3 形のうち Multi は musearch に無い(er.Multi は gen-3b で framework に足した)ので、fixtures/relation
+//// 3 形のうち Multi は sample に無い(er.Multi は gen-3b で framework に足した)ので、fixtures/relation
 //// (photo_read: Held / Link / Multi)を同じ経路で通す。fixture には runtime が無いので、その復号関数だけは
-//// この検証が持つ(musearch 側は実 codec)。
+//// この検証が持つ(sample 側は実 codec)。
 
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import pg from "/home/yumemism/yumemism_repo/musearch/app/node_modules/pg/lib/index.js";
+const SAMPLE_APP_DIR = process.env.SAMPLE_APP_DIR;
+if (!SAMPLE_APP_DIR) { console.error('SAMPLE_APP_DIR is required (checkout of the sample app)'); process.exit(2); }
+const { default: pg } = await import(`${SAMPLE_APP_DIR}/app/node_modules/pg/lib/index.js`);
 
-const [, , musearchOut, relationOut, workDir] = process.argv;
-if (!musearchOut || !relationOut || !workDir) {
+const [, , sampleOut, relationOut, workDir] = process.argv;
+if (!sampleOut || !relationOut || !workDir) {
   console.error(
-    "usage: verify-root-ffi.mjs <musearch-out> <relation-out> <work-dir>",
+    "usage: verify-root-ffi.mjs <sample-out> <relation-out> <work-dir>",
   );
   process.exit(2);
 }
@@ -35,8 +37,7 @@ if (!musearchOut || !relationOut || !workDir) {
 const here = path.dirname(new URL(import.meta.url).pathname);
 const repoRoot = path.resolve(here, "../..");
 const genDir = path.resolve(here, "..");
-const musearchApp =
-  process.env.MUSEARCH_APP || "/home/yumemism/yumemism_repo/musearch/app";
+const sampleAppDir = path.join(SAMPLE_APP_DIR, "app");
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -91,61 +92,61 @@ function gleamBuild(dir) {
   }
 }
 
-/// musearch の harness:実 ★(types / entity)と実 allow に、生成 root / reads を足した package。
-/// コンパイル後に musearch の実 build(codec.mjs / runtime.mjs を含む)を同じ build root へ写し、
+/// sample の harness:実 ★(types / entity)と実 allow に、生成 root / reads を足した package。
+/// コンパイル後に sample の実 build(codec.mjs / runtime.mjs を含む)を同じ build root へ写し、
 /// prelude / gleam_stdlib を 1 つにする(別 build の Option / List は instanceof で別物になるため)。
-function buildMusearchHarness(dir) {
+function buildSampleHarness(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   writeToml(dir, "gate_root");
-  copyInto(path.join(musearchApp, "src/types.gleam"), path.join(dir, "src/types.gleam"));
+  copyInto(path.join(sampleAppDir, "src/types.gleam"), path.join(dir, "src/types.gleam"));
   for (const entity of ["muse", "article", "free_space", "muse_heaven", "widget"]) {
     copyInto(
-      path.join(musearchApp, `src/entity/${entity}.gleam`),
+      path.join(sampleAppDir, `src/entity/${entity}.gleam`),
       path.join(dir, `src/entity/${entity}.gleam`),
     );
   }
-  for (const file of fs.readdirSync(path.join(musearchApp, "src/gen/types"))) {
+  for (const file of fs.readdirSync(path.join(sampleAppDir, "src/gen/types"))) {
     copyInto(
-      path.join(musearchApp, "src/gen/types", file),
+      path.join(sampleAppDir, "src/gen/types", file),
       path.join(dir, "src/gen/types", file),
     );
   }
   // yumemi-1 keeps the FFI beside `src/text.gleam`; the old gen/ location
   // belonged to the pre-Hex app layout.
-  copyInto(path.join(musearchApp, "src/text_ffi.mjs"), path.join(dir, "src/text_ffi.mjs"));
+  copyInto(path.join(sampleAppDir, "src/text_ffi.mjs"), path.join(dir, "src/text_ffi.mjs"));
   for (const allow of ["article", "widget"]) {
     copyInto(
-      path.join(musearchApp, `src/gen/allow/${allow}.gleam`),
+      path.join(sampleAppDir, `src/gen/allow/${allow}.gleam`),
       path.join(dir, `src/gen/allow/${allow}.gleam`),
     );
   }
   for (const service of ["article_read", "widget_edit"]) {
     copyInto(
-      path.join(musearchOut, `src/gen/root/${service}.gleam`),
+      path.join(sampleOut, `src/gen/root/${service}.gleam`),
       path.join(dir, `src/gen/root/${service}.gleam`),
     );
     copyInto(
-      path.join(musearchOut, `src/gen/reads/${service}.gleam`),
+      path.join(sampleOut, `src/gen/reads/${service}.gleam`),
       path.join(dir, `src/gen/reads/${service}.gleam`),
     );
   }
   gleamBuild(dir);
   const built = path.join(dir, "build/dev/javascript");
   // yumemi-1 resolves the framework from Hex as `yumemi`; the old local
-  // package name was `musearch_framework`.
-  for (const pkg of ["yumemi", "musearch_app"]) {
-    fs.cpSync(path.join(musearchApp, "build/dev/javascript", pkg), path.join(built, pkg), {
+  // package name was `sample_framework`.
+  for (const pkg of ["yumemi", "sample_app"]) {
+    fs.cpSync(path.join(sampleAppDir, "build/dev/javascript", pkg), path.join(built, pkg), {
       recursive: true,
     });
   }
-  // 写した codec / runtime が musearch の実 build と同じものであることを確かめる(検証の相手を替えていない)。
+  // 写した codec / runtime が sample の実 build と同じものであることを確かめる(検証の相手を替えていない)。
   for (const file of ["gen/codec.mjs", "gen/runtime.mjs"]) {
-    const real = fs.readFileSync(path.join(musearchApp, "build/dev/javascript/musearch_app", file));
-    const copy = fs.readFileSync(path.join(built, "musearch_app", file));
-    assert(real.equals(copy), `${file} in the harness differs from musearch's build`);
-    const source = fs.readFileSync(path.join(musearchApp, "src", file));
-    assert(real.equals(source), `${file} in musearch's build differs from its source`);
+    const real = fs.readFileSync(path.join(sampleAppDir, "build/dev/javascript/sample_app", file));
+    const copy = fs.readFileSync(path.join(built, "sample_app", file));
+    assert(real.equals(copy), `${file} in the harness differs from sample's build`);
+    const source = fs.readFileSync(path.join(sampleAppDir, "src", file));
+    assert(real.equals(source), `${file} in sample's build differs from its source`);
   }
   return built;
 }
@@ -185,7 +186,7 @@ const client = new pg.Client({
 });
 await client.connect();
 
-/// musearch の driver と同じ形(`query(text, params, key)`)。呼び出しを記録する。
+/// sample の driver と同じ形(`query(text, params, key)`)。呼び出しを記録する。
 function storage(schema, log) {
   return {
     async query(text, params, key) {
@@ -200,7 +201,7 @@ function storage(schema, log) {
 }
 
 /// Context 契約の runtime 側:宣言の名前で生成 SQL を引き、鍵の列を jsonb で渡し、宣言の target の復号関数で復号する。
-/// (musearch の生成 runtime が持つべき 1 関数。名前推測は無い ── `relation` の欄をそのまま使う。)
+/// (sample の生成 runtime が持つべき 1 関数。名前推測は無い ── `relation` の欄をそのまま使う。)
 function relationCapability(db, sqlMap, decoders) {
   return async (relation, keys) => {
     const sql = sqlMap[`${relation.service}/${relation.query}`];
@@ -230,21 +231,21 @@ async function expectRejected(promise, label) {
 }
 
 try {
-  // ── musearch:実 codec + 実 makeContext ──────────────────────────────────
-  const built = buildMusearchHarness(path.join(workDir, "musearch-harness"));
+  // ── sample:実 codec + 実 makeContext ──────────────────────────────────
+  const built = buildSampleHarness(path.join(workDir, "sample-harness"));
   const load = (relative) => import(pathToFileURL(path.join(built, relative)).href);
-  const codec = await load("musearch_app/gen/codec.mjs");
-  const { makeContext } = await load("musearch_app/gen/runtime.mjs");
-  const { Muse } = await load("musearch_app/entity/muse.mjs");
-  const { FreeSpace } = await load("musearch_app/entity/free_space.mjs");
-  const { MuseHeaven } = await load("musearch_app/entity/muse_heaven.mjs");
+  const codec = await load("sample_app/gen/codec.mjs");
+  const { makeContext } = await load("sample_app/gen/runtime.mjs");
+  const { Muse } = await load("sample_app/entity/muse.mjs");
+  const { FreeSpace } = await load("sample_app/entity/free_space.mjs");
+  const { MuseHeaven } = await load("sample_app/entity/muse_heaven.mjs");
   const { Some, None } = await load("gleam_stdlib/gleam/option.mjs");
   const step = await load("yumemi/yumemi/step.mjs");
   const articleRead = await load("gate_root/gen/reads/article_read.mjs");
   const articleRoot = await load("gate_root/gen/root/article_read.mjs");
   const widgetEdit = await load("gate_root/gen/reads/widget_edit.mjs");
   const widgetRoot = await load("gate_root/gen/root/widget_edit.mjs");
-  const musearchSql = readSqlMap(musearchOut);
+  const sampleSql = readSqlMap(sampleOut);
   const capture = () => {
     const box = { received: undefined, called: 0 };
     box.then = (value) => {
@@ -312,7 +313,7 @@ try {
     const log = [];
     const db = storage(schema, log);
     const context = makeContext({ record: { name: "article_read" }, db, root: aRoot, at: "2026-09-20T00:00:00Z", seed: "gate3b" });
-    context.relation = relationCapability(db, musearchSql, decoders);
+    context.relation = relationCapability(db, sampleSql, decoders);
     const box = capture();
     const outcome = await step.interpret(articleRead.to_muse(aRoot, box.then), context);
     equal(outcome.constructor.name, "Fail", "outcome");
@@ -339,7 +340,7 @@ try {
     const log = [];
     const db = storage(schema, log);
     const context = makeContext({ record: { name: "article_read" }, db, root, at: "2026-09-20T00:00:00Z", seed: "gate3b" });
-    context.relation = relationCapability(db, musearchSql, decoders);
+    context.relation = relationCapability(db, sampleSql, decoders);
     const box = capture();
     const error = await expectRejected(step.interpret(articleRead.to_muse(root, box.then), context), "missing target");
     equal(error.code, "relation_contract", "error code");
@@ -362,7 +363,7 @@ try {
     const log = [];
     const db = storage(schema, log);
     const context = makeContext({ record: { name: "widget_edit" }, db, root, at: "2026-09-20T00:00:00Z", seed: "gate3b" });
-    context.relation = relationCapability(db, musearchSql, decoders);
+    context.relation = relationCapability(db, sampleSql, decoders);
 
     const muse = capture();
     await step.interpret(widgetEdit.to_muse(root, muse.then), context);
@@ -390,7 +391,7 @@ try {
     const log = [];
     const db = storage(schema, log);
     const context = makeContext({ record: { name: "widget_edit" }, db, root, at: "2026-09-20T00:00:00Z", seed: "gate3b" });
-    context.relation = relationCapability(db, musearchSql, decoders);
+    context.relation = relationCapability(db, sampleSql, decoders);
     const space = capture();
     await step.interpret(widgetEdit.to_space(root, space.then), context);
     assert(space.received instanceof None, `to_space -> None, got ${space.received?.constructor?.name}`);
@@ -454,7 +455,7 @@ try {
       parsed("photo_caption", "c"),
       parsed("photo_order", 1),
     );
-  /// fixture には musearch の makeContext が無いので、Context は契約の最小形(relation だけ)。
+  /// fixture には sample の makeContext が無いので、Context は契約の最小形(relation だけ)。
   const fixtureContext = (log) => {
     const db = storage(fixtureSchema, log);
     return { relation: relationCapability(db, relationSql, fixtureDecoders) };

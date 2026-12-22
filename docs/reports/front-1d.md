@@ -101,7 +101,7 @@ component.on_attribute_change("tags", fn(value) {
 使わず `,` 区切りに固定した。書きの成功時だけ `lustre/event.emit(
 "yumemi-done", json.null())` を返す。
 
-## P5b (`musearch-console-1b`) への申し送り
+## P5b (`sample-console-1b`) への申し送り
 
 - 上の `pick_tag` が実物。`given` は `State` の読み欄で受け、
   `pub const after_send: live.After = live.Stay` または `live.ReloadPage` を島に置き、

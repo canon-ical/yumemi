@@ -910,7 +910,7 @@ export function http(spec) {
   } catch(error) { edgeLog('media.edge_put_failed',error); return; }
   await recheck(s,cache);
  }
- // 置いた後の読み直し(musearch の `recheckAfterPut` と同じ考え):読んでから置くまでの間に行が非表示になり、その purge が置くより
+ // 置いた後の読み直し(既存アプリの `recheckAfterPut` と同じ考え):読んでから置くまでの間に行が非表示になり、その purge が置くより
  // 先に終わると、置いた物は誰にも消されず縁に残る。置いた後に同じ読みを走らせ、読めない・落ちたならその場の縁から消し(Workers)、
  // 前の縁(CloudFront)は行の path を purge する
  async function recheck(s,cache) {

@@ -14,7 +14,7 @@
 import { TargetError } from './target.mjs';
 import { canonicalKey } from './seal.mjs';
 
-/** 変換の出力(WebP、品質 80)。musearch `media_runtime.mjs` の variant と同じ */
+/** 変換の出力(WebP、品質 80)。既存アプリの `media_runtime.mjs` の variant と同じ */
 export const variantType='image/webp';
 const variantQuality=80;
 /** 置き方を変えたら上げる(古い置き方の縁の物を引かない) */

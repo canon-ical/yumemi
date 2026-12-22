@@ -2856,7 +2856,7 @@ diff -ruN patch-a/api/src/http_hooks.mjs patch-b/api/src/http_hooks.mjs
 + return env.USER_DO.get(env.USER_DO.idFromName(party),{locationHint:'apac'});
 +}
 +export async function attachedSocket(s) {
-+ const socketRequest=new Request('https://user-do.internal/socket',{headers:{upgrade:'websocket','x-musearch-party':s.resolved.party}});
++ const socketRequest=new Request('https://user-do.internal/socket',{headers:{upgrade:'websocket','x-sample-party':s.resolved.party}});
 + return await userDo(s.env,s.resolved.party).fetch(socketRequest);
 +}
 +export async function serviceNotificationInbox(s,x) {
@@ -3331,7 +3331,7 @@ diff -ruN patch-a/api/src/server.gleam patch-b/api/src/server.gleam
 +
 +pub const durable_objects: List(server.DurableObject) = [
 +  DurableObject(
-+    class: "MusearchUserDo",
++    class: "SampleUserDo",
 +    module: "user_do",
 +    adapter: "UserDoAdapter",
 +    methods: [
@@ -3340,7 +3340,7 @@ diff -ruN patch-a/api/src/server.gleam patch-b/api/src/server.gleam
 +    ],
 +  ),
 +  DurableObject(
-+    class: "MusearchReleaseDo",
++    class: "SampleReleaseDo",
 +    module: "release_do",
 +    adapter: "ReleaseDoAdapter",
 +    methods: ["schedule", "unschedule", "alarm"],
@@ -3468,7 +3468,7 @@ diff -ruN patch-a/api/src/server.gleam patch-b/api/src/server.gleam
 +// 器と列の写像(WGy r3、鷹野の裁定)。導出と違う Entity の Property だけ。
 +// notification は USER DO の SQLite に在る(PG の SQL は出さず、user_do.mjs の ★ adapter が持つ)。
 +pub const storage: List(server.Storage) = [
-+  InObject(entity: "notification", object: "MusearchUserDo"),
++  InObject(entity: "notification", object: "SampleUserDo"),
 +  Column(entity: "muse_setting_spec", property: "type_", column: "type"),
 +  Column(
 +    entity: "muse_setting_spec",
@@ -6426,10 +6426,10 @@ diff -ruN patch-a/api/test/2a-1.test.mjs patch-b/api/test/2a-1.test.mjs
 +++ patch-b/api/test/2a-1.test.mjs	2026-09-26 05:10:48.123481135 +0900
 @@ -3,7 +3,7 @@
  import {identity,onboard,request,jar,pool,connectors,db,env} from './support.mjs';
- import {issueSession} from '../build/dev/javascript/musearch_api/gen/runtime.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
--import * as idp from '../build/dev/javascript/musearch_api/gen/connector/idp.mjs';
-+import * as idp from '../build/dev/javascript/musearch_api/connector/idp.mjs';
+ import {issueSession} from '../build/dev/javascript/sample_api/gen/runtime.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
+-import * as idp from '../build/dev/javascript/sample_api/gen/connector/idp.mjs';
++import * as idp from '../build/dev/javascript/sample_api/connector/idp.mjs';
  
  const ledgerStores=[
   '10000000-0000-4000-8000-000000000001',
@@ -6438,11 +6438,11 @@ diff -ruN patch-a/api/test/2a-2.test.mjs patch-b/api/test/2a-2.test.mjs
 +++ patch-b/api/test/2a-2.test.mjs	2026-09-26 05:10:48.128273067 +0900
 @@ -4,7 +4,7 @@
  import {request,identity,onboard,pool,db,connectors,log,env} from './support.mjs';
- import {issueSession} from '../build/dev/javascript/musearch_api/gen/runtime.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
- import {SQL} from '../build/dev/javascript/musearch_api/gen/sql.mjs';
+ import {issueSession} from '../build/dev/javascript/sample_api/gen/runtime.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
+ import {SQL} from '../build/dev/javascript/sample_api/gen/sql.mjs';
  
  const pgConfig={
 diff -ruN patch-a/api/test/2a-4.test.mjs patch-b/api/test/2a-4.test.mjs
@@ -6451,9 +6451,9 @@ diff -ruN patch-a/api/test/2a-4.test.mjs patch-b/api/test/2a-4.test.mjs
 @@ -5,7 +5,7 @@
  import {credential} from '../build/dev/javascript/yumemi/framework/entry.mjs';
  import {request,identity,onboard,jar,pool,env,db,log,connectors} from './support.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
  
  after(()=>pool.end());
  
@@ -6464,9 +6464,9 @@ diff -ruN patch-a/api/test/2b-4-service.test.mjs patch-b/api/test/2b-4-service.t
  import assert from 'node:assert/strict';
  import pg from 'pg';
  import {identity,onboard,request,pool,connectors,config,db} from './support.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
- import * as codec from '../build/dev/javascript/musearch_api/gen/codec.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
+ import * as codec from '../build/dev/javascript/sample_api/gen/codec.mjs';
  
  after(()=>pool.end());
 diff -ruN patch-a/api/test/compile_fail.test.mjs patch-b/api/test/compile_fail.test.mjs
@@ -6480,7 +6480,7 @@ diff -ruN patch-a/api/test/compile_fail.test.mjs patch-b/api/test/compile_fail.t
 +import {validateWho} from '../build/dev/javascript/yumemi/framework/server/contracts.mjs';
  for(const name of ['missing_commit','wrong_phase','subject_type','mixed_system'])test('compile_fail: '+name,async()=>{
   const dir=resolve('build/compile_fail/'+name);await mkdir(dir+'/src',{recursive:true});
-  await writeFile(dir+'/gleam.toml','name = "musearch_negative"\nversion = "0.0.0"\ntarget = "javascript"\n[dependencies]\nmusearch_api = { path = "../../.." }\n');
+  await writeFile(dir+'/gleam.toml','name = "sample_negative"\nversion = "0.0.0"\ntarget = "javascript"\n[dependencies]\nsample_api = { path = "../../.." }\n');
 diff -ruN patch-a/api/test/connector-10b.test.mjs patch-b/api/test/connector-10b.test.mjs
 --- patch-a/api/test/connector-10b.test.mjs	2026-09-26 05:10:48.149000492 +0900
 +++ patch-b/api/test/connector-10b.test.mjs	2026-09-26 05:10:48.151495935 +0900
@@ -6488,11 +6488,11 @@ diff -ruN patch-a/api/test/connector-10b.test.mjs patch-b/api/test/connector-10b
  import {test} from 'node:test';
  import assert from 'node:assert/strict';
  import {readFile} from 'node:fs/promises';
--import * as heaven from '../build/dev/javascript/musearch_api/gen/heaven_ffi.mjs';
--import * as litlink from '../build/dev/javascript/musearch_api/gen/litlink_ffi.mjs';
-+import * as heaven from '../build/dev/javascript/musearch_api/heaven_ffi.mjs';
-+import * as litlink from '../build/dev/javascript/musearch_api/litlink_ffi.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
+-import * as heaven from '../build/dev/javascript/sample_api/gen/heaven_ffi.mjs';
+-import * as litlink from '../build/dev/javascript/sample_api/gen/litlink_ffi.mjs';
++import * as heaven from '../build/dev/javascript/sample_api/heaven_ffi.mjs';
++import * as litlink from '../build/dev/javascript/sample_api/litlink_ffi.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
  
  test('CONNECTOR-10B: Heaven resolves once without cookies and builds the issued src query',async()=>{
 diff -ruN patch-a/api/test/dispatch.test.mjs patch-b/api/test/dispatch.test.mjs
@@ -6515,9 +6515,9 @@ diff -ruN patch-a/api/test/driver-errors.test.mjs patch-b/api/test/driver-errors
  import {test} from 'node:test';
  import assert from 'node:assert/strict';
  import {neonConfig} from '@neondatabase/serverless';
--import {database} from '../build/dev/javascript/musearch_api/gen/driver.mjs';
+-import {database} from '../build/dev/javascript/sample_api/gen/driver.mjs';
 +import {database} from '../build/dev/javascript/yumemi/framework/server/driver.mjs';
- import {SQL} from '../build/dev/javascript/musearch_api/gen/sql.mjs';
+ import {SQL} from '../build/dev/javascript/sample_api/gen/sql.mjs';
  test('HTTP-TRANSPORT: Neon network failure is named; SQLSTATE conflict remains an ER error',async()=>{
   const previous=neonConfig.fetchFunction;
 diff -ruN patch-a/api/test/egress-10f.test.mjs patch-b/api/test/egress-10f.test.mjs
@@ -6526,26 +6526,26 @@ diff -ruN patch-a/api/test/egress-10f.test.mjs patch-b/api/test/egress-10f.test.
 @@ -1,8 +1,8 @@
  import { test } from 'node:test';
  import assert from 'node:assert/strict';
- import { EXTERNAL_HOSTS } from '../build/dev/javascript/musearch_api/external_hosts.mjs';
--import * as litlink from '../build/dev/javascript/musearch_api/gen/litlink_ffi.mjs';
--import * as heaven from '../build/dev/javascript/musearch_api/gen/heaven_ffi.mjs';
-+import * as litlink from '../build/dev/javascript/musearch_api/litlink_ffi.mjs';
-+import * as heaven from '../build/dev/javascript/musearch_api/heaven_ffi.mjs';
- import * as http from '../build/dev/javascript/musearch_api/gen/http_runtime.mjs';
- import * as codec from '../build/dev/javascript/musearch_api/gen/codec.mjs';
+ import { EXTERNAL_HOSTS } from '../build/dev/javascript/sample_api/external_hosts.mjs';
+-import * as litlink from '../build/dev/javascript/sample_api/gen/litlink_ffi.mjs';
+-import * as heaven from '../build/dev/javascript/sample_api/gen/heaven_ffi.mjs';
++import * as litlink from '../build/dev/javascript/sample_api/litlink_ffi.mjs';
++import * as heaven from '../build/dev/javascript/sample_api/heaven_ffi.mjs';
+ import * as http from '../build/dev/javascript/sample_api/gen/http_runtime.mjs';
+ import * as codec from '../build/dev/javascript/sample_api/gen/codec.mjs';
  
 diff -ruN patch-a/api/test/final.test.mjs patch-b/api/test/final.test.mjs
 --- patch-a/api/test/final.test.mjs	2026-09-26 05:10:48.172524776 +0900
 +++ patch-b/api/test/final.test.mjs	2026-09-26 05:10:48.174912416 +0900
 @@ -3,7 +3,7 @@
  import {request,onboard,pool,db,env,connectors,log} from './support.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
- import {makeContext,step} from '../build/dev/javascript/musearch_api/gen/runtime.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
- import * as verb from '../build/dev/javascript/musearch_api/gen/verb.mjs';
- import * as sd from '../build/dev/javascript/musearch_api/gen/draft/screen_reject.mjs';
- import * as entity from '../build/dev/javascript/musearch_api/entity/screen_reject.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
+ import {makeContext,step} from '../build/dev/javascript/sample_api/gen/runtime.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
+ import * as verb from '../build/dev/javascript/sample_api/gen/verb.mjs';
+ import * as sd from '../build/dev/javascript/sample_api/gen/draft/screen_reject.mjs';
+ import * as entity from '../build/dev/javascript/sample_api/entity/screen_reject.mjs';
 @@ -55,7 +55,7 @@
   for(const h of r.body.hits){assert.equal(h.article.muse,h.muse.id);assert.ok(!ids.slice(2).includes(h.article.id));assert.equal('party' in h.muse,false);}assert.ok(r.body.hits.length<=20);
   await pool.query("UPDATE app.article SET phase='retracted' WHERE id=$1",[ids[0]]);
@@ -6571,47 +6571,47 @@ diff -ruN patch-a/api/test/front-3-service.test.mjs patch-b/api/test/front-3-ser
 --- patch-a/api/test/front-3-service.test.mjs	2026-09-26 05:10:48.184055773 +0900
 +++ patch-b/api/test/front-3-service.test.mjs	2026-09-26 05:10:48.187099525 +0900
 @@ -11,7 +11,8 @@
- import * as codec from '../build/dev/javascript/musearch_api/gen/codec.mjs';
- import * as articleService from '../build/dev/javascript/musearch_api/service/article_search.mjs';
- import * as articleRoot from '../build/dev/javascript/musearch_api/gen/root/article_search.mjs';
--import * as articleReads from '../build/dev/javascript/musearch_api/gen/reads/article_search.mjs';
+ import * as codec from '../build/dev/javascript/sample_api/gen/codec.mjs';
+ import * as articleService from '../build/dev/javascript/sample_api/service/article_search.mjs';
+ import * as articleRoot from '../build/dev/javascript/sample_api/gen/root/article_search.mjs';
+-import * as articleReads from '../build/dev/javascript/sample_api/gen/reads/article_search.mjs';
 +// 生成の読み nearest は組 (chunk, article, phase, muse, phase, distance) を返す(WGy r3)
 +const articleReads={Near:function(article,muse,distance){return [null,article,null,muse,null,distance];}};
- import * as query from '../build/dev/javascript/musearch_api/gen/types/query.mjs';
- import * as body from '../build/dev/javascript/musearch_api/gen/types/body.mjs';
- import {toList} from '../build/dev/javascript/musearch_api/gleam.mjs';
+ import * as query from '../build/dev/javascript/sample_api/gen/types/query.mjs';
+ import * as body from '../build/dev/javascript/sample_api/gen/types/body.mjs';
+ import {toList} from '../build/dev/javascript/sample_api/gleam.mjs';
 diff -ruN patch-a/api/test/logic-10b.test.mjs patch-b/api/test/logic-10b.test.mjs
 --- patch-a/api/test/logic-10b.test.mjs	2026-09-26 05:10:48.190683987 +0900
 +++ patch-b/api/test/logic-10b.test.mjs	2026-09-26 05:10:48.193858311 +0900
 @@ -15,9 +15,9 @@
- import * as museEntity from '../build/dev/javascript/musearch_api/entity/muse.mjs';
- import * as museHeavenEntity from '../build/dev/javascript/musearch_api/entity/muse_heaven.mjs';
- import * as widgetEntity from '../build/dev/javascript/musearch_api/entity/widget.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
--import * as heaven from '../build/dev/javascript/musearch_api/gen/connector/heaven.mjs';
--import * as litlink from '../build/dev/javascript/musearch_api/gen/connector/litlink.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
-+import * as heaven from '../build/dev/javascript/musearch_api/connector/heaven.mjs';
-+import * as litlink from '../build/dev/javascript/musearch_api/connector/litlink.mjs';
- import * as allowArticle from '../build/dev/javascript/musearch_api/gen/allow/article.mjs';
- import * as allowMuse from '../build/dev/javascript/musearch_api/gen/allow/muse.mjs';
- import * as articleDraft from '../build/dev/javascript/musearch_api/gen/draft/article.mjs';
+ import * as museEntity from '../build/dev/javascript/sample_api/entity/muse.mjs';
+ import * as museHeavenEntity from '../build/dev/javascript/sample_api/entity/muse_heaven.mjs';
+ import * as widgetEntity from '../build/dev/javascript/sample_api/entity/widget.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
+-import * as heaven from '../build/dev/javascript/sample_api/gen/connector/heaven.mjs';
+-import * as litlink from '../build/dev/javascript/sample_api/gen/connector/litlink.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
++import * as heaven from '../build/dev/javascript/sample_api/connector/heaven.mjs';
++import * as litlink from '../build/dev/javascript/sample_api/connector/litlink.mjs';
+ import * as allowArticle from '../build/dev/javascript/sample_api/gen/allow/article.mjs';
+ import * as allowMuse from '../build/dev/javascript/sample_api/gen/allow/muse.mjs';
+ import * as articleDraft from '../build/dev/javascript/sample_api/gen/draft/article.mjs';
 diff -ruN patch-a/api/test/logic.test.mjs patch-b/api/test/logic.test.mjs
 --- patch-a/api/test/logic.test.mjs	2026-09-26 05:10:48.196569428 +0900
 +++ patch-b/api/test/logic.test.mjs	2026-09-26 05:10:48.199013930 +0900
 @@ -7,9 +7,10 @@
- import * as ad from '../build/dev/javascript/musearch_api/gen/draft/article.mjs';
- import * as cd from '../build/dev/javascript/musearch_api/gen/draft/consent.mjs';
- import * as sd from '../build/dev/javascript/musearch_api/gen/draft/screen_reject.mjs';
--import {Near} from '../build/dev/javascript/musearch_api/gen/reads/article_search.mjs';
+ import * as ad from '../build/dev/javascript/sample_api/gen/draft/article.mjs';
+ import * as cd from '../build/dev/javascript/sample_api/gen/draft/consent.mjs';
+ import * as sd from '../build/dev/javascript/sample_api/gen/draft/screen_reject.mjs';
+-import {Near} from '../build/dev/javascript/sample_api/gen/reads/article_search.mjs';
 +// 生成の読み nearest は組 (chunk, article, phase, muse, phase, distance) を返す(WGy r3)
 +const Near=(article,muse,distance)=>[null,article,new c.article.Published(),muse,new c.muse.Onboarded(),distance];
- import * as wd from '../build/dev/javascript/musearch_api/gen/draft/widget.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
- import * as phase from '../build/dev/javascript/musearch_api/gen/phase.mjs';
+ import * as wd from '../build/dev/javascript/sample_api/gen/draft/widget.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
+ import * as phase from '../build/dev/javascript/sample_api/gen/phase.mjs';
  import * as vector from '../build/dev/javascript/yumemi/framework/vector.mjs';
- import * as visit from '../build/dev/javascript/musearch_api/entity/visit.mjs';
+ import * as visit from '../build/dev/javascript/sample_api/entity/visit.mjs';
 @@ -31,7 +32,7 @@
   const args=new record.module.Args(...record.fields.map(f=>values[f]));
   const ctx={
@@ -6626,22 +6626,22 @@ diff -ruN patch-a/api/test/roster-logic.test.mjs patch-b/api/test/roster-logic.t
 +++ patch-b/api/test/roster-logic.test.mjs	2026-09-26 05:10:48.204936151 +0900
 @@ -2,7 +2,7 @@
  import assert from 'node:assert/strict';
- import {step} from '../build/dev/javascript/musearch_api/gen/runtime.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
+ import {step} from '../build/dev/javascript/sample_api/gen/runtime.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
  import * as secret from '../build/dev/javascript/yumemi/framework/secret.mjs';
- import * as draft from '../build/dev/javascript/musearch_api/gen/draft/roster.mjs';
- import * as verbManual from '../build/dev/javascript/musearch_api/verb_manual.mjs';
+ import * as draft from '../build/dev/javascript/sample_api/gen/draft/roster.mjs';
+ import * as verbManual from '../build/dev/javascript/sample_api/verb_manual.mjs';
 diff -ruN patch-a/api/test/semantics.test.mjs patch-b/api/test/semantics.test.mjs
 --- patch-a/api/test/semantics.test.mjs	2026-09-26 05:10:48.207705569 +0900
 +++ patch-b/api/test/semantics.test.mjs	2026-09-26 05:10:48.210492906 +0900
 @@ -3,7 +3,7 @@
  import {request,onboard,identity,pool,db,connectors} from './support.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
- import {SQL} from '../build/dev/javascript/musearch_api/gen/sql.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
+ import {SQL} from '../build/dev/javascript/sample_api/gen/sql.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
  after(()=>pool.end());
  async function article(x,phase='draft',text='本文') {
   const r=await request('POST','/api/articles',{title:'題',body:text},{cookie:x.cookie});assert.equal(r.status,200);const id=r.body.id;
@@ -6660,19 +6660,19 @@ diff -ruN patch-a/api/test/services-10b.test.mjs patch-b/api/test/services-10b.t
 @@ -2,8 +2,8 @@
  import assert from 'node:assert/strict';
  import { request, onboard, connectors, db, env, media, pool } from './support.mjs';
- import * as c from '../build/dev/javascript/musearch_api/gen/codec.mjs';
--import * as heavenConnector from '../build/dev/javascript/musearch_api/gen/connector/heaven.mjs';
--import * as litlinkConnector from '../build/dev/javascript/musearch_api/gen/connector/litlink.mjs';
-+import * as heavenConnector from '../build/dev/javascript/musearch_api/connector/heaven.mjs';
-+import * as litlinkConnector from '../build/dev/javascript/musearch_api/connector/litlink.mjs';
- import { releaseDue } from '../build/dev/javascript/musearch_api/gen/cron_runtime.mjs';
+ import * as c from '../build/dev/javascript/sample_api/gen/codec.mjs';
+-import * as heavenConnector from '../build/dev/javascript/sample_api/gen/connector/heaven.mjs';
+-import * as litlinkConnector from '../build/dev/javascript/sample_api/gen/connector/litlink.mjs';
++import * as heavenConnector from '../build/dev/javascript/sample_api/connector/heaven.mjs';
++import * as litlinkConnector from '../build/dev/javascript/sample_api/connector/litlink.mjs';
+ import { releaseDue } from '../build/dev/javascript/sample_api/gen/cron_runtime.mjs';
  
  after(() => pool.end());
 diff -ruN patch-a/api/test/source_contract.test.mjs patch-b/api/test/source_contract.test.mjs
 --- patch-a/api/test/source_contract.test.mjs	2026-09-26 05:10:48.219736455 +0900
 +++ patch-b/api/test/source_contract.test.mjs	2026-09-26 05:10:48.223513520 +0900
 @@ -7,16 +7,21 @@
- import {registry,byName} from '../build/dev/javascript/musearch_api/gen/registry.mjs';
+ import {registry,byName} from '../build/dev/javascript/sample_api/gen/registry.mjs';
  import {F4_ADDED_SERVICES} from './f4-added-services.mjs';
  import {cases as semanticCases} from './sql-cases.mjs';
 -import {foldable} from '../src/gen/contracts.mjs';
@@ -6757,7 +6757,7 @@ diff -ruN patch-a/api/test/sql-cases-wgy-1.mjs patch-b/api/test/sql-cases-wgy-1.
 +++ patch-b/api/test/sql-cases-wgy-1.mjs	2026-09-26 05:10:48.226385869 +0900
 @@ -0,0 +1,94 @@
 +import assert from 'node:assert/strict';
-+import {SQL} from '../build/dev/javascript/musearch_api/gen/sql.mjs';
++import {SQL} from '../build/dev/javascript/sample_api/gen/sql.mjs';
 +export function register(define,h){
 + const AREA='20000000-0000-4000-8000-000000000003',AREA_PATH='東京都 > 23区 > 池袋';
 + const tag=f=>f.id().replaceAll('-','').slice(0,12);
@@ -6855,7 +6855,7 @@ diff -ruN patch-a/api/test/sql-cases-wgy-2.mjs patch-b/api/test/sql-cases-wgy-2.
 +++ patch-b/api/test/sql-cases-wgy-2.mjs	2026-09-26 05:10:48.229191147 +0900
 @@ -0,0 +1,52 @@
 +import assert from 'node:assert/strict';
-+import {SQL} from '../build/dev/javascript/musearch_api/gen/sql.mjs';
++import {SQL} from '../build/dev/javascript/sample_api/gen/sql.mjs';
 +export function register(define,h){
 + const {ids,rosterStore,rosterRow,rosterOwner}=h;
 + const staffRow=async(f,party=f.party)=>{const id=f.id();await f.q("INSERT INTO app.staff(id,party,name) VALUES($1,$2,'staff')",[id,party]);return id;};
@@ -6911,7 +6911,7 @@ diff -ruN patch-a/api/test/sql-cases-wgy-3.mjs patch-b/api/test/sql-cases-wgy-3.
 +++ patch-b/api/test/sql-cases-wgy-3.mjs	2026-09-26 05:10:48.232107447 +0900
 @@ -0,0 +1,39 @@
 +import assert from 'node:assert/strict';
-+import {SQL} from '../build/dev/javascript/musearch_api/gen/sql.mjs';
++import {SQL} from '../build/dev/javascript/sample_api/gen/sql.mjs';
 +export function register(define,h){
 + const any=(owner)=>JSON.stringify([{phases:null,owner}]);
 + for(const key of ['reservation_request/root','prep_add/root'])assert.ok(SQL[key],key);
@@ -6953,7 +6953,7 @@ diff -ruN patch-a/api/test/sql-cases-wgy-4.mjs patch-b/api/test/sql-cases-wgy-4.
 --- patch-a/api/test/sql-cases-wgy-4.mjs	1970-01-01 09:00:00.000000000 +0900
 +++ patch-b/api/test/sql-cases-wgy-4.mjs	2026-09-26 05:10:48.234620550 +0900
 @@ -0,0 +1,21 @@
-+import {SQL} from '../build/dev/javascript/musearch_api/gen/sql.mjs';
++import {SQL} from '../build/dev/javascript/sample_api/gen/sql.mjs';
 +// WGy r2(真壁): 群 2 で外れた 2 本。allow/course は jsonb の要素の別名 c が course の c を隠していたのを cl に直した上で、
 +// widget_list/published は生成物(cursor の穴に型を付けた版)に揃えた上で。
 +export function register(define,h){
@@ -7030,13 +7030,13 @@ diff -ruN patch-a/api/test/support.mjs patch-b/api/test/support.mjs
 +++ patch-b/api/test/support.mjs	2026-09-26 05:10:48.246798889 +0900
 @@ -4,7 +4,7 @@
  pg.types.setTypeParser(1082,value=>value);
- import { dispatch } from '../build/dev/javascript/musearch_api/gen/entry/http.mjs';
- import { issueSession } from '../build/dev/javascript/musearch_api/gen/runtime.mjs';
--import * as screen from '../build/dev/javascript/musearch_api/gen/connector/screen.mjs';
-+import * as screen from '../build/dev/javascript/musearch_api/connector/screen.mjs';
+ import { dispatch } from '../build/dev/javascript/sample_api/gen/entry/http.mjs';
+ import { issueSession } from '../build/dev/javascript/sample_api/gen/runtime.mjs';
+-import * as screen from '../build/dev/javascript/sample_api/gen/connector/screen.mjs';
++import * as screen from '../build/dev/javascript/sample_api/connector/screen.mjs';
  import * as vector from '../build/dev/javascript/yumemi/framework/vector.mjs';
- import { toList } from '../build/dev/javascript/musearch_api/gleam.mjs';
- export const config={host:'127.0.0.1',port:Number(process.env.MUSEARCH_TEST_PG_PORT??55439),database:process.env.MUSEARCH_TEST_APP_DB??'musearch10a',user:process.env.USER};
+ import { toList } from '../build/dev/javascript/sample_api/gleam.mjs';
+ export const config={host:'127.0.0.1',port:Number(process.env.SAMPLE_TEST_PG_PORT??55439),database:process.env.SAMPLE_TEST_APP_DB??'sample10a',user:process.env.USER};
 diff -ruN patch-a/docs/evidence/wgy-star-sha256.txt patch-b/docs/evidence/wgy-star-sha256.txt
 --- patch-a/docs/evidence/wgy-star-sha256.txt	1970-01-01 09:00:00.000000000 +0900
 +++ patch-b/docs/evidence/wgy-star-sha256.txt	2026-09-26 05:10:48.249698068 +0900

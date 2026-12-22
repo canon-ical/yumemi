@@ -11,9 +11,9 @@ branch impl/yumemi-decode-1、base e9dca4b。root package version 0.9.1。証跡
 - **実 API の未達 3 Page は decoder の外。**www の space / roster / schedule の 400 は、API が Args の検証で弾いた応答(下の表)。本便の生成 decoder には届く前に止まっている。Args を harness 側で補うと 3 Page とも 200 になり、生成 decoder が実 API の応答を読めることも確かめた。直していない。F5 への申し送りに原因ごとに書いた。
 - **fixture public の cold build が lock の不整合で止まる。**root `gleam.toml` を 0.9.1 にしたが、`gen/fixtures/article/public/manifest.toml:20` は yumemi 0.9.0 の lock のまま。そのため木を写しての cold build は `yumemi is specified with the requirement == 0.9.1, but it is locked to 0.9.0` で exit 1 になる(gen/build/yd1-r8-fixture-public-cold.txt)。既存の木の warm build は exit 0。`gen/manifest.toml` は 0.9.1 に上げた。v0.9.0 の release(4f43a9f)では両方の manifest を上げていたが、贄川さんの指示書で fixture の public の manifest は「書いてはいけない所」なので触っていない。直すなら lock の 1 行。
 - D1: `missing_row_enum_tag` は `discriminator_field` が返す欄の名前を使い、`tagged_variant_tag` と同じ `discriminator_enum` で型を判定する。`enum_aliases` 内の union で enum に同名の構成子が無いものは `stop.Conflict`(exit 4)で止め、unit path・宣言型・構成子を名指しする。欄名を `tag` にした不足構成子の test を 1 本足した。`row_enum_aliases` の条件は変えていない。
-- P1-1(据え置き): musearch の api は Hex yumemi 0.7.0 に固定されている(`api/manifest.toml`、`>= 0.7.0 and < 0.8.0`)。往復 test は repo の 0.9.x の framework で値を作るので、framework が動くと test は緑のまま実 API が割れる。今は往復が使う型の形は同じ。本便では手を入れていない。
+- P1-1(据え置き): sample の api は Hex yumemi 0.7.0 に固定されている(`api/manifest.toml`、`>= 0.7.0 and < 0.8.0`)。往復 test は repo の 0.9.x の framework で値を作るので、framework が動くと test は緑のまま実 API が割れる。今は往復が使う型の形は同じ。本便では手を入れていない。
 - P1-2(据え置き): `tagged_variant_decoder` は位置の欄を `"value"` で読むが(`gen/src/yumemi_gen/emit/front.gleam:6149-6151`)、encode は `"0"` を出す。今は面が compile しない潜在の穴で、本便の範囲外。直していない。
-- 守りの木: F5 `c27f75d` status 0 行。musearch と yumemi main は本便の間に他の人の docs commit で進んだ(musearch 728adfa → 40d38c5 は庵野と鷹野、yumemi main e9dca4b → 6581524 は水無瀬と鷹野、どちらも status 0 行)。本便からは書いていない。
+- 守りの木: F5 `c27f75d` status 0 行。sample と yumemi main は本便の間に他の人の docs commit で進んだ(sample 728adfa → 40d38c5 は庵野と鷹野、yumemi main e9dca4b → 6581524 は水無瀬と鷹野、どちらも status 0 行)。本便からは書いていない。
 
 ## 追随便への申し送り
 
@@ -29,7 +29,7 @@ F5 c27f75d を `git archive` で gen/build/yd1-snapshot に写した(`test ! -e 
 
 ### 実 API の Page
 
-道具は F5 の a6(api worker / Neon PG bridge / fixtures / pages)を snapshot 側で使った。DB は `musearchyd1api` / `musearchyd1idp` で、`musearchyumemi5` / `idpyumemi5` から `createdb -T` で clone した。port は bridge 8890、api 8891、muses 8892、www 8894。
+道具は F5 の a6(api worker / Neon PG bridge / fixtures / pages)を snapshot 側で使った。DB は `sampleyd1api` / `sampleyd1idp` で、`sampleyumemi5` / `idpyumemi5` から `createdb -T` で clone した。port は bridge 8890、api 8891、muses 8892、www 8894。
 
 | 面 | path | v0.9.0 | 本便 | 本便 + Args 補(実験) | データ |
 |---|---|---:|---:|---:|---|
@@ -55,7 +55,7 @@ v0.9.0 の列は前の巡の実測(gen/build/yd1-snapshot/build/yd1-real-api-v09
 
 **decoder が原因でないことの確かめ:**API worker の harness(gen/build/yd1-r8/yd1-api-worker-argfix.mjs)で、上の 4 要求にだけ Args を足した(`space=<id>`、`handle=<store>`、`from=2026-09-25&to=2026-10-01`、`from=2026-09-25`)。生成物と Page は変えていない。これで 8 Page とも 200 になった(pages-current-argfix.tsv、api-argfix-requests.txt)。描いた HTML に widget の本文「置き場…」、roster 名「ID競合」、出勤の日付が出ている(argfix-content.txt)。API を直接呼ぶと、Args 付きは 200、Page と同じ形は 400(direct-api.tsv)。
 
-**後片付け:**起こした process は pid を指定して止めた。bridge 2157837、api の wrangler 2157836(logged)と 2160317(argfix)、www の wrangler 2158026、muses の wrangler 2158794(gen/build/yd1-r8/pids.txt)。停止後、snapshot の workerd / esbuild の残りは 0、8890–8894 の listener も 0。一時 DB 2 つは `dropdb` した。55496 に残る DB は idpsvelteout1b / idpyumemi5 / musearchsvelteout1b / musearchyumemi5 / postgres / template0 / template1 だけ。fixture の cookie JSON(`build/yumemi-5-a6-fixtures.json`)は消した。ログに cookie は入っていない(grep で 0)。
+**後片付け:**起こした process は pid を指定して止めた。bridge 2157837、api の wrangler 2157836(logged)と 2160317(argfix)、www の wrangler 2158026、muses の wrangler 2158794(gen/build/yd1-r8/pids.txt)。停止後、snapshot の workerd / esbuild の残りは 0、8890–8894 の listener も 0。一時 DB 2 つは `dropdb` した。55496 に残る DB は idpsvelteout1b / idpyumemi5 / samplesvelteout1b / sampleyumemi5 / postgres / template0 / template1 だけ。fixture の cookie JSON(`build/yumemi-5-a6-fixtures.json`)は消した。ログに cookie は入っていない(grep で 0)。
 
 ### Y1f
 

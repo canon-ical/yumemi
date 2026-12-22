@@ -9,7 +9,7 @@
 // - KEK は Target の `secret(kek)` で読む(env・binding を直に読まない)。値は base64 の 32 byte。包むのは常に `kek`、開くのは
 //   包みの key_id で `kek` か `previous` を選ぶ(`previous` は key_id が `kek` と違うときだけ読む)
 // - DEK の行は最初に要るとき作る(書きの transaction の外、autocommit の 1 文)。同時の 2 本は `ON CONFLICT DO NOTHING` で 1 本だけ
-//   入り、負けた側は入った行を読み直して使う(musearch `muse_key.mjs` と同じ手順)
+//   入り、負けた側は入った行を読み直して使う(既存アプリの `muse_key.mjs` と同じ手順)
 // - 読みの欄は `SealedValue`(暗号文と AAD の材料を閉じ込めた値)。codec の `encode` は `{value}` 1 欄の object を中の値に写すので、
 //   開いていなければ null、開けば平文になる。開くのは runtime の `invoke` だけ(`openOut`)── Gleam に開く関数は無い
 //

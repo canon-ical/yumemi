@@ -13,17 +13,17 @@ IO は simplifile)。起動は `gleam run -m yumemi_gen -- <app dir> <out dir>`�
 `schema.lock.json` / openapi / mcp / er.mmd は出さない(40 の穴 1〜3)。
 
 入力は `src/gen/` を除く `src/**/*.gleam` だけ。第1段で全ファイルを glance にかけ、
-1つでも parse に失敗したら止まる。MuseArch の ★ は 84 ファイルすべて parse できた。
+1つでも parse に失敗したら止まる。SampleApp の ★ は 84 ファイルすべて parse できた。
 
 検収は3つ。
 
 | 何 | どう | 結果 |
 |---|---|---|
 | リポ内 fixture | `gen/fixtures/article/`(20 の Article アプリ ★ 11 本を本文から機械的に写したもの)で `gleam test` | **18 passed, no failures** |
-| 束ごとの diff | `python3 gen/scripts/compare.py gen/_out/musearch <musearch>/app` | 下表 |
+| 束ごとの diff | `python3 gen/scripts/compare.py gen/_out/sample <sample>/app` | 下表 |
 | 実物での型検算 | `gen/scripts/probe-compile.sh` ── アプリを複製して4束だけ生成物に差し替え `gleam build` | 基準 0 error → 差し替え後 5 error → 既知2件を外して 17 error |
 
-MuseArch のワークツリーは読むだけで、1バイトも書いていない。出力は `gen/_out/`(`.gitignore`)。
+SampleApp のワークツリーは読むだけで、1バイトも書いていない。出力は `gen/_out/`(`.gitignore`)。
 `gleam format` の折り返しは生成器が再現できないので、比べる前に出力へ `gleam format` をかけた。
 
 再現手順。
@@ -31,10 +31,10 @@ MuseArch のワークツリーは読むだけで、1バイトも書いていな�
 ```
 cd gen
 gleam test
-gleam run -m yumemi_gen -- ~/yumemism_repo/musearch/app _out/musearch
-gleam format _out/musearch/src/gen
-cd .. && python3 gen/scripts/compare.py gen/_out/musearch ~/yumemism_repo/musearch/app
-gen/scripts/probe-compile.sh ~/yumemism_repo/musearch/app gen/_out/musearch /tmp/probe
+gleam run -m yumemi_gen -- ~/yumemism_repo/sample/app _out/sample
+gleam format _out/sample/src/gen
+cd .. && python3 gen/scripts/compare.py gen/_out/sample ~/yumemism_repo/sample/app
+gen/scripts/probe-compile.sh ~/yumemism_repo/sample/app gen/_out/sample /tmp/probe
 ```
 
 ## 束ごとの数字
@@ -113,7 +113,7 @@ Entity 1つに `KeyOf` 1つ」を全数出す。手書きは実際に使う所�
 | G2 | 3 | **root 相対の矢印の read を出せない。**root Entity の決め方が ★ に無い(40 の穴 2)。`reads/article_read` が丸ごと欠ける | 1 本 |
 | G3 | 3・4 | **複合 key を1列として扱う。**Chunk の key は `#(article, version, seq)` だが先頭だけを key 列として使うので、tie-break と keyset の列が足りない | 1 本(article_search) |
 | G4 | 2 | **From と Field の名前の衝突を解消しない。**構成子は module ごとに1つの名前空間なので、Entity `consent_version` の From と Entity Consent の `version` 列が `ConsentVersion` で衝突する。検出して報告するだけ(20 に規則が無い ── 未決 7) | 1 件 |
-| G5 | 4 | `with` / `along`(Rank / Running)/ `Has` / `HasNone` / `FirstPerGroup` / `At` / `KeyOf` 固定値の SQL が未実装。MuseArch では未使用なので今回の数字には効いていない | 0 本 |
+| G5 | 4 | `with` / `along`(Rank / Running)/ `Has` / `HasNone` / `FirstPerGroup` / `At` / `KeyOf` 固定値の SQL が未実装。SampleApp では未使用なので今回の数字には効いていない | 0 本 |
 | G6 | 全 | `gleam format` の折り返しを自分で出せない。検収は出力に `gleam format` をかけてから比べた。`app gen` が整形まで持つべき(後の便) | ─ |
 
 ## 未決
@@ -138,7 +138,7 @@ Spec から導く規則を作るか、`gen/` の外(手書きの module)へ移�
 **4. 20 の Field 一覧に to-one 関係の列と PartyId の列が無い。**20:675 の Article の例は
 `ArticleSlug` / `ArticleTitle` / `ArticleBody` / `ArticlePhase` / `ArticleEntered*` /
 `CategoryName` / `TagName` / `StaffName` / `StaffEmail` だけで、`ArticleCategory` と `StaffParty` が無い。
-**無いと ★ の where が書けない** ── MuseArch の 39 クエリのうち **30** が関係列を使う。
+**無いと ★ の where が書けない** ── SampleApp の 39 クエリのうち **30** が関係列を使う。
 本便は「to-one 関係は列、to-many は中間表なので列にしない」で出した。20 本文の訂正が要る。
 
 **5. Lifecycle を持つ Entity の行の型。**20:763 の表は `Page(<from の Entity>)`、
