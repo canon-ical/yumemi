@@ -1497,7 +1497,14 @@ fn auth_brand_of(expression: glance.Expression) -> Result(model.Brand, String) {
       use logo <- result.try(auth_opt_string_at(expression, "logo", 2))
       Ok(model.Brand(name: name, face: face, logo: logo))
     }
-    _ -> Error("brand must be Brand(..)")
+    Some("GateBrand") -> {
+      use name <- result.try(auth_text_at(expression, "name", 0))
+      use face <- result.try(auth_text_at(expression, "face", 1))
+      use logo <- result.try(auth_opt_string_at(expression, "logo", 2))
+      use css <- result.try(auth_opt_string_at(expression, "css", 3))
+      Ok(model.GateBrand(name: name, face: face, logo: logo, css: css))
+    }
+    _ -> Error("brand must be Brand(..) / GateBrand(..)")
   }
 }
 
@@ -1817,6 +1824,9 @@ fn apply_texts_field(
     "sign_in_lead" ->
       decoded_opt_string_value(item, label)
       |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_lead: v) })
+    "viewer_sign_in_lead" ->
+      decoded_opt_string_value(item, label)
+      |> result.map(fn(v) { auth_text.Texts(..texts, viewer_sign_in_lead: v) })
     "sign_in_with_google" ->
       str()
       |> result.map(fn(v) { auth_text.Texts(..texts, sign_in_with_google: v) })

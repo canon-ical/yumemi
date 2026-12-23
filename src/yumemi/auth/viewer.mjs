@@ -83,7 +83,7 @@ async function challengeOf(verifier) {
   return base64url(await sha256Bytes(verifier));
 }
 
-function resolveViewerDomain(target, viewer) {
+export function resolveViewerDomain(target, viewer) {
   const domain = target.vars(viewer.domainEnv);
   if (typeof domain !== 'string' || !DNS_DOMAIN_RE.test(domain.toLowerCase())) {
     return null;

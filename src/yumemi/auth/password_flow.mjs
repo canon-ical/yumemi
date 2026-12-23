@@ -25,6 +25,7 @@ import {
   validatePasswordInput,
 } from './password_shared.mjs';
 import { ensureRevokeFlushed, pushPendingRevoke } from './revoke.mjs';
+import { plausibleViewerHost, resolveViewerDomain } from './viewer.mjs';
 import {
   appendCookies,
   buildVerifyCookie,
@@ -307,6 +308,42 @@ function formatErrorForScreen(error, screen, texts, redirectUri) {
   return texts.error_unavailable ?? 'Service temporarily unavailable.';
 }
 
+// Destination shown on the sign-in screen when the return target is the viewer endpoint
+// (`/oauth/viewer?host=<label>&...`). Only a label that passes plausibleViewerHost and a
+// domain that resolves from the configured env are ever returned; anything else is null.
+function viewerHostOf(context, resolvedTarget) {
+  const { target, config, idpHost } = context;
+  const viewer = config?.shortTokens?.viewer;
+  if (!viewer || typeof resolvedTarget !== 'string' || !resolvedTarget) return null;
+  let parsed;
+  try {
+    parsed = new URL(resolvedTarget, 'https://placeholder.invalid');
+  } catch {
+    return null;
+  }
+  const isRelative = resolvedTarget.startsWith('/') && !resolvedTarget.startsWith('//');
+  if (isRelative) {
+    if (!config?.isSharedHost) return null;
+  } else if (
+    parsed.protocol !== 'https:' ||
+    typeof idpHost !== 'string' ||
+    parsed.host.toLowerCase() !== idpHost.toLowerCase()
+  ) {
+    return null;
+  }
+  if (parsed.pathname !== '/oauth/viewer') return null;
+  const host = parsed.searchParams.get('host');
+  if (!plausibleViewerHost(host)) return null;
+  let domain = null;
+  try {
+    domain = resolveViewerDomain(target, viewer);
+  } catch {
+    domain = null;
+  }
+  if (!domain) return null;
+  return { label: host, domain };
+}
+
 function resolvePageState(context, extra = {}, { allowMissingHuman = false } = {}) {
   const { target, config } = context;
   const formActionOrigins = firstPartyFormOrigins(target, config);
@@ -349,6 +386,7 @@ function renderScreenError(context, screen, error, { email, ticket, t, redirectU
       ...(ticket !== undefined ? { ticket } : {}),
       ...(t !== undefined ? { t } : {}),
       ...(actionPath !== undefined ? { actionPath } : {}),
+      viewerHost: screen === 'sign-in' ? viewerHostOf(context, resolvedRedirect) : null,
     },
     { allowMissingHuman: status >= 500 },
   );
@@ -1366,6 +1404,7 @@ function handleGetScreen(url, context, screen, extra = {}) {
     ticket: url.searchParams.get('ticket') ?? '',
     reason: url.searchParams.get('reason') ?? '',
     done: url.searchParams.get('done') ?? '',
+    viewerHost: screen === 'sign-in' ? viewerHostOf(context, resolvedTarget) : null,
     ...extra,
   });
   return htmlResponse(renderPage(screen, config, state));

@@ -7,6 +7,7 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import simplifile
 import yumemi/gen/model
@@ -39,6 +40,10 @@ pub type BrandUi {
     page_css: String,
     style_src: String,
     brand_header_html: String,
+    /// `""` for the classic band layout (`Brand`), `"gate"` for `GateBrand`.
+    layout: String,
+    /// Logo markup placed at the top of `<main>` in the gate layout; `""` for `Brand`.
+    brand_logo_html: String,
   )
 }
 
@@ -72,7 +77,42 @@ pub fn build_from_colors(
     page_css: css,
     style_src: style_src(css),
     brand_header_html: brand_header_html(brand_name, logo_svg),
+    layout: "",
+    brand_logo_html: "",
   )
+}
+
+/// Turn band-layout assets into gate-layout assets: no `<header class="band">`, the logo
+/// goes to the top of `<main>`, and `css` (when given) replaces the default page CSS exactly.
+pub fn to_gate(
+  ui: BrandUi,
+  brand_name: String,
+  logo_svg: Option(String),
+  css: Option(String),
+) -> BrandUi {
+  let page = case css {
+    Some(text) -> text
+    None -> ui.page_css
+  }
+  BrandUi(
+    ..ui,
+    page_css: page,
+    style_src: style_src(page),
+    brand_header_html: "",
+    layout: "gate",
+    brand_logo_html: brand_logo_html(brand_name, logo_svg),
+  )
+}
+
+/// Default (no front shell found) UI assets for a brand. `GateBrand` gets the gate layout
+/// with the default CSS and the escaped brand title.
+pub fn default_for_brand(brand: model.Brand) -> BrandUi {
+  let base =
+    build_from_colors(brand.name, "#ffffff", "#111111", "#111111", None)
+  case brand {
+    model.Brand(..) -> base
+    model.GateBrand(name: name, ..) -> to_gate(base, name, None, None)
+  }
 }
 
 /// Load a brand logo SVG from `<face_dir>/priv/static/<rel_path>` and build UI assets.
@@ -81,14 +121,39 @@ pub fn build_for_brand(
   shell: front_reader.Shell,
   face_dir: String,
 ) -> Result(BrandUi, String) {
-  case brand.logo {
-    None -> Ok(build(brand.name, shell, None))
-    Some(rel_path) ->
-      case load_logo_svg(face_dir, rel_path) {
-        Ok(raw_svg) -> Ok(build(brand.name, shell, Some(raw_svg)))
-        Error(reason) -> Error(reason)
-      }
+  use logo_svg <- result.try(case brand.logo {
+    None -> Ok(None)
+    Some(rel_path) -> load_logo_svg(face_dir, rel_path) |> result.map(Some)
+  })
+  let base = build(brand.name, shell, logo_svg)
+  case brand {
+    model.Brand(..) -> Ok(base)
+    model.GateBrand(name: name, css: css, ..) -> {
+      use css_text <- result.try(case css {
+        None -> Ok(None)
+        Some(rel_path) -> load_page_css(face_dir, rel_path) |> result.map(Some)
+      })
+      Ok(to_gate(base, name, logo_svg, css_text))
+    }
   }
+}
+
+/// Read `<face_dir>/priv/static/<rel_path>` (leading `/` stripped) as the exact page CSS.
+pub fn load_page_css(
+  face_dir: String,
+  rel_path: String,
+) -> Result(String, String) {
+  let full_path = static_path(face_dir, rel_path)
+  case simplifile.read(full_path) {
+    Ok(content) -> Ok(content)
+    Error(_) -> Error("failed to read brand page CSS: " <> full_path)
+  }
+}
+
+fn static_path(face_dir: String, rel_path: String) -> String {
+  strip_trailing_slashes(face_dir)
+  <> "/priv/static/"
+  <> strip_leading_slashes(rel_path)
 }
 
 /// Read `<face_dir>/priv/static/<rel_path>` (leading `/` stripped) as UTF-8.
@@ -96,9 +161,7 @@ pub fn load_logo_svg(
   face_dir: String,
   rel_path: String,
 ) -> Result(String, String) {
-  let cleaned = strip_leading_slashes(rel_path)
-  let base = strip_trailing_slashes(face_dir)
-  let full_path = base <> "/priv/static/" <> cleaned
+  let full_path = static_path(face_dir, rel_path)
   case simplifile.read(full_path) {
     Ok(content) -> Ok(content)
     Error(_) -> Error("failed to read brand logo SVG: " <> full_path)
@@ -258,7 +321,7 @@ pub fn page_css(palette: Palette) -> String {
   <> ".error::before{content:\"\u{ff01}\";font-weight:600;margin-right:.25rem;}\n"
   <> ".error a{color:inherit;}\n"
   <> ".submit{margin:0;}\n"
-  <> ".submit button{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:12px 16px;border:1px solid var(--auth-accent);border-radius:4px;background:var(--auth-accent);color:var(--auth-on-accent);font-family:inherit;font-size:.875rem;font-weight:600;line-height:1.5;white-space:nowrap;cursor:pointer;}\n"
+  <> ".submit button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:48px;padding:12px 16px;border:1px solid var(--auth-accent);border-radius:4px;background:var(--auth-accent);color:var(--auth-on-accent);font-family:inherit;font-size:.875rem;font-weight:600;line-height:1.5;white-space:nowrap;cursor:pointer;}\n"
   <> ".submit-secondary button{background:var(--auth-surface);color:var(--auth-text);border-color:var(--auth-control);}\n"
   <> ".divider{margin:20px 0;border:0;border-top:1px solid var(--auth-rule);}\n"
   <> ".link{font-size:.875rem;line-height:1.5;}\n"
@@ -307,6 +370,15 @@ pub fn brand_header_html(
       "<header class=\"band\"><span class=\"brand-title\">"
       <> escape_html(brand_name)
       <> "</span></header>"
+  }
+}
+
+/// Logo markup for the top of `<main>` in the gate layout: the cleaned inline SVG, or
+/// the escaped brand title when there is no logo.
+pub fn brand_logo_html(brand_name: String, logo_svg: Option(String)) -> String {
+  case logo_svg {
+    Some(raw) -> clean_svg_logo(raw)
+    None -> "<p class=\"brand-title\">" <> escape_html(brand_name) <> "</p>"
   }
 }
 

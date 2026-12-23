@@ -19,6 +19,8 @@ pub type Texts {
     sign_in_to_sign_up: String,
     sign_in_to_reset: String,
     sign_in_lead: Option(String),
+    /// viewer 経由のサインイン(戻り先が `/oauth/viewer`)で `sign_in_lead` に代えて出すリード文。`None` なら `sign_in_lead`。
+    viewer_sign_in_lead: Option(String),
     sign_in_with_google: String,
     sign_in_with_github: String,
     sign_out_title: String,
@@ -154,6 +156,7 @@ pub const ja: Texts = Texts(
   sign_in_to_sign_up: "アカウントを作る",
   sign_in_to_reset: "パスワードを忘れた",
   sign_in_lead: None,
+  viewer_sign_in_lead: None,
   sign_in_with_google: "Google でサインイン",
   sign_in_with_github: "GitHub でサインイン",
   sign_out_title: "サインアウト",

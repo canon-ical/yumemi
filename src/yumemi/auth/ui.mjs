@@ -273,6 +273,50 @@ function formatSubject(subject, texts) {
   return name || String(subject?.kind ?? '');
 }
 
+// Decorative provider marks for the upstream buttons. Attributes only: no <style> element and
+// no style="" attribute, so the single-hash CSP style-src never blocks them.
+const GOOGLE_ICON_SVG =
+  '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 48 48">' +
+  '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>' +
+  '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>' +
+  '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>' +
+  '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>' +
+  '</svg>';
+
+const GITHUB_ICON_SVG =
+  '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 16 16" fill="currentColor">' +
+  '<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>' +
+  '</svg>';
+
+const PROVIDER_ICONS = { google: GOOGLE_ICON_SVG, github: GITHUB_ICON_SVG };
+
+function providerButtonHtml(key, label) {
+  return `<p class="submit submit-secondary"><button type="submit">${PROVIDER_ICONS[key] ?? ''}${escapeHtml(label)}</button></p>`;
+}
+
+// viewerHost comes from password_flow (validated label + resolved domain); re-check the shape here.
+function viewerHostOf(state) {
+  const host = state?.viewerHost;
+  if (!host || typeof host.label !== 'string' || typeof host.domain !== 'string') return null;
+  if (host.label.length === 0 || host.domain.length === 0) return null;
+  return host;
+}
+
+function viewerHostHtml(viewerHost) {
+  if (!viewerHost) return '';
+  return `<p class="auth-host">${escapeHtml(viewerHost.label)}<span class="auth-host-domain">.${escapeHtml(viewerHost.domain)}</span></p>`;
+}
+
+function isGateLayout(config) {
+  return config?.ui?.layout === 'gate';
+}
+
+function brandLogoOf(config) {
+  if (config?.ui?.brandLogoHtml) return config.ui.brandLogoHtml;
+  const name = config?.brand?.name ?? '';
+  return `<p class="brand-title">${escapeHtml(name)}</p>`;
+}
+
 function brandHeaderOf(config) {
   if (config?.ui?.brandHeaderHtml) return config.ui.brandHeaderHtml;
   const name = config?.brand?.name ?? '';
@@ -289,6 +333,7 @@ function renderDocument({
   useRecaptcha = false,
   formActionOrigins = [],
   status = 200,
+  viewerHost = null,
 }) {
   const texts = config?.texts ?? {};
   const lang = texts.lang || 'ja';
@@ -298,7 +343,18 @@ function renderDocument({
   const sendingScriptSrc = config?.ui?.sendingScriptSrc ?? SENDING_SCRIPT_SRC;
   const recaptchaScriptSrc = config?.ui?.recaptchaScriptSrc ?? RECAPTCHA_SCRIPT_SRC;
 
-  const pageTitle = title ? `${title} - ${brandName}` : brandName;
+  const destination =
+    screen === 'sign-in' && viewerHost ? `${viewerHost.label}.${viewerHost.domain}` : '';
+  const pageTitle = destination
+    ? title
+      ? `${title} - ${destination}`
+      : destination
+    : title
+      ? `${title} - ${brandName}`
+      : brandName;
+  const gate = isGateLayout(config);
+  const headerHtml = gate ? '' : brandHeaderOf(config);
+  const mainLead = (gate ? brandLogoOf(config) : '') + viewerHostHtml(viewerHost);
   const styleTag = `<style>${pageCss}</style>`;
 
   const externalScripts = [];
@@ -318,7 +374,7 @@ function renderDocument({
     `<!doctype html><html lang="${escapeAttr(lang)}"><head>` +
     `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>${escapeHtml(pageTitle)}</title>${styleTag}</head>` +
-    `<body>${brandHeaderOf(config)}<main class="content" data-screen="${escapeAttr(screen)}">${bodyHtml}</main>` +
+    `<body>${headerHtml}<main class="content" data-screen="${escapeAttr(screen)}">${mainLead}${bodyHtml}</main>` +
     `${sendingHtml}${externalScripts.join('')}${recaptchaInline}</body></html>`;
 
   const headers = buildPageHeaders({
@@ -399,6 +455,7 @@ export function renderPage(screen, config, state = {}) {
   const hasGoogle = Boolean(methods.google);
   const hasGitHub = Boolean(methods.github);
   const status = state.status ?? 200;
+  const viewerHost = viewerHostOf(state);
 
   let title = '';
   let body = '';
@@ -435,7 +492,8 @@ export function renderPage(screen, config, state = {}) {
     title = texts.sign_in_title ?? '';
     const reasonBanner = resolveReasonBanner(texts, state.reason);
     const doneMessage = resolveDoneNotice(screen, state.done, texts);
-    const leadHtml = texts.sign_in_lead ? `<p>${escapeHtml(texts.sign_in_lead)}</p>` : '';
+    const lead = viewerHost ? (texts.viewer_sign_in_lead ?? texts.sign_in_lead) : texts.sign_in_lead;
+    const leadHtml = lead ? `<p>${escapeHtml(lead)}</p>` : '';
     const bannerHtml = state.error
       ? errorHtml(state.error)
       : reasonBanner
@@ -470,7 +528,7 @@ export function renderPage(screen, config, state = {}) {
       parts.push(
         `<form method="post" action="/auth/upstream/google/start">` +
           hiddenInput('redirect_uri', redirectUri) +
-          `<p class="submit submit-secondary"><button type="submit">${escapeHtml(texts.sign_in_with_google)}</button></p>` +
+          providerButtonHtml('google', texts.sign_in_with_google) +
           `</form>`,
       );
     }
@@ -478,7 +536,7 @@ export function renderPage(screen, config, state = {}) {
       parts.push(
         `<form method="post" action="/auth/upstream/github/start">` +
           hiddenInput('redirect_uri', redirectUri) +
-          `<p class="submit submit-secondary"><button type="submit">${escapeHtml(texts.sign_in_with_github)}</button></p>` +
+          providerButtonHtml('github', texts.sign_in_with_github) +
           `</form>`,
       );
     }
@@ -736,7 +794,7 @@ export function renderPage(screen, config, state = {}) {
         parts.push(
           `<form method="post" action="/auth/link/${provider.key}/start">` +
             hiddenInput('redirect_uri', redirectUri) +
-            `<p class="submit submit-secondary"><button type="submit">${escapeHtml(provider.linkLabel)}</button></p>` +
+            providerButtonHtml(provider.key, provider.linkLabel) +
             `</form>`,
         );
       } else if (canUnlink) {
@@ -846,5 +904,6 @@ export function renderPage(screen, config, state = {}) {
     useRecaptcha,
     formActionOrigins: effectiveFormOrigins,
     status,
+    viewerHost,
   });
 }

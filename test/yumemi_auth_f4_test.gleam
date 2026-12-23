@@ -109,7 +109,7 @@ pub fn auth_none_emits_no_auth_files_test() {
 }
 
 /// SharedHost + Lambda + NeonHttp: 全生成物・CloudFront behavior 順序・App/IdP targets.json・
-/// config.mjs(122 Texts + エスケープ解除 + spec-05 正規化)・相対 import 実在確認。
+/// config.mjs(123 Texts + エスケープ解除 + spec-05 正規化)・相対 import 実在確認。
 pub fn shared_host_lambda_neon_emit_test() {
   let header = "pub const targets: List(server.Target) = ["
   let #(_, _, files) =
@@ -160,9 +160,9 @@ pub fn shared_host_lambda_neon_emit_test() {
   resolve_relative_exists(base, "../../../yumemi/yumemi/server/postgres.mjs")
   |> should.be_true
 
-  // config.mjs: 122 欄の flat snake_case texts + P1-1 エスケープ解除 + spec-05 正規化
+  // config.mjs: 123 欄(viewer_sign_in_lead を足した)の flat snake_case texts + P1-1 エスケープ解除 + spec-05 正規化
   let cfg_summary = check_config_mjs(text_of(files, "src/gen/auth/config.mjs"))
-  string.contains(cfg_summary, "\"textsCount\":122") |> should.be_true
+  string.contains(cfg_summary, "\"textsCount\":123") |> should.be_true
   string.contains(
     cfg_summary,
     "\"code_mail_body\":\"line1\\n\\\"quoted\\\"\\\\end\"",

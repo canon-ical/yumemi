@@ -465,27 +465,50 @@ fn generate_placed(
   let back_output = back.emit(app, units, hashes, app_queries, made)
   // IdP の生成物(`auth` を宣言した app だけ)。Lambda の版の印へは「この回に生成器が書く道」として渡す ── 渡さないと、
   // 前の回に書いた `src/gen/auth/*` が ★ に数えられ、続けて 2 回 gen すると印が替わる
-  let auth_files = case app.server.auth {
-    None -> []
-    Some(auth) -> {
-      let ui_opt = case
+  // GateBrand のロゴ・CSS が読めないときは止める(Brand は従来どおり既定の見た目へ落とす)
+  use auth_ui_opt <- result.try(case app.server.auth {
+    None -> Ok(None)
+    Some(auth) ->
+      case
         list.find(front_models, fn(item) { { item.0 }.name == auth.brand.face })
       {
         Ok(#(pkg, fmodel)) ->
-          case auth_ui.build_for_brand(auth.brand, fmodel.shell, pkg.path) {
-            Ok(built) -> Some(built)
-            Error(_) -> None
+          case
+            auth_ui.build_for_brand(auth.brand, fmodel.shell, pkg.path),
+            auth.brand
+          {
+            Ok(built), _ -> Ok(Some(built))
+            Error(reason), model.GateBrand(..) ->
+              Error(Note(
+                class: stop.Missing,
+                text: "src/server.gleam: " <> reason,
+              ))
+            Error(_), model.Brand(..) -> Ok(None)
           }
-        Error(_) -> None
+        Error(_) ->
+          case auth.brand {
+            model.GateBrand(css: Some(_), ..)
+            | model.GateBrand(logo: Some(_), ..) ->
+              Error(Note(
+                class: stop.Missing,
+                text: "src/server.gleam: GateBrand face `"
+                  <> auth.brand.face
+                  <> "` was not found, so its logo / css cannot be read",
+              ))
+            _ -> Ok(None)
+          }
       }
+  })
+  let auth_files = case app.server.auth {
+    None -> []
+    Some(_) ->
       auth_idp.emit_with_ui(
         app,
         units,
         hashes,
         face.package_name(app_dir),
-        ui_opt,
+        auth_ui_opt,
       )
-    }
   }
   let needs_auth_wasm = case app.server.auth {
     None -> False
