@@ -540,6 +540,49 @@ export function check_all(pageCss, styleSrc, brandHeaderHtml) {
     assert(looseSignUp.html.includes('minlength="10" maxlength="64" pattern=".{10,64}"'), 'loose password pattern mismatch');
     assert(!looseSignUp.html.includes('class="hint"'), 'loose password should not show letter+digit hint');
 
+    // 8. Upstream OAuth origins in CSP form-action (sign-in / link only)
+    const G = 'https://accounts.google.com';
+    const H = 'https://github.com';
+    const withMethods = (google, github, password = true) => ({
+      ...config,
+      methods: { ...config.methods, google, github, password: password ? config.methods.password : null },
+    });
+    const fa = (screen, cfg, state = {}) =>
+      extractCspDirective(renderPage(screen, cfg, state).headers['content-security-policy'], 'form-action');
+    const signInCases = [
+      [true, true, true, [G, H]],
+      [true, false, true, [G]],
+      [false, true, true, [H]],
+      [false, false, true, []],
+    ];
+    for (const [g, h, pw, want] of signInCases) {
+      const v = fa('sign-in', withMethods(g, h, pw), { formActionOrigins: ['https://app.example.test'] });
+      const exp = ["'self'", 'https://app.example.test', ...want].sort().join(' ');
+      assert(
+        v.split(' ').sort().join(' ') === exp,
+        `sign-in form-action google=${g} github=${h}: ${v}`,
+      );
+    }
+    const dup = fa('sign-in', withMethods(true, true), { formActionOrigins: [G] });
+    assert(dup.split(' ').filter((t) => t === G).length === 1, `sign-in form-action duplicate: ${dup}`);
+    const linkCases = [
+      [{ google: true }, [H]],
+      [{ github: true }, [G]],
+      [{}, [G, H]],
+      [{ google: true, github: true }, []],
+    ];
+    for (const [linked, want] of linkCases) {
+      const v = fa('link', config, { linked, canUnlink: true });
+      const exp = ["'self'", ...want].sort().join(' ');
+      assert(v.split(' ').sort().join(' ') === exp, `link form-action linked=${JSON.stringify(linked)}: ${v}`);
+    }
+    const linkDisabled = fa('link', withMethods(false, true), { linked: {} });
+    assert(!linkDisabled.includes(G) && linkDisabled.includes(H), `link must skip disabled provider: ${linkDisabled}`);
+    for (const name of ['sign-up', 'sign-out', 'reset', 'password', 'phone']) {
+      const v = fa(name, config, {});
+      assert(v && !v.includes(G) && !v.includes(H), `${name} form-action must not include upstream origins: ${v}`);
+    }
+
     return '';
   } catch (err) {
     return err instanceof Error ? err.stack || err.message : String(err);

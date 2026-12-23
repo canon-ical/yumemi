@@ -19,6 +19,9 @@ const RECAPTCHA_SCRIPT_HOSTS = 'https://www.google.com/recaptcha/ https://www.gs
 const RECAPTCHA_FRAME_HOSTS = 'https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/';
 const RECAPTCHA_CONNECT_HOSTS = 'https://www.google.com/recaptcha/';
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1'];
+// Upstream OAuth origins: the start routes answer 303 to these, and CSP form-action covers redirects.
+const GOOGLE_AUTH_ORIGIN = 'https://accounts.google.com';
+const GITHUB_AUTH_ORIGIN = 'https://github.com';
 
 // U+300C / U+300D bracket characters constructed via code points to keep source ASCII-only.
 const OPEN_CORNER_BRACKET = String.fromCharCode(0x300c);
@@ -492,6 +495,11 @@ export function renderPage(screen, config, state = {}) {
       }
     }
     hasForm = hasPassword || hasGoogle || hasGitHub;
+    effectiveFormOrigins = uniqueStrings([
+      ...formActionOrigins,
+      ...(hasGoogle ? [GOOGLE_AUTH_ORIGIN] : []),
+      ...(hasGitHub ? [GITHUB_AUTH_ORIGIN] : []),
+    ]);
     body = parts.join('');
   } else if (screen === 'sign-out') {
     title = texts.sign_out_title ?? '';
@@ -701,11 +709,13 @@ export function renderPage(screen, config, state = {}) {
       errorHtml(state.error),
     ];
     let emittedForm = false;
+    const linkOrigins = [];
     const providers = [
       {
         enabled: hasGoogle,
         key: 'google',
         isLinked: Boolean(linked.google),
+        authOrigin: GOOGLE_AUTH_ORIGIN,
         linkLabel: texts.link_google_submit,
         unlinkLabel: texts.unlink_google_submit,
       },
@@ -713,6 +723,7 @@ export function renderPage(screen, config, state = {}) {
         enabled: hasGitHub,
         key: 'github',
         isLinked: Boolean(linked.github),
+        authOrigin: GITHUB_AUTH_ORIGIN,
         linkLabel: texts.link_github_submit,
         unlinkLabel: texts.unlink_github_submit,
       },
@@ -721,6 +732,7 @@ export function renderPage(screen, config, state = {}) {
       if (!provider.enabled) continue;
       if (!provider.isLinked) {
         emittedForm = true;
+        linkOrigins.push(provider.authOrigin);
         parts.push(
           `<form method="post" action="/auth/link/${provider.key}/start">` +
             hiddenInput('redirect_uri', redirectUri) +
@@ -743,6 +755,7 @@ export function renderPage(screen, config, state = {}) {
       `<p class="link"><a href="${escapeAttr(backHref)}">${escapeHtml(texts.back_to_app)}</a></p>`,
     );
     hasForm = emittedForm;
+    effectiveFormOrigins = uniqueStrings([...formActionOrigins, ...linkOrigins]);
     body = parts.join('');
   } else if (screen === 'oauth-consent') {
     title = replaceVars(texts.consent_title ?? '', { brand: brandName });
