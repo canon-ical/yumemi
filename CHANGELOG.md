@@ -2,6 +2,14 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.21.6 (2026-12-23)
+
+### Added
+
+- **`yumemi/auth` gate layout (`server.GateBrand`)**: Add `GateBrand(name, face, logo, css)` to `server.Brand` to render band-less gate pages with a custom CSS file (LF-normalized before CSP `style-src` SHA-256 hashing) and inline logo at the top of `<main>`. Existing `Brand(name, face, logo)` constructors keep working; note that exhaustive pattern matches or record updates on `server.Brand` now see two constructors.
+- **`yumemi/auth` viewer sign-in destination & lead**: Show `<p class="auth-host">` and viewer-specific `<title>` / `Texts.viewer_sign_in_lead` on `/auth/sign-in` when returning to `/oauth/viewer?host=<valid>` with a valid configured viewer domain.
+- **`yumemi/auth` upstream button icons**: Add attribute-only inline SVG icons (Google / GitHub, no `<style>` or `style=""`) to upstream sign-in and link buttons, and add `gap:10px` to default `.submit button` CSS (updating the default `Brand` `pageCss` / `styleSrc` hash by that single declaration).
+
 ## 0.21.5 (2026-12-23)
 
 ### Fixed
