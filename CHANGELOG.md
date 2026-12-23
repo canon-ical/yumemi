@@ -2,6 +2,12 @@
 
 Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
+## 0.21.5 (2026-12-23)
+
+### Fixed
+
+- **`yumemi/auth` CSP `form-action` for upstream OAuth redirects**: Include `https://accounts.google.com` and `https://github.com` in `form-action` on `sign-in` (for enabled providers) and `link` (for unlinked providers) so Chromium does not block the 303 redirect from `/auth/upstream/{google,github}/start` and `/auth/link/{google,github}/start`.
+
 ## 0.21.4 (2026-12-22)
 
 ### Changed
