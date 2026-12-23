@@ -31,9 +31,11 @@ fn config_ui_summary(mjs_text: String) -> String
 
 const fx_dir = "build/y1-gate-fx"
 
-const gate_css = ".content{max-width:400px;}\n.auth-host{font-weight:600;}\n.auth-host-domain{color:gray;}\n"
+const gate_css =
+  ".content{max-width:400px;}\n.auth-host{font-weight:600;}\n.auth-host-domain{color:gray;}\n"
 
-const logo_svg = "<?xml version=\"1.0\"?>\n<!-- mark -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><path d=\"M0 0h10v10H0z\"/></svg>\n"
+const logo_svg =
+  "<?xml version=\"1.0\"?>\n<!-- mark -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><path d=\"M0 0h10v10H0z\"/></svg>\n"
 
 fn shell() -> front_reader.Shell {
   front_reader.Shell(
@@ -50,10 +52,12 @@ fn shell() -> front_reader.Shell {
 }
 
 fn write_fixture() -> Nil {
-  let assert Ok(_) = simplifile.create_directory_all(fx_dir <> "/priv/static/css")
+  let assert Ok(_) =
+    simplifile.create_directory_all(fx_dir <> "/priv/static/css")
   let assert Ok(_) =
     simplifile.write(fx_dir <> "/priv/static/css/gate.css", gate_css)
-  let assert Ok(_) = simplifile.write(fx_dir <> "/priv/static/logo.svg", logo_svg)
+  let assert Ok(_) =
+    simplifile.write(fx_dir <> "/priv/static/logo.svg", logo_svg)
   Nil
 }
 
@@ -121,6 +125,29 @@ pub fn gate_brand_missing_css_is_error_test() {
   }
 }
 
+/// CRLF の css は LF に揃えてから hash を取る。ブラウザは `<style>` の中身を LF に揃えてから
+/// CSP の hash を取るので、揃えないと style-src が合わず画面の CSS が丸ごと止まる。
+pub fn gate_brand_crlf_css_is_normalized_test() {
+  write_fixture()
+  let crlf = ".a{color:red;}\r\n.b{color:blue;}\r.c{}\n"
+  let lf = ".a{color:red;}\n.b{color:blue;}\n.c{}\n"
+  let assert Ok(_) =
+    simplifile.write(fx_dir <> "/priv/static/css/crlf.css", crlf)
+  let assert Ok(ui) =
+    auth_ui.build_for_brand(
+      model.GateBrand(
+        name: "Acme",
+        face: "public",
+        logo: None,
+        css: Some("css/crlf.css"),
+      ),
+      shell(),
+      fx_dir,
+    )
+  ui.page_css |> should.equal(lf)
+  ui.style_src |> should.equal("'sha256-" <> auth_ui.sha256_base64(lf) <> "'")
+}
+
 /// 既存 `Brand` は layout を持たず、帯の header はロゴ入り/名前入りとも従来どおり。
 pub fn classic_brand_keeps_band_layout_test() {
   write_fixture()
@@ -138,7 +165,10 @@ pub fn classic_brand_keeps_band_layout_test() {
   string.starts_with(ui.brand_header_html, "<header class=\"band\"><svg")
   |> should.be_true
   // アイコンとラベルの間隔
-  string.contains(ui.page_css, ".submit button{display:flex;align-items:center;justify-content:center;gap:10px;")
+  string.contains(
+    ui.page_css,
+    ".submit button{display:flex;align-items:center;justify-content:center;gap:10px;",
+  )
   |> should.be_true
 }
 
@@ -185,8 +215,7 @@ fn generate_auth(brand: String) -> Result(List(#(String, String)), String) {
   let made = yumemi_gen.generate(dir)
   remove_app(dir)
   case made {
-    Ok(#(files, _)) ->
-      Ok(list.map(files, fn(file) { #(file.path, file.text) }))
+    Ok(#(files, _)) -> Ok(list.map(files, fn(file) { #(file.path, file.text) }))
     Error(note) -> Error(note.text)
   }
 }
@@ -210,9 +239,7 @@ pub fn gate_brand_reaches_config_test() {
     "layout=gate;header=;logo=<p class=\"brand-title\">Acme</p>;styleOk=true;viewerLead=viewer lead",
   )
   let assert Ok(classic) =
-    generate_auth(
-      "server.Brand(name: \"Acme\", face: \"public\", logo: None)",
-    )
+    generate_auth("server.Brand(name: \"Acme\", face: \"public\", logo: None)")
   let summary = config_ui_summary(config_text(classic))
   string.starts_with(summary, "layout=(none);header=<header class=\"band\">")
   |> should.be_true

@@ -139,13 +139,20 @@ pub fn build_for_brand(
 }
 
 /// Read `<face_dir>/priv/static/<rel_path>` (leading `/` stripped) as the exact page CSS.
+/// Only newlines are touched: CRLF and lone CR become LF, as the HTML parser does before
+/// CSP hashes the `<style>` text, so `style_src` matches what the browser computes.
 pub fn load_page_css(
   face_dir: String,
   rel_path: String,
 ) -> Result(String, String) {
   let full_path = static_path(face_dir, rel_path)
   case simplifile.read(full_path) {
-    Ok(content) -> Ok(content)
+    Ok(content) ->
+      Ok(
+        content
+        |> string.replace("\r\n", "\n")
+        |> string.replace("\r", "\n"),
+      )
     Error(_) -> Error("failed to read brand page CSS: " <> full_path)
   }
 }
