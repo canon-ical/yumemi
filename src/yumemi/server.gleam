@@ -699,6 +699,14 @@ pub type NameExposure {
 
 pub type Brand {
   Brand(name: String, face: String, logo: Option(String))
+  /// 帯を外した門レイアウト。ロゴは `<main>` の先頭に置く。`css: Some(path)` なら
+  /// `<face>/priv/static/<path>` の中身をそのまま画面の `<style>` にし、CSP の hash もそれで取る。
+  GateBrand(
+    name: String,
+    face: String,
+    logo: Option(String),
+    css: Option(String),
+  )
 }
 
 pub type SecurityTxt {

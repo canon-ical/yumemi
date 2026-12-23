@@ -857,6 +857,12 @@ pub type NameExposure {
 
 pub type Brand {
   Brand(name: String, face: String, logo: Option(String))
+  GateBrand(
+    name: String,
+    face: String,
+    logo: Option(String),
+    css: Option(String),
+  )
 }
 
 pub type SecurityTxt {

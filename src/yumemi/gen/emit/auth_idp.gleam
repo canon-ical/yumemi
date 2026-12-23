@@ -68,14 +68,7 @@ pub fn emit_with_ui(
     Some(auth) -> {
       let resolved_ui = case ui {
         Some(built) -> built
-        None ->
-          auth_ui.build_from_colors(
-            auth.brand.name,
-            "#ffffff",
-            "#111111",
-            "#111111",
-            None,
-          )
+        None -> auth_ui.default_for_brand(auth.brand)
       }
       let header = back.back_hash(units, hashes)
       let all_entries = face.http_entries(units)
@@ -1142,11 +1135,22 @@ fn config_mjs(
       #("securityTxt", security_txt_json),
       #(
         "ui",
-        Fields([
-          #("pageCss", Text(ui.page_css)),
-          #("styleSrc", Text(ui.style_src)),
-          #("brandHeaderHtml", Text(ui.brand_header_html)),
-        ]),
+        Fields(
+          list.append(
+            [
+              #("pageCss", Text(ui.page_css)),
+              #("styleSrc", Text(ui.style_src)),
+              #("brandHeaderHtml", Text(ui.brand_header_html)),
+            ],
+            case ui.layout {
+              "" -> []
+              layout -> [
+                #("layout", Text(layout)),
+                #("brandLogoHtml", Text(ui.brand_logo_html)),
+              ]
+            },
+          ),
+        ),
       ),
       #("texts", texts_json(auth.texts)),
     ])
@@ -1209,6 +1213,7 @@ fn texts_json(t: auth_text.Texts) -> Json {
     #("sign_in_to_sign_up", Text(t.sign_in_to_sign_up)),
     #("sign_in_to_reset", Text(t.sign_in_to_reset)),
     #("sign_in_lead", opt_text(t.sign_in_lead)),
+    #("viewer_sign_in_lead", opt_text(t.viewer_sign_in_lead)),
     #("sign_in_with_google", Text(t.sign_in_with_google)),
     #("sign_in_with_github", Text(t.sign_in_with_github)),
     #("sign_out_title", Text(t.sign_out_title)),
