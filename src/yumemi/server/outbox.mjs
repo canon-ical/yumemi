@@ -114,12 +114,12 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
   }
   await settled(row,()=>invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id}));
   // 業務の失敗(logic の Fail・`step.reject`・PostgreSQL の RAISE の P0001)で終わった受けは、行を done にして log を 1 行出し、
-  // 投げない(0.16.0、yumemi-016-c9 ── 鷹野の裁定)。Queue は ack し、sweep は送り直さない(前は Queue の retry と毎時の sweep で
+  // 投げない(0.16.0、yumemi-016-c9 ── maintainer decision)。Queue は ack し、sweep は送り直さない(前は Queue の retry と毎時の sweep で
   // 回り続け、決まった seed の下では断りの行の主キーがぶつかって 503 → DLQ を毎時くり返した)。`reject` は断りの verb と
   // 同じ transaction で done を入れる(`runtime.mjs`)ので、ここの done は 0 行の UPDATE。root の行が消えている受け(`loadRoot` の
-  // `not_found`)も業務の失敗に数える(r2、鷹野の裁定 ── 前は 404 が retry → DLQ → 毎時の sweep を繰り返した)。DB・connector の
+  // `not_found`)も業務の失敗に数える(r2、maintainer decision ── 前は 404 が retry → DLQ → 毎時の sweep を繰り返した)。DB・connector の
   // 失敗は今までどおり投げて再試行に回す。verb の CAS の負け(`framework.require_rows(…,'conflict')` の P0001 の `conflict`)は
-  // 業務の失敗に数えず投げる(r3、鷹野の裁定 ── 同時の書きで負けた受けを捨てない。retry で新しい root から読み直す。cron の
+  // 業務の失敗に数えず投げる(r3、maintainer decision ── 同時の書きで負けた受けを捨てない。retry で新しい root から読み直す。cron の
   // `eachDue` が `conflict` を次の起床に残すのと揃える)
   async function settled(row,work) {
    let outcome;

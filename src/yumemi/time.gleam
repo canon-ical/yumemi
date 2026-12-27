@@ -1,4 +1,6 @@
 //// Time values enter through the boundary; Logic has no clock.
+////
+//// Reference: <https://yumemi.dev/references/model#primitives>
 
 pub opaque type Datetime {
   Datetime(value: String)

@@ -1,18 +1,23 @@
 name = "yumemi"
-version = "0.21.6"
+version = "1.0.0"
 target = "javascript"
-description = "Have a sweet Gleam. A framework for Gleam on Cloudflare Workers: write the design, the code follows."
+gleam = ">= 1.14.0"
+description = "A declarative full-stack web framework for Gleam on Cloudflare Workers and AWS Lambda."
 licences = ["Apache-2.0"]
 repository = { type = "github", user = "canon-ical", repo = "yumemi" }
+links = [
+  { title = "Website", href = "https://yumemi.dev" },
+  { title = "References", href = "https://yumemi.dev/references" },
+]
+internal_modules = [
+  "yumemi/internal",
+  "yumemi/internal/*",
+  "yumemi/front/sketch_css",
+]
 
 [dependencies]
 gleam_stdlib = ">= 0.44.0 and < 2.0.0"
 sketch = ">= 4.2.1 and < 5.0.0"
-# 生成器 `yumemi/gen` の依存(0.12 で本体の module に入れた、app の lock した版の生成器が走る)。
-glance = "7.0.0"
-glexer = ">= 2.0.0 and < 3.0.0"
-simplifile = ">= 2.0.0 and < 4.0.0"
-argv = ">= 1.0.0 and < 2.0.0"
 
 [dev-dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

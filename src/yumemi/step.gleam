@@ -1,4 +1,6 @@
 //// CPS interpreter. State is a pure phantom; every operation rewraps.
+////
+//// Reference: <https://yumemi.dev/references/services>
 
 import yumemi/connector
 import yumemi/io.{type Context, type Promise}

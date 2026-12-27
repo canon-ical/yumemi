@@ -1,3 +1,0 @@
-[exit 0 warning] public: escape hatches — 0 escape kinds at 0 places (0 inside interactive Components), raw CSS in 1 files with 2 rules, 0 ToService counting sinks
-[exit 0 warning] server.gleam: edge: Lambda drops media transforms (Images): only transformed variants (<key>/<name> in media storage) are served, otherwise the original; the edge cache in the function (Cache API): public media is kept in CloudFront by the response's s-maxage, and purge is CreateInvalidation (env EDGE_DISTRIBUTION; nothing is kept at the edge if absent) (also listed in dropped of health)
-Exit code: 0

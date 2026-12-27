@@ -20,11 +20,11 @@ fn start_collecting() -> Dynamic
 @external(javascript, "./sheet_ffi.mjs", "finish")
 fn finish_collecting(previous: Dynamic) -> String
 
-/// `css.Class` の class 名。Style の列を sketch で CSS の字にし、その字(class 名を伏せたもの)の
-/// FNV-1a の hash から名を作る(0.12 段 C)。sketch の名は Style の `string.inspect` の hash で、
-/// bundle や minify で構成子の名が替わると変わる(78、Y2 の実測)。CSS の字は構成子の名に依らない
-/// ので、node・Worker・minify の bundle のどこで描いても同じ Style は同じ名になる。いま集めている
-/// 所(`collect`)があれば規則を足す。
+/// The class name of a `css.Class`. The style list is turned into CSS text by sketch and the name is the
+/// FNV-1a hash of that text with the class name masked. sketch's own name is a hash of the style's
+/// `string.inspect`, which changes when a bundler or minifier renames constructors; the CSS text does not
+/// depend on constructor names, so the same style gets the same name under node, a worker or a minified
+/// bundle. Adds the rule when a `collect` is in progress.
 @internal
 pub fn class_name(class: css.Class) -> String {
   case css.class_styles(class) {
@@ -45,7 +45,7 @@ fn stable_class_name(class: css.Class) -> String {
   name
 }
 
-/// `body` を描く間に使った class の CSS を集める。戻りは #(CSS の字, body の値)。
+/// Collects the CSS of the classes used while rendering `body`. Returns `#(css_text, body_value)`.
 @internal
 pub fn collect(body: fn() -> a) -> #(String, a) {
   let previous = start_collecting()
@@ -58,8 +58,8 @@ fn new_sheet() -> sketch.StyleSheet {
   sheet
 }
 
-/// FNV-1a(32 bit)を UTF-8 の byte に掛け、16 進 8 桁の大文字にする。JS の数で 2^53 を
-/// 超えないよう、掛け算は 2^24 の項と 403 の項に割る。
+/// Applies FNV-1a (32 bit) to the UTF-8 bytes and writes 8 upper-case hex digits. The multiplication is
+/// split into a 2^24 term and a 403 term so JS numbers never exceed 2^53.
 @internal
 pub fn stable_hash(text: String) -> String {
   fnv(<<text:utf8>>, 2_166_136_261)
@@ -78,7 +78,7 @@ fn fnv(bytes: BitArray, hash: Int) -> Int {
   }
 }
 
-/// 色を CSS の字にする。形の合わない Hex・Token は `unset`(宣言の外へ出る字を書かない)。
+/// A colour as CSS text. A malformed `Hex` or `Token` becomes `unset`, so nothing that could leave the declaration is written.
 pub fn paint_to_string(paint: css.Paint) -> String {
   case paint {
     css.Hex(value) ->
@@ -105,7 +105,7 @@ pub fn paint_to_string(paint: css.Paint) -> String {
   }
 }
 
-/// 頁の色の custom property の名(body に framework が出す)。
+/// The custom property names of the page colours (written by the framework on the body).
 pub fn theme_variable(slot: css.ThemeSlot) -> String {
   case slot {
     css.ThemeBackground -> "--yumemi-theme-bg"
@@ -114,7 +114,7 @@ pub fn theme_variable(slot: css.ThemeSlot) -> String {
   }
 }
 
-/// `#` と 16 進 6 桁か。
+/// Whether the text is `#` followed by six hex digits.
 pub fn valid_hex(value: String) -> Bool {
   case string.to_graphemes(value) {
     ["#", ..digits] ->
@@ -344,8 +344,8 @@ fn flow_style(flow: css.Flow) -> List(sketch_css.Style) {
   }
 }
 
-/// `aria-current` の値のうち `false` だけが「今ではない」(WAI-ARIA)。`page` に絞らず、
-/// `step`・`location`・`true` などの今いる所も同じ状態にする。
+/// Of the `aria-current` values only `false` means "not current" (WAI-ARIA); `step`, `location`, `true` and
+/// the like count as current too, not just `page`.
 const current_selector = "[aria-current]:not([aria-current=\"false\"])"
 
 fn state_style(
@@ -370,12 +370,12 @@ fn state_style(
   }
 }
 
-/// 地の画像のある頁の内側。framework が body に立てる。
+/// Inside a page with a background image; the framework sets the marker on the body.
 const theme_image_selector = ":is([data-yumemi-theme-image] *)"
 
-/// 祖先の interactive Component の custom state。`:state()` を持つ browser には
-/// `@supports selector(:state(x))` の中の `:state(x)` で、持たない browser には runtime が
-/// 写す `data-yumemi-state` の属性で効かせる(2 通りの規則)。
+/// A custom state of an ancestor interactive component. Browsers with `:state()` get
+/// `:state(x)` inside `@supports selector(:state(x))`; others get the `data-yumemi-state` attribute that the
+/// runtime mirrors (two rules).
 fn component_state(
   name: String,
   styles: List(sketch_css.Style),
@@ -390,8 +390,8 @@ fn component_state(
   ]
 }
 
-/// 名指した Service の最後の送りの成功。runtime は host に `ok` と `sent-<service>` を並べて立てる。
-/// Service の名(生成器が書く snake の字)でない字は規則を出さない。
+/// The last send of the named service succeeded. The runtime sets both `ok` and `sent-<service>` on the host.
+/// No rule is written for a name that is not a snake-case service name.
 fn sent_ok_state(
   service: String,
   styles: List(sketch_css.Style),
@@ -434,8 +434,8 @@ fn state_attribute_selector(name: String) -> String {
   ":is([data-yumemi-state~=\"" <> name <> "\"] *)"
 }
 
-/// `Responsive` の中の状態。sketch は media の中の at-rule を落とすので、`@supports` で
-/// 包まずに 2 通りの選択子を並べる(`:is()` は読めない選択子を含んでも規則を捨てない)。
+/// A state inside `Responsive`. sketch drops at-rules inside a media query, so two selectors are listed
+/// instead of wrapping in `@supports` (`:is()` keeps the rule even when it contains an unreadable selector).
 fn component_state_in_media(
   state: css.Interaction,
   styles: List(css.Style),
@@ -464,9 +464,9 @@ fn component_state_in_media(
   }
 }
 
-/// hover が出来る端末だけの media。sketch の `media.Query` に `hover` が無いので、
-/// sketch の `Media` を字で組む(`css.media` と同じ形 ── `@media` の中は class の
-/// `:hover` で、詳細度は `Hover` と同じ)。
+/// A media query for hover-capable devices only. sketch's `media.Query` has no `hover`, so the sketch
+/// `Media` is built from text (same shape as `css.media`; inside the `@media` the class `:hover` is used,
+/// with the same specificity as `Hover`).
 const hover_capable_query = "@media (hover: hover)"
 
 fn is_hover_capable(style: css.Style) -> Bool {
@@ -487,8 +487,8 @@ fn in_media(style: css.Style) -> List(sketch_css.Style) {
   }
 }
 
-/// `Responsive` の中の `HoverCapable`。sketch は media の中の media を落とすので、
-/// 幅の media と `(hover: hover)` を `and` で 1 つの media にする。
+/// `HoverCapable` inside `Responsive`. sketch drops a media query inside a media query, so the width
+/// media and `(hover: hover)` are joined with `and` into one.
 fn hover_capable_in(
   prefix: String,
   style: css.Style,
@@ -515,8 +515,8 @@ fn breakpoint(value: css.Breakpoint) -> media.Query {
   }
 }
 
-/// 長さを CSS の値の字にする。`Px`・`Rem` は sketch の `length.to_string` と同じ字
-/// (`8.0px`)で、0.11.8 までの出力を変えない。
+/// A length as CSS text. `Px` and `Rem` use the same text as sketch's `length.to_string` (`8.0px`), so output
+/// does not change.
 pub fn length_to_string(value: css.Length) -> String {
   case value {
     css.Px(value) -> float.to_string(value) <> "px"
@@ -531,7 +531,7 @@ pub fn length_to_string(value: css.Length) -> String {
   }
 }
 
-/// `Var` の名が `[a-z0-9-]` だけで、空でないか。
+/// Whether a `Var` name is non-empty and only `[a-z0-9-]`.
 pub fn valid_var_name(name: String) -> Bool {
   name != ""
   && list.all(string.to_utf_codepoints(name), fn(codepoint) {
@@ -549,7 +549,7 @@ fn safe_area(edge: css.SafeArea) -> String {
   }
 }
 
-/// 書体の並びを CSS の値の字にする。`Named` の字は `valid_font_family` の柵を通る。
+/// A font family list as CSS text. `Named` text passes the `valid_font_family` fence.
 pub fn font_family(value: css.FontFamily) -> String {
   case value {
     css.System -> "system-ui"
@@ -564,9 +564,9 @@ pub fn font_family(value: css.FontFamily) -> String {
   }
 }
 
-/// `Named` の書体の名の並び(`,` 区切り)が、項ごとに `var(--<name>)`・引用符で囲んだ名・引用符の無い名
-/// (`[A-Za-z0-9_-]` の語を空白 1 つで繋いだもの)のどれかか。合わなければ `unset`(`Hex`・`Token` と同じ扱い。
-/// DB の値が流れても宣言の外へ出る字を書かない)。
+/// Whether a `Named` comma-separated list consists only of `var(--<name>)`, quoted names, or unquoted names
+/// (`[A-Za-z0-9_-]` words joined by single spaces). Otherwise `unset`, as with `Hex` and `Token`: a value from
+/// the database never writes characters that leave the declaration.
 pub fn valid_font_family(value: String) -> Bool {
   value
   |> string.split(",")
@@ -598,7 +598,7 @@ fn font_family_item(item: String) -> Bool {
   }
 }
 
-/// 引用符の中の名。空でなく、引用符・`\\`・`;`・`{`・`}`・`<`・`>`・`(`・`)`・`/`・`*`・制御文字を持たない。
+/// A quoted name: non-empty, without quotes, backslash, `;`, `{`, `}`, `<`, `>`, `(`, `)`, `/`, `*` or control characters.
 fn quoted_font_name(rest: String, quote: String) -> Bool {
   case string.ends_with(rest, quote) {
     False -> False

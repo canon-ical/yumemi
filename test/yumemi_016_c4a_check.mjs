@@ -288,7 +288,9 @@ const rejects = async (run) => {
     }),
     { env: baseEnv, awslambda: null },
   )(httpEvent(), {});
-  await sleep(5);
+  // Two turns of the event loop are enough for an unhandled rejection to surface; no wall-clock wait.
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   process.off("unhandledRejection", onUnhandled);
   check("after:reject の後に timer で 5ms 待ってから返っても unhandledRejection にならず、応答は壊れない", early?.statusCode === 200 && unhandled.length === 0, { status: early?.statusCode, unhandled });
 }

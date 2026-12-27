@@ -1,3 +1,7 @@
+//// CSS grid track sizes.
+////
+//// Reference: <https://yumemi.dev/references/front>
+
 import gleam/float
 import gleam/int
 

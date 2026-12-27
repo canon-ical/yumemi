@@ -1,7 +1,9 @@
-//// interactive Component の宣言の型(0.12、51 v6「After」「`reloads`」)。★ は `calls`・`after_send`・
-//// 任意の `reloads` を const で書き、view は Args を受けて要素を返すだけ ── State・Event・update は
-//// ★ の目に無い。状態は form の control と custom state(`:state()`)にあり、runtime(`client.mjs`)が
-//// 付け替える。`@internal` の口は生成物(`src/gen/live/*`・`src/gen/interactive.gleam`)だけが呼ぶ。
+//// Declarations of interactive components. An app declares `calls`, `after_send` and an optional
+//// `reloads`; the view only receives args and returns an element. State and events live in form
+//// controls and custom states that the client runtime toggles. The `@internal` functions are called
+//// by generated code only.
+////
+//// Reference: <https://yumemi.dev/references/front#interactive>
 
 import gleam/float
 import gleam/int
@@ -11,28 +13,39 @@ import gleam/string
 import yumemi/front/css
 import yumemi/front/el.{type Attribute, type Element}
 
-/// 書きの送りの、成功の後と失敗の後の行き先。
-pub type After(route) {
+/// Where a write goes after it succeeded or failed.
+pub opaque type After(route) {
   After(ok: Then(route), error: Then(route))
 }
 
-/// 行き先。留まる・頁を読み直す・面の Page へ移る。読み直した先と移った先で文言を 1 回出せる
-/// (Layout の `el.notice` に入る)。`GoTo` の path の穴は、その送りの Service の Out の同じ名の欄で
-/// 生成器が埋める。
+/// A destination for the `ok` and `error` outcomes of a send.
+pub fn after(ok ok: Then(route), error error: Then(route)) -> After(route) {
+  After(ok:, error:)
+}
+
+/// A destination: stay, reload the page, or go to a page of the face. A notice, when given, is
+/// shown once after the reload or move. The path variables of a `GoTo` are filled from the
+/// output fields of the same name.
 pub type Then(route) {
   Stay
   ReloadPage(notice: Option(String))
   GoTo(route: route, notice: Option(String))
 }
 
-/// 読みの Service の欄が変わったら、その Service を今の Args で呼び直す。
-pub type Reloads(service, field) {
+/// Calls `read` again with the current args when one of the fields `on` of its service changes.
+pub opaque type Reloads(service, field) {
   Reloads(read: service, on: List(field))
 }
 
-// 生成物だけが呼ぶ口 ---------------------------------------------------------
+/// Reloads `read` when one of the fields `on` changes.
+pub fn reloads(
+  read read: service,
+  on on: List(field),
+) -> Reloads(service, field) {
+  Reloads(read:, on:)
+}
 
-/// control の制約検証の属性(Spec から生成器が写す)。
+/// A constraint attribute of a control, mapped from a `Spec` by the generator.
 @internal
 pub type Constraint {
   MinLength(Int)
@@ -41,7 +54,7 @@ pub type Constraint {
   Pattern(String)
 }
 
-/// `name="<service>.<field>"`・制約検証・value。
+/// The name, constraint attributes and value of a control.
 @internal
 pub fn bind(
   service: String,
@@ -56,7 +69,7 @@ pub fn bind(
   ])
 }
 
-/// checkbox。`checked` と name。
+/// A checkbox: `checked` and name.
 @internal
 pub fn bind_check(service: String, field: String, checked: Bool) -> Attribute {
   el.attributes([
@@ -68,13 +81,13 @@ pub fn bind_check(service: String, field: String, checked: Bool) -> Attribute {
   ])
 }
 
-/// select と radio の name(選択肢は ★ が `attr.value` / `attr.selected` で書く)。
+/// The name of a select or radio; the options are written with `attr.value` and `attr.selected`.
 @internal
 pub fn bind_choice(service: String, field: String) -> Attribute {
   el.attribute("name", service <> "." <> field)
 }
 
-/// file の control(Args の Blob の欄)。runtime が送る前に上げ口へ上げ、key を Args に入れる。
+/// A file control for a `Blob` arg. The runtime uploads the file before sending and puts the key in the args.
 @internal
 pub fn bind_file(service: String, field: String) -> Attribute {
   el.attributes([
@@ -96,8 +109,8 @@ fn int_text(value: Int) -> String {
   int.to_string(value)
 }
 
-/// `data-yumemi-when="<service>.<state>"` を付けた枝。出し分けは生成器の CSS が `:state()` で持つ。
-/// 包みは `<span>`(CSS は `display: contents`)── `<div>` は `<p>` の中で parser が p を閉じる。
+/// A branch tagged `data-yumemi-when="<service>.<state>"`; the generated CSS shows it by `:state()`.
+/// It is wrapped in a `<span>` (`display: contents`) because a `<div>` would close an enclosing `<p>`.
 @internal
 pub fn when(
   service: String,
@@ -111,7 +124,7 @@ pub fn when(
   )
 }
 
-/// `data-yumemi-out="<service>.<slot>"` の空の span。Done で runtime が textContent を入れる。
+/// An empty `<span data-yumemi-out="<service>.<slot>">`; the runtime fills its text on `Done`.
 @internal
 pub fn out(service: String, slot: String) -> Element {
   el.element(
@@ -121,7 +134,7 @@ pub fn out(service: String, slot: String) -> Element {
   )
 }
 
-/// 送りのボタン。叩くのはこの Service 1 本。
+/// The send button; it calls exactly this service.
 @internal
 pub fn send(
   service: String,
@@ -140,13 +153,11 @@ pub fn send(
   )
 }
 
-/// interactive Component の殻。タグ(module 名の `_` を `-`)の中に form と fieldset を置き、
-/// Args の初期値を `data-yumemi-args` の JSON に持つ。
+/// The shell of an interactive component: a form and a fieldset inside the tag (the module name
+/// with `_` turned into `-`), with the initial args as JSON in `data-yumemi-args`.
 ///
-/// form は `method="dialog"`(0.12.1)。JS の無い送りは持たない(51 v6)ので、runtime が submit を取らない
-/// とき(JS が無い・読み込みの途中・JS の失敗)の送りは何も外へ出さない ── method の無い form は GET で
-/// 本文を URL・履歴・アクセスログに載せる。dialog の中なら dialog が閉じるだけ。★ が `html.form` で書く
-/// GET の頁送りの form には掛からない。
+/// The form uses `method="dialog"` so that a submit the runtime did not intercept (no JS, still
+/// loading, JS failure) sends nothing out; a form without a method would put the body in the URL.
 @internal
 pub fn component(tag: String, args_json: String, view: Element) -> Element {
   el.element(
@@ -163,7 +174,7 @@ pub fn component(tag: String, args_json: String, view: Element) -> Element {
   )
 }
 
-/// JSON の文字列の literal(`data-yumemi-args` を組む)。
+/// A JSON string literal.
 @internal
 pub fn json_string(value: String) -> String {
   "\""
@@ -194,7 +205,7 @@ fn int_hex(value: Int) -> String {
   }
 }
 
-/// JSON の真偽(Args の Bool の欄の初期値)。
+/// A JSON boolean.
 @internal
 pub fn json_bool(value: Bool) -> String {
   case value {
@@ -203,19 +214,19 @@ pub fn json_bool(value: Bool) -> String {
   }
 }
 
-/// JSON の数(Args の Int の欄の初期値)。
+/// A JSON integer.
 @internal
 pub fn json_int(value: Int) -> String {
   int.to_string(value)
 }
 
-/// JSON の数(Args の Float の欄の初期値)。
+/// A JSON float.
 @internal
 pub fn json_float(value: Float) -> String {
   float.to_string(value)
 }
 
-/// `None` は `null`、`Some(x)` は x の JSON(Args の Option の欄の初期値)。
+/// `null` for `None`, the encoding of `x` for `Some(x)`.
 @internal
 pub fn json_option(value: Option(a), encode: fn(a) -> String) -> String {
   case value {
@@ -224,13 +235,13 @@ pub fn json_option(value: Option(a), encode: fn(a) -> String) -> String {
   }
 }
 
-/// JSON の配列(Args の List の欄の初期値)。
+/// A JSON array.
 @internal
 pub fn json_list(values: List(a), encode: fn(a) -> String) -> String {
   "[" <> string.join(list.map(values, encode), ",") <> "]"
 }
 
-/// `{"<name>": <value>, ..}`(値は JSON の字)。
+/// A JSON object from `#(name, json_value)` pairs.
 @internal
 pub fn json_object(fields: List(#(String, String))) -> String {
   "{"

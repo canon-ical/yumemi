@@ -1,10 +1,17 @@
 // 0.12(Y4)── navigate.mjs の `start` と `reload` を、偽の Navigation API(`navigation`・`NavigateEvent`)と偽の
 // location・fetch で回す。`yumemi_012_y4_test_ffi.mjs` が子の node で走らせ(globals を汚さない)、1 行 1 件の ok / NG を出す。
+import { mock } from "node:test";
 import { reload, start, supported } from "../src/yumemi/front/navigate.mjs";
+
+// Timers are mocked: `tick` advances the mocked clock and lets one turn of the event loop run, so nothing waits on the wall clock.
+mock.timers.enable({ apis: ["setTimeout"] });
 
 const out = [];
 const check = (name, ok) => out.push((ok ? "ok " : "NG ") + name);
-const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+const tick = () => {
+  mock.timers.tick(5);
+  return new Promise((resolve) => setImmediate(resolve));
+};
 const loads = [];
 const at = (href) => {
   const url = new URL(href, "https://www.example/");
@@ -110,7 +117,7 @@ const aborted = fire("/b");
 globalThis.fetch = async () => { aborted.abort(); throw new DOMException("aborted", "AbortError"); };
 await aborted.handlers[0]();
 await tick();
-// 0.12 段 C(Y4 柏木 P1):止まった後に新しく取った遷移が無ければ、URL と中身を揃えるため今の URL を読み込み直す
+// 0.12 段 C(Y4 review P1):止まった後に新しく取った遷移が無ければ、URL と中身を揃えるため今の URL を読み込み直す
 check("aborted without a newer navigation reloads", loads.length === 1 && loads[0][0] === "reload");
 loads.length = 0;
 const first = fire("/b");

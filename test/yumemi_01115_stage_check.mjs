@@ -1,5 +1,6 @@
 // 0.11.15 ── navigate.mjs の `stage`(head の差分の足し引きと、stylesheet を読み終えてから body を替える)を、
 // 小さな偽の DOM で確かめる。`yumemi_01115_test_ffi.mjs` が子の node で走らせ、1 行 1 件の ok / NG を出す。
+import { mock } from "node:test";
 import { stage } from "../src/yumemi/front/navigate.mjs";
 
 const out = [];
@@ -94,7 +95,8 @@ const css = (href, extra = {}) => ["link", { rel: "stylesheet", href, ...extra }
 const client = ["script", { type: "module", src: "/_yumemi/client.mjs" }];
 const keep = (node) => node.nodeName === "SCRIPT" && node.getAttribute("src") === "/_yumemi/client.mjs";
 const keys = (head) => head.childNodes.filter((node) => !keep(node)).map((node) => node.outerHTML);
-const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+// Let queued microtasks and pending I/O callbacks run: one turn of the event loop, no wall-clock wait.
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 const state = (promise) => {
   let value = "pending";
   promise.then(() => { value = "done"; });
@@ -187,13 +189,17 @@ const state = (promise) => {
 
 // 5. 読めない stylesheet は上限で進む
 {
+  mock.timers.enable({ apis: ["setTimeout"] });
   const target = makeDoc(true, [client], []);
   const staged = stage(target, makeDoc(false, [css("/never.css"), client], []), keep, 20);
   const ready = state(staged.ready);
   await tick();
   check("limit pending", ready() === "pending");
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  // Advance the mocked clock past the limit instead of sleeping.
+  mock.timers.tick(40);
+  await tick();
   check("limit passes", ready() === "done");
+  mock.timers.reset();
 }
 
 // 6. 0.12:門の数える印は字が同じでも残さず、来た頁のものに替える(前の頁の印を残さない)。来た頁に無ければ外す

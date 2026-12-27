@@ -1,6 +1,8 @@
-//// 型付きの属性(0.12、51 v6「属性の型」)。名前は固定で、値から名前を作れるのは `data` と
-//// `aria` だけ(名は `[a-z][a-z0-9-]*`、外れた名の属性は出さない)。名前を自由に渡す口・`class`・
-//// `style`・`on*` は置かない。名前と引数の順は lustre の `attribute` に揃える。
+//// Typed attributes. Names are fixed; only `data` and `aria` build a name from a value (the name must
+//// be `[a-z][a-z0-9-]*`, otherwise the attribute is not written). There is no way to pass an arbitrary name,
+//// `class`, `style` or `on*`. Names and argument order follow lustre's `attribute`.
+////
+//// Reference: <https://yumemi.dev/references/front#elements>
 
 import gleam/int
 import gleam/list
@@ -21,8 +23,8 @@ pub type Role {
   Toolbar
 }
 
-/// iframe の `sandbox` の許しの語(HTML の仕様の語のうち、Chromium の `sandbox.supports` が通す 12 語、0.16.0)。
-/// 字の素通しは置かない。`allow-top-navigation-to-custom-protocols` は Chromium が知らない語なので入れない。
+/// The permission words of an iframe `sandbox`: the 12 words of the HTML spec that Chromium's `sandbox.supports`
+/// accepts. Raw strings are not accepted.
 pub type Sandbox {
   AllowDownloads
   AllowForms
@@ -38,7 +40,7 @@ pub type Sandbox {
   AllowTopNavigationByUserActivation
 }
 
-/// 何も出さない属性。
+/// An attribute that writes nothing.
 pub fn none() -> Attribute {
   el.no_attribute()
 }
@@ -61,10 +63,9 @@ fn named(prefix: String, name: String, value: String) -> Attribute {
   }
 }
 
-/// `data-<name>`。名が `[a-z][a-z0-9-]*` でなければ出さない(頁を落とさない)。
+/// `data-<name>`. Written only when the name is `[a-z][a-z0-9-]*`, so a bad name never breaks the page.
 ///
-/// `yumemi` で始まる名は出さない(0.12 段 C)── `data-yumemi-*` は framework と runtime の印で、★ が
-/// 書けると送り先・状態・逃げ道の印を偽れる。生成器も第 7 条で止める。
+/// Names starting with `yumemi` are not written: `data-yumemi-*` marks belong to the framework and runtime.
 pub fn data(name: String, value: String) -> Attribute {
   case string.starts_with(name, "yumemi") {
     True -> el.no_attribute()
@@ -72,7 +73,7 @@ pub fn data(name: String, value: String) -> Attribute {
   }
 }
 
-/// `aria-<name>`。名の扱いは `data` と同じ。
+/// `aria-<name>`; names are handled as in `data`.
 pub fn aria(name: String, value: String) -> Attribute {
   named("aria-", name, value)
 }
@@ -84,9 +85,9 @@ fn url(name: String, value: String) -> Attribute {
   }
 }
 
-/// scheme が http・https・mailto・tel か、scheme の無い相対の URL か。scheme は最初の `:` の
-/// 前で、そこまでに `/`・`?`・`#` があれば相対。HTML の URL の parser が捨てる先頭と末尾の
-/// 空白・制御文字と、途中のタブ・改行は除いてから見る。
+/// Whether the value is a URL with scheme http, https, mailto or tel, or a relative URL without a scheme. The
+/// scheme ends at the first `:`; a `/`, `?` or `#` before it makes the URL relative. Leading and trailing
+/// blanks and control characters, and inner tabs and newlines, are dropped first as the HTML URL parser does.
 pub fn safe_url(value: String) -> Bool {
   let cleaned =
     value
@@ -113,7 +114,7 @@ pub fn safe_url(value: String) -> Bool {
   }
 }
 
-/// `string.trim_end` と同じ(JS の stdlib の正規表現は、字の中の長い空白の連なりで長さの 2 乗かかる)。
+/// Same as `string.trim_end`; avoids the quadratic cost of the JS stdlib regular expression on long runs of blanks.
 @external(javascript, "./text_ffi.mjs", "trim_end")
 fn trim_end(text: String) -> String {
   string.trim_end(text)
@@ -139,8 +140,8 @@ pub fn type_(value: String) -> Attribute {
   string("type", value)
 }
 
-/// `href`。scheme が http・https・mailto・tel か相対(scheme の無い値)でなければ出さない
-/// (`javascript:` の URL を escape は止めないため。DB から来る URL の柵)。
+/// `href`. Written only for http, https, mailto, tel or relative URLs, because escaping does not stop a
+/// `javascript:` URL; this is the fence for URLs that come from the database.
 pub fn href(value: String) -> Attribute {
   url("href", value)
 }
@@ -153,7 +154,7 @@ pub fn name(value: String) -> Attribute {
   string("name", value)
 }
 
-/// `src`。`href` と同じ柵。
+/// `src`, with the same fence as `href`.
 pub fn src(value: String) -> Attribute {
   url("src", value)
 }
@@ -170,7 +171,7 @@ pub fn method(value: String) -> Attribute {
   string("method", value)
 }
 
-/// `action`。`href` と同じ柵(送信で `javascript:` の URL が走るため)。
+/// `action`, with the same fence as `href` (a submit would run a `javascript:` URL).
 pub fn action(value: String) -> Attribute {
   url("action", value)
 }
@@ -207,10 +208,10 @@ pub fn referrerpolicy(value: String) -> Attribute {
   string("referrerpolicy", value)
 }
 
-/// `sandbox`(0.16.0)。許しの語を書いた順に空白で繋ぐ(重なりは 1 つに)。空の list は値の空の `sandbox`(全部を禁じる。
-/// `el.to_string` は値の空の属性を名だけで書く ── `sandbox=""` と同じ)。
-/// 先が同じ origin の iframe に `AllowScripts` と `AllowSameOrigin` を並べると、中の script が sandbox を外せる
-/// (HTML の仕様の注意)── 並べるのは別の origin の部品に限る。
+/// `sandbox`. Joins the permission words in written order with spaces, dropping duplicates. An empty list gives
+/// an empty `sandbox`, which forbids everything. Combining `AllowScripts` and `AllowSameOrigin` for a frame on
+/// the same origin lets its scripts remove the sandbox (an HTML spec caveat); use the pair for components of
+/// another origin only.
 pub fn sandbox(allows: List(Sandbox)) -> Attribute {
   string(
     "sandbox",
@@ -326,7 +327,7 @@ fn bool_string(on: Bool) -> String {
   }
 }
 
-/// SVG の属性(試作では icon に要る 4 つだけ)。
+/// SVG attributes (only the four an icon needs).
 pub fn view_box(value: String) -> Attribute {
   string("viewBox", value)
 }

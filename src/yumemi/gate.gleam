@@ -1,109 +1,172 @@
-//// 面の入口の門(0.11.1)。面 package の `src/gate.gleam` に `pub const gate: Gate` を 1 つ置くと、
-//// 生成器が `src/gen/gate.mjs` を書き、生成 shell の lifecycle hook(`before_route` / `after_response`)から呼ぶ。
+//// The gate of a face: one declaration in `src/gate.gleam` decides which requests pass, where
+//// failures are sent, which headers are added and which page views are counted.
 ////
-//// **Page の数だけ書かない** ── 門は `Match` で Page 群を指す。`Prefix("/me")` は `/me` と `/me/*` の全 Page、
-//// `Every` は面の全 Page、`except` で除く Page を持つ。Page を足しても宣言は書き換えない。
-//// path は Page の route の綴り(フォルダの木、`arg_x` は `:x`、`_` はそのまま)で書く。URL の段の `-` は
-//// フォルダの `_` に対応する(生成器の規則。`/for-stores/api/v1` は `pages/for_stores/api/v1`)。
+//// A gate points at pages with `Match` instead of listing every page: `Prefix("/me")` covers `/me`
+//// and everything under it, `Every` covers the whole face, and `except` removes pages from a rule.
+//// Paths are page route spellings (`:x` for a path variable).
 ////
-//// `src/gate.gleam` が無い面は、入口 `Http` の `admit: Authenticated` と `subject: Subjects([..])` から
-//// 既定の門(session が読めない・主体が違えば 403 / 404)を生成器が出す。宣言を置いた面では宣言が既定に代わる。
+//// ```gleam
+//// pub fn gate() -> gate.Gate {
+////   gate.new(gate.sign_in("/auth/sign-in"))
+////   |> gate.with_rules([
+////     gate.rule([gate.Every], [
+////       gate.SignedIn(gate.RedirectBack(location: "/auth/sign-in", param: "back")),
+////     ])
+////     |> gate.except([gate.Exact("/welcome")]),
+////   ])
+//// }
+//// ```
 ////
-//// 値の運び(route の値・session・Page の query を読みへ渡すこと)はここに置かない。門が持つのは
-//// 「通すか・どこへ返すか」と、応答に足す header と数える印(`<meta name="yumemi-pageview">`)だけ(0.12)。
-////
-//// 申告(`Declared` / `WhenDeclared`)と同意(`Consented`)の種類は app が名付ける。申告の種類は
-//// `src/server.gleam` の `browser.declarations`、同意の種類は `consents` に無ければ生成器が exit 4 で止める。
+//// Reference: <https://yumemi.dev/references/front#gate>
 
 import gleam/option
 
-pub type Gate {
+/// The gate of a face. Build it with `new` and the `with_*` builders.
+pub opaque type Gate {
   Gate(
-    /// sign-in へ返す先。origin は env `PUBLIC_IDP_ORIGIN`、空なら `fallback_origin`。
     sign_in: SignIn,
-    /// 宣言順に評価する。最初に落ちた検査の応答を返す。
     rules: List(Rule),
-    /// 門を通った後の条件つきの redirect。宣言順で最初に当たったものを返す。
     redirects: List(Redirect),
-    /// Page 群ごとの CSP の指令(HTML の応答に `Content-Security-Policy` を付ける)。0.12 で入口の `frame_src` から移した。
     csp: List(Csp),
-    /// 数える口(0.12)。送り手は client.mjs 1 つで、門は印の meta だけを差す。
     pageview: Pageview,
   )
 }
 
-pub type SignIn {
+/// A gate that sends unauthenticated requests to `sign_in` and has no rules, redirects, CSP
+/// or page-view counting.
+pub fn new(sign_in: SignIn) -> Gate {
+  Gate(sign_in:, rules: [], redirects: [], csp: [], pageview: NoPageview)
+}
+
+/// Sets the rules, evaluated in order; the response of the first failing check wins.
+pub fn with_rules(gate: Gate, rules: List(Rule)) -> Gate {
+  Gate(..gate, rules:)
+}
+
+/// Sets the conditional redirects applied after the gate passed; the first match wins.
+pub fn with_redirects(gate: Gate, redirects: List(Redirect)) -> Gate {
+  Gate(..gate, redirects:)
+}
+
+/// Sets the per-page Content-Security-Policy directives.
+pub fn with_csp(gate: Gate, csp: List(Csp)) -> Gate {
+  Gate(..gate, csp:)
+}
+
+/// Sets the page-view counter.
+pub fn with_pageview(gate: Gate, pageview: Pageview) -> Gate {
+  Gate(..gate, pageview:)
+}
+
+/// Where unauthenticated requests are sent. The origin comes from the env
+/// `PUBLIC_IDP_ORIGIN`, or `fallback_origin` when that is empty.
+pub opaque type SignIn {
   SignIn(path: String, fallback_origin: String)
 }
 
+/// A sign-in page at `path`.
+pub fn sign_in(path: String) -> SignIn {
+  SignIn(path:, fallback_origin: "")
+}
+
+/// Sets the origin used when `PUBLIC_IDP_ORIGIN` is empty.
+pub fn with_fallback_origin(
+  sign_in: SignIn,
+  fallback_origin: String,
+) -> SignIn {
+  SignIn(..sign_in, fallback_origin:)
+}
+
+/// Which pages a rule, redirect or CSP covers.
 pub type Match {
-  /// Page の route そのもの(`/claim/:code`)。
+  /// A page route exactly (`/claim/:code`).
   Exact(path: String)
-  /// その path の Page と、その下の全 Page(`/me` → `/me`, `/me/chats/:id`, ..)。
+  /// The page at `path` and every page below it.
   Prefix(path: String)
-  /// 面の全 Page。
+  /// Every page of the face.
   Every
 }
 
-pub type Rule {
+/// Checks applied to a set of pages.
+pub opaque type Rule {
   Rule(pages: List(Match), except: List(Match), checks: List(Check))
 }
 
+/// A rule that applies `checks` to `pages`.
+pub fn rule(pages: List(Match), checks: List(Check)) -> Rule {
+  Rule(pages:, except: [], checks:)
+}
+
+/// Excludes pages from a rule.
+pub fn except(rule: Rule, except: List(Match)) -> Rule {
+  Rule(..rule, except:)
+}
+
+/// One check of a rule.
 pub type Check {
-  /// session が読めて anonymous でない。401 / 403 と anonymous は `fail`、他の失敗は同じ status で止める。
+  /// The session is readable and not anonymous.
   SignedIn(fail: Fail)
-  /// session の `declared.<kind>` が true(browser の署名 cookie の申告 `kind` が期間の内)。
+  /// The session declares `kind` (the browser cookie holds a valid declaration).
   Declared(kind: String, fail: Fail)
-  /// session の主体の種類(`subject.kind`、snake_case)がどれか。
+  /// The session subject's kind (snake_case) is one of `kinds`.
   SubjectKind(kinds: List(String), fail: Fail)
-  /// session の `consents.<kind>` が true(party が同意 `kind` を持つ)。
+  /// The party holds the consent `kind`.
   Consented(kind: String, fail: Fail)
 }
 
+/// What a failed check answers.
 pub type Fail {
-  /// sign-in へ `status`(302 / 303)。`back` なら `redirect_uri` に要求の URL を付ける。
+  /// Redirects to sign-in with `status` (302 or 303); with `back`, the request URL is attached.
   ToSignIn(status: Int, back: Bool)
-  /// `status` と本文(text/plain)で止める。
+  /// Stops with `status` and a plain-text body.
   Deny(status: Int, body: String)
-  /// 302 で面の中の path へ返す。
+  /// Redirects with 302 to a path in the face.
   RedirectTo(location: String)
-  /// 302 で面の中の `location` へ返し、query `param` に要求の path + search を URL 符号化して付ける
-  /// (0.11.5)。`location` が既に query を持てば `&` で足す。要求の path + search が面の中の path でなければ
-  /// (`SafeParam` と同じ判定)`param` を付けない ── 外の origin へ戻す値にはしない。
-  /// `location` は `/` で始め、`//` で始めず、`\` も制御文字も `#` も持たない。`param` は `[A-Za-z0-9_.-]+`。
+  /// Redirects with 302 to `location`, attaching the request path and search, URL-encoded, as the
+  /// query `param`. Nothing is attached when the request is not a path in the face.
   RedirectBack(location: String, param: String)
 }
 
-pub type Redirect {
+/// A conditional redirect applied once the gate passed.
+pub opaque type Redirect {
   Redirect(pages: List(Match), when: When, to: To)
 }
 
+/// Redirects `pages` to `to` when `when` holds.
+pub fn redirect(pages: List(Match), when: When, to: To) -> Redirect {
+  Redirect(pages:, when:, to:)
+}
+
+/// The condition of a redirect.
 pub type When {
-  /// session の `declared.<kind>` が true。
+  /// The session declares `kind`.
   WhenDeclared(kind: String)
-  /// session が読めて anonymous でない。
+  /// The session is readable and not anonymous.
   WhenSignedIn
 }
 
+/// The target of a redirect.
 pub type To {
-  /// 302 → query `param` の値。面の中の path でなければ `fallback`。
+  /// 302 to the value of the query `param`, or `fallback` when it is not a path in the face.
   SafeParam(param: String, fallback: String)
-  /// 302 → 決まった path。
+  /// 302 to a fixed path.
   Fixed(location: String)
-  /// 302 → 決まった path に、要求の query を保って付ける(0.11.5)。`location` は `/` で始め、`//` で始めず、
-  /// `\` も制御文字も `?` も `#` も持たない。
-  /// hash は server に届かない ── 頁の読み込みの 302 では browser が元の URL の hash を引き継ぐ
-  /// (client 遷移の fetch は redirect を取らずに頁の読み込みへ落ちるので、同じに保たれる)。
+  /// 302 to a fixed path, keeping the request query.
   FixedKeep(location: String)
 }
 
-/// 頁の CSP(0.12)。`pages` の Page の HTML の応答に `directives` を `Content-Security-Policy` で付ける。
-/// 同じ Page に 2 つ以上の `Csp` が当たれば指令を宣言順に足し合わせる。host は `[a-z0-9.-]+`(先頭に `*.` を 1 つ許す)で、
-/// `https://` を付けて出す。`script-src` は持たない。
-pub type Csp {
+/// The Content-Security-Policy of some pages. Directives of several `Csp` values that cover
+/// the same page are concatenated in declaration order.
+pub opaque type Csp {
   Csp(pages: List(Match), directives: List(Directive))
 }
 
+/// Adds `directives` to the CSP of `pages`.
+pub fn csp(pages: List(Match), directives: List(Directive)) -> Csp {
+  Csp(pages:, directives:)
+}
+
+/// One CSP directive; hosts are `[a-z0-9.-]+` with an optional leading `*.`.
 pub type Directive {
   FrameSrc(hosts: List(String))
   ImgSrc(hosts: List(String))
@@ -111,11 +174,9 @@ pub type Directive {
   MediaSrc(hosts: List(String))
 }
 
-/// 数える口(0.12)。`pages` の Page が 200 の HTML を返し、`only` を全部満たす要求に、門が
-/// `<meta name="yumemi-pageview">` を差す。送るのは client.mjs(`requestIdleCallback` の後、prerender の間は
-/// activation を待つ)で、宛先は app の入口の `<prefix>/_yumemi/pageviews`。event の id は framework が常に足し、
-/// 前の event の鎖の鍵(`yumemi:pageview:<面の名>`)・訪問の窓 30 分・browser ごとの上限 60 件/分は framework が決める。
-pub type Pageview {
+/// The page-view counter. The gate adds a `<meta name="yumemi-pageview">` to 200 HTML responses of
+/// the covered pages that satisfy every `only` condition.
+pub opaque type Pageview {
   NoPageview
   Pageview(
     pages: List(Match),
@@ -125,38 +186,61 @@ pub type Pageview {
   )
 }
 
-/// 送る欄(閉じた語彙)。欄の名は `kind`・`client_at`・`path`・`prev`・`referrer_path` / `referrer_host`・`FromQuery` の `name`。
+/// Counts no page views.
+pub fn no_pageview() -> Pageview {
+  NoPageview
+}
+
+/// Counts page views of `pages`, sending `fields` to `sink`. The counter is a no-op for the
+/// builders below when applied to `no_pageview()`.
+pub fn pageview(
+  pages: List(Match),
+  fields: List(Field),
+  sink: Sink,
+) -> Pageview {
+  Pageview(pages:, only: [], fields:, sink:)
+}
+
+/// Restricts counting to requests that satisfy every condition.
+pub fn with_only(pageview: Pageview, only: List(When)) -> Pageview {
+  case pageview {
+    NoPageview -> NoPageview
+    Pageview(..) -> Pageview(..pageview, only:)
+  }
+}
+
+/// A field sent with a page-view event.
 pub type Field {
-  /// `initial` / `reload` / `spa`(戻る・進むも `spa`)
+  /// `initial`, `reload` or `spa`.
   NavKind
-  /// 送った時の client の時刻(参考。訪問の区切りには使わない)
+  /// The client time of sending (informational).
   ClientAt
-  /// 数えた頁の path
+  /// The path of the counted page.
   Path
-  /// 同じ tab の前の event の id
+  /// The id of the previous event in the same tab.
   Previous
-  /// 前の event が無いときだけ、同じ origin なら path(`referrer_path`)、外なら host(`referrer_host`)
+  /// Without a previous event: the referrer path when same-origin, else its host.
   Referrer
-  /// query `param` の値が `pattern` に当たるときだけ、欄 `name` に載せる
+  /// Sends the query `param` as the field `name` when it matches `pattern`.
   FromQuery(name: String, param: String, pattern: QueryPattern)
 }
 
+/// How a query value is matched.
 pub type QueryPattern {
-  /// `[a-z0-9_]{1,max}`(`max` は 1〜64)
+  /// `[a-z0-9_]{1,max}` with `max` from 1 to 64.
   Slug(max: Int)
 }
 
-/// 送られた event の行き先。
+/// Where page-view events go.
 pub type Sink {
-  /// framework の器(event・訪問・印の表と、日・月の集計)。`resolve` は event の `path` を Args に受けて業務の次元を
-  /// Out の欄で返す app の Service の名、`rollup_by` はその Out の欄で集計を割る名、`exclude_when` はその Out の
-  /// Bool の欄で、真の event は行を作るが数字から除く。`browser` の宣言が要る
+  /// The framework store. `resolve` names a service that maps the event path to business
+  /// dimensions, `rollup_by` the output fields that split the aggregates, `exclude_when`
+  /// boolean output fields that drop an event from the numbers.
   Store(
     resolve: option.Option(String),
     rollup_by: List(String),
     exclude_when: List(String),
   )
-  /// 名前付きの逃げ道。入口の検査(送り手・id・bot と監視・先読み・連打)を通した event を app の Service に渡す。
-  /// Args は `fields` から組む型と突き合わせ、印・party・主体は root に運ぶ。生成器が使った数を警告で出す
+  /// Hands checked events to an app service.
   ToService(service: String)
 }

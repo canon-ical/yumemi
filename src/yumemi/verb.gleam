@@ -1,3 +1,7 @@
+//// Verbs: staged database operations that run inside a transaction.
+////
+//// Reference: <https://yumemi.dev/references/services>
+
 import yumemi/io.{type Context, type Promise}
 
 pub opaque type Verb(value) {

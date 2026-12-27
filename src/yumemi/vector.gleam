@@ -1,4 +1,6 @@
 //// Provider-independent vector value. Connector decoding validates dimensions.
+////
+//// Reference: <https://yumemi.dev/references/model#primitives>
 
 pub opaque type Embedding {
   Embedding(value: List(Float))

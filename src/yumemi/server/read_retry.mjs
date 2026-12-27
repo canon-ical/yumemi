@@ -7,7 +7,7 @@
 /// metrics(`percentile_cont`・`generate_series`)や vector の近さのような重い読みも切らない幅(r2 で 5000 → 10000)。
 export const defaultReadTimeoutMs = 10000;
 
-/// 文を 1 回の走査で語の列に替える(r2、柏木 P1-1)。文字列(`'…'`・`E'…'`・`$tag$…$tag$`)は `''` に、
+/// 文を 1 回の走査で語の列に替える(r2、review P1-1)。文字列(`'…'`・`E'…'`・`$tag$…$tag$`)は `''` に、
 /// 引用識別子(`"…"`)は `"q"` に、注釈(`--`・入れ子の `/* */`)は空白に替える。前から順に読むので、
 /// literal の中の `--` や注釈の中の `'` が、その後ろの字を隠さない。
 export function strip(text) {
