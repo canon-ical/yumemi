@@ -41,7 +41,7 @@
 // を同じ道で取り直す(履歴を積まず、scroll は `manual` で今の位置のまま)。当たらない・`start` が走っていない時は
 // 頁の読み込み。
 //
-// 取得の最中の競合(0.12 段 C、Y4 柏木 P1):取っている最中に同じ document の中の移動(# の click・
+// 取得の最中の競合(0.12 段 C、Y4 review P1):取っている最中に同じ document の中の移動(# の click・
 // `history.pushState` / `replaceState`)が起きると、取りは signal で止まり URL だけが替わる。止まった後に新しく
 // 取った遷移も document を離れる遷移も無ければ、今の URL を頁の読み込みで開き直して URL と中身を揃える。
 //

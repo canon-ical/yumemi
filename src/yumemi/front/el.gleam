@@ -1,7 +1,9 @@
-//// 要素の木と SSR の文字列化(0.12、51 v6「要素の木」)。構成子は外から見えず、★ が作れるのは
-//// `yumemi/front/html` のタグ、`yumemi/front/attr` の属性と、ここの `text` / `each` / `none` ほか
-//// framework の語だけ。`@internal` の口は生成物と yumemi の html / attr が呼ぶ(★ が呼べば生成器が
-//// 止める、第 3 条)。
+//// The element tree and its server-side rendering to strings. Constructors are hidden: app code can build
+//// only the tags of `yumemi/front/html`, the attributes of `yumemi/front/attr`, and the framework words here
+//// (`text`, `each`, `none` and the like). The `@internal` functions are for generated code and for yumemi's
+//// own `html` and `attr` modules; the generator rejects app code that calls them.
+////
+//// Reference: <https://yumemi.dev/references/front#elements>
 
 import gleam/int
 import gleam/list
@@ -18,16 +20,16 @@ pub opaque type Element {
     children: List(Element),
   )
   Text(content: String)
-  /// 生成物の `<style>` だけ。中身の `</` と `<!--` は作るときに無害化する。
+  /// Generated `<style>` only. `</` and `<!--` inside the content are neutralised on construction.
   RawText(tag: String, attributes: List(Attribute), content: String)
   Fragment(children: List(Element))
 }
 
 pub opaque type Attribute {
   Attribute(name: String, value: String)
-  /// 出さない属性(`attr.disabled(False)`・名の不正な `attr.data` など)。
+  /// An attribute that is not written (`attr.disabled(False)`, `attr.data` with a bad name).
   NoAttribute
-  /// 生成物の口(live の `bind` ほか)が 1 つの Attribute で複数の属性を出すための束。
+  /// A bundle that lets generated code (live `bind` and the like) write several attributes with one value.
   Attributes(List(Attribute))
 }
 
@@ -47,8 +49,8 @@ pub fn each(items: List(a), view: fn(a) -> Element) -> Element {
   Fragment(list.map(items, view))
 }
 
-/// 並びの各要素の根に `data-yumemi-key` を付ける(0.14、`Live` の Block の当て方の鍵)。view の根が要素で
-/// なければ鍵は付かない。鍵は並びの中で一意にする(発言の id など)。
+/// Adds `data-yumemi-key` to the root of each item, the key that `Live` blocks use to patch. Without an element
+/// root no key is added. Keys must be unique within the list (a message id, for example).
 pub fn each_keyed(
   items: List(a),
   key: fn(a) -> String,
@@ -70,8 +72,8 @@ fn keyed(element: Element, key: String) -> Element {
   }
 }
 
-/// `Live` の Block の中に置く「新着」の印(0.14)。追っていない間に取り直しが入ったときだけ出て、押すと端へ
-/// 送る。JS 無しでは出ない(`hidden` のまま)。
+/// The "new content" marker inside a `Live` block. Shown only when a refetch arrived while the reader was not
+/// following; pressing it scrolls to the edge. Without JS it stays `hidden`.
 pub fn fresh(class: css.Class, children: List(Element)) -> Element {
   element(
     "button",
@@ -181,7 +183,7 @@ pub fn each_modal(
   ])
 }
 
-/// 画像。src は `gen/media.src`(Blob の variant)か `el.static_src`(`priv/static` の file)だけが作る。
+/// An image. The source can only come from `gen/media.src` (a blob variant) or `el.static_src` (a file under `priv/static`).
 pub fn img(
   class: css.Class,
   src: Src,
@@ -196,24 +198,24 @@ pub fn img(
   )
 }
 
-/// 画像の在り処。`gen/media.src` と `el.static_src` だけが作る(51 v6「html と el」)。
+/// Where an image lives. Only `gen/media.src` and `el.static_src` build one.
 pub opaque type Src {
   Src(url: String)
 }
 
-/// `priv/static` の file。path は文字列の literal で書く(第 43 条)。`static_sheet` と同じ柵。
+/// A file under `priv/static`. The path must be a string literal; same fence as `static_sheet`.
 pub fn static_src(path: String) -> Src {
   Src(static_path(path))
 }
 
-/// 生成物(`gen/media.src`)が組んだ URL の Src。
+/// A `Src` for a URL assembled by generated code (`gen/media.src`).
 @internal
 pub fn media_src(url: String) -> Src {
   Src(url)
 }
 
-/// Layout の Block に置く、読み直した先・移った先の文言の置き場(51 v6「After」)。runtime が 1 回だけ
-/// textContent を入れる。
+/// A place in a layout block for the message shown after a reload or move. The runtime writes its text content
+/// once.
 pub fn notice(class: css.Class) -> Element {
   element(
     "p",
@@ -227,7 +229,7 @@ pub fn notice(class: css.Class) -> Element {
   )
 }
 
-/// 確認の 1 段などに使う `<dialog>`(51 v6「invoker commands」)。`key` は literal。
+/// A `<dialog>`, for a confirmation step and the like (invoker commands). `key` must be a literal.
 pub fn dialog(
   key: String,
   class: css.Class,
@@ -242,7 +244,7 @@ pub fn dialog(
   )
 }
 
-/// `dialog` を開くボタン(`command="show-modal"`)。invoker commands の無い browser は runtime が代わる。
+/// A button that opens a `dialog` (`command="show-modal"`). Browsers without invoker commands are covered by the runtime.
 pub fn dialog_opener(
   key: String,
   class: css.Class,
@@ -251,7 +253,7 @@ pub fn dialog_opener(
   dialog_button("show-modal", key, class, children)
 }
 
-/// `dialog` を閉じるボタン(`command="close"`)。
+/// A button that closes a `dialog` (`command="close"`).
 pub fn dialog_closer(
   key: String,
   class: css.Class,
@@ -282,8 +284,8 @@ fn dialog_id(key: String) -> String {
   "yumemi-dialog-" <> key
 }
 
-/// 生の CSS の逃げ道(51 v6「生の CSS の逃げ道」)。`priv/static` の .css を `<link>` で読む。
-/// 生成器が file を検査し、置いた規則を数える(第 28〜31 条)。
+/// The escape hatch for raw CSS: loads a `.css` file under `priv/static` with `<link>`. The generator checks
+/// the file and counts the rules it contains.
 pub fn stylesheet(sheet: Sheet) -> Element {
   element(
     "link",
@@ -292,18 +294,18 @@ pub fn stylesheet(sheet: Sheet) -> Element {
   )
 }
 
-/// `el.static_sheet` だけが作る、`priv/static` の .css の在り処。
+/// The location of a `.css` file under `priv/static`; only `el.static_sheet` builds one.
 pub opaque type Sheet {
   Sheet(href: String)
 }
 
-/// `priv/static` の .css。path は文字列の literal で書く(第 31 条)。`/` で始めても始めなくてもよい。
+/// A `.css` file under `priv/static`. The path must be a string literal and may start with `/` or not.
 pub fn static_sheet(path: String) -> Sheet {
   Sheet(static_path(path))
 }
 
-/// `priv/static` の中の道。外の origin へ出る字(`//`・`\`・`:`)と `..` の段を含めば、何も指さない
-/// `/`(読み込みは空振り)にする ── 生成器が literal を検査するが、実行時にも外を読ませない。
+/// A path inside `priv/static`. Characters that leave the origin (`//`, `\`, `:`) or a `..` segment give a `/`
+/// that points at nothing; the generator checks literals and the runtime refuses to read outside as well.
 fn static_path(path: String) -> String {
   let path = case string.starts_with(path, "/") {
     True -> path
@@ -342,7 +344,7 @@ fn each_modal_id(scope: String, row_key: String) -> String {
   <> row_key
 }
 
-// 生成物と html / attr だけが呼ぶ口 -------------------------------------------
+// Functions called by generated code and by html / attr only.
 
 @internal
 pub fn element(
@@ -363,7 +365,7 @@ pub fn namespaced(
   Node(namespace, tag, attributes, children)
 }
 
-/// `<style>`。中身は raw text なので escape では守れない。`</` と `<!--` を壊して要素から出られなくする。
+/// `<style>`. The content is raw text, so escaping does not protect it; `</` and `<!--` are broken so it cannot leave the element.
 @internal
 pub fn raw_text(
   tag: String,
@@ -378,7 +380,7 @@ pub fn attribute(name: String, value: String) -> Attribute {
   Attribute(name, value)
 }
 
-/// 名前付きの逃げ道の置き場(生成物 `gen/escapes` だけが呼ぶ)。runtime が接続で `mount` を呼ぶ。
+/// The place of a named escape hatch (called only by generated `gen/escapes`). The runtime calls `mount` on connect.
 @internal
 pub fn escape_point(
   name: String,
@@ -392,7 +394,7 @@ pub fn escape_point(
   )
 }
 
-/// 複数の属性を 1 つの Attribute に束ねる(生成物の live の `bind` ほか)。
+/// Bundles several attributes into one attribute (live `bind` of generated code and the like).
 @internal
 pub fn attributes(attributes: List(Attribute)) -> Attribute {
   Attributes(attributes)
@@ -403,14 +405,14 @@ pub fn no_attribute() -> Attribute {
   NoAttribute
 }
 
-/// `css.Class` を class 属性にする(class 名は描いている頁の stylesheet に規則を足して得る)。
+/// Turns a `css.Class` into a class attribute; the class name is obtained by adding the rule to the stylesheet of the page being rendered.
 @internal
 pub fn class_attribute(class: css.Class) -> Attribute {
   Attribute("class", sketch_css.class_name(class))
 }
 
-/// 頁の body を描き、使った class の CSS(と `extra_css`)を body の先頭の `<style>` に出す。
-/// 戻りは `<style>` と body の中身を並べた Fragment。
+/// Renders a page body and writes the CSS of the classes used (and `extra_css`) in a `<style>` at the head of the body.
+/// Returns a fragment of the `<style>` and the body content.
 @internal
 pub fn styled(body: fn() -> Element, extra_css: String) -> Element {
   let #(css, child) = sketch_css.collect(body)
@@ -425,9 +427,9 @@ pub fn styled(body: fn() -> Element, extra_css: String) -> Element {
   }
 }
 
-// 名前の検査 -----------------------------------------------------------------
+// Name checks.
 
-/// `[a-z][a-z0-9-]*`。`attr.data` / `attr.aria` の名はこれに縛り、外れた名の属性は出さない。
+/// `[a-z][a-z0-9-]*`. The names of `attr.data` and `attr.aria` are bound to it; a bad name writes no attribute.
 pub fn is_name(name: String) -> Bool {
   case string.to_graphemes(name) {
     [first, ..] as chars -> is_lower(first) && list.all(chars, is_name_char)
@@ -461,14 +463,14 @@ fn is_reserved(tag: String) -> Bool {
   }
 }
 
-// SSR の文字列化 -------------------------------------------------------------
+// Rendering to strings.
 
-/// 要素を HTML の字にする(test と Block リストのため)。
+/// The element as HTML text (for tests and block lists).
 pub fn to_string(element: Element) -> String {
   render(element, "")
 }
 
-/// `<!doctype html>` を付け、html / body で包む(lustre の `to_document_string` と同じ規則)。
+/// Adds `<!doctype html>` and wraps in html and body (the same rule as lustre's `to_document_string`).
 @internal
 pub fn to_document_string(element: Element) -> String {
   "<!doctype html>\n" <> render(wrap_document(element), "")
@@ -515,9 +517,9 @@ fn render_all(children: List(Element), namespace: String) -> String {
   |> string.concat
 }
 
-/// textarea は `value` 属性を読まない(初めの値は中身の字)。`value`(live の `bind`・`attr.value`)は、中身が
-/// 無ければ中身の字に移して属性から外す ── 属性のままだと空の textarea が描かれ、送りが初めの値を "" で上書き
-/// する(0.12 段 C、柏木 ゲート 2)。中身を書いたなら中身が勝つ。
+/// A textarea ignores the `value` attribute (its initial value is its content). A `value` (live `bind`,
+/// `attr.value`) is moved to the content when there is none and dropped from the attributes; otherwise an empty
+/// textarea would render and a send would overwrite the initial value with "". Written content wins.
 fn textarea_value(
   namespace: String,
   tag: String,
@@ -554,7 +556,7 @@ fn textarea_value(
   }
 }
 
-/// textarea / pre / listing は、直後の最初の改行を HTML の parser が 1 つ捨てる。本文が改行で始まるなら 1 つ足して落とさない。
+/// The HTML parser drops one newline right after textarea, pre and listing. If the text starts with a newline, one is added so it is not lost.
 fn leading_newline(tag: String, children: List(Element)) -> String {
   case tag, children {
     "textarea", [Text(content), ..]
@@ -589,8 +591,8 @@ fn is_void(tag: String) -> Bool {
   }
 }
 
-/// 名前の順に並べ、同じ名前は後に書いたものを 1 つ残す(lustre の出力を parser が読んだ結果と
-/// 同じ値)。class だけは空白でつなぐ。空の class は出さない。
+/// Sorted by name; for a duplicated name the later one is kept (the same value a parser would read from lustre's
+/// output). Only class values are joined with blanks; an empty class is not written.
 fn render_attributes(attributes: List(Attribute)) -> String {
   attributes
   |> flatten_attributes
@@ -621,7 +623,7 @@ fn flatten_attributes(attributes: List(Attribute)) -> List(Attribute) {
   })
 }
 
-/// 後ろから見て、初めて出た名だけを残す(class は値をつなぐ)。並びの安定に頼らない。
+/// Keeps only the first occurrence when scanning from the back (class values are joined); does not rely on a stable order.
 fn last_wins(pairs: List(#(String, String))) -> List(#(String, String)) {
   list.fold(list.reverse(pairs), [], fn(kept, pair) {
     case list.key_find(kept, pair.0), pair.0 {
@@ -632,7 +634,7 @@ fn last_wins(pairs: List(#(String, String))) -> List(#(String, String)) {
   })
 }
 
-/// 本文と属性値の escape は同じ 5 文字(houdini と同じ置き換え)。HTML が要るのは本文の `& < >` と属性値の `& "` で、その上位集合。
+/// Body and attribute escaping use the same five characters (as houdini). HTML needs `& < >` in text and `& "` in attributes; this is a superset.
 @internal
 pub fn escape(content: String) -> String {
   content

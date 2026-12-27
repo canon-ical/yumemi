@@ -1,6 +1,29 @@
 # Changelog
 
-Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
+Releases before 0.14.1 are described in the git history.
+
+## [1.0.0] - 2027-01-01
+
+`yumemi` 1.0.0 is the runtime and the declaration vocabulary only. The code generator and the identity provider moved to their own packages.
+
+### Breaking changes
+
+- **Package split**: the generator (`yumemi/gen`, `yumemi/kit`, `yumemi/new`) now lives in `yumemi_gen`, and the identity provider (`yumemi/auth`, `yumemi/auth_text`, the `Auth*` declaration types and the `AuthCall` / `AuthTask` ports) in `yumemi_auth`. `yumemi` depends only on `gleam_stdlib` and `sketch`; `glance`, `glexer`, `simplifile` and `argv` are no longer dependencies.
+- **Opaque configuration records**: `entry.Entry`; `front.Layout`, `Page`, `Frame` and `Area`; `live.After` and `Reloads`; `markdown.Options`, `Look` and `Part`; `theme.Defaults`; `gate.Gate`, `SignIn`, `Rule`, `Redirect`, `Csp` and `Pageview`; `verbs.Order`; and the declaration records of `yumemi/server` (`Route`, `Alias`, `Attached`, `Cron`, `Hook`, `Connector`, `ManualRead`, `ManualVerb`, `BrowserCookie`, `Declaration`, `Media`, `Variant`, `FaceEntry`, `Wake`, `Quota`, `Challenge`, `System`, `SystemMethod`, `Blobs`, `BlobAccess`, `Edge`, `EdgeCache`, `Seal`) are built with constructor functions and `with_*` builders.
+- **Merged constructors**: `front.StyledFrame` is `front.Frame` with `with_style`; `server.ConsentDeclaration` is `server.Declaration` with `with_consent`; `server.Read` is `server.ManualRead` without a hook.
+- **`secret.Secret`** is an external type with no constructors.
+- **`runtime(spec)`** no longer imports the auth task module: pass `spec.authTask` (`{ stage, flush }`) to use `auth_task:` verbs. Without it, an `auth_task:` verb throws `authTask runtime is not configured`.
+- `server.Port` has six constructors; `AuthCall` and `AuthTask` are gone.
+
+### Changed
+
+- All public documentation is in English and links to <https://yumemi.dev/references>.
+- `yumemi/front/sketch_css` and `yumemi/internal/*` are internal modules and are hidden from the documentation.
+- `yumemi/io.Relation` is `@internal`.
+
+### Added
+
+- `SECURITY.md`.
 
 ## 0.21.6 (2026-12-23)
 

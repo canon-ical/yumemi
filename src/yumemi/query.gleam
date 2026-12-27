@@ -1,4 +1,7 @@
-//// Query shape. Entity-specific From, Field, Arrow, phase and key words are generated.
+//// Query shape: the closed relational algebra that generated queries are built from.
+//// Entity-specific `From`, `Field`, `Arrow`, phase and key words are generated.
+////
+//// Reference: <https://yumemi.dev/references/services#queries>
 
 import gleam/option.{type Option}
 
@@ -22,9 +25,9 @@ pub type Cond(field, arrow, operand) {
   Contains(field, operand)
   IsNull(field)
   NotNull(field)
-  /// 真偽の列。`Operand` に真偽の構成子が無いので、これが唯一の綴り。
+  /// A boolean column. `Operand` has no boolean constructor, so this is the only spelling.
   IsTrue(field)
-  /// 穴が NULL のときは「NULL と一致」。`Eq` では NULL に当たらない。
+  /// When the parameter is NULL it matches NULL; `Eq` never matches NULL.
   EqOrNull(field, operand)
   Has(arrow, List(Cond(field, arrow, operand)))
   HasNone(arrow, List(Cond(field, arrow, operand)))
@@ -79,9 +82,9 @@ pub type Limit(operand, group) {
   FirstPerGroup(Int, group)
 }
 
-/// `Pick` は返す列を選ぶ口。`select` は `Select` を直に書き、行は選んだ列の record になる。
-/// `columns` に with の子の列を混ぜると、その子も選んだ列だけの record になる。
-/// 書かなければ(`Select` のまま)従来どおり全列。
+/// `Pick` chooses the returned columns: rows become records of the chosen columns only. Mixing
+/// the columns of a `with` child into `columns` narrows that child too. Without it (plain `Select`)
+/// all columns are returned.
 pub type Select(
   from,
   field,

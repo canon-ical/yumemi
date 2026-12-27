@@ -1,4 +1,6 @@
 //// Declarative value constraints. Values are wrapped by generated types.
+////
+//// Reference: <https://yumemi.dev/references/model>
 
 pub type Spec {
   Uuid

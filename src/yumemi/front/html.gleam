@@ -1,7 +1,8 @@
-//// タグ(0.12、51 v6「html と el」)。業務の CMS の ★ が使う 53 種と SVG の `svg` / `path`、殻の部品。
-//// 0.13.1 で文書の 8 種(`caption`・`del`・`em`・`h5`・`h6`・`i`・`kbd`・`sup`)を足した。
-//// sketch_lustre の `html` と同じ名前・同じ引数の順(class を取る形と `_` の付く取らない形)。
-//// `style`・`script`・`link` は置かない(生の CSS は `el.stylesheet`)。
+//// Tags: the 53 kinds that application CMS code uses, SVG `svg` and `path`, and the shell parts. Names and
+//// argument order match sketch_lustre's `html` (the form that takes a class, and the `_` form that does not).
+//// There is no `style`, `script` or `link`; raw CSS goes through `el.stylesheet`.
+////
+//// Reference: <https://yumemi.dev/references/front#elements>
 
 import yumemi/front/css.{type Class}
 import yumemi/front/el.{type Attribute, type Element}
@@ -783,7 +784,7 @@ pub fn video_(attributes: List(Attribute), children: List(Element)) -> Element {
   el.element("video", attributes, children)
 }
 
-// 殻(生成物)が使う文書の部品。★ には出さない。
+// Document parts used by the generated shell; not exposed to app code.
 
 @internal
 pub fn html(attributes: List(Attribute), children: List(Element)) -> Element {
@@ -821,7 +822,7 @@ pub fn body(
 
 const svg_namespace = "http://www.w3.org/2000/svg"
 
-/// SVG の根。名前空間(`xmlns`)は根に 1 回だけ出る。
+/// The SVG root. The `xmlns` namespace is written once, on the root.
 pub fn svg(
   class: Class,
   attributes: List(Attribute),
@@ -839,7 +840,7 @@ pub fn svg_(attributes: List(Attribute), children: List(Element)) -> Element {
   el.namespaced(svg_namespace, "svg", attributes, children)
 }
 
-/// SVG の `path`。`svg` の子に置く。
+/// An SVG `path`; place it inside `svg`.
 pub fn path(d: String) -> Element {
   el.namespaced(svg_namespace, "path", [el.attribute("d", d)], [])
 }

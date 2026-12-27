@@ -1,18 +1,19 @@
-//// 色の Type(0.12、51 v6「頁の色」)。`#rrggbb` だけを parse する opaque な値で、出力は r・g・b
-//// の数から字を組み直す。DB から来た字が CSS の本文へ素で入る道を型の側で閉じる。
+//// A colour type. Only `#rrggbb` parses, and output is rebuilt from the r, g and b numbers, so a
+//// string that came from the database never reaches CSS verbatim.
+////
+//// Reference: <https://yumemi.dev/references/front#elements>
 
 import gleam/dynamic/decode
 import gleam/int
 import gleam/list
 import gleam/string
 
-/// 中身は r・g・b の数から組み直した `#rrggbb`(小文字)。1 欄なので back の JSON の写しでは
-/// 字のまま出る(`blob.Blob` と同じ形)。
+/// A validated colour, held as lowercase `#rrggbb` rebuilt from its numbers.
 pub opaque type Color {
   Color(value: String)
 }
 
-/// `#` と 16 進 6 桁だけを通す。大文字は小文字と同じ値。
+/// Accepts only `#` followed by six hex digits. Upper case is the same value as lower case.
 pub fn parse(raw: String) -> Result(Color, Nil) {
   case string.to_graphemes(raw) {
     ["#", r1, r2, g1, g2, b1, b2] -> {
@@ -53,12 +54,12 @@ fn digit(char: String) -> Result(Int, Nil) {
   })
 }
 
-/// `#rrggbb`(小文字)。parse で r・g・b の数から組み直した字で、parse に渡した字はそのまま出ない。
+/// Lowercase `#rrggbb`, rebuilt from the numbers; the string given to `parse` is not echoed.
 pub fn to_css(color: Color) -> String {
   color.value
 }
 
-/// 保存と転送の字(`to_css` と同じ)。
+/// The string for storage and transfer (same as `to_css`).
 pub fn to_string(color: Color) -> String {
   to_css(color)
 }

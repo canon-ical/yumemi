@@ -1,2 +1,0 @@
-[exit 0 warning] public: escape hatches — 1 escape kinds at 2 places (1 inside interactive Components), raw CSS in 2 files with 4 rules, 0 ToService counting sinks
-Exit code: 0

@@ -1,4 +1,6 @@
 //// Relations expose keys; only the storage decoder supplies row proofs.
+////
+//// Reference: <https://yumemi.dev/references/model>
 
 import gleam/list
 import gleam/option.{type Option}
@@ -18,7 +20,7 @@ pub opaque type Held(entity) {
 pub type Link(entity) =
   Option(Key(entity))
 
-/// 多対多(中間表)。値は相手の鍵の列だけ ── 相手の中身は矢印の read で取る(20-er)。
+/// A many-to-many relation through a join table. It holds only the keys of the other side.
 pub opaque type Multi(entity) {
   Multi(keys: List(Key(entity)))
 }

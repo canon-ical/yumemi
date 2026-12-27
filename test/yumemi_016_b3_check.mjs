@@ -6,13 +6,11 @@
 // 2. `connectorFailureDiagnostic`:aws の口の失敗は `cause.status` から status を取る(`fetch failed (NNN)` の形も出し続ける)
 // 3. cron の `eachDue`・`hooked` を走らせて振る舞いを見る(生成の字の確かめでなく)
 // 4. codec の framework の module の一覧が `src/yumemi/*.gleam` の構成子を持つ型の module と揃っている
-// 5. notes の fixture の写し(note_create の Logic が `key.new_note()` を 3 回呼んでから作る)を生成・build・束ねて偽の要求を通す
+// (5 の生成した app を通す節は生成器と一緒に `yumemi_gen` へ移る)
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { registerHooks } from "node:module";
-import { primeFingerprint } from "./yumemi_hex_quiet.mjs";
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -23,8 +21,6 @@ registerHooks({
 });
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const work = path.join(root, "build", "b3-fx");
-const app = path.join(work, "notes");
 const gleamBuild = path.join(root, "build/dev/javascript/yumemi/yumemi");
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${typeof detail === "string" ? detail : JSON.stringify(detail)}`}`);
@@ -135,10 +131,6 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   const exempt = {
     front: "browser 側の型(back の値にならない)",
     gate: "app の gate の Plan・契約(back の値にならない)",
-    gen: "生成器の CLI",
-    kit: "kit の CLI",
-    auth: "AuthCall / AuthTask 専用の入出力型(auth_client.mjs が直接 import し、codec.mjs を変えない)",
-    auth_text: "IdP 画面と確認メールの文面辞書(back の値にならない)",
   };
   const codecText = fs.readFileSync(path.join(root, "src/yumemi/server/codec.mjs"), "utf8");
   // `import * as 名 from '../er.mjs'` を src/yumemi の下の module の名(`er`・`front/color`)に直す。src/yumemi の外(prelude・stdlib)は null
@@ -170,136 +162,5 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   check("framework list: the scan itself sees the known modules (effect, step, verb have constructors)", ["effect", "step", "verb"].every((module) => constructs(fs.readFileSync(path.join(root, "src/yumemi", `${module}.gleam`), "utf8"))));
 }
 
-// ── 5. 生成した app で `key.new_note()` を呼ぶ ────────────────────────────────
-function run(command, args, cwd, log) {
-  const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 300000 });
-  const text = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-  fs.writeFileSync(path.join(work, log), text);
-  return { status: result.status, text };
-}
-
-const service = `//// Service note_create ── 覚え書きを 1 件足す。id を 3 つ先に引いてから作る(1 要求で n 個の id、B3)。
-
-import gen/allow/note as allow
-import gen/draft/note.{type NoteCreated, NoteDraft} as note_draft
-import gen/face.{type Face, Api}
-import gen/key
-import gen/root/note_create.{type Actor, type Root, type Service, Service}
-import gen/types/note_body.{type NoteBody}
-import gen/types/note_id.{type NoteId}
-import gen/types/note_title.{type NoteTitle}
-import gen/verb
-import yumemi/effect.{type Effect, Write}
-import yumemi/step.{type Start, type Step}
-
-pub const effect: Effect = Write
-
-pub const faces: List(Face) = [Api]
-
-pub type Args {
-  Args(title: NoteTitle, body: NoteBody)
-}
-
-pub type Out {
-  Out(first: NoteId, second: NoteId, third: NoteId, created: NoteCreated)
-}
-
-pub type Error
-
-pub const service: Service(Args, Out, Error) = Service(
-  allow: [
-    allow.Clause(who: allow.Anyone, at: allow.AnyPhase, owner: allow.NoOwner),
-  ],
-  logic: logic,
-)
-
-pub fn logic(_by: Actor, it: Root, args: Args) -> Step(Out, Error, Start) {
-  use first <- step.read(key.new_note())
-  use second <- step.read(key.new_note())
-  use third <- step.read(key.new_note())
-  use created <- step.apply(
-    verb.create_note(NoteDraft(
-      title: args.title,
-      body: args.body,
-      created_at: it.at,
-    )),
-  )
-  step.done(Out(first, second, third, created))
-}
-`;
-
-fs.rmSync(work, { recursive: true, force: true });
-fs.mkdirSync(work, { recursive: true });
-fs.cpSync(path.join(root, "gen/fixtures/notes"), app, { recursive: true });
-fs.writeFileSync(path.join(app, "src/service/note_create.gleam"), service);
-const face = path.join(root, "gen/fixtures/article/public");
-const absolute = (text) => text.replaceAll('path = "../../../.."', `path = ${JSON.stringify(root)}`);
-fs.writeFileSync(path.join(app, "gleam.toml"), absolute(fs.readFileSync(path.join(face, "gleam.toml"), "utf8")).replace('name = "public"', 'name = "notes"'));
-fs.writeFileSync(path.join(app, "manifest.toml"), absolute(fs.readFileSync(path.join(face, "manifest.toml"), "utf8")));
-
-const runner = path.join(work, "gen-run.mjs");
-fs.writeFileSync(runner, `import { main } from ${JSON.stringify(pathToFileURL(path.join(gleamBuild, "gen.mjs")).href)};\nmain();\n`);
-const generated = run(process.execPath, [runner, app, app], root, "gen.txt");
-check("generate: the notes copy that calls key.new_note() generates (exit 0)", generated.status === 0, generated.text.slice(-400));
-const key = fs.readFileSync(path.join(app, "src/gen/key.gleam"), "utf8");
-check("generate: gen/key.gleam has new_note() next to note(id), and operations_ffi exports new_id",
-  key.includes("pub fn new_note() -> fn(Context) -> Promise(NoteId)") && key.includes("pub fn note(id: NoteId) -> Key(note.Note)")
-  && fs.readFileSync(path.join(app, "src/gen/operations_ffi.mjs"), "utf8").includes("export { new_id }"));
-
-primeFingerprint(app);
-let built = run("gleam", ["build", "--target", "javascript"], app, "build.txt");
-for (let attempt = 0; attempt < 5 && built.status !== 0 && /rate limit|Hex API/i.test(built.text); attempt += 1) {
-  spawnSync("sleep", [String(20 * (attempt + 1))]);
-  built = run("gleam", ["build", "--target", "javascript"], app, "build.txt");
-}
-check("build: the back that calls new_note() compiles as a Gleam package", built.status === 0, built.text.slice(-600));
-
-const entry = path.join(work, "entry.mjs");
-fs.writeFileSync(entry, `export { dispatch } from ${JSON.stringify("./" + path.relative(work, path.join(app, "build/dev/javascript/notes/gen/entry/http.mjs")))};\n`);
-const esbuild = await import(pathToFileURL(path.join(root, "node_modules/esbuild/lib/main.js")).href);
-const bundle = path.join(work, "bundle.mjs");
-await esbuild.build({ entryPoints: [entry], bundle: true, format: "esm", platform: "node", external: ["cloudflare:workers"], outfile: bundle, logLevel: "silent" });
-const { dispatch } = await import(pathToFileURL(bundle).href);
-
-const writes = [];
-const db = {
-  async query(_text, _params, key) {
-    if (key?.startsWith("framework/")) return [];
-    throw new Error("unknown " + key);
-  },
-  async transaction(operations) { writes.push([...operations]); return operations.map(() => []); },
-};
-async function post(title) {
-  const response = await dispatch({
-    request: new Request("https://api.test/api/notes", { method: "POST", headers: { "content-type": "application/json", origin: "https://api.test" }, body: JSON.stringify({ title, body: "b" }) }),
-    env: { API_HOST: "api.test" }, db, invocation: 1, execution: { waitUntil() {} },
-  });
-  return { status: response.status, body: await response.text() };
-}
-const errors = [];
-const original = console.error;
-console.error = (...args) => errors.push(args.join(" "));
-try {
-  const reply = await post("hello");
-  const body = (() => { try { return JSON.parse(reply.body); } catch { return null; } })();
-  check("request: POST /api/notes answers with the 3 ids and the created note", reply.status < 300 && body !== null && ["first", "second", "third"].every((field) => uuid.test(String(body[field]))), reply);
-  const ops = writes.flat();
-  const insert = ops.find((op) => op.key === "verb/create_note");
-  const audit = ops.find((op) => op.key?.startsWith("framework/audit"));
-  const requestSeed = audit?.params?.[0];
-  check("request: the transaction has the INSERT and the audit row (the audit row carries the request's seed)", Boolean(insert) && typeof requestSeed === "string" && uuid.test(requestSeed), ops.map((op) => op.key));
-  if (body && insert && requestSeed) {
-    const expected = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(requestSeed, n)));
-    check("request: 3 different ids, taken in the order of the series seededId(seed, 0..2)", new Set([body.first, body.second, body.third]).size === 3 && [body.first, body.second, body.third].every((id, n) => id === expected[n]), { body, expected });
-    check("request: the INSERT's id is the next in the same series (seededId(seed, 3)) — no id twice", insert.params[0] === expected[3] && ![body.first, body.second, body.third].includes(insert.params[0]), { insert: insert.params[0], expected });
-    check("request: the created note carries that same id", String(body.created?.id ?? "") === expected[3], body.created);
-  }
-  const second = await post("again");
-  const body2 = (() => { try { return JSON.parse(second.body); } catch { return null; } })();
-  check("request: a second request has its own seed, so its ids differ from the first's", body2 !== null && body !== null && body2.first !== body.first && body2.second !== body.second, { body, body2 });
-} finally {
-  console.error = original;
-}
-check("request: nothing logged as unavailable", !errors.some((line) => line.includes("request.unavailable")), errors);
 
 console.log(out.join("\n"));

@@ -54,7 +54,6 @@ import { value as secretValue, labelOf as secretLabel } from '../secret_ffi.mjs'
 import { encrypt as seal } from '../sealed_ffi.mjs';
 import { sealForOwner, openOut, canonicalKey } from './seal.mjs';
 import { targetOf } from './target/env.mjs';
-import { stageAuthTask, flushAuthTasks } from './auth_task.mjs';
 
 // `SECRET_HMAC` が短いときの警告を出したか(isolate に 1 つ。`runtime(spec)` を何度呼んでも 1 度)
 const shortHmac={warned:false};
@@ -148,7 +147,7 @@ export function runtime(spec) {
  // 行の欄で確かめ直す。欠けた欄・読めない時刻は通さない(★ の 1 文が条件を落としても効かない grant を通さない)。
  // `revoked_at`・`credential_floor` は NULL を許す(取り消していない・floor の行が無い)が、列そのものが無い行は通さない。
  // `suspended` は真偽値、`subject_party`(主体の行の party)は字でなければ通さない ── 列が無いのを「停止していない」
- // 「食い違いを見ない」と読まない(柏木 ゲート 2 P1-2)。grant の主体は必ず在るので、主体の行が引けない(NULL)のも通さない
+ // 「食い違いを見ない」と読まない(review P1-2)。grant の主体は必ず在るので、主体の行が引けない(NULL)のも通さない
  const grantColumns=['revoked_at','credential_floor','suspended','subject_party'];
  function grantLive(row,at) {
   if(!row||grantColumns.some(column=>!Object.hasOwn(row,column))||row.revoked_at!=null) return false;
@@ -176,7 +175,7 @@ export function runtime(spec) {
    .map(row=>({kind:row.kind,id:String(row.id),...(typeof row.name==='string'&&row.name?{name:row.name}:{})}));
  }
  // 発行。主体(`subject_kind` / `subject_id`)は同意の画面で選んだ 1 つで、以後動かない。credential_floor より古い版なら null。
- // 主体がその party のものかを ★ `framework/grant_subjects` で確かめる(IdP に頼らない、柏木 ゲート 2 P1-2)── 違えば throw
+ // 主体がその party のものかを ★ `framework/grant_subjects` で確かめる(IdP に頼らない、review P1-2)── 違えば throw
  async function issueGrant(db,env,input,at=new Date().toISOString()) {
   const {party,entry,subject_kind,subject_id,client,credential_version,expires_at}=input??{};
   for(const value of [party,entry,subject_kind,subject_id,client]) if(typeof value!=='string'||!value) throw new Error('invalid grant input');
@@ -192,7 +191,7 @@ export function runtime(spec) {
  // 回転。古い refresh は 1 回で効かなくなり(像を `framework.grant_refresh_used` に残す)、access・refresh を作り直して
  // grant の期限を `expires_at` に延ばす(取り消し・期限切れ・credential_floor より古い grant は null)。
  // 使い済みの refresh がもう一度来たら、盗まれた写しか正しい client かを分けられないので grant ごと取り消して null
- // (OAuth 2.1 の再利用の検知、柏木 ゲート 2 P1-4)。同じ refresh で並んだ 2 本目も再利用として取り消しになる
+ // (OAuth 2.1 の再利用の検知、review P1-4)。同じ refresh で並んだ 2 本目も再利用として取り消しになる
  async function refreshGrant(db,env,refresh,expiresAt,at=new Date().toISOString()) {
   if(typeof refresh!=='string'||!refreshShape.test(refresh)||!(timeOf(expiresAt)>timeOf(at))) return null;
   const access=token('yma_'),next=token('ymr_');
@@ -550,7 +549,10 @@ export function runtime(spec) {
    memo:{}};
   const created=[];
   const ctx={pending,root,async stage(name,input) {
-   if(name.startsWith('auth_task:')) return stageAuthTask(name.slice(10),input,x);
+   if(name.startsWith('auth_task:')) {
+    if(!spec.authTask) throw new Error('authTask runtime is not configured');
+    return spec.authTask.stage(name.slice(10),input,x);
+   }
    if(spec.manualVerbs.names.has(name)) return spec.manualVerbs.stage(name,input,x);
    const verb=spec.verbs[name];
    if(!verb) throw new Error('unregistered verb: '+name);
@@ -695,10 +697,10 @@ export function runtime(spec) {
    const result=await transactionWithRetry(db,pending);
    // 入口の合図(0.14)の印。commit した後に 1 回(写しの state でも入口の元の要求に立つ)
    state.afterCommit?.();
-   if(SQL['framework/auth_task_claim_one']&&state.authTaskIds?.length&&t.after) {
+   if(spec.authTask&&SQL['framework/auth_task_claim_one']&&state.authTaskIds?.length&&t.after) {
     const ids=[...state.authTaskIds];
     state.authTaskIds.length=0;
-    t.after(flushAuthTasks({db:state.unclaimedDb??db,target:t,env:state.env,run,ids}));
+    t.after(spec.authTask.flush({db:state.unclaimedDb??db,target:t,env:state.env,run,ids}));
    }
    for(let index=0;index<pending.length;index++) {
     const operation=pending[index],value=operation.created;

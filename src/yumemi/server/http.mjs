@@ -351,7 +351,7 @@ export function http(spec) {
  // (一意の制約の違反 23505 なら制約の名)。値を含む `detail` は出さない。応答は今までどおり 503 unavailable。
  // `message` は文言に値を含まない SQLSTATE の類(接続・制約・transaction・SQL・資源・上限・中断)のときだけ。22(データの
  // 例外)は入力の値を(`invalid input syntax for type uuid: "…"`)、JS の例外は入力の切れ端を(JSON.parse など)文言に
- // 含むことがあるので出さない(柏木 ゲート 2 の P1-3)。codec の `unnamed_type`(0.16.0 R0)も出す ── 文言は class の名と
+ // 含むことがあるので出さない(review P1-3)。codec の `unnamed_type`(0.16.0 R0)も出す ── 文言は class の名と
  // 欄の名だけで値を含まない(R0 のゲート 2 の P1-2)
  const quietSqlstate=/^(08|23|25|40|42|53|54|57)[0-9A-Z]{3}$/;
  const quietCodes=new Set(['unnamed_type']);
@@ -1379,7 +1379,7 @@ export function http(spec) {
   s.grant=resolved.grant_id??null;
   return true;
  }
- // MCP の POST の本文の上限(柏木 ゲート 2 P1-5)。どの tool かは本文を読むまで分からないので、読む上限は `upload_file` の
+ // MCP の POST の本文の上限(review P1-5)。どの tool かは本文を読むまで分からないので、読む上限は `upload_file` の
  // 上限(`maxBlobBytes` の base64 と JSON-RPC の包みの分)。読んだ後、`upload_file` の呼び出しでなければ HTTP の本文の上限
  // (`maxBlobBytes`、上げ口と同じ値)。`content-length` で読む前に断り、無い・偽る本文は読みながら上限で切る。超えたら 413
  const mcpEnvelopeBytes=64*1024;
@@ -1447,7 +1447,7 @@ export function http(spec) {
   if(!args||typeof args!=='object'||Array.isArray(args)) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
   const {[mcp.idempotencyArgument]:idempotencyKey,...rest}=args;
   // 冪等の鍵は HTTP の `Idempotency-Key` header と同じ置き場に入れてから検査 7 以降(★ の hook を含む)へ渡す ── hook が
-  // HTTP の鍵を外せば MCP の鍵も同じに外れる(m013-md の `secret_once`、柏木 ゲート 2 P1-1)。MCP の POST 自体に付いた
+  // HTTP の鍵を外せば MCP の鍵も同じに外れる(m013-md の `secret_once`、review P1-1)。MCP の POST 自体に付いた
   // header は鍵にしない。null・無しは鍵無し、header に置けない値(文字列でない・改行を含む)は空の header ── 書きなら 400
   // `idempotency_key`(`idempotencyOf`、HTTP の空の header と同じ)。本文はもう読んであるので、本文の無い Request に替える
   const headers=new Headers(s.request.headers);

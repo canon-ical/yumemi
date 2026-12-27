@@ -57,31 +57,21 @@ pub fn main() {
 
 fn vars_are_typed_sources() {
   let layout: front.Layout(Service, Block) =
-    front.Layout(
-      vars: [
-        front.Var(name: "idp_origin", from: front.AuthOrigin),
-        front.Var(name: "www_origin", from: front.Origin(face: "www")),
-      ],
-      sp: empty_frame(),
-      pc: None,
-      tablet: None,
-    )
+    front.layout(empty_frame())
+    |> front.with_layout_vars([
+      front.Var(name: "idp_origin", from: front.AuthOrigin),
+      front.Var(name: "www_origin", from: front.Origin(face: "www")),
+    ])
   let page: front.Page(Service, Block) =
-    front.Page(
-      of: Some(ArticleRead),
-      layout: layout,
-      theme: None,
-      vars: [
-        front.Var(name: "muse", from: front.Path("muse")),
-        front.Var(name: "range", from: front.Query("range")),
-        front.Var(name: "subject", from: front.Session(front.SubjectHandle)),
-      ],
-      sp: empty_frame(),
-      pc: None,
-      tablet: None,
-    )
-  let page_vars: List(front.Var) = page.vars
-  let layout_vars: List(front.Var) = layout.vars
+    front.page(layout, empty_frame())
+    |> front.with_of(ArticleRead)
+    |> front.with_vars([
+      front.Var(name: "muse", from: front.Path("muse")),
+      front.Var(name: "range", from: front.Query("range")),
+      front.Var(name: "subject", from: front.Session(front.SubjectHandle)),
+    ])
+  let page_vars: List(front.Var) = front.page_vars(page)
+  let layout_vars: List(front.Var) = front.layout_vars(layout)
   assert_equal(
     page_vars,
     [
@@ -122,36 +112,20 @@ fn calls_use_one_target_shape() {
 }
 
 fn frame_defaults_resolve_from_empty_fields() {
-  let sp =
-    front.Frame(
-      areas: [area("header"), area("page"), area("footer")],
-      placements: [],
-      cols: [],
-      rows: [],
-      template: [],
-    )
+  let sp = front.frame([area("header"), area("page"), area("footer")])
   let pc =
-    front.Frame(
-      areas: [area("header"), area("page"), area("aside"), area("footer")],
-      placements: [],
-      cols: [],
-      rows: [],
-      template: [],
-    )
+    front.frame([area("header"), area("page"), area("aside"), area("footer")])
   let custom =
-    front.Frame(
-      areas: [],
-      placements: [],
-      cols: [track.Rem(1.5)],
-      rows: [track.Px(24.0)],
-      template: [["content", "aside"]],
-    )
+    front.frame([])
+    |> front.with_cols([track.Rem(1.5)])
+    |> front.with_rows([track.Px(24.0)])
+    |> front.with_template([["content", "aside"]])
   let sp_cols: List(track.Track) = front.resolved_cols(sp, css.SP)
   let pc_cols: List(track.Track) = front.resolved_cols(pc, css.PC)
 
-  assert_equal(sp.cols, [], "empty SP cols")
-  assert_equal(sp.rows, [], "empty rows")
-  assert_equal(sp.template, [], "empty template")
+  assert_equal(front.frame_cols(sp), [], "empty SP cols")
+  assert_equal(front.frame_rows(sp), [], "empty rows")
+  assert_equal(front.frame_template(sp), [], "empty template")
   assert_equal(sp_cols, [track.Fr(1)], "SP single-column default")
   assert_equal(
     pc_cols,
@@ -176,7 +150,7 @@ fn frame_defaults_resolve_from_empty_fields() {
     [track.Rem(1.5)],
     "explicit columns",
   )
-  assert_equal(custom.rows, [track.Px(24.0)], "explicit rows")
+  assert_equal(front.frame_rows(custom), [track.Px(24.0)], "explicit rows")
   assert_equal(
     front.resolved_template(sp, custom, css.PC),
     [["content", "aside"]],
@@ -245,13 +219,9 @@ fn fixed_cells_and_grid_tracks_are_typed() {
 
 fn overlay_pin_is_supported() {
   let overlay =
-    front.Area(
-      name: "dialog",
-      flow: css.Stack(gap: css.Rem(0.0)),
-      pin: css.Overlay,
-      style: [],
-    )
-  assert_equal(overlay.pin, css.Overlay, "Overlay Pin constructor")
+    front.area("dialog", css.Stack(gap: css.Rem(0.0)))
+    |> front.with_pin(css.Overlay)
+  assert_equal(front.area_pin(overlay), css.Overlay, "Overlay Pin constructor")
 }
 
 fn area_overlay_controls_share_the_area_id() {
@@ -713,35 +683,24 @@ fn look2_area_flow_renders_to_area_css() {
 }
 
 fn empty_frame() -> front.Frame(Service, Block) {
-  front.Frame(areas: [], placements: [], cols: [], rows: [], template: [])
+  front.frame([])
 }
 
 fn area(name: String) -> front.Area {
-  front.Area(
-    name: name,
-    flow: css.Stack(gap: css.Rem(0.0)),
-    pin: css.NoPin,
-    style: [],
-  )
+  front.area(name, css.Stack(gap: css.Rem(0.0)))
 }
 
 fn v0119_current_route_is_a_var_source() {
   let route = front.Var(name: "route", from: front.CurrentRoute)
   assert_equal(route.from, front.CurrentRoute, "CurrentRoute Var source")
   let layout =
-    front.Layout(
-      vars: [route],
-      sp: front.Frame(
-        areas: [],
-        placements: [],
-        cols: [],
-        rows: [],
-        template: [],
-      ),
-      pc: None,
-      tablet: None,
-    )
-  assert_equal(layout.vars, [route], "Layout holds a CurrentRoute Var")
+    front.layout(front.frame([]))
+    |> front.with_layout_vars([route])
+  assert_equal(
+    front.layout_vars(layout),
+    [route],
+    "Layout holds a CurrentRoute Var",
+  )
 }
 
 fn v0119_current_state_renders_aria_current_selector() {
@@ -775,14 +734,10 @@ fn v0119_current_state_renders_aria_current_selector() {
 
 fn v0119_anchored_overlay_is_a_pin() {
   let menu =
-    front.Area(
-      name: "account",
-      flow: css.Stack(gap: css.Px(0.0)),
-      pin: css.AnchoredOverlay(side: css.Below, align: css.AlignEnd),
-      style: [],
-    )
+    front.area("account", css.Stack(gap: css.Px(0.0)))
+    |> front.with_pin(css.AnchoredOverlay(side: css.Below, align: css.AlignEnd))
   assert_equal(
-    menu.pin,
+    front.area_pin(menu),
     css.AnchoredOverlay(side: css.Below, align: css.AlignEnd),
     "AnchoredOverlay Pin constructor",
   )
@@ -973,19 +928,14 @@ fn v01114_focus_visible_and_hover_capable_render_to_css() {
 fn v01110_styled_frame_carries_grid_style() {
   let shell = [css.Space(css.MinHeight, css.Dvh(100.0))]
   let styled: front.Frame(Service, Block) =
-    front.StyledFrame(
-      areas: [area("header"), area("page"), area("nav")],
-      placements: [],
-      cols: [],
-      rows: [track.Auto, track.Fr(1), track.Auto],
-      template: [],
-      style: shell,
-    )
+    front.frame([area("header"), area("page"), area("nav")])
+    |> front.with_rows([track.Auto, track.Fr(1), track.Auto])
+    |> front.with_style(shell)
   assert_equal(front.frame_style(styled), shell, "StyledFrame.style")
   assert_equal(front.frame_style(empty_frame()), [], "Frame has no grid style")
   // 他の欄は Frame と同じに読める(既定の列・template の解決も同じ)。
   assert_equal(
-    styled.rows,
+    front.frame_rows(styled),
     [track.Auto, track.Fr(1), track.Auto],
     "StyledFrame.rows",
   )
@@ -1008,13 +958,13 @@ fn v01110_styled_frame_carries_grid_style() {
 
 fn v01110_bottom_flush_is_a_pin() {
   let nav =
-    front.Area(
-      name: "nav",
-      flow: css.Stack(gap: css.Px(0.0)),
-      pin: css.BottomFlush,
-      style: [],
-    )
-  assert_equal(nav.pin, css.BottomFlush, "BottomFlush Pin constructor")
+    front.area("nav", css.Stack(gap: css.Px(0.0)))
+    |> front.with_pin(css.BottomFlush)
+  assert_equal(
+    front.area_pin(nav),
+    css.BottomFlush,
+    "BottomFlush Pin constructor",
+  )
   assert_equal(
     css.BottomFlush == css.Bottom,
     False,

@@ -1,7 +1,8 @@
-//// 頁の色(0.12、51 v6「頁の色」)。地・地の画像・字・差し色の 4 値で、色は `color.Color`、
-//// 地の画像は `blob.Blob`。Entity の Property や Service の Out が直に持ち、Page の
-//// `theme: Some(name)` がその欄を名指す。framework は body の custom property 4 本に出し、
-//// ★ は `css.Theme(..)` で読む。
+//// Page colours: background, background image, text and accent. Colours are `color.Color` values and
+//// the image is a `blob.Blob`. An entity property or a service output may carry a `PageTheme`, and a
+//// page selects it with `theme: Some(name)`. The framework writes four body custom properties.
+////
+//// Reference: <https://yumemi.dev/references/front>
 
 import gleam/dynamic/decode
 import gleam/list
@@ -10,6 +11,7 @@ import gleam/string
 import yumemi/blob.{type Blob}
 import yumemi/front/color.{type Color}
 
+/// The theme of one page. Fields that are `None` fall back to the shell defaults.
 pub type PageTheme {
   PageTheme(
     background: Option(Color),
@@ -19,15 +21,29 @@ pub type PageTheme {
   )
 }
 
-/// Shell の既定(`pub const theme: theme.Defaults`)。3 色は `#rrggbb` の literal、地の画像は
-/// `priv/static` の path か `None`(生成器が検査する、第 26 条)。
-pub type Defaults {
+/// The shell defaults. The three colours are `#rrggbb` literals; the background image is a path under
+/// `priv/static` or absent. Build it with `defaults` and `with_background_image`.
+pub opaque type Defaults {
   Defaults(
     background: String,
     text: String,
     accent: String,
     background_image: Option(String),
   )
+}
+
+/// Defaults of the three colours, without a background image.
+pub fn defaults(
+  background background: String,
+  text text: String,
+  accent accent: String,
+) -> Defaults {
+  Defaults(background:, text:, accent:, background_image: None)
+}
+
+/// Sets the default background image, a path under `priv/static`.
+pub fn with_background_image(defaults: Defaults, path: String) -> Defaults {
+  Defaults(..defaults, background_image: Some(path))
 }
 
 pub fn decoder() -> decode.Decoder(PageTheme) {
@@ -70,9 +86,7 @@ fn blob_decoder() -> decode.Decoder(Blob) {
   })
 }
 
-/// body の custom property の規則(`body { --yumemi-theme-bg: ..; .. }`)。色は Type から字を
-/// 組み直し、地の画像は `url("..")` の CSS の文字列にする。`image_url` は Blob を URL にする
-/// 関数(app の media の variant)。
+/// The body rule that sets the four custom properties. `image_url` turns a blob into a URL.
 @internal
 pub fn body_rule(
   value: Option(PageTheme),
@@ -96,7 +110,7 @@ pub fn body_rule(
   <> "}"
 }
 
-/// 地の画像がある頁か(body に `data-yumemi-theme-image` を立てる)。
+/// Whether the page has a background image (sets `data-yumemi-theme-image` on the body).
 @internal
 pub fn has_image(value: Option(PageTheme), defaults: Defaults) -> Bool {
   case value {
@@ -140,7 +154,7 @@ fn color_or(value: Option(Color), default: String) -> String {
   }
 }
 
-/// Shell の既定は生成器が `#rrggbb` を検査している。ここでも parse を通し、通らなければ `unset`。
+// The shell default is checked as `#rrggbb` by the generator; here it is parsed again, `unset` if invalid.
 fn default_color(raw: String) -> String {
   case color.parse(raw) {
     Ok(value) -> color.to_css(value)
@@ -148,8 +162,7 @@ fn default_color(raw: String) -> String {
   }
 }
 
-/// Shell の既定の地の画像は `priv/static` の path(`/` で始めても始めなくてもよい、第 26 条)。
-/// 頁の URL からの相対にならないよう `/` から書く(`el.static_sheet` と同じ)。
+// A static path, with or without a leading slash, written from `/` so it is not relative to the page URL.
 fn static_href(path: String) -> String {
   case string.starts_with(path, "/") {
     True -> path
@@ -157,7 +170,7 @@ fn static_href(path: String) -> String {
   }
 }
 
-/// `url("..")`。CSS の文字列の中で意味を持つ `\`・`"`・改行を escape する。
+// `url("..")` with backslash, quote and newline escaped.
 fn css_url(raw: String) -> String {
   let escaped =
     raw

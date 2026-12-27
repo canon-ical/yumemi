@@ -1,31 +1,45 @@
-//// yumemi/verbs.gleam ── Entity の `pub const verbs` の語彙。
-//// 1 手ごとの取り決めは Entity の性質。Service や SQL には書かない。
+//// The vocabulary of an entity's `verbs` declaration: how each step of an entity behaves.
+//// Step rules belong to the entity, not to a service or to SQL.
+////
+//// Reference: <https://yumemi.dev/references/model>
 
-/// 1 手の取り決め。phase は Entity の Phase 型。
+/// The rule of one step. `phase` is the entity's phase type.
 pub type Rule(phase) {
-  /// 値を変える手に名前を付ける(pin / schedule の類)。
+  /// Names a step that changes values.
   Update(name: String, fields: List(String), at: Gate(phase))
-  /// フェーズを進める手の版の取り決め。宣言が無ければ常に版を上げる。
+  /// How a phase-advancing step bumps the version. Without it the version always bumps.
   Advance(bump: Bump(phase))
-  /// 親でない列での集合削除。delete_<entity>_by_<field> が出る。
+  /// Set deletion by a non-parent column; derives `delete_<entity>_by_<field>`.
   DeleteWhere(field: String)
-  /// 集合作成。create_<entity 複数形> が出る。引数は List(<Entity>Draft)。
+  /// Set creation; derives `create_<entities>` taking a list of drafts.
   CreateMany
-  /// 一括でフェーズを進める ── 書けない。宣言があると生成器が止まる。
+  /// Advancing every row at once. Not supported; declaring it stops the generator.
   AdvanceAll
 }
 
+/// The phases in which a step may run.
 pub type Gate(phase) {
   AnyPhase
   Only(List(phase))
 }
 
+/// When a phase-advancing step bumps the version.
 pub type Bump(phase) {
   Always
   BumpUnless(from: phase, to: phase)
 }
 
-/// reorder の宣言用。順の列と並べ替えの範囲。
-pub type Order {
+/// The ordering column of a reorder declaration and the scope it reorders within.
+pub opaque type Order {
   Order(field: String, within: List(String))
+}
+
+/// An order over `field`, scoped to the whole table.
+pub fn order(field: String) -> Order {
+  Order(field:, within: [])
+}
+
+/// Limits the reorder scope to rows sharing the given fields.
+pub fn within(order: Order, fields: List(String)) -> Order {
+  Order(..order, within: fields)
 }

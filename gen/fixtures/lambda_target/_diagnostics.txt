@@ -1,2 +1,0 @@
-[exit 0 warning] lambda_target: ★ touches Workers parts: env.MEDIA.get (hooks.mjs:10) and 1 more places — this does not run on Lambda
-Exit code: 0

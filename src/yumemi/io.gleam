@@ -1,10 +1,15 @@
-//// Interpreter capabilities supplied by the generated runtime or a test.
+//// Interpreter capabilities supplied by the generated runtime or a test. Most of this module is
+//// plumbing for generated code.
+////
+//// Reference: <https://yumemi.dev/references/services#generated-io>
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
 
+/// The capability bundle the runtime passes to generated code.
 pub type Context
 
+/// A JavaScript promise.
 pub type Promise(value)
 
 @external(javascript, "./io_ffi.mjs", "resolve")
@@ -25,12 +30,14 @@ pub fn reject(
   stage: fn(Context) -> Promise(value),
 ) -> Promise(Nil)
 
-/// `finish` に、この後に返す結果(`step.Outcome`)を添える(0.13)。冪等キーの付いた要求では、runtime が
-/// 結果の応答を業務の書き込みと同じ transaction に記録する。添えを読まない context は `finish` と同じ。
+/// Like `finish`, with the outcome (`step.Outcome`) that will be returned. For a request with an
+/// idempotency key the runtime records the response in the same transaction as the write.
+/// A context that ignores the attachment behaves like `finish`.
 @external(javascript, "./io_ffi.mjs", "finish_with")
 pub fn finish_with(context: Context, outcome: outcome) -> Promise(Nil)
 
-/// `reject` に、この後に返す断り(`step.Fail`)を添える(0.13)。断りの verb の transaction に冪等の記録が入る。
+/// Like `reject`, with the refusal (`step.Fail`) that will be returned; the idempotency record is
+/// written in the refusing verb's transaction.
 @external(javascript, "./io_ffi.mjs", "reject_with")
 pub fn reject_with(
   context: Context,
@@ -38,29 +45,30 @@ pub fn reject_with(
   outcome: outcome,
 ) -> Promise(Nil)
 
-/// 宣言された矢印 1 本。生成器が ★ から写して `gen/reads/<service>.gleam` に置く。
-/// 実行側はここに書かれた名前だけで関係先を引く ── 名前を推測しない。
+/// One declared arrow, copied by the generator into `gen/reads/<service>.gleam`.
+/// The runtime resolves the related rows by the names written here and never guesses names.
+@internal
 pub type Relation {
   Relation(
-    /// Service module。"article_read"
+    /// The service module, e.g. "article_read".
     service: String,
-    /// 生成 SQL の名。"to_muse"(`gen/sql/queries/<service>/<query>.sql`)
+    /// The generated SQL name, e.g. "to_author".
     query: String,
-    /// 矢印の名。"ArticleToMuse"
+    /// The arrow name, e.g. "ArticleToAuthor".
     arrow: String,
-    /// root Entity の module。"article"
+    /// The root entity module, e.g. "article".
     from: String,
-    /// 関係 Property の名。"muse"
+    /// The relation property name, e.g. "author".
     prop: String,
-    /// 関係先 Entity の module。"muse"
+    /// The target entity module, e.g. "author".
     target: String,
   )
 }
 
-/// Context の契約 ── `context.relation(relation, keys)` が、鍵の列と同じ長さ・同じ順で
-/// 復号済みの関係先を返す。無い鍵は欠けさせず、実行側が失敗させる。
+/// The context contract: `context.relation(relation, keys)` returns the decoded related rows with the
+/// same length and order as `keys`. A missing key is never skipped; the runtime fails instead.
 ///
-/// runtime が持つべき 1 関数の雛形(JS のまま):
+/// A sketch of the one function the runtime provides, in JavaScript:
 /// ```js
 /// function relationCapability(db, sqlMap, decoders) {
 ///   return async (relation, keys) => {
@@ -80,7 +88,7 @@ fn relation_rows(
   keys: List(String),
 ) -> Promise(List(value))
 
-/// 必須の関係(Has / Held)。関係先が無いのは FK の破れなので、契約違反として落とす。
+/// A required relation (`Has` / `Held`). A missing target is a broken foreign key and fails as a contract violation.
 pub fn relation_one(
   context: Context,
   relation: Relation,
@@ -93,7 +101,7 @@ pub fn relation_one(
   }
 }
 
-/// 任意の関係(Link / Option(Has) / Option(Held))。鍵が無ければ読まずに None。
+/// An optional relation (`Link`, `Option(Has)`, `Option(Held)`). Without a key it returns `None` without reading.
 pub fn relation_option(
   context: Context,
   relation: Relation,
@@ -111,7 +119,7 @@ pub fn relation_option(
   }
 }
 
-/// 複数の関係(Multi)。鍵の順で返す。鍵が空なら読まずに空。
+/// A many relation (`Multi`). Returns rows in key order; with no keys it returns an empty list without reading.
 pub fn relation_many(
   context: Context,
   relation: Relation,
