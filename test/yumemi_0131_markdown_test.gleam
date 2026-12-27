@@ -516,3 +516,53 @@ pub fn hostile_text_returns_test() {
     False -> panic as { name <> " rendered nothing" }
   }
 }
+
+fn quotes(depth: Int, inner: List(markdown.Block)) -> List(markdown.Block) {
+  case depth {
+    0 -> inner
+    _ -> [Quote(quotes(depth - 1, inner))]
+  }
+}
+
+fn bullets(depth: Int, inner: List(markdown.Block)) -> List(markdown.Block) {
+  case depth {
+    0 -> inner
+    _ -> [Bullets([bullets(depth - 1, inner)])]
+  }
+}
+
+pub fn nesting_stops_at_sixteen_test() {
+  // 16 段までは今までどおり。17 段目からの `>` と箇条の印は字のまま
+  doc(string.repeat(">", 16) <> " x")
+  |> should.equal(quotes(16, [line([Plain("x")])]))
+  doc(string.repeat(">", 20) <> " x")
+  |> should.equal(quotes(16, [line([Plain(">>>> x")])]))
+  doc(string.repeat("- ", 16) <> "x")
+  |> should.equal(bullets(16, [line([Plain("x")])]))
+  doc(string.repeat("- ", 20) <> "x")
+  |> should.equal(bullets(16, [line([Plain("- - - - x")])]))
+  // 書き手の投稿は入れ子を読まないので、段は替わらない
+  post(string.repeat("- ", 20) <> "x")
+  |> should.equal([Bullets([[line([Plain(string.repeat("- ", 19) <> "x")])]])])
+}
+
+pub fn links_decided_ahead_read_as_before_test() {
+  // scheme が長い URL は閉じまで読まずに落とす。後ろの印から始まる短い scheme は通る
+  doc(string.repeat("[a](x", 3) <> ":)")
+  |> should.equal([line([Plain("[a](x[a](x[a](x:)")])])
+  doc("[a](ht[b](tel:1)")
+  |> should.equal([line([Plain("[a](ht"), Link("tel:1", [Plain("b")])])])
+  doc("<httpx:<http://e>")
+  |> should.equal([
+    line([Plain("<httpx:"), Link("http://e", [Plain("http://e")])]),
+  ])
+  // 空白で落ちた URL の後ろの印も、閉じが空白より前なら通る
+  post("[a](http://x [b](http://y) z)")
+  |> should.equal([
+    line([
+      Plain("[a](http://x "),
+      Link("http://y", [Plain("b")]),
+      Plain(" z)"),
+    ]),
+  ])
+}

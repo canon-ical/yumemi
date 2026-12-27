@@ -1,5 +1,7 @@
 # Changelog
 
+Releases before 0.14.1 are described in the git history.
+
 ## [1.0.0] - 2027-01-01
 
 `yumemi` 1.0.0 is the runtime and the declaration vocabulary only. The code generator and the identity provider moved to their own packages.
@@ -22,8 +24,6 @@
 ### Added
 
 - `SECURITY.md`.
-
-Releases before 0.14.1 are described in the README sections (each names the version that brought it) and in the git history.
 
 ## 0.21.6 (2026-12-23)
 
