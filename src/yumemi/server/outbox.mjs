@@ -10,6 +10,7 @@ import { strip } from './read_retry.mjs';
 import { envOf } from './target.mjs';
 import { targetOf } from './target/env.mjs';
 import { derivedSeed } from './seed.mjs';
+import { Outcome$isFail } from '../step.mjs';
 
 // outbox へ INSERT する文か(生成の outbox_parent / outbox_child も、手書きの SQL の `WITH … INSERT` も)。
 // 注釈と文字列の中の字は数えない。引用識別子(`"framework"."outbox"`)は見ない
@@ -131,8 +132,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
     await failed(row,'P0001',typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)?error.message:null);
     return undefined;
    }
-   const Fail=runtime.step?.Fail;
-   if(Fail&&outcome instanceof Fail) await failed(row,'fail',null);
+   if(Outcome$isFail(outcome)) await failed(row,'fail',null);
    return outcome;
   }
   async function failed(row,reason,code) {

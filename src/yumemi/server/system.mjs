@@ -33,6 +33,8 @@
 // 呼ぶ側の connector も同じ形に揃え、yumemi の `{code}` の付かない 4xx(CloudFront・WAF・Function URL の断り、知らない入口・口)
 // は投げる ── 知らない口は RPC でも投げなので、指し先の組み合わせに依らず 503 `upstream_unavailable` になる。
 import { envOf } from './target.mjs';
+import { Outcome$isFail, Outcome$Fail$0, Outcome$isDone, Outcome$Done$0 } from '../step.mjs';
+import { Result$isOk, Result$Error$0 } from '../../gleam.mjs';
 
 export const systemPath='/_yumemi/system/';
 /** `AppSystem` の HTTP の鍵の名(IdP と揃える) */
@@ -224,8 +226,8 @@ export function systemMethods({table,registry,invoke,step,c,decode,apiEncode,fai
   // Args の decode は HTTP の段の関数。媒体は MCP の `arguments` と同じ形(JSON の型のまま)
   const s={record,mcp:{arguments:input},db,env,target:t,trace:[],setCookies:[],at,seed:crypto.randomUUID(),resolved:null};
   const decoded=await decode(s);
-  if(!decoded.isOk()) {
-   const response=decoded[0];
+  if(!Result$isOk(decoded)) {
+   const response=Result$Error$0(decoded);
    if(response.status>=500) throw new Error('system method decode failed');
    return new Answer(response.status,await response.json());
   }
@@ -237,12 +239,12 @@ export function systemMethods({table,registry,invoke,step,c,decode,apiEncode,fai
    if(code&&(error?.code==='P0001'||(Number.isInteger(status)&&status>=400&&status<500))) return new Answer(error?.code==='P0001'?failureStatus(record.name,code):status,{code});
    throw error;
   }
-  if(outcome instanceof step.Fail) {
-   const code=c.tag(outcome[0]);
+  if(Outcome$isFail(outcome)) {
+   const code=c.tag(Outcome$Fail$0(outcome));
    return new Answer(failureStatus(record.name,code),{code});
   }
-  if(!(outcome instanceof step.Done)) throw new Error('system method did not complete: '+service);
-  const encoded=apiEncode(record.name,outcome[0]);
+  if(!Outcome$isDone(outcome)) throw new Error('system method did not complete: '+service);
+  const encoded=apiEncode(record.name,Outcome$Done$0(outcome));
   const source=encoded&&typeof encoded==='object'?encoded:{};
   return new Answer(200,Object.fromEntries(fields.map(field=>[field,source[field]??null])));
  }

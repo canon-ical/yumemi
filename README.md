@@ -6,7 +6,7 @@
 
 You describe an application in five words — Entity, Property, Type, Service and Authorization — and write the logic of each Service. yumemi derives the Gleam code around that logic: types, codecs, reads, authorization checks, writes, the route table and the SQL, plus the HTTP entrance to it. The same description gives an entry an MCP endpoint.
 
-This package, `yumemi`, is the runtime and the declaration vocabulary. It depends only on `gleam_stdlib` and `sketch`, and contains:
+This package, `yumemi`, is the runtime and the declaration vocabulary. Its only Gleam dependencies are `gleam_stdlib` and `sketch` (a backend also needs [one npm package](#npm-packages)), and it contains:
 
 - **Declarations**: entities, services, `yumemi/entry`, `yumemi/server`, `yumemi/gate`, `yumemi/verbs`, `yumemi/query`, `yumemi/require`.
 - **Front end**: a closed, typed HTML and CSS element tree (`yumemi/front/*`), pages and layouts (`yumemi/front`), live components and a safe run-time Markdown reader.
@@ -46,6 +46,17 @@ gleam test
 ```
 
 The generator is a separate package so that its parser dependencies never reach your production dependencies. The generated modules import only `yumemi`.
+
+## npm packages
+
+A backend reaches PostgreSQL through an npm package that your app installs. Which one depends on the `database` declaration in `src/server.gleam`, not on the target: Cloudflare Workers and AWS Lambda need the same package.
+
+| `database` | npm package |
+|---|---|
+| `server.NeonHttp`, or no declaration (the default) | [`@neondatabase/serverless`](https://www.npmjs.com/package/@neondatabase/serverless) |
+| `server.Postgres(env:)` | [`pg`](https://www.npmjs.com/package/pg) |
+
+Add that one package to the `dependencies` in the `package.json` of your backend. The identity provider of `yumemi_auth` uses the same declaration. An app with only a frontend needs neither.
 
 ## Packages
 

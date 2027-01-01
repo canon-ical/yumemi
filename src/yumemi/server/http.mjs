@@ -86,6 +86,9 @@ import { targetOf } from './target/env.mjs';
 import { takeCount, giveCount, dayStart } from './counter.mjs';
 import { mediaPath, partPath, storeOf, guarded, portBlobs, claimBlobs, declareSweep, validKey, verifyPart } from './blobs.mjs';
 import { cacheOf, transformOf, edgeTag, edgePaths, edgeVersion, edgeId } from './edge.mjs';
+import { Outcome$isFail, Outcome$Fail$0, Outcome$isAccepted, Outcome$Done$0 } from '../step.mjs';
+import { Option$Some, Option$None } from '../../../gleam_stdlib/gleam/option.mjs';
+import { Result$Ok, Result$Error, Result$isError, Result$Error$0 } from '../../gleam.mjs';
 
 // request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
@@ -243,7 +246,7 @@ export function http(spec) {
  function decodeArg(type,raw,field,s,empty=false) {
   const [head,a,b,d]=type;
   switch(head) {
-   case 'option': return raw===undefined||raw===null||(empty&&raw==='')?new c.None():new c.Some(decodeArg(a,raw,field,s,empty));
+   case 'option': return raw===undefined||raw===null||(empty&&raw==='')?Option$None():Option$Some(decodeArg(a,raw,field,s,empty));
    case 'list': if(!Array.isArray(raw)) invalid(field); return c.toList(raw.map(item=>decodeArg(a,item,field,s,empty)));
    case 'record': {
     if(raw===null||typeof raw!=='object'||Array.isArray(raw)) invalid(field);
@@ -364,21 +367,21 @@ export function http(spec) {
   } catch {}
  }
  function failed(s,outcome) {
-  const code=c.tag(outcome[0]);
-  const encoded=apiEncode(s.record.name,outcome[0]);
+  const code=c.tag(Outcome$Fail$0(outcome));
+  const encoded=apiEncode(s.record.name,Outcome$Fail$0(outcome));
   return response(s,{...(typeof encoded==='object'&&encoded?encoded:{}),code},failureStatus(s.record.name,code));
  }
  function outcomeResponse(s,outcome) {
   const custom=hook('respond')?.(s,outcome,{response,emptyResponse,c});
   if(custom) return custom;
-  if(outcome instanceof spec.runtime.step.Fail) return failed(s,outcome);
-  if(outcome instanceof spec.runtime.step.Accepted) return response(s,{[spec.accepted[s.record.name]??'id']:c.text(s.args.id)},202);
-  return response(s,apiEncode(s.record.name,outcome[0]));
+  if(Outcome$isFail(outcome)) return failed(s,outcome);
+  if(Outcome$isAccepted(outcome)) return response(s,{[spec.accepted[s.record.name]??'id']:c.text(s.args.id)},202);
+  return response(s,apiEncode(s.record.name,Outcome$Done$0(outcome)));
  }
 
  const check=(stage,number,fn)=>async s=>{
   s.trace.push(stage+':'+number);
-  try { await fn(s);return s.earlyResponse?new spec.Error(s.earlyResponse):new spec.Ok(s); } catch(error) {return new spec.Error(failure(s,error));}
+  try { await fn(s);return s.earlyResponse?Result$Error(s.earlyResponse):Result$Ok(s); } catch(error) {return Result$Error(failure(s,error));}
  };
  async function host(input,entries) {
   const s={...input,entries:[...entries],trace:[],setCookies:[],at:input.at??new Date().toISOString(),seed:crypto.randomUUID()};
@@ -778,7 +781,7 @@ export function http(spec) {
    try { outcome=await spec.runtime.invoke(s); }
    finally { livePublish(s,outcome); }
    claim?.close();
-   if(!(outcome instanceof spec.runtime.step.Fail)) await liveIssue(s);
+   if(!(Outcome$isFail(outcome))) await liveIssue(s);
    if(keyed) return await idempotentOutcome(s,keyed,outcome);
    return outcomeResponse(s,outcome);
   } catch(error) {
@@ -833,8 +836,8 @@ export function http(spec) {
  }
  // 読みの Service の返り `outcome` の `fields` のどれか(字か字の並び)に要求の key が在るか
  function holdsKey(s,outcome) {
-  if(outcome instanceof spec.runtime.step.Fail||outcome instanceof spec.runtime.step.Accepted) return false;
-  const encoded=apiEncode(s.record.name,outcome[0]);
+  if(Outcome$isFail(outcome)||Outcome$isAccepted(outcome)) return false;
+  const encoded=apiEncode(s.record.name,Outcome$Done$0(outcome));
   const source=encoded&&typeof encoded==='object'?encoded:{};
   return s.media.access.fields.some(field=>{
    const value=Object.hasOwn(source,field)?source[field]:undefined;
@@ -1068,7 +1071,7 @@ export function http(spec) {
  function livePublish(s,outcome) {
   try {
    if(!s.liveCommitted||s.livePublished||effectOf(s)!=='write'||!targetIn(s).signal) return;
-   if(outcome instanceof spec.runtime.step.Fail) return;
+   if(Outcome$isFail(outcome)) return;
    const to=live.destination(spec.live,s.record.name,s.row);
    if(!to||!targetIn(s).after) return;
    s.livePublished=true;
@@ -1301,8 +1304,8 @@ export function http(spec) {
    passed.args=new record.module.Args(...decodeArgs(record,{path:event.path},passed));
    passed.clauses=[{phases:null,owner:'no_owner'}];
    const outcome=await spec.runtime.invoke(passed);
-   if(outcome instanceof spec.runtime.step.Fail) return;
-   const out=c.encode(outcome[0])??{};
+   if(Outcome$isFail(outcome)) return;
+   const out=c.encode(Outcome$Done$0(outcome))??{};
    for(const name of sink.rollupBy) if(out[name]!==undefined&&out[name]!==null) dims[name]=String(out[name]);
    excluded=sink.excludeWhen.some(name=>out[name]===true);
   }
@@ -1465,7 +1468,7 @@ export function http(spec) {
   }
   for(const stage of [subject,decode,judge]) {
    const passed=await stage(t);
-   if(passed instanceof spec.Error) return mcp.toolResult(passed[0]);
+   if(Result$isError(passed)) return mcp.toolResult(Result$Error$0(passed));
   }
   const response=await execute(t);
   // 読みは audit に残さない(HTTP と同じ)。MCP の読みは grant の id と tool 名を Workers Logs に 1 行

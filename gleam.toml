@@ -1,5 +1,5 @@
 name = "yumemi"
-version = "1.0.0"
+version = "1.0.1"
 target = "javascript"
 gleam = ">= 1.14.0"
 description = "A declarative full-stack web framework for Gleam on Cloudflare Workers and AWS Lambda."

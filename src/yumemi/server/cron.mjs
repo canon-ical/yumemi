@@ -9,7 +9,7 @@
 // `takeLease` を取り、取れなければその起床の仕事を全部飛ばす(両方の指し先が同じ式で起きても 1 回だけ走る)。
 import { envOf } from './target.mjs';
 import { targetOf } from './target/env.mjs';
-import { Accepted, Done, Fail } from '../step.mjs';
+import { Outcome$isAccepted, Outcome$isDone, Outcome$isFail } from '../step.mjs';
 import { derivedSeed, scheduledAt } from './seed.mjs';
 import { missingRoot } from './outbox.mjs';
 import { sweepBlobs, sweepDeclared } from './blobs.mjs';
@@ -41,10 +41,10 @@ export async function eachDue({record,query,idKey,db,env,at,run,invoke,sweep,cod
   try {
    const args=new record.module.Args(codec.parse(idKey,row.id));
    const outcome=await invoke({record,args,db,env:t[envOf],target:t,resolved:null,clauses:system,at,seed:await seedOf(schedule,at,job,row.id)});
-   if(outcome instanceof Accepted||outcome instanceof Done) {
+   if(Outcome$isAccepted(outcome)||Outcome$isDone(outcome)) {
     done++;
     await sweep(db,env);
-   } else if(outcome instanceof Fail) failedLine(job,'fail',null);
+   } else if(Outcome$isFail(outcome)) failedLine(job,'fail',null);
   } catch(error) {
    if(error.message==='conflict'||error.code==='40001') continue;
    if(missingRoot(error)) { failedLine(job,'not_found',null); continue; }
@@ -67,7 +67,7 @@ function failedLine(job,reason,code) {
 export async function hooked({record,args,db,env,at,invoke,schedule=null,job=record.name}) {
  const t=targetOf(env);
  const outcome=await invoke({record,args,db,env:t[envOf],target:t,resolved:null,clauses:system,at,seed:await seedOf(schedule,at,job)});
- if(!(outcome instanceof Done)) throw new Error(record.name.replaceAll('_',' ')+' did not complete');
+ if(!Outcome$isDone(outcome)) throw new Error(record.name.replaceAll('_',' ')+' did not complete');
  return outcome;
 }
 

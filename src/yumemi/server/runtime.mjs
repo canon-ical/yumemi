@@ -646,7 +646,7 @@ export function runtime(spec) {
     return true;
    }
    const parent=crypto.randomUUID(),value=c.encode(carry),fold=record.folded;
-   const accepted=new step.Accepted();
+   const accepted=step.Outcome$Accepted();
    state.committedCarry=value;
    pending.push(statement('framework/outbox_parent',[parent,record.name+':1',JSON.stringify({service:record.name,carry:value,args:c.encode(state.args)}),state.eventId??null,at,!!fold]));
    if(fold) for(const kind of fold.kinds) {
@@ -764,7 +764,7 @@ export function runtime(spec) {
   // 入口・cron が置いた句が 1 つ以上)だけ開く。書きの Service・句の無い呼び(★ の読み、門を通らない invoke)は閉じたまま返り、
   // 応答の欄は null。業務の失敗・受け付けの返りは開かない
   if(spec.seals&&c.tag(state.record.module.effect)==='read'&&Array.isArray(state.clauses)&&state.clauses.length
-   &&!(outcome instanceof step.Fail)&&!(outcome instanceof step.Accepted))
+   &&!step.Outcome$isFail(outcome)&&!step.Outcome$isAccepted(outcome))
    await openOut({SQL,db:state.unclaimedDb??state.db,t:targetOf(state.target??state.env,state.execution),seals:spec.seals},outcome);
   return outcome;
  }

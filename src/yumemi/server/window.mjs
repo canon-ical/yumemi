@@ -6,8 +6,9 @@
 // 窓の字:`previous_day` は `YYYY-MM-DD`、`previous_month` は `YYYY-MM-01` か null(予定の時刻が月の 1 日でない)、
 // `months_before`・`hours_before`・`scheduled_at` は ISO の時刻(`toISOString`)。
 
-import { Some, None } from '../../../gleam_stdlib/gleam/option.mjs';
+import { Option$Some, Option$None } from '../../../gleam_stdlib/gleam/option.mjs';
 import * as time from '../time.mjs';
+import { Result$isOk, Result$Ok$0 } from '../../gleam.mjs';
 
 const formats=new Map();
 function formatOf(zone) {
@@ -79,12 +80,12 @@ export function windowText(at,[kind,zone,n]) {
 /** 窓の字を Args の欄の値に(`previous_day` は `Date`、`previous_month` は `Option(Date)`、ほかは `Datetime`)。型は生成器が第 81 条で見た */
 export function windowValue(kind,text) {
  const checked=result=>{
-  if(!result.isOk()) throw new Error(`yumemi: cron window: not a ${kind} value: ${text}`);
-  return result[0];
+  if(!Result$isOk(result)) throw new Error(`yumemi: cron window: not a ${kind} value: ${text}`);
+  return Result$Ok$0(result);
  };
  switch(kind) {
   case 'previous_day': return checked(time.date(text));
-  case 'previous_month': return text===null?new None():new Some(checked(time.date(text)));
+  case 'previous_month': return text===null?Option$None():Option$Some(checked(time.date(text)));
   default: return checked(time.datetime(text));
  }
 }
