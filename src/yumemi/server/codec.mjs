@@ -31,10 +31,53 @@ const framework=[prelude,gleam_option,blob,connector,effect,entry,er,color,io,pa
 const predicates=[];
 // 速さのための控え。当たっても `is(value)` を必ず確かめるので、Gleam の内部表現が変わっても違う名は返さない
 const remembered=new WeakMap();
-const { List$Empty, List$NonEmpty, List$isEmpty, List$isNonEmpty, Result$isOk, Result$Ok$0 }=prelude;
+const { List$Empty, List$NonEmpty, List$isEmpty, List$isNonEmpty, List$NonEmpty$first, List$NonEmpty$rest, Result$isOk, Result$Ok$0 }=prelude;
 const { Option$Some, Option$isSome, Option$Some$0, Option$None, Option$isNone }=gleam_option;
 const isList=value=>List$isEmpty(value)||List$isNonEmpty(value);
-const listOf=items=>items.reduceRight((rest,item)=>List$NonEmpty(item,rest),List$Empty());
+
+export function listOf(items) {
+ let list=List$Empty();
+ for(let i=items.length-1;i>=0;i--) list=List$NonEmpty(items[i],list);
+ return list;
+}
+
+export function arrayOf(value) {
+ if(Array.isArray(value)) return value;
+ const out=[];
+ for(let cur=value;List$isNonEmpty(cur);cur=List$NonEmpty$rest(cur)) out.push(List$NonEmpty$first(cur));
+ return out;
+}
+
+const ctorCache=new WeakMap();
+const upperCamel=/^[A-Z][A-Za-z0-9]*$/;
+
+// Looks up the official constructor function `<Type>$<ctorName>` on a Gleam module namespace.
+// Constructor names are unique across types within a Gleam module; only found functions are cached.
+export function construct(module, ctorName) {
+ if((module===null||(typeof module!=='object'&&typeof module!=='function'))||!upperCamel.test(ctorName)) return undefined;
+ let table=ctorCache.get(module);
+ const cached=table?.get(ctorName);
+ if(cached) return cached;
+ const same=module[ctorName+'$'+ctorName];
+ if(typeof same==='function') {
+  if(!table) { table=new Map(); ctorCache.set(module,table); }
+  table.set(ctorName,same);
+  return same;
+ }
+ const suffix='$'+ctorName;
+ for(const key of Object.keys(module)) {
+  if(!key.endsWith(suffix)) continue;
+  const typePart=key.slice(0,-suffix.length);
+  if(upperCamel.test(typePart)&&typeof module[key]==='function') {
+   const fn=module[key];
+   if(!table) { table=new Map(); ctorCache.set(module,table); }
+   table.set(ctorName,fn);
+   return fn;
+  }
+ }
+ return undefined;
+}
+
 // namespace は読み込みの循環の途中で欄が未だ無いことがあるので、足した時でなく最初に引く時に読む
 const pending=[...framework];
 const snake=name=>name.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
@@ -42,27 +85,43 @@ const snake=name=>name.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 /** app の module の namespace を名の表に足す(生成物 `gen/registry.mjs` が `gen/names.mjs` の `modules` を渡して呼ぶ)。 */
 export function named(...modules) { pending.push(...modules); }
 
-/** 値の構成子の名(snake)。Gleam が型ごとに書き出す `<型>$is<構成子>` で見分け、名はその関数の名から取る。 */
-export function typeName(value) {
+function entryOf(value) {
  const shape=value!==null&&typeof value==='object'?Object.getPrototypeOf(value):null;
  const hit=shape&&remembered.get(shape);
- if(hit&&hit[0](value)) return hit[1];
- const find=()=>{const found=predicates.find(([is])=>is(value));if(found&&shape)remembered.set(shape,found);return found?.[1];};
- let name=find();
- while(name===undefined&&pending.length) {
-  for(const [key,member] of Object.entries(pending[0])) {
-   const found=/^[A-Z][A-Za-z0-9]*\$is([A-Z][A-Za-z0-9]*)$/.exec(key);
-   if(found&&typeof member==='function') predicates.push([member,snake(found[1])]);
+ if(hit&&hit[0](value)) return hit;
+ const find=()=>{const found=predicates.find(([is])=>is(value));if(found&&shape)remembered.set(shape,found);return found;};
+ let found=find();
+ while(found===undefined&&pending.length) {
+  const mod=pending[0];
+  for(const [key,member] of Object.entries(mod)) {
+   const match=/^([A-Z][A-Za-z0-9]*)\$is([A-Z][A-Za-z0-9]*)$/.exec(key);
+   if(match&&typeof member==='function') {
+    const get0=mod[`${match[1]}$${match[2]}$0`];
+    predicates.push([member,snake(match[2]),typeof get0==='function'?get0:null]);
+   }
   }
   pending.shift();
-  name=find();
+  found=find();
  }
- if(name!==undefined) return name;
+ return found;
+}
+
+/** 値の構成子の名(snake)。Gleam が型ごとに書き出す `<型>$is<構成子>` で見分け、名はその関数の名から取る。 */
+export function typeName(value) {
+ const found=entryOf(value);
+ if(found!==undefined) return found[1];
  const type=value==null?undefined:Object.getPrototypeOf(Object(value))?.constructor;
  // 欄の名は Gleam の値(prelude の CustomType の構成子)のときだけ書く。★ の素の object の key はデータのことがある
  // (0.16.0 B13 ── B15b のゲート 2 P1-4)
- const fields=value instanceof prelude.CustomType?Object.keys(value).join(','):value!=null&&typeof value==='object'?'not a Gleam value':'';
+ const fields=typeof prelude.CustomType==='function'&&value instanceof prelude.CustomType?Object.keys(value).join(','):value!=null&&typeof value==='object'?'not a Gleam value':'';
  throw Object.assign(new Error(`yumemi: the type of ${value===null?'null':typeof value==='object'?`a value of class '${type?.name??'?'}' (fields: ${fields||'none'})`:typeof value} is not in the codec's name table; regenerate the app (src/gen/names.mjs lists the app's modules) or pass a declared value`),{code:'unnamed_type'});
+}
+
+// Reads the first field of a constructor via its declaring module's official `<Type>$<Ctor>$0` accessor.
+export function field0(value) {
+ const found=entryOf(value);
+ if(found?.[2]) return found[2](value);
+ throw Object.assign(new Error('yumemi: value has no official $0 field accessor in the codec table'),{code:'unnamed_type'});
 }
 
 // Some・None・List は使わない。yumemi_gen 1.0.0 の生成物が渡すので受け口だけ残す
@@ -83,19 +142,24 @@ export function codec({ scalar, integerKeys, Some, None, List, time }) {
   if (value==null || typeof value!=='object') return value;
   if (Option$isNone(value)) return null;
   if (Option$isSome(value)) return encode(Option$Some$0(value));
-  if (isList(value)) return [...value].map(encode);
+  if (isList(value)) return arrayOf(value).map(encode);
   if (Array.isArray(value)) return value.map(encode);
   if ('value' in value && Object.keys(value).length===1) return encode(value.value);
   if ('key' in value && Object.keys(value).length===1) return encode(value.key);
   if (!Object.keys(value).length) return tag(value);
   return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,encode(v)]));
  }
- function phase(module, raw) { const ctorName=String(raw).split('_').map(part=>part[0].toUpperCase()+part.slice(1)).join(''); const key=Object.keys(module).find(key=>key.endsWith('$'+ctorName)&&/^[A-Z][A-Za-z0-9]*\$[A-Z][A-Za-z0-9]*$/.test(key)); if(!key) throw new Error('invalid stored phase'); return module[key](); }
+ function phase(module, raw) {
+  const ctorName=String(raw).split('_').filter(Boolean).map(part=>part[0].toUpperCase()+part.slice(1)).join('');
+  const make=construct(module,ctorName);
+  if(!make) throw new Error('invalid stored phase');
+  return make();
+ }
  const timeText = raw => raw instanceof Date ? raw.toISOString() : raw;
  const dateText = raw => raw instanceof Date ? [raw.getFullYear(),String(raw.getMonth()+1).padStart(2,'0'),String(raw.getDate()).padStart(2,'0')].join('-') : String(raw);
  const cDate = raw => checked(time.date(dateText(raw).slice(0,10)));
  const cDatetime = raw => checked(time.datetime(String(timeText(raw))));
  const cTime = raw => checked(time.time(String(raw)));
  const list = (raw, f) => listOf((typeof raw==='string'?JSON.parse(raw):(raw??[])).map(f));
- return { checked, parse, option, unwrap, text, tag, encode, phase, timeText, dateText, cDate, cDatetime, cTime, list };
+ return { checked, parse, option, unwrap, text, tag, encode, phase, timeText, dateText, cDate, cDatetime, cTime, list, toList: listOf };
 }

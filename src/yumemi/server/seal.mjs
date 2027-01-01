@@ -17,6 +17,9 @@
 //
 // Never log or include keys, plaintexts, wrapped DEKs, or ciphertexts in errors (code/status only).
 import { inputOf } from '../sealed_ffi.mjs';
+import { List$isEmpty, List$isNonEmpty, List$NonEmpty$first, List$NonEmpty$rest } from '../../gleam.mjs';
+import { Option$isNone, Option$isSome, Option$Some$0 } from '../../../gleam_stdlib/gleam/option.mjs';
+import { Outcome$isDone, Outcome$Done$0 } from '../step.mjs';
 
 const VERSION=1;
 const enc=new TextEncoder(),dec=new TextDecoder();
@@ -180,7 +183,14 @@ export async function openOut(context,out) {
   if(value==null||typeof value!=='object'||seen.has(value)) return;
   seen.add(value);
   if(value instanceof SealedValue) { found.push(value); return; }
-  if(typeof value[Symbol.iterator]==='function'&&!(typeof value==='string')) { for(const item of value) walk(item); return; }
+  if(Outcome$isDone(value)) { walk(Outcome$Done$0(value)); return; }
+  if(Option$isNone(value)||List$isEmpty(value)) return;
+  if(Option$isSome(value)) { walk(Option$Some$0(value)); return; }
+  if(List$isNonEmpty(value)) {
+   for(let cur=value;List$isNonEmpty(cur);cur=List$NonEmpty$rest(cur)) walk(List$NonEmpty$first(cur));
+   return;
+  }
+  if(Array.isArray(value)) { for(const item of value) walk(item); return; }
   for(const key of Object.keys(value)) walk(value[key]);
  };
  walk(out);

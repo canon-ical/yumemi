@@ -88,13 +88,13 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   const { eachDue, hooked } = await load("server/cron.mjs");
   const step = await load("step.mjs");
   class Args { constructor(id) { this.id = id; } }
-  const record = { name: "article_release", module: { Args } };
+  const record = { name: "article_release", module: { Args$Args: (id) => new Args(id), Args$isArgs: (v) => v instanceof Args } };
   const codec = { parse: (key, raw) => `${key}:${raw}` };
   const run = async (_db, query, params) => { calls.run.push([query, params]); return [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }]; };
   const calls = { run: [], invoke: [], sweep: 0 };
   class Impostor {} // step の値でない、同じ名の class(`Done` を名乗る)
   Object.defineProperty(Impostor, "name", { value: "Done" });
-  const outcomes = [new step.Done("x"), new step.Accepted(), new step.Fail("no"), new Impostor()];
+  const outcomes = [step.Outcome$Done("x"), step.Outcome$Accepted(), step.Outcome$Fail("no"), new Impostor()];
   const invoke = async (state) => { calls.invoke.push(state); return outcomes[calls.invoke.length - 1]; };
   const sweep = async () => { calls.sweep += 1; };
   const done = await eachDue({ record, query: "q/due", idKey: "article_id", db: {}, env: {}, at: "2026-11-12T00:00:00Z", run, invoke, sweep, codec });
@@ -106,7 +106,7 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
 
   // 同時の編集で負けた行(`conflict`・40001)は飛ばして後の行へ進み、基盤の失敗は投げ直す
   const raced = []; let sweeps = 0;
-  const failures = [Object.assign(new Error("conflict")), Object.assign(new Error("serialization"), { code: "40001" }), new step.Done("ok")];
+  const failures = [Object.assign(new Error("conflict")), Object.assign(new Error("serialization"), { code: "40001" }), step.Outcome$Done("ok")];
   const rows3 = async () => [{ id: "a" }, { id: "b" }, { id: "c" }];
   const invokeRace = async (state) => { raced.push(state.args.id); const next = failures[raced.length - 1]; if (next instanceof Error) throw next; return next; };
   const kept = await eachDue({ record, query: "q", idKey: "k", db: {}, env: {}, at: "t", run: rows3, invoke: invokeRace, sweep: async () => { sweeps += 1; }, codec });
@@ -116,9 +116,9 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   check("eachDue: an infrastructure failure is thrown again (the scheduled run stays observable)", thrown === infra, String(thrown));
 
   const seen = [];
-  const hookedState = { record, args: new Args("z"), db: {}, env: {}, at: "2026-11-12T00:00:00Z", invoke: async (state) => { seen.push(state); return seen.length === 1 ? new step.Done("v") : seen.length === 2 ? new step.Accepted() : seen.length === 3 ? new step.Fail("no") : new Impostor(); } };
+  const hookedState = { record, args: record.module.Args$Args("z"), db: {}, env: {}, at: "2026-11-12T00:00:00Z", invoke: async (state) => { seen.push(state); return seen.length === 1 ? step.Outcome$Done("v") : seen.length === 2 ? step.Outcome$Accepted() : seen.length === 3 ? step.Outcome$Fail("no") : new Impostor(); } };
   const finished = await hooked(hookedState);
-  check("hooked: Done returns the outcome, called once with the hook's Args as the system", finished instanceof step.Done && finished[0] === "v" && seen.length === 1 && seen[0].args === hookedState.args && seen[0].resolved === null && uuid.test(seen[0].seed), finished);
+  check("hooked: Done returns the outcome, called once with the hook's Args as the system", step.Outcome$isDone(finished) && step.Outcome$Done$0(finished) === "v" && seen.length === 1 && seen[0].args === hookedState.args && seen[0].resolved === null && uuid.test(seen[0].seed), finished);
   const refusals = [];
   for (let n = 0; n < 3; n += 1) refusals.push(await hooked(hookedState).then(() => null, (error) => error?.message));
   check("hooked: Accepted, Fail and a same-named class all throw 'did not complete' with the Service's name", refusals.every((message) => message === "article release did not complete"), refusals);

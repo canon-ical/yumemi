@@ -4,10 +4,10 @@
 // recording the result in the registry's `folded` field.
 // Child payloads may only reference commit values, Args, or root fields (`it.<field>`, known before commit).
 // `Who` names are looked up via the codec's type name table because `constructor.name` varies by bundler.
-import { typeName } from './codec.mjs';
+import { arrayOf, typeName } from './codec.mjs';
 
 export function validateWho(clauses) {
- const names=clauses.map(c=>typeName(c.who));
+ const names=arrayOf(clauses).map(c=>typeName(c.who));
  if(names.includes('system')&&names.some(x=>x!=='system'))throw new Error('System must not be mixed with human Who');
 }
 export function foldable(source,kinds) {

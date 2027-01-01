@@ -172,12 +172,11 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
 // ── 入口の合図:`t.signal` と `t.after` が揃ったときだけ撃つ ─────────────────────
 {
   const { http } = await load("yumemi/server/http.mjs");
-  class Fail {} class Accepted {} class Done { constructor(value) { this[0] = value; } }
-  class Ok { constructor(value) { this[0] = value; } } class Er { constructor(value) { this[0] = value; } }
+  const { Outcome$Done } = await load("yumemi/step.mjs");
   const tagged = (tag) => ({ tag });
   const c = { tag: (value) => value?.tag, encode: (value) => value, text: (value) => value };
-  const rt = { step: { Fail, Accepted }, async invoke(s) { s.row = { note_id: "n1" }; s.afterCommit(); return new Done({ id: "n1" }); } };
-  const h = http({ c, registry: [], attached: [], Ok, Error: Er, hosts: {}, runtime: rt, roles: {}, ports: {}, accepted: {}, args: {}, hooks: {}, live: { note_save: ["note", "note_id"] } });
+  const rt = { async invoke(s) { s.row = { note_id: "n1" }; s.afterCommit(); return Outcome$Done({ id: "n1" }); } };
+  const h = http({ c, registry: [], attached: [], hosts: {}, runtime: rt, roles: {}, ports: {}, accepted: {}, args: {}, hooks: {}, live: { note_save: ["note", "note_id"] } });
   const record = { name: "note_save", module: { effect: tagged("write"), service: { allow: [] } } };
   const KEY = "live-key-0123456789abcdef0123456789";
   const published = [];

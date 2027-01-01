@@ -1,4 +1,25 @@
-import { toList } from "../gleam.mjs";
+import {
+  List$Empty,
+  List$NonEmpty,
+  List$NonEmpty$first,
+  List$NonEmpty$rest,
+  List$isNonEmpty,
+} from "../gleam.mjs";
+
+const listOf = (items) => {
+  let list = List$Empty();
+  for (let i = items.length - 1; i >= 0; i--) list = List$NonEmpty(items[i], list);
+  return list;
+};
+
+const arrayOf = (value) => {
+  if (Array.isArray(value)) return value;
+  const out = [];
+  for (let cur = value; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+    out.push(List$NonEmpty$first(cur));
+  }
+  return out;
+};
 
 export const resolve = (value) => Promise.resolve(value);
 export const then = (value, next) => value.then(next);
@@ -21,21 +42,23 @@ export const relation = async (context, relation, keys) => {
       "Context does not implement relation(relation, keys)",
     );
   }
-  const wanted = [...keys];
+  const wanted = arrayOf(keys);
   const rows = await context.relation(relation, wanted);
   if (!Array.isArray(rows)) {
     throw relationError(relation, "relation() must return an array");
   }
-  return toList(rows);
+  return listOf(rows);
 };
 
-export const relationBroken = (relation, keys, found) =>
-  Promise.reject(
+export const relationBroken = (relation, keys, found) => {
+  const wanted = arrayOf(keys);
+  return Promise.reject(
     relationError(
       relation,
-      `expected ${[...keys].length} target row(s), found ${found}; keys=${JSON.stringify([...keys])}`,
+      `expected ${wanted.length} target row(s), found ${found}; keys=${JSON.stringify(wanted)}`,
     ),
   );
+};
 
 function relationError(relation, detail) {
   const error = new Error(

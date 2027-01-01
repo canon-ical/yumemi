@@ -39,7 +39,7 @@ export async function eachDue({record,query,idKey,db,env,at,run,invoke,sweep,cod
  let done=0;
  for(const row of rows) {
   try {
-   const args=new record.module.Args(codec.parse(idKey,row.id));
+   const args=record.module.Args$Args(codec.parse(idKey,row.id));
    const outcome=await invoke({record,args,db,env:t[envOf],target:t,resolved:null,clauses:system,at,seed:await seedOf(schedule,at,job,row.id)});
    if(Outcome$isAccepted(outcome)||Outcome$isDone(outcome)) {
     done++;
@@ -82,7 +82,7 @@ export async function windowed({record,windows,db,env,at,invoke,schedule=null,jo
   report[arg]=text;
   return windowValue(kind,text);
  });
- await hooked({record,args:new record.module.Args(...values),db,env,at,invoke,schedule,job});
+ await hooked({record,args:record.module.Args$Args(...values),db,env,at,invoke,schedule,job});
  return report;
 }
 

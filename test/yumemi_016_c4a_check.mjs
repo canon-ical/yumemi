@@ -403,8 +403,8 @@ const rejects = async (run) => {
   const states = [];
   const invoke = async (state) => {
     states.push(state);
-    const { Done } = await import(pathToFileURL(path.join(built, "../step.mjs")).href);
-    return new Done(null);
+    const { Outcome$Done } = await import(pathToFileURL(path.join(built, "../step.mjs")).href);
+    return Outcome$Done(null);
   };
   const record = { name: "article_list", module: {} };
   // Workers: generated `scheduled` passes a Target with execution context.
@@ -424,7 +424,7 @@ const rejects = async (run) => {
   check("cron(Lambda の Target):state の env は字だけの写し、target は Lambda の Target", states[2].target === lt && states[2].env === lt[envOf] && !("AWS_SESSION_TOKEN" in states[2].env));
   // Same behavior for `eachDue`.
   const rows = [{ id: "a" }];
-  await cron.eachDue({ record: { name: "x", module: { Args: class {} } }, query: "x/due", idKey: "id", db: {}, env: wt, at: "2026-11-12T16:00:00Z", run: async () => rows, invoke, sweep: async () => 0, codec: { parse: (_k, v) => v } });
+  await cron.eachDue({ record: { name: "x", module: { Args$Args: (id) => ({ id }) } }, query: "x/due", idKey: "id", db: {}, env: wt, at: "2026-11-12T16:00:00Z", run: async () => rows, invoke, sweep: async () => 0, codec: { parse: (_k, v) => v } });
   check("cron.eachDue:state の env と target を分けて渡す", states[3].env === env && states[3].target === wt);
 }
 

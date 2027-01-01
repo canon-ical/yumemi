@@ -35,6 +35,7 @@
 import { envOf } from './target.mjs';
 import { Outcome$isFail, Outcome$Fail$0, Outcome$isDone, Outcome$Done$0 } from '../step.mjs';
 import { Result$isOk, Result$Error$0 } from '../../gleam.mjs';
+import { arrayOf, field0 } from './codec.mjs';
 
 export const systemPath='/_yumemi/system/';
 /** `AppSystem` の HTTP の鍵の名(IdP と揃える) */
@@ -217,8 +218,8 @@ export function systemMethods({table,registry,invoke,step,c,decode,apiEncode,fai
   const {service,fields}=table[system][method];
   const record=registry.byName[service];
   if(!record?.module||c.tag(record.module.effect)!=='read') throw new Error('system method is not a read service: '+service);
-  const clauses=[...record.module.service.allow].filter(x=>c.tag(x.who)==='system')
-   .map(x=>({phases:c.tag(x.at)==='any_phase'?null:[...x.at[0]].map(c.tag),owner:c.tag(x.owner)}));
+  const clauses=arrayOf(record.module.service.allow).filter(x=>c.tag(x.who)==='system')
+   .map(x=>({phases:c.tag(x.at)==='any_phase'?null:arrayOf(field0(x.at)).map(c.tag),owner:c.tag(x.owner)}));
   if(!clauses.length) return new Answer(403,{code:'forbidden'});
   if(input===null||typeof input!=='object'||Array.isArray(input)) return new Answer(400,{code:'invalid_argument',field:'body'});
   const at=new Date().toISOString();

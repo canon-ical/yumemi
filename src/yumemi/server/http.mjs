@@ -79,6 +79,9 @@
 // 秘密でない env の字(入口の host・`COOKIE_DOMAIN`・`ISOLATE_MARKER`・MCP の認可サーバー・`Origins` の env)も `t.vars` で
 // 読む(0.16.0 B15b)── Target だけを渡し env を渡さない指し先でも入口が引ける。
 import * as framework_entry from '../entry.mjs';
+import { Credential$isApiKey, Credential$ApiKey$per_minute, Subjects$isAnySubject, Subjects$isSubjects, Subjects$Subjects$0 } from '../entry.mjs';
+import { Requirement$isDeclared, Requirement$Declared$kind, Requirement$isChallenged, Requirement$Challenged$action, Requirement$isConsented, Requirement$Consented$kind, Requirement$isConsentedFor, Requirement$ConsentedFor$kind, Requirement$ConsentedFor$subject } from '../require.mjs';
+import { arrayOf, construct, field0, listOf } from './codec.mjs';
 import * as mcp from './mcp.mjs';
 import * as color from '../front/color.mjs';
 import * as live from './live.mjs';
@@ -200,7 +203,7 @@ export function http(spec) {
  }
  function apiKeyLimit(entry) {
   const value=credentialOf(entry);
-  return Number(value?.per_minute??value?.[0]??0);
+  return Number(Credential$isApiKey(value)?Credential$ApiKey$per_minute(value):(value?.per_minute??0));
  }
  // `detail` は本文に足す欄(`declaration_missing` の `declaration`、`consent_missing` の `consent`)
  const fail=(message,status,field,detail)=>{throw Object.assign(new Error(message),{status,field,detail});};
@@ -247,12 +250,12 @@ export function http(spec) {
   const [head,a,b,d]=type;
   switch(head) {
    case 'option': return raw===undefined||raw===null||(empty&&raw==='')?Option$None():Option$Some(decodeArg(a,raw,field,s,empty));
-   case 'list': if(!Array.isArray(raw)) invalid(field); return c.toList(raw.map(item=>decodeArg(a,item,field,s,empty)));
+   case 'list': if(!Array.isArray(raw)) invalid(field); return listOf(raw.map(item=>decodeArg(a,item,field,s,empty)));
    case 'record': {
     if(raw===null||typeof raw!=='object'||Array.isArray(raw)) invalid(field);
-    const ctor=spec.modules[a]?.[b];
-    if(typeof ctor!=='function') invalid(field);
-    return new ctor(...d.map(([key,item])=>{
+    const make=construct(spec.modules[a],b);
+    if(!make) invalid(field);
+    return make(...d.map(([key,item])=>{
      try { return decodeArg(item,raw[key],field+'.'+key,s,empty); }
      // 値型の parse(`c.parse`)は値型の名を `field` に入れて投げるので、欄の道で上書きしてから印を立てる
      catch(error) { if(error.message==='invalid_argument'&&!error.nested) { error.field=field+'.'+key; error.nested=true; } throw error; }
@@ -280,9 +283,9 @@ export function http(spec) {
    case 'enum': {
     if(typeof raw!=='string'||!b.includes(raw)) invalid(field);
     const name=raw.split('_').map(x=>x.slice(0,1).toUpperCase()+x.slice(1)).join('');
-    const ctor=spec.modules[a]?.[name];
-    if(typeof ctor!=='function') invalid(field);
-    return new ctor();
+    const make=construct(spec.modules[a],name);
+    if(!make) invalid(field);
+    return make();
    }
    case 'hook': {
     const decode=hook(a);
@@ -384,14 +387,14 @@ export function http(spec) {
   try { await fn(s);return s.earlyResponse?Result$Error(s.earlyResponse):Result$Ok(s); } catch(error) {return Result$Error(failure(s,error));}
  };
  async function host(input,entries) {
-  const s={...input,entries:[...entries],trace:[],setCookies:[],at:input.at??new Date().toISOString(),seed:crypto.randomUUID()};
+  const s={...input,entries:arrayOf(entries),trace:[],setCookies:[],at:input.at??new Date().toISOString(),seed:crypto.randomUUID()};
   return check('entry',1,s=>{
    s.url=new URL(s.request.url);
    // 生成の `hosts` は入口の名 -> env の `<NAME>_HOST`(0.12.2)。Host の variant の名で引くと、variant が入口の名と
    // 違う app(`ApiHost` と入口 `api`)では env に届かず全要求が 404 だった。Host の variant を 1 つも持たない入口は、
    // 今までどおりどの host にも出ず、Origin にも入らない
    const hostFor=entry=>{
-    const variable=[...entry.hosts].length?spec.hosts[entry.name]:undefined;
+    const variable=arrayOf(entry.hosts).length?spec.hosts[entry.name]:undefined;
     return variable?varsOf(s,variable):undefined;
    };
    s.hosts=s.entries.map(hostFor).filter(Boolean);
@@ -411,7 +414,7 @@ export function http(spec) {
   const apiEntry=isApiKeyEntry(entry);
   const readOnly=c.tag(entry.services)==='read_only';
   // path の無い行(`Internal` の Service)は口を持たない ── 外さないと `depth` が投げて入口の全要求が 503 になる
-  return [...registry.filter(r=>!r.module||![...r.module.service.allow].some(x=>c.tag(x.who)==='system')).filter(r=>!countedOnly.has(r.target??r.name)),...attached]
+  return [...registry.filter(r=>!r.module||!arrayOf(r.module.service.allow).some(x=>c.tag(x.who)==='system')).filter(r=>!countedOnly.has(r.target??r.name)),...attached]
    .filter(r=>typeof r.path==='string')
    .filter(r=>apiEntry===(r.credential==='api_key'))
    .filter(r=>!readOnly||(r.module?c.tag(r.module.effect)==='read':r.method==='GET'))
@@ -579,7 +582,7 @@ export function http(spec) {
   // Service routes are the only routes whose subject must match the entry's
   // declared subject set.  The attached session routes intentionally expose
   // the current session before a face switch.
-  if(s.record?.module&&!(spec.subjectFree??[]).includes(s.record.name)&&s.resolved?.subject_kind&&c.tag(s.entry.subject)==='subjects'&&![...s.entry.subject[0]].some(x=>c.tag(x)===s.resolved.subject_kind)) fail('forbidden',403);
+  if(s.record?.module&&!(spec.subjectFree??[]).includes(s.record.name)&&s.resolved?.subject_kind&&Subjects$isSubjects(s.entry.subject)&&!arrayOf(Subjects$Subjects$0(s.entry.subject)).some(x=>c.tag(x)===s.resolved.subject_kind)) fail('forbidden',403);
  });
  // 媒体の差はここの頭だけ:HTTP は query・JSON の本文・path の穴を 1 つの object(`raw`)に畳み、MCP は
  // `tools/call` の `arguments` がその object と同じ形(`s.mcp.arguments`、JSON の型のまま ── query の綴りの読みは無い)。
@@ -637,7 +640,7 @@ export function http(spec) {
     const kinds=spec.subjects;
     if(!kinds.includes(raw.kind)) fail('invalid_argument',400,'kind');
     const declared=s.entry?.subject;
-    const ok=c.tag(declared)==='any_subject'||(c.tag(declared)==='subjects'&&[...declared[0]].some(x=>c.tag(x)===raw.kind));
+    const ok=Subjects$isAnySubject(declared)||c.tag(declared)==='any_subject'||(Subjects$isSubjects(declared)&&arrayOf(Subjects$Subjects$0(declared)).some(x=>c.tag(x)===raw.kind));
     if(!ok) fail('forbidden',403);
     c.parse(raw.kind+'_id',raw.id);
    }
@@ -645,18 +648,29 @@ export function http(spec) {
    s.args=raw;return;
   }
   if(s.record.externalId) await hook('external_id')(s,raw,{c,fail,run:spec.runtime.run});
-  s.args=new s.record.module.Args(...decodeArgs(s.record,raw,s));
+  s.args=s.record.module.Args$Args(...decodeArgs(s.record,raw,s));
  }
  // 要件(0.12):申告は browser の署名 cookie、同意は session の party の同意。`ConsentedFor` は対象を Args と突き合わせる。
  // 満たさない最初の要件を返す(全部満たせば null)。数える口の `ToService` も同じ関数で Service の要件を見る
  function unmetRequirement(s,module,args) {
-  for(const req of module?.requires??[]) {
-   const tag=c.tag(req);
-   if(tag==='declared') { if(!declaredOf(s)[req.kind]) return {code:'declaration_missing',detail:{declaration:req.kind}}; continue; }
+  for(const req of arrayOf(module?.requires)) {
+   if(Requirement$isDeclared(req)) {
+    const kind=Requirement$Declared$kind(req);
+    if(!declaredOf(s)[kind]) return {code:'declaration_missing',detail:{declaration:kind}};
+    continue;
+   }
    // 人の確かめ(0.16.0 B8)は要件の検査の後に `challenged` が siteverify で見る。数える口の event は token を運ばないので満たさない
-   if(tag==='challenged') { if(s.pageview) return {code:'invalid_argument',detail:{}}; continue; }
-   const subject=tag==='consented_for'?req.subject(args):null;
-   if(!(s.resolved?.consents??[]).some(x=>x.kind===req.kind&&(subject===null||x.subject===subject))) return {code:'consent_missing',detail:{consent:req.kind}};
+   if(Requirement$isChallenged(req)) { if(s.pageview) return {code:'invalid_argument',detail:{}}; continue; }
+   if(Requirement$isConsentedFor(req)) {
+    const kind=Requirement$ConsentedFor$kind(req);
+    const subject=Requirement$ConsentedFor$subject(req)(args);
+    if(!(s.resolved?.consents??[]).some(x=>x.kind===kind&&x.subject===subject)) return {code:'consent_missing',detail:{consent:kind}};
+    continue;
+   }
+   if(Requirement$isConsented(req)) {
+    const kind=Requirement$Consented$kind(req);
+    if(!(s.resolved?.consents??[]).some(x=>x.kind===kind)) return {code:'consent_missing',detail:{consent:kind}};
+   }
   }
   return null;
  }
@@ -709,7 +723,7 @@ export function http(spec) {
   if(resolved) who.add('party');
   if(resolved?.subject_kind) { who.add('as_'+resolved.subject_kind); who.add(resolved.subject_kind); }
   const write=s.record.module?c.tag(s.record.module.effect)==='write':s.record.method!=='GET';
-  const matched=s.record.module?[...s.record.module.service.allow].filter(x=>who.has(c.tag(x.who))):who.has(s.record.who)?[{who:s.record.who}]:[];
+  const matched=s.record.module?arrayOf(s.record.module.service.allow).filter(x=>who.has(c.tag(x.who))):who.has(s.record.who)?[{who:s.record.who}]:[];
   if(!matched.length) fail('forbidden',403);
   const gate=spec.phaseGates[s.record.name];
   if(gate&&!gate.includes(resolved?.phase)) fail('forbidden',403);
@@ -718,7 +732,7 @@ export function http(spec) {
   if(write&&s.record.module&&hook('write_gate')?.(s,matched.map(x=>c.tag(x.who)))) fail('forbidden',403);
   const unmet=unmetRequirement(s,s.record.module,s.args);
   if(unmet) fail(unmet.code,403,undefined,unmet.detail);
-  s.clauses=s.record.module?matched.map(x=>({phases:c.tag(x.at)==='any_phase'?null:[...x.at[0]].map(c.tag),owner:c.tag(x.owner)})):[];
+  s.clauses=s.record.module?matched.map(x=>({phases:c.tag(x.at)==='any_phase'?null:arrayOf(field0(x.at)).map(c.tag),owner:c.tag(x.owner)})):[];
  });
  async function execute(s) {
   return await quotaReturned(s,await executed(s));
@@ -994,7 +1008,7 @@ export function http(spec) {
  };
  // siteverify が「こちらの鍵・構成が壊れている」と返す code(token の誤りでなく)── 閉じる側で 503
  const challengeBroken=['missing-input-secret','invalid-input-secret','bad-request','internal-error'];
- const challengeOf=record=>[...(record?.module?.requires??[])].find(req=>c.tag(req)==='challenged')??null;
+ const challengeOf=record=>arrayOf(record?.module?.requires).find(Requirement$isChallenged)??null;
  // 要件 `Challenged` を持つ Service の要求だけ、本文(MCP は arguments)から欄 `field` を外して控える。他は触らない
  function takeChallenge(s,raw) {
   if(!spec.challenge||!challengeOf(s.record)) return raw;
@@ -1044,7 +1058,8 @@ export function http(spec) {
   const codes=Array.isArray(result['error-codes'])?result['error-codes']:[];
   if(!result.success) { if(codes.some(code=>challengeBroken.includes(code))) closed('key'); rejected('token'); }
   // 試験用の鍵の応えは `action` を載せず、hostname も入口の host でない(Turnstile は example.com)
-  if(result.action!==req.action&&!(test&&(result.action===undefined||result.action===''))) rejected('action');
+  const action=Requirement$Challenged$action(req);
+  if(result.action!==action&&!(test&&(result.action===undefined||result.action===''))) rejected('action');
   const hostname=typeof result.hostname==='string'?result.hostname.toLowerCase():null;
   if(!test&&!(s.hosts??[]).some(host=>host.toLowerCase().replace(/:[0-9]+$/,'')===hostname)) rejected('hostname');
   if(name==='recaptcha'&&!test&&!(typeof result.score==='number'&&result.score>=challengeScoreMin)) rejected('score');
@@ -1284,9 +1299,9 @@ export function http(spec) {
   const record=registry.find(r=>r.name===sink.service);
   if(!record) throw new Error('no Service for the counting sink: '+sink.service);
   const passed={...s,record,queryKeys:null};
-  passed.args=new record.module.Args(...decodeArgs(record,event,passed));
-  passed.clauses=[...record.module.service.allow].filter(x=>['anyone','party'].includes(c.tag(x.who))&&(c.tag(x.who)==='anyone'||s.resolved))
-   .map(x=>({phases:c.tag(x.at)==='any_phase'?null:[...x.at[0]].map(c.tag),owner:c.tag(x.owner)}));
+  passed.args=record.module.Args$Args(...decodeArgs(record,event,passed));
+  passed.clauses=arrayOf(record.module.service.allow).filter(x=>['anyone','party'].includes(c.tag(x.who))&&(c.tag(x.who)==='anyone'||s.resolved))
+   .map(x=>({phases:c.tag(x.at)==='any_phase'?null:arrayOf(field0(x.at)).map(c.tag),owner:c.tag(x.owner)}));
   if(!passed.clauses.length||unmetRequirement(s,record.module,passed.args)) return;
   if(sink.browser&&bc&&!s.browser) { await mintBrowser(s); passed.browser=s.browser; }
   await spec.runtime.invoke(passed);
@@ -1301,7 +1316,7 @@ export function http(spec) {
    const record=registry.find(r=>r.name===sink.resolve);
    if(!record) throw new Error('no resolve Service for the counting sink: '+sink.resolve);
    const passed={...s,record,queryKeys:null};
-   passed.args=new record.module.Args(...decodeArgs(record,{path:event.path},passed));
+   passed.args=record.module.Args$Args(...decodeArgs(record,{path:event.path},passed));
    passed.clauses=[{phases:null,owner:'no_owner'}];
    const outcome=await spec.runtime.invoke(passed);
    if(Outcome$isFail(outcome)) return;
@@ -1323,7 +1338,7 @@ export function http(spec) {
  // ★ の `route_skip` が外す route は HTTP の照合と同じに外す(HTTP で 404 の route を tool にしない)
  const under=(path,prefix)=>!prefix||path===prefix||path.startsWith(prefix.endsWith('/')?prefix:prefix+'/');
  function toolsOf(entry,entries,s) {
-  const longer=[...entries].filter(e=>e!==entry&&e.prefix.length>entry.prefix.length&&under(e.prefix,entry.prefix)).map(e=>e.prefix);
+  const longer=arrayOf(entries).filter(e=>e!==entry&&e.prefix.length>entry.prefix.length&&under(e.prefix,entry.prefix)).map(e=>e.prefix);
   const tools=new Map();
   for(const r of routesFor(entry)) {
    if(!under(r.path,entry.prefix)||longer.some(p=>under(r.path,p))||hook('route_skip')?.(r,s)) continue;
@@ -1345,9 +1360,9 @@ export function http(spec) {
   const r=tool.record;
   if(r.entry&&r.entry!==entry.name) return false;
   if(r.entries&&!r.entries.includes(entry.name)) return false;
-  const any=c.tag(entry.subject)==='any_subject';
-  const kinds=any?[]:[...entry.subject[0]].map(c.tag);
-  return [...r.module.service.allow].some(x=>{
+  const any=Subjects$isAnySubject(entry.subject)||c.tag(entry.subject)==='any_subject';
+  const kinds=any||!Subjects$isSubjects(entry.subject)?[]:arrayOf(Subjects$Subjects$0(entry.subject)).map(c.tag);
+  return arrayOf(r.module.service.allow).some(x=>{
    const who=c.tag(x.who);
    if(who==='anyone'||who==='party') return true;
    const kind=who.startsWith('as_')?who.slice(3):who;

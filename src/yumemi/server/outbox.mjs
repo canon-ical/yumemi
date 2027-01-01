@@ -97,8 +97,8 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
   let args;
   if(id_codec.versioned) {
    if(!Number.isInteger(payload.version)) throw new Error('invalid outbox payload');
-   args=new record.module.Args(id,payload.version);
-  } else args=new record.module.Args(id,codec.parse('event_id',row.id));
+   args=record.module.Args$Args(id,payload.version);
+  } else args=record.module.Args$Args(id,codec.parse('event_id',row.id));
   if(consumer) {
    const baseRecord=byName[consumer.base];
    const resolved=consumer.party?{party:consumer.party}:null;
@@ -107,7 +107,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
     await loadRoot(state);
     const loaded=state.root;
     state.record=record;
-    state.root=new record.root.Root(loaded[consumer.field],loaded.phase,loaded.at,loaded.seed);
+    state.root=record.root.Root$Root(loaded[consumer.field],loaded.phase,loaded.at,loaded.seed);
     state.actor=consumer.actor();
     const context=makeContext(state);
     return step.interpret(record.module.logic(state.actor,state.root,args),context);

@@ -50,8 +50,10 @@
 // audit(0.15.0):`framework/audit_entry` が SQL に在れば(生成の既定)、段ごとの 1 行に入口の名・媒体
 // (`session`・`api_key`・`mcp`)・client の id を足す。無ければ今までの `framework/audit`。
 import * as step from '../step.mjs';
+import { Page$Page } from '../page.mjs';
 import { value as secretValue, labelOf as secretLabel } from '../secret_ffi.mjs';
 import { encrypt as seal } from '../sealed_ffi.mjs';
+import { construct, listOf } from './codec.mjs';
 import { sealForOwner, openOut, canonicalKey } from './seal.mjs';
 import { targetOf } from './target/env.mjs';
 
@@ -274,9 +276,9 @@ export function runtime(spec) {
   if(!plan) return resolved?.party?{party:c.checked(c.party.parse(resolved.party))}:{};
   const party=()=>c.checked(c.party.parse(resolved?.party));
   switch(plan.kind) {
-   case 'system': return new plan.module.SystemActor();
-   case 'party': return new plan.module.PartyActor(party());
-   case 'any': return new plan.module.AnyActor();
+   case 'system': return plan.module.SystemActor$SystemActor();
+   case 'party': return plan.module.PartyActor$PartyActor(party());
+   case 'any': return plan.module.Actor$AnyActor();
    case 'direct': {
     // 主体の admission は入口(http_runtime)の段。queue の consumer は actor を後から差す
     return subjectValue(resolved,plan.subject)??model??null;
@@ -284,10 +286,14 @@ export function runtime(spec) {
    case 'sum': {
     for(const [kind,ctor] of plan.variants) {
      const value=subjectValue(resolved,kind);
-     if(value) return new plan.module[ctor](value);
+     if(value) {
+      const make=construct(plan.module,ctor);
+      if(!make) throw new Error('missing actor constructor: '+ctor);
+      return make(value);
+     }
     }
-    if(plan.party&&resolved?.party) return new plan.module.AuthenticatedActor(party());
-    if(plan.any) return new plan.module.AnyActor();
+    if(plan.party&&resolved?.party) return plan.module.Actor$AuthenticatedActor(party());
+    if(plan.any) return plan.module.Actor$AnyActor();
     return null;
    }
   }
@@ -336,7 +342,7 @@ export function runtime(spec) {
   state.folds=Object.fromEntries(shape.params.filter(token=>token.startsWith('fold:')).map(token=>token.slice(5).split('=')));
   const atValue=c.checked(c.time.datetime(at));
   const values=shape.values.map(token=>rootValue(token,{...state,row}));
-  state.root=new record.root.Root(...values,atValue,seed);
+  state.root=record.root.Root$Root(...values,atValue,seed);
   state.actor=actorFor(record,resolved,null);
   return state;
  }
@@ -373,7 +379,7 @@ export function runtime(spec) {
    }
    case 'phase': return c.phase(spec.phaseModules[a],at(row,b).phase);
    case 'tuple': return a.map(part=>decodeItem(part,row));
-   case 'children': return c.toList((typeof row?.[b]==='string'?JSON.parse(row[b]):(row?.[b]??[])).map(r=>decodeItem(a,r)));
+   case 'children': return listOf((typeof row?.[b]==='string'?JSON.parse(row[b]):(row?.[b]??[])).map(r=>decodeItem(a,r)));
    case 'number': return Number(row?.[a]??0);
    case 'int': return Number(row?.[a]);
    case 'bool': return Boolean(row?.[a]);
@@ -404,7 +410,7 @@ export function runtime(spec) {
  function decodeRows(out,rows,keyset,size=keyset?.size) {
   const [head,item]=out;
   switch(head) {
-   case 'list': return c.toList(rows.map(row=>decodeItem(item,row)));
+   case 'list': return listOf(rows.map(row=>decodeItem(item,row)));
    case 'option': return c.option(rows[0]??null,row=>decodeItem(item,row));
    case 'one': return decodeItem(item,rows[0]??{});
    // `Read` の `e.E`(B1a):1 行を要る。0 行は root の 1 文と同じ 404
@@ -415,7 +421,7 @@ export function runtime(spec) {
    case 'page': {
     const visible=rows.slice(0,size),last=visible.at(-1);
     const cursor=rows.length>size?c.checked(c.page.cursor(cursorText(keyset,last))):null;
-    return new c.page.Page(c.toList(visible.map(row=>decodeItem(item,row))),c.option(cursor));
+    return Page$Page(listOf(visible.map(row=>decodeItem(item,row))),c.option(cursor));
    }
   }
   throw new Error('invalid read out: '+head);
@@ -521,7 +527,9 @@ export function runtime(spec) {
   if(verb.before) out.before=verb.before.map(([key,tokens])=>({key,params:tokens.map(([kind,a,b])=>kind==='f'?encodeValue(input[a],b):encodeValue(values[a],b))}));
   if(verb.created) {
    const [module,ctor,fields,scalar,orderFill]=verb.created;
-   out.created=new spec.drafts[module][ctor](...fields.map(field=>field==='id'?c.parse(scalar,id):field==='=order'?c.parse('order',0):input[field]));
+   const make=construct(spec.drafts[module],ctor);
+   if(!make) throw new Error('missing draft constructor: '+module+'.'+ctor);
+   out.created=make(...fields.map(field=>field==='id'?c.parse(scalar,id):field==='=order'?c.parse('order',0):input[field]));
    if(orderFill&&SQL[orderFill]) out.orderFill={key:orderFill,id};
    if(spec.subjects?.includes(module)) { out.subject=id; out.party=c.text(input.party); }
   }
