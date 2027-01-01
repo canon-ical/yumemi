@@ -1,12 +1,14 @@
-// yumemi yumemi/server ── cron の回し方(WGy、0.11.1)。式と仕事の表は app の生成物 `gen/shell.mjs` /
-// `gen/cron_runtime.mjs` が `src/server.gleam` の `cron` から書く。
-// 0.16.0:`env` は env か指し先の `Target`(`target.mjs`)。env の字は `t.vars` で読み、sweep へはそのまま渡す(sweep が包む)。
-// 仕事の state には Target(`target`)と、`x.env` に見せる env(Target の `envOf`)を分けて渡す(yumemi-016-c4a ── Target を
-// env の欄に入れると `x.env` が Target になる。生成の scheduled が execution を持つ Target を渡せば `x.after` が待たれる)。
-// 0.16.0(yumemi-016-c5):`server.targets` を宣言した app の生成の scheduled は、起床の予定の時刻(`at`)と式(`schedule`)を
-// 仕事まで渡す。式が在れば仕事の seed は (式, at, 仕事の名[, 行の id]) から導く(`seed.mjs`、やり直しで同じ id)。式の無い
-// 呼び(宣言しない app・契約の外の呼び)は今までどおり試行ごとの seed。`Lambda` を宣言した app は起床の頭で
-// `takeLease` を取り、取れなければその起床の仕事を全部飛ばす(両方の指し先が同じ式で起きても 1 回だけ走る)。
+// Cron execution helpers for yumemi/server. Generated `gen/shell.mjs` and
+// `gen/cron_runtime.mjs` supply schedules and job tables from `src/server.gleam`.
+// `env` may be a plain env object or a `Target`; environment variables are read via
+// `t.vars`, and `env` is passed through to `sweep` (which wraps it if needed).
+// Job state separates `target` from `x.env` (via `target[envOf]`) so `x.env` stays an
+// env object while `x.after` uses the execution attached to the Target.
+// When `server.targets` is declared, scheduled handlers pass the planned tick time (`at`)
+// and cron expression (`schedule`). With a schedule, job seeds are derived from
+// `(schedule, at, job[, row.id])` for deterministic retries; without one, each attempt
+// generates a random seed. Apps with a `Lambda` target acquire a lease at tick start via
+// `takeLease` so duplicate triggers across targets execute each tick at most once.
 import { envOf } from './target.mjs';
 import { targetOf } from './target/env.mjs';
 import { Outcome$isAccepted, Outcome$isDone, Outcome$isFail } from '../step.mjs';
@@ -18,20 +20,22 @@ import { rekeySeal } from './seal.mjs';
 
 const system=[{phases:null,owner:'no_owner'}];
 
-// 仕事の seed。式が在れば起床と仕事の名(eachDue は行の id も)から導き、無ければ試行ごと
+// Derive the job seed from schedule, tick time, job name (and row id for eachDue), or generate a fresh UUID when unscheduled.
 const seedOf=(schedule,at,job,row)=>schedule==null
  ?crypto.randomUUID()
  :derivedSeed('cron',row===undefined?[schedule,scheduledAt(at),job]:[schedule,scheduledAt(at),job,row]);
 
 /**
- * 列挙の読み(`query`、`$1` = `at`。`server.targets` を宣言した app は起床の予定の時刻、ほかは起動時刻)の行ごとに
- * Service を 1 回ずつ呼ぶ。行の `id` を Args の 1 つ目へ。
- * 列挙は snapshot なので、同時の編集で CAS に負けた行は飛ばし、後の行にも機会を残す。業務の失敗(logic の Fail・
- * PostgreSQL の RAISE の P0001)で終わった行と、列挙の後に root の行が消えた行(`loadRoot` の `not_found`、r2)も飛ばして残りの行を
- * 回し、`{"yumemi":"cron.failed",job,reason,code}` を 1 行出す(0.16.0、yumemi-016-c9 ── 前は投げ直し、その起床の残りの行が
- * 走らなかった)。基盤の失敗は
- * 投げ直して、scheduled の起動を観測できるようにする。畳んだ子(folded)は同じ commit で書かれるので、
- * 成功のたびに sweep で送る(毎時の sweep が回復の道)。
+ * Runs a Service once for each row returned by `query` (with `$1 = at`, the scheduled
+ * tick time when `server.targets` is declared or invocation time otherwise), passing
+ * each row's `id` as the first Arg.
+ * Because the enumeration is a snapshot, rows that lose a CAS race (`conflict` or
+ * `40001`) are skipped so later rows still run. Business failures (`Fail` outcome,
+ * PostgreSQL `P0001`) and rows deleted after enumeration (`not_found` from `loadRoot`)
+ * are also skipped with a `{"yumemi":"cron.failed",job,reason,code}` log line.
+ * Infrastructure errors are rethrown so the failed scheduled run stays observable.
+ * Folded outbox children are committed with the service write, so each success triggers
+ * a sweep (hourly sweeps act as recovery).
  */
 export async function eachDue({record,query,idKey,db,env,at,run,invoke,sweep,codec,schedule=null,job=record.name}) {
  const t=targetOf(env);
@@ -58,12 +62,12 @@ export async function eachDue({record,query,idKey,db,env,at,run,invoke,sweep,cod
  return done;
 }
 
-// 業務の失敗で飛ばした行の 1 行(値・行の id は出さない)
+// Log one line for a row skipped due to a business failure (never log values or row IDs).
 function failedLine(job,reason,code) {
  try { console.error(JSON.stringify({yumemi:'cron.failed',job,reason,code})); } catch {}
 }
 
-/** hook が作った Args で Service を 1 回呼ぶ。Done で終わらなければ投げる。 */
+/** Invokes a Service once with Args produced by a hook. Throws if it does not finish with `Done`. */
 export async function hooked({record,args,db,env,at,invoke,schedule=null,job=record.name}) {
  const t=targetOf(env);
  const outcome=await invoke({record,args,db,env:t[envOf],target:t,resolved:null,clauses:system,at,seed:await seedOf(schedule,at,job)});
@@ -72,8 +76,9 @@ export async function hooked({record,args,db,env,at,invoke,schedule=null,job=rec
 }
 
 /**
- * 窓の Args で Service を 1 回呼ぶ(0.16.0、yumemi-016-b14 ── `server.Windowed`)。`windows` は Args の欄の順の
- * `[arg, kind, zone, n]`。窓は予定の時刻 `at` から引く(`window.mjs`)。返りは欄の名ごとの窓の字(hook の `report` と同じ置き場)
+ * Invokes a `server.Windowed` Service once with window Args. `windows` lists
+ * `[arg, kind, zone, n]` in Args field order, derived from scheduled time `at`
+ * via `window.mjs`. Returns a map from arg name to window text.
  */
 export async function windowed({record,windows,db,env,at,invoke,schedule=null,job=record.name}) {
  const report={};
@@ -87,10 +92,12 @@ export async function windowed({record,windows,db,env,at,invoke,schedule=null,jo
 }
 
 /**
- * 封じの鍵の替え(0.16.0、yumemi-016-b12b ── `server.Rekey(seal:)`)。`seal` は `{name, kek, previous}`。`previous` で包んだ DEK を
- * `kek` で包み直す(`seal.mjs` の `rekeySeal`、起床 1 回で最大 1,000 行)。Service は呼ばない。KEK は Target の `secret` で読む。
- * 終わりに `{"yumemi":"cron.rekey",seal,at,rewrapped,failed,remaining,unknown}` を 1 行出す(数だけ。`remaining` が 0 になれば
- * `previous` の秘密を外してよい)。`kek` が無い・DB の失敗は投げる(scheduled の失敗として見える。書いた頁は残り、次の起床が続きを拾う)
+ * Rotates envelope encryption keys (`server.Rekey(seal:)`). `seal` is `{name, kek, previous}`.
+ * Rewraps DEKs encrypted under `previous` with `kek` (up to 1,000 rows per run) without calling
+ * a Service. KEKs are read from Target `secret`. Emits a summary log line
+ * `{"yumemi":"cron.rekey",seal,at,rewrapped,failed,remaining,unknown}` with counts only; once
+ * `remaining` reaches 0, `previous` can be removed. Missing `kek` or DB errors throw so the
+ * run fails visibly while already-rewrapped pages stay committed.
  */
 export async function rekey({seal,db,env,at,run,statement}) {
  const report=await rekeySeal({db,run,statement,t:targetOf(env),seal});
@@ -98,17 +105,17 @@ export async function rekey({seal,db,env,at,run,statement}) {
  return report;
 }
 
-/** 数える口の器の集計(0.12)。前の日と当日(UTC)の日と、その月を畳み直す(`framework.pageview_rollup`)。 */
+/** Aggregates pageview counts for the previous and current UTC day and their months (`framework.pageview_rollup`). */
 export async function rollupPageviews({db,run,at=new Date().toISOString()}) {
  await run(db,'framework/pageview_rollup',[at]);
 }
 
 /**
- * 冪等キーの古い行を消す(0.13)。保持期間は env `IDEMPOTENCY_RETENTION_HOURS`(正の数、既定 24、`t.vars` で読む)。
- * 生成の `shell.mjs` の scheduled が式によらず起動のたびに呼ぶ(`Lambda` を宣言した app は `shell.lambda.mjs` も呼び、
- * どちらも起床の鍵を取った起床だけ)。期間を過ぎた後の再投稿は新しい要求になる。
- * 0.16.0(yumemi-016-b11a):`server.blobs` を宣言した app は、同じ起床で付かない媒体も消す(`blobs.mjs` の `sweepBlobs`。
- * 宣言の無い app では何もしない)。
+ * Deletes expired idempotency key rows. Retention comes from env `IDEMPOTENCY_RETENTION_HOURS`
+ * (positive number, default 24, read via `t.vars`). Called on every scheduled invocation by
+ * generated `shell.mjs` (and `shell.lambda.mjs` when `Lambda` is declared, only after acquiring
+ * the lease). Retries after retention expires are treated as new requests.
+ * When `server.blobs` is declared, also sweeps unattached media blobs during the same run.
  */
 export const defaultIdempotencyHours=24;
 export async function purgeIdempotency({db,env,run,at=new Date().toISOString()}) {
@@ -120,10 +127,11 @@ export async function purgeIdempotency({db,env,run,at=new Date().toISOString()})
 }
 
 /**
- * 起床の鍵(0.16.0、yumemi-016-c5)。`Lambda` を宣言した app の生成の scheduled が起床の頭で 1 回呼ぶ。(式, 予定の時刻)の
- * 1 行を `framework.cron_lease` に入れ(`framework/cron_lease_take`、`ON CONFLICT DO NOTHING RETURNING 1`)、入れられた起床だけが
- * true。先に取った指し先があれば false で、`{"yumemi":"cron.skipped","cron","at"}` を 1 行 log に出す。DB の失敗は投げる
- * (その起床の仕事は走らない。片方だけの失敗で両方が走るのを避け、落ちは scheduled の失敗として見える)。
+ * Acquires the lease for a scheduled `(cron, at)` tick. Inserts into `framework.cron_lease`
+ * via `framework/cron_lease_take` (`ON CONFLICT DO NOTHING RETURNING 1`) and returns `true`
+ * only for the winning runner. If another target already took the lease, logs
+ * `{"yumemi":"cron.skipped","cron","at"}` and returns `false`. DB errors throw so both
+ * targets do not run on a partial failure.
  */
 export async function takeLease({db,run,cron,at}) {
  const taken=await run(db,'framework/cron_lease_take',[cron,at]);
@@ -133,9 +141,9 @@ export async function takeLease({db,run,cron,at}) {
 }
 
 /**
- * 古い起床の鍵を消す(0.16.0、yumemi-016-c5)。予定の時刻が `at` の 7 日より前の行。同じ起床を 2 つ目の指し先が引くのは
- * 数秒〜数分の後で、Lambda の非同期の再試行(既定で最大 6 時間)と Scheduler の再試行(既定で最大 24 時間)より長く持つ。
- * 生成の scheduled が冪等キーの掃除(`purgeIdempotency`)と同じ起床で呼ぶ。
+ * Deletes cron leases older than 7 days before `at`. Secondary targets check the lease
+ * seconds to minutes later, so 7 days comfortably exceeds default Lambda async retries
+ * (up to 6 hours) and Scheduler retries (up to 24 hours).
  */
 export const leaseRetentionDays=7;
 export async function sweepLeases({db,run,at=new Date().toISOString()}) {
@@ -144,10 +152,10 @@ export async function sweepLeases({db,run,at=new Date().toISOString()}) {
 }
 
 /**
- * 古い数えの窓を消す(0.16.0、yumemi-016-b6)。窓の始まりが `at` の 2 日より前の行(`framework/counter_sweep`)。いちばん長い
- * 窓は回数の天井の暦日で、始まりから終わりまでは夏時刻の日でも 25 時間 ── 2 日より前に始まった窓はどの時刻帯でも閉じている
- * (今の窓を消すと数えが 0 に戻り、天井の 2 倍まで通る)。1 分の窓(Lambda の流量)も同じ表なので同じ起床で消える。
- * 生成の scheduled が冪等キーの掃除(`purgeIdempotency`)と同じ起床で呼ぶ(`server.quotas` か `Lambda` を宣言した app)。
+ * Deletes counter windows that started more than 2 days before `at` (`framework/counter_sweep`).
+ * The longest window is a quota calendar day (at most 25 hours including DST fallback), so
+ * windows older than 2 days are closed in every timezone without resetting active quotas.
+ * One-minute rate-limit windows share the same table and are cleaned up together.
  */
 export const counterRetentionDays=2;
 export async function sweepCounters({db,run,at=new Date().toISOString()}) {

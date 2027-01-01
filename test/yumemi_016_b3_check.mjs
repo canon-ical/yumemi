@@ -1,12 +1,12 @@
-// 0.16.0 B3 ── 1 要求で n 個の id(`new_<entity>()`)と、R0・4 便のまとめのゲート 2 の P1 の直し。
-// `yumemi_016_b3_test_ffi.mjs` が `node test/yumemi_016_b3_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。
+// Verifies generated ID sequencing, connector failure diagnostics, cron helpers, and codec module coverage.
+// Invoked by `yumemi_016_b3_test_ffi.mjs` via `node test/yumemi_016_b3_check.mjs`; prints one ok/NG line per check.
 //
-// 1. `ctx.newId`:通し番号は verb の `auto_key` の id と同じ列(`nextId`)。呼ぶたびに別の id、同じ seed と同じ呼びの順なら同じ id、
-//    1 個目は今の `nextId`(= `seededId(seed, 0)`)と同じ値、verb を挟んでも同じ id が 2 度出ない
-// 2. `connectorFailureDiagnostic`:aws の口の失敗は `cause.status` から status を取る(`fetch failed (NNN)` の形も出し続ける)
-// 3. cron の `eachDue`・`hooked` を走らせて振る舞いを見る(生成の字の確かめでなく)
-// 4. codec の framework の module の一覧が `src/yumemi/*.gleam` の構成子を持つ型の module と揃っている
-// (5 の生成した app を通す節は生成器と一緒に `yumemi_gen` へ移る)
+// 1. `ctx.newId`: shares the ordinal sequence with verb `auto_key` (`nextId`), so calls yield distinct IDs,
+//    replay deterministically for the same seed and call order, match `seededId(seed, 0)` on the first call,
+//    and never collide across interleaved verbs.
+// 2. `connectorFailureDiagnostic`: reads HTTP status from `cause.status` while still supporting `fetch failed (NNN)`.
+// 3. Exercises `eachDue` and `hooked` runtime behavior directly.
+// 4. Ensures `server/codec.mjs`'s `framework` list covers every `src/yumemi/*.gleam` module declaring constructors.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -31,7 +31,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const { runtime } = await load("server/runtime.mjs");
 const spec = {
   SQL: { "verb/create": "INSERT", "framework/audit": "AUDIT" },
-  // 値型の parse を写す(値は `<型>:<字>` の字で見える)
+  // Stub scalar parser so values render as `<scalar>:<raw>`.
   c: { parse: (scalar, raw) => `${scalar}:${raw}`, encode: (value) => value },
   roots: {}, actors: {}, manualVerbs: { names: new Set() }, connectors: {}, connectorNames: {}, folds: {}, enqueues: {},
   boundaries: new Set(), relationDecoders: {}, reads: {}, subjects: [], apiKeyLabel: "yumemi.api_key:",
@@ -54,7 +54,7 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   check("newId: a different seed gives different ids", (await other.newId("note_id")) !== ids[0]);
 }
 {
-  // verb の `auto_key` の id と同じ通し番号 ── 別に数えると同じ id が 2 度出る
+  // Must share the ordinal counter with verb `auto_key` so IDs never repeat.
   const ctx = context(seed);
   const first = await ctx.newId("note_id");
   await ctx.stage("create", { title: "t" });
@@ -92,7 +92,7 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   const codec = { parse: (key, raw) => `${key}:${raw}` };
   const run = async (_db, query, params) => { calls.run.push([query, params]); return [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }]; };
   const calls = { run: [], invoke: [], sweep: 0 };
-  class Impostor {} // step の値でない、同じ名の class(`Done` を名乗る)
+  class Impostor {} // Unrelated class named `Done` (not a `step.Outcome`).
   Object.defineProperty(Impostor, "name", { value: "Done" });
   const outcomes = [step.Outcome$Done("x"), step.Outcome$Accepted(), step.Outcome$Fail("no"), new Impostor()];
   const invoke = async (state) => { calls.invoke.push(state); return outcomes[calls.invoke.length - 1]; };
@@ -104,7 +104,7 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   check("eachDue: each call runs as the system with a fresh seed", calls.invoke.every((state) => state.resolved === null && state.clauses[0].owner === "no_owner" && state.clauses[0].phases === null && state.at === "2026-11-12T00:00:00Z")
     && new Set(calls.invoke.map((state) => state.seed)).size === 4 && calls.invoke.every((state) => uuid.test(state.seed)), calls.invoke.map((s) => s.seed));
 
-  // 同時の編集で負けた行(`conflict`・40001)は飛ばして後の行へ進み、基盤の失敗は投げ直す
+  // Concurrent edit conflicts (`conflict` / `40001`) skip the row; infrastructure errors are rethrown.
   const raced = []; let sweeps = 0;
   const failures = [Object.assign(new Error("conflict")), Object.assign(new Error("serialization"), { code: "40001" }), step.Outcome$Done("ok")];
   const rows3 = async () => [{ id: "a" }, { id: "b" }, { id: "c" }];
@@ -124,16 +124,16 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   check("hooked: Accepted, Fail and a same-named class all throw 'did not complete' with the Service's name", refusals.every((message) => message === "article release did not complete"), refusals);
 }
 
-// ── 4. codec の framework の module の一覧 ──────────────────────────────────────
+// ── 4. codec framework module list ──────────────────────────────────────────────
 {
-  // 構成子を持つ型を宣言する `src/yumemi/*.gleam` は、`server/codec.mjs` の `framework` の一覧に import されていること。
-  // 一覧に無くてよい module は理由を添えてここに書く(足し忘れと見分ける)。
+  // Every `src/yumemi/*.gleam` declaring constructors must be imported in `server/codec.mjs`'s
+  // `framework` list, unless explicitly exempted below with a reason.
   const exempt = {
     front: "browser 側の型(back の値にならない)",
     gate: "app の gate の Plan・契約(back の値にならない)",
   };
   const codecText = fs.readFileSync(path.join(root, "src/yumemi/server/codec.mjs"), "utf8");
-  // `import * as 名 from '../er.mjs'` を src/yumemi の下の module の名(`er`・`front/color`)に直す。src/yumemi の外(prelude・stdlib)は null
+  // Map `import * as name from '../er.mjs'` to a module path under `src/yumemi` (null for prelude/stdlib).
   const moduleOf = (specifier) => {
     const relative = path.relative(path.join(root, "src/yumemi"), path.resolve(root, "src/yumemi/server", specifier));
     return relative.startsWith("..") ? null : relative.replace(/\.mjs$/, "");
@@ -142,7 +142,7 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   const listed = /const framework=\[([^\]]*)\]/.exec(codecText)?.[1].split(",").map((name) => name.trim()).filter(Boolean) ?? [];
   const listedModules = new Set(listed.map((name) => imported.get(name)).filter((module) => module !== null));
   check("framework list: `framework=[...]` is read and every name in it is an import", listed.length > 15 && listed.every((name) => imported.has(name)), listed);
-  // `pub type X {` / `pub opaque type X {` で、中に構成子が 1 つ以上ある(`pub type X` だけの型は値を持たない)
+  // Match `pub [opaque] type X { ...` containing at least one constructor (excluding constructorless types).
   const constructs = (text) => /^pub (?:opaque )?type \w+(?:\([^)]*\))? \{\s*\n?\s*[A-Z]/m.test(text);
   const missing = [];
   const unreasoned = [];
@@ -155,10 +155,10 @@ const series = await Promise.all([0, 1, 2, 3].map((n) => rt.seededId(seed, n)));
   check("framework list: every src/yumemi/*.gleam with a constructor is in the codec's list (or exempt with a reason)", missing.length === 0, `missing: ${missing.join(", ")}`);
   check("framework list: a module is not both exempt and listed", unreasoned.length === 0, unreasoned);
   check("framework list: front/color (a value an Entity can carry) is in the list", listedModules.has("front/color"), [...listedModules]);
-  // 一覧の module は Gleam の module として在る(消した module の import が残らない)
+  // Every listed module must correspond to an existing Gleam source file.
   const gone = [...listedModules].filter((module) => !fs.existsSync(path.join(root, "src/yumemi", `${module}.gleam`)));
   check("framework list: every listed module still exists in src/yumemi", gone.length === 0, gone);
-  // 試しに、構成子を持つ型の module を足して一覧が漏れを検めること(検めの機械が空振りしない)
+  // Sanity-check that the scanner detects known modules with constructors.
   check("framework list: the scan itself sees the known modules (effect, step, verb have constructors)", ["effect", "step", "verb"].every((module) => constructs(fs.readFileSync(path.join(root, "src/yumemi", `${module}.gleam`), "utf8"))));
 }
 

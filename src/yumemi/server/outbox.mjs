@@ -1,24 +1,26 @@
-// yumemi yumemi/server ── outbox の送り(sweep)と受け(consume)(WGy、0.11.1)。
-// 0.11.6:sweep は行を送る前に `framework/outbox_claim`(条件付き UPDATE)で取る。重なった sweep は同じ行を
-// 取れず、送らない。0.16.0:送りは指し先の `outbox.send`(`Target`、Workers は binding `OUTBOX`)。`sweep(db, t)` /
-// `consume(message, db, t)` の `t` は Target か env(0.15.0 の生成物の scheduled・cron は env を渡す。env なら Workers の
-// Target に包む)。指し先に `outbox` が無ければ sweep は行を取らずに返す(行は残り、配達の口のある sweep が送る)。
-// `recording(db)` は要求の中で outbox へ INSERT する文が commit されたかを数える(fetch の口が使う)。
-// 0.16.0(yumemi-016-c5):受けの seed は試行ごとに引かず、outbox の行の id から導く(`seed.mjs`)── Queue のやり直しでも
-// `new_<entity>()` の id が同じ(B3 のゲート 2 の P1-1)。
+// Outbox sender (`sweep`) and consumer (`consume`) for yumemi/server.
+// `sweep` claims each row via conditional UPDATE (`framework/outbox_claim`) before sending
+// so overlapping sweeps never double-send. Delivery uses `target.outbox.send` (e.g. Workers
+// binding `OUTBOX`). Both `sweep(db, t)` and `consume(message, db, t)` accept a `Target` or
+// a raw env object (wrapped as a Workers Target for compatibility with 0.15.0 generated callers).
+// If the target has no `outbox`, `sweep` leaves rows untouched without claiming them.
+// `recording(db)` tracks whether an outbox INSERT committed during a request.
+// Consumer seeds are derived from the outbox row id (`seed.mjs`) so queue retries produce
+// identical generated entity ids.
 import { strip } from './read_retry.mjs';
 import { envOf } from './target.mjs';
 import { targetOf } from './target/env.mjs';
 import { derivedSeed } from './seed.mjs';
 import { Outcome$isFail } from '../step.mjs';
 
-// outbox へ INSERT する文か(生成の outbox_parent / outbox_child も、手書きの SQL の `WITH … INSERT` も)。
-// 注釈と文字列の中の字は数えない。引用識別子(`"framework"."outbox"`)は見ない
+// Detects INSERT statements targeting `framework.outbox` (both generated and hand-written SQL),
+// ignoring comments and string literals (quoted identifiers like `"framework"."outbox"` are not matched).
 const insertsOutbox=text=>/\binsert\s+into\s+framework\s*\.\s*outbox\b/i.test(strip(text??''));
 
 /**
- * db を包み、outbox へ INSERT する文が成功で返ったか(commit されたか)を `wrote()` で返す。
- * 失敗した文・rollback した transaction は数えない。読みしか無い要求では何も足さない(文の字を見るだけ)。
+ * Wraps `db` and reports via `wrote()` whether any INSERT into `framework.outbox` succeeded
+ * (committed). Failed statements and rolled-back transactions are not counted; read-only
+ * requests incur only the regex check.
  */
 export function recording(db) {
  let wrote=false;
@@ -29,31 +31,31 @@ export function recording(db) {
  return {db:tracked,wrote:()=>wrote};
 }
 
-// 表(kind の集合・id の codec・consumer の対応)は app の生成物 `gen/queue_runtime.mjs` が渡す。
+// Dispatch tables supplied by generated `gen/queue_runtime.mjs`:
 //
-// - `kinds`: 送る kind の名(`framework/outbox_sweep` の `$1`)
-// - `ids`: kind -> { id: <scalar の名>, versioned?: true }。versioned は Args が (id, version)、それ以外は (id, event)
-// - `consumers`: kind -> { base, module, root, actor, party?, field }。root の 1 文を持たない consumer は、
-//   base の Service の root を読み、`field` の Entity と相だけを写して自分の Root を作る。`party` は借りた root を
-//   読む session の party(app の `server.roots` の `QueueParty`)。無ければ party 無しで読む
-// - `registry`(byName)/ `codec` / `runtime`(run・invoke・loadRoot・makeContext・step)は app の生成物の
-//   module 名前空間。生成物どうしが循環して import するので、中身は呼ばれた時に読む
-/** root の行が無い(`runtime.mjs` の `loadRoot` の `not_found`)。cron の `eachDue` も同じ判定で行を飛ばす */
+// - `kinds`: outbox kinds to sweep (`$1` for `framework/outbox_sweep`)
+// - `ids`: kind -> `{ id: <scalar name>, versioned?: true }`; versioned consumers receive `(id, version)`, others receive `(id, event)`
+// - `consumers`: kind -> `{ base, module, root, actor, party?, field }`; consumers without their own root SQL
+//   load the base Service's root and copy `field` and phase into their Root. `party` sets the session party
+//   when reading the borrowed root (`QueueParty`), or null when omitted.
+// - `registry` (`byName`), `codec`, and `runtime` (`run`, `invoke`, `loadRoot`, `makeContext`, `step`) are
+//   generated module namespaces, read lazily at call time to tolerate circular imports.
+/** Returns true when an error is a 404 `not_found` from `loadRoot` (shared with `cron.eachDue`). */
 export const missingRoot=error=>error?.message==='not_found'&&error?.status===404;
 
-// 受けが CAS の負け(P0001 の `conflict`)で投げた error → その行の `{kind, id}`(yumemi-016-c10)
+// Maps a CAS conflict error (`P0001` with message `'conflict'`) back to its outbox `{kind, id}`.
 const conflicted=new WeakMap();
 /**
- * `conflict` の受けを何回目の配達から log に出すか(Workers の Queue の `attempts`、SQS の `ApproximateReceiveCount` は 1 から)。
- * 3 にしたのは、Queues の `max_retries` の既定 3 では配達が 4 回で DLQ へ落ち、毎時の sweep が送り直すと数が 1 に戻るから
- * (5 だと既定の設定で 1 度も出ない)
+ * Attempt count at which repeated `conflict` deliveries are logged (1-based `attempts` on
+ * Workers Queues or `ApproximateReceiveCount` on SQS). Set to 3 because Queues' default
+ * `max_retries` is 3 (DLQ after 4 deliveries, and hourly sweeps reset the counter to 1).
  */
 export const conflictRepeatedFrom=3;
 /**
- * 殻の受け(Workers の `queue`、Lambda の `deliver`)が consume の投げを retry に回す前に呼ぶ。投げが CAS の負けの `conflict` で、
- * 配達の回数 `attempts` が `conflictRepeatedFrom` 以上なら `{"yumemi":"outbox.conflict_repeated",kind,id,attempts}` を 1 行
- * (値は出さない)。行は done にしない(retry に回る ── C9 のゲート 2 の P1-A:版付きの kind・消えた親の下の子は、log を
- * 出さずに DLQ と毎時の sweep を回り続けた)
+ * Called by queue adapters before retrying a failed delivery. When the error is a CAS
+ * `conflict` and `attempts >= conflictRepeatedFrom`, logs
+ * `{"yumemi":"outbox.conflict_repeated",kind,id,attempts}` without marking the row done
+ * so it remains eligible for retry.
  */
 export function conflictRepeated(error,attempts) {
  const row=error!==null&&typeof error==='object'?conflicted.get(error):undefined;
@@ -70,7 +72,7 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
   const rows=await run(db,'framework/outbox_sweep',[kinds]);
   let sent=0;
   for(const row of rows) {
-   // 送る前に sent_at を進める。先に取った sweep があれば 0 行で、この sweep は送らない
+   // Advance `sent_at` before sending; 0 rows means another sweep already claimed this row.
    const claimed=await run(db,'framework/outbox_claim',[row.id]);
    if(!claimed?.length) continue;
    await t.outbox.send({id:row.id});
@@ -114,14 +116,12 @@ export function outbox({ kinds, ids, consumers, registry, codec, runtime }) {
    });
   }
   await settled(row,()=>invoke({record,args,db,env,target:t,connectors,resolved:null,clauses:[{phases:null,owner:'no_owner'}],at:new Date().toISOString(),seed,eventId:row.id}));
-  // 業務の失敗(logic の Fail・`step.reject`・PostgreSQL の RAISE の P0001)で終わった受けは、行を done にして log を 1 行出し、
-  // 投げない(0.16.0、yumemi-016-c9 ── maintainer decision)。Queue は ack し、sweep は送り直さない(前は Queue の retry と毎時の sweep で
-  // 回り続け、決まった seed の下では断りの行の主キーがぶつかって 503 → DLQ を毎時くり返した)。`reject` は断りの verb と
-  // 同じ transaction で done を入れる(`runtime.mjs`)ので、ここの done は 0 行の UPDATE。root の行が消えている受け(`loadRoot` の
-  // `not_found`)も業務の失敗に数える(r2、maintainer decision ── 前は 404 が retry → DLQ → 毎時の sweep を繰り返した)。DB・connector の
-  // 失敗は今までどおり投げて再試行に回す。verb の CAS の負け(`framework.require_rows(…,'conflict')` の P0001 の `conflict`)は
-  // 業務の失敗に数えず投げる(r3、maintainer decision ── 同時の書きで負けた受けを捨てない。retry で新しい root から読み直す。cron の
-  // `eachDue` が `conflict` を次の起床に残すのと揃える)
+  // Consumers ending in a business failure (`Fail` outcome, `step.reject`, PostgreSQL `P0001`,
+  // or `not_found` from `loadRoot`) mark the row done and log one line instead of throwing,
+  // avoiding endless retry/DLQ/sweep loops. `step.reject` already marks the row done in its
+  // own transaction, so the UPDATE here is a no-op. DB/connector errors and CAS conflicts
+  // (`P0001` with message `'conflict'`) are rethrown for retry against a fresh root, matching
+  // `cron.eachDue`.
   async function settled(row,work) {
    let outcome;
    try { outcome=await work(); }

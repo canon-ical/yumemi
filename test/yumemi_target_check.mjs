@@ -1,13 +1,13 @@
-// yumemi-016-c1(0.16.0)── 指し先の契約 `Target` の Workers の実装(`target/workers.mjs`)を偽の env と偽の execution で組んで
-// 確かめる。`yumemi_target_test_ffi.mjs` が `node test/yumemi_target_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。
+// Verifies the Workers implementation of the `Target` contract (`target/workers.mjs`) using fake env and execution objects.
+// Invoked by `yumemi_target_test_ffi.mjs` via `node test/yumemi_target_check.mjs`; prints one ok/NG line per check.
 //
-// 1. 秘密の 3 形(字・`.get()`・無い)と、読めないときの `TargetError`(503・connector 'target')
-// 2. `after` が `waitUntil` に仕事を渡す。`waitUntil` の無い execution では `after` が null
-// 3. `limit` の binding の探し(`RATELIMITS`・`API_RATE_LIMIT`・`ratelimits`、差しの `rateLimiter` が先)
-// 4. outbox の `send`(binding `OUTBOX`)、signal(DO `YUMEMI_LIVE`)、app(`APP`)
-// 5. runtime の読み:`SECRET_HMAC` の無いときは今までどおり投げる、sweep は outbox の無い指し先で行を取らない、
-//    handlers が dispatch・sweep・consume に同じ Target を渡す(`waitUntil` が無ければ sweep を始めずに応答を返す)、
-//    合図は `waitUntil` が無ければ撃たない
+// 1. Secrets in three forms (string, `.get()`, absent) and `TargetError` (503, connector `'target'`) when unreadable.
+// 2. `after` delegates to `waitUntil`, or is null when `waitUntil` is unavailable.
+// 3. `limit` binding lookup (`RATELIMITS`, `API_RATE_LIMIT`, `ratelimits`; injected `rateLimiter` takes precedence).
+// 4. `outbox.send` (`OUTBOX`), `signal` (DO `YUMEMI_LIVE`), and `app` (`APP`).
+// 5. Runtime integration: missing `SECRET_HMAC` still throws, `sweep` skips claiming when `outbox` is absent,
+//    `handlers` passes the same `Target` to `dispatch`/`sweep`/`consume` (skipping sweep without `waitUntil`),
+//    and live signals are only sent when `waitUntil` is present.
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerHooks } from "node:module";
@@ -35,7 +35,7 @@ const { runtime } = await load("yumemi/server/runtime.mjs");
 const { handlers } = await load("yumemi/server/worker.mjs");
 const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
 
-// ── 1. 秘密 ───────────────────────────────────────────────────────────────
+// ── 1. secrets ────────────────────────────────────────────────────────────
 {
   const t = workersTarget({ A: "plain-value", B: { get: async () => "stored-value" }, EMPTY: "", NULL_STORE: { get: async () => null } }, {});
   check("secret: a string env value is the secret", await t.secret("A") === "plain-value");
@@ -82,7 +82,7 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
   check("limit: a binding that throws throws (the entry maps it to 503 rate_limit)", thrown?.message === "down", String(thrown));
 }
 
-// ── 4. outbox・signal・app ─────────────────────────────────────────────────
+// ── 4. outbox, signal, app ────────────────────────────────────────────────
 {
   const sent = [];
   const t = workersTarget({ OUTBOX: { async send(message) { sent.push(message); } } });
@@ -98,13 +98,12 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
     sentCount === 2 && accepted.status === 204 && JSON.stringify(calls) === JSON.stringify([["publish", "id:note:1"], ["fetch", "id:note:2", "1999999999", "p-1"]]), calls);
   check("signal: null without the YUMEMI_LIVE binding", workersTarget({}).signal === null && workersTarget({ YUMEMI_LIVE: {} }).signal === null);
   const app = workersTarget({ APP: { fetch: async () => new Response("app") } });
-  // blobs は B11a から置き場の名を受ける関数(binding が無ければ null)。cache・transform は B11c から名を受ける関数(purge の設定・
-  // Images の binding が無ければ null)
+  // `blobs`, `cache`, and `transform` are name-parameterized factories returning null when their bindings are absent.
   check("app: fetch goes to the APP binding; null without it; blobs, cache and transform give null without their bindings",
     await (await app.app.fetch(new Request("https://app.internal/x"))).text() === "app" && workersTarget({}).app === null && typeof app.blobs === "function" && app.blobs("MEDIA") === null && typeof app.cache === "function" && app.cache("MEDIA_CACHE") === null && typeof app.transform === "function" && app.transform("IMAGES") === null);
 }
 
-// ── 5. 印と runtime の読み ─────────────────────────────────────────────────
+// ── 5. markers and runtime reads ──────────────────────────────────────────
 {
   const env = { X: "1" };
   const t = workersTarget(env, {});
@@ -142,7 +141,7 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
     JSON.stringify(purged) === JSON.stringify(["2026-11-10T00:00:00.000Z", "2026-11-11T22:00:00.000Z", "2026-11-11T00:00:00.000Z"]), purged);
 }
 
-// ── handlers:dispatch・sweep・consume に同じ Target ─────────────────────────
+// ── handlers: shared Target across dispatch, sweep, and consume ───────────
 {
   const waited = [];
   let given = null, swept = null;
@@ -163,13 +162,13 @@ const { purgeIdempotency } = await load("yumemi/server/cron.mjs");
   const acked = [];
   await worker.queue({ messages: [{ body: { id: "m1" }, ack: () => acked.push("m1"), retry: () => acked.push("retry") }] }, env, execution);
   check("handlers.queue: consume gets a Target that carries the env", consumed.length === 1 && consumed[0][0].id === "m1" && isTarget(consumed[0][1]) && consumed[0][1][envOf] === env && acked[0] === "m1");
-  // 0.16.0(yumemi-016-c2、C1 のゲート 2 の P1-1):`t.after` の無い execution では sweep を始めずに応答を返す(前は TypeError で応答が潰れた)
+  // Without `t.after`, return the response without starting a sweep (avoiding a TypeError).
   let started = 0;
   const bare = await handlers({ dispatch: async () => new Response(null, { status: 202 }), database: () => ({}), observe: () => {}, sweep: async () => { started++; return 0; }, consume: async () => {} }).fetch(new Request("https://api.test/x"), env, {});
   check("handlers.fetch: without waitUntil the response comes back and the sweep does not start", bare.status === 202 && started === 0, [bare.status, started]);
 }
 
-// ── 入口の合図:`t.signal` と `t.after` が揃ったときだけ撃つ ─────────────────────
+// ── HTTP entry signals: fire only when both `t.signal` and `t.after` exist ─
 {
   const { http } = await load("yumemi/server/http.mjs");
   const { Outcome$Done } = await load("yumemi/step.mjs");

@@ -1,83 +1,58 @@
-// yumemi yumemi/server ── HTTP の入口の検査 1〜10(WGy r3、0.11.1)。
-// host → route → origin → browser → admit → resolve → subject → decode → judge → execute の段を持ち、
-// 生成の `gen/entry/http.gleam` が段ごとに呼ぶ。名ごとの表は app の生成物 `gen/http_runtime.mjs` が渡す。
+// HTTP entry check pipeline (stages 1–10) for yumemi/server:
+// host -> route -> origin -> browser -> admit -> resolve -> subject -> decode -> judge -> execute.
+// Generated `gen/entry/http.gleam` calls each stage in order using tables from `gen/http_runtime.mjs`.
 //
-// spec の欄:
-// - `registry` / `attached` / `c`(生成の codec)/ `runtime`(生成の runtime:resolveSession・resolveApiKey・
-//   apiKeyHmac・invoke・run・step)/ `entryCredential`(yumemi/entry の credential)
-// - `hosts`: 入口の名 -> env の変数名(`WWW_HOST`)。値は `t.vars`(0.16.0 B15b ── env を直に読まない)
-// - `args`: Service -> [[欄, 型の語彙]]。語彙は `decodeArg` を見よ
-// - `modules`: 列挙の module の名 -> JS の module(構成子の和)
-// - `phaseGates`: root を持たず、主体の相で絞る Service -> 通す相の名
-// - `accepted`: Service -> Accepted の応答の欄の名(root の Entity)
-// - `attached`: 口の名 -> ★ の実装(framework の session の口は機関が持つ)
-// - `roles`: attached の口の名 -> 役の名の並び(`read_session` / `switch_subject` / `tail_path` と、種類を持つ
-//   `declare:<kind>` / `needs_declared:<kind>`)。app の `src/server.gleam` の `attached_roles` から。framework は口の名を知らない
-// - `browserCookie`: browser の署名 cookie(`{cookie,binding,maxAgeDays,declarations:[{kind,claim,maxAgeDays,consent?}]}`)か null。
-//   payload の `id` がユニークの印、申告は種類ごとの `claim` の欄(申告の時刻)。`browser` の宣言から。`consent` は
-//   `ConsentDeclaration` の同意の名(0.16.0 B9)── session の主体がいるブラウザの要求では、申告をアカウントの同意だけで読む
-//   (検査 9 の頭、`consentDeclared`)。session の読み(`read_session`)は同意を持つアカウントの cookie に申告を焼き直す
-// - `pageviews`: 入口の名 -> 数える口(`{only,fields,sink}`)。面の門の `pageview` から(0.12)。受け口は `<prefix>/_yumemi/pageviews`
-// - `subjectFree`: 入口の主体の集合の検査を外す Service の名(`subject_free` の宣言から。主体を切り替える前に読む口)
-// - `idempotencyOff`: 冪等の記録を引かず書かない Service の名(0.16.0 B15b、`intake` の `Idempotent(enabled: False)`)。
-//   `Idempotency-Key`(MCP の `_idempotency_key` も)を持つ要求も、鍵の無い要求と同じに走る。無ければ空
-// - `origins`: 入口の名 -> env の名(0.16.0 B15b、`intake` の `Origins`)。在る入口の検査 3 は、App の全 host の origin で
-//   なく env の値(`t.vars`。`,` か空白で区切った origin の並び、`https://` の無い項は host と読む)の origin だけを通す。
-//   socket の口の Origin もその表。値が無い・空なら書きを全部断る(fail closed)
-// - `failures`: 失敗の符号と status・制約名と符号(0.16.0 B13、`failures` の宣言)。`{status: 符号 -> status, services: Service ->
-//   符号 -> status, constraints: DB の制約名 -> 符号}`。業務の失敗の status は `services`、`status`、★ の `failure_status`、422 の順で
-//   引く。DB の失敗(SQLSTATE 23)の `constraint` が `constraints` に在れば、その符号の業務の失敗に写す(★ の `failure` より先)。無ければ null
-// - `hooks`: ★ の業務の行(下の `hook(...)` の名)。どれも無くてよい。`consent_bake(s, kinds)` は session の読みが同意から
-//   申告を焼き直す前に呼ばれ(★ の `judge` の後)、偽を返せば焼かない(0.16.0 B9 ── 入口・主体ごとの止め)
-// - `challenge`: 人の確かめの業者(0.16.0 B8、`challenge` の宣言)。`{field, secret, provider}` で、`field` は本文で token を
-//   運ぶ欄、`secret` は siteverify の鍵の秘密の名(`t.secret`)、`provider` は業者を選ぶ env の名(`t.vars`、値は `turnstile` /
-//   `recaptcha`)。要件 `Challenged(action)` を持つ Service の要求は、本文から欄を外して(Args・`rawArgs`・log に token を
-//   残さない)、冪等の記録の引きの後・Service の前に siteverify へ送る。通らない・`action` が違う・hostname が入口の host に
-//   無い(reCAPTCHA は score が 0.5 より下も)は 400 `invalid_argument`(field は `field`)。siteverify の不通・timeout・
-//   読めない応え・鍵の誤りの code・秘密が無い・`provider` の値が知らない名は閉じる側の 503 `upstream_unavailable`
-//   (connector `challenge`)と log の 1 行(値・token は出さない)。業者の試験用の鍵は秘密と vars `YUMEMI_CHALLENGE_TEST` で
-//   見分ける ── 秘密が業者の公開の試験用の秘密で、かつ指し先に `YUMEMI_CHALLENGE_TEST=1` があるときだけ、hostname を見ず、
-//   応えに `action` が無くても通し、reCAPTCHA の score も見ない(通したら log `challenge.test_key` の 1 行)。印が無いのに
-//   試験用の秘密なら siteverify へ送らず 503(reason `key`)。試験用の秘密と印は本番に置かない。宣言が無ければ null
-// - `quotas`: 回数の天井(0.16.0 B6、`quotas` の宣言)。`[{name, services, party, browser, zone}]`。`services` の要求を、
-//   session の party があれば party の鍵(`p:<party>`)と上限 `party`、無ければ browser の印の鍵(`b:<id>`)と上限 `browser`
-//   で、時刻帯 `zone` の暦日の窓で数える(`framework/counter_take`、名は `quota:<name>`)。数えた後の数が上限を超えたら 429
-//   `quota_exceeded`(本文に `quota` と `reason`)。上限 0 と、party も印も無い要求は数えずに 429。`reason` は使い切った
-//   (上限 0 も)なら `exhausted`、party も印も無ければ `unidentified`。数えは冪等の記録の引きと人の確かめの後・Service の前の
-//   1 文(読みの Service も。Service の transaction の外)。Service が 5xx で終わった要求は数えを 1 戻し、業務の失敗(4xx)は
-//   戻さない。無ければ null
+// `spec` fields:
+// - `registry`, `attached`, `c` (generated codec), `runtime` (`resolveSession`, `resolveApiKey`,
+//   `apiKeyHmac`, `invoke`, `run`, `step`), `entryCredential` (`yumemi/entry` `credential`)
+// - `hosts`: entry name -> env variable name (`WWW_HOST`), read via `t.vars`
+// - `args`: Service -> `[[field, typeSpec]]` (see `decodeArg` for vocabulary)
+// - `modules`: enum module name -> JS module namespace
+// - `phaseGates`: rootless Services gated by subject phase -> allowed phase names
+// - `accepted`: Service -> field name in Accepted responses (root entity id)
+// - `roles`: attached endpoint name -> role tags (`read_session`, `switch_subject`, `tail_path`,
+//   `declare:<kind>`, `needs_declared:<kind>`)
+// - `browserCookie`: signed browser cookie config (`{cookie, binding, maxAgeDays, declarations}`),
+//   or null. Each declaration may specify `consent` (`ConsentDeclaration`); for signed-in browser
+//   requests, consented declarations are resolved solely from account consents (`consentDeclared`)
+//   and baked back into the cookie on `read_session`.
+// - `pageviews`: entry name -> pageview tracking config (`{only, fields, sink}`) at `<prefix>/_yumemi/pageviews`
+// - `subjectFree`: Services exempt from the entry's subject-set check (used before switching subjects)
+// - `idempotencyOff`: Services that bypass idempotency lookup/recording (`Idempotent(enabled: False)`)
+// - `origins`: entry name -> env variable name (`Origins`), comma/whitespace-separated origins (or hosts)
+//   checked instead of all app hosts; missing/empty rejects all writes (fail closed)
+// - `failures`: `{status, services, constraints}` mapping business failure codes to HTTP statuses and
+//   PostgreSQL SQLSTATE 23 constraint names to business failure codes
+// - `hooks`: optional app hooks (`consent_bake(s, kinds)` can return false to skip baking a declaration)
+// - `challenge`: human verification config (`{field, secret, provider}` for `turnstile` / `recaptcha`).
+//   For `Challenged(action)` Services, strips `field` before decoding/logging and verifies it against
+//   siteverify after idempotency replay and before execution. Invalid tokens/action/hostname/score return
+//   400 `invalid_argument`; provider/secret/network failures fail closed with 503 `upstream_unavailable`
+//   (connector `'challenge'`). Public test keys are accepted only when `YUMEMI_CHALLENGE_TEST=1` is set
+//   (logging `challenge.test_key`); otherwise they fail closed with 503.
+// - `quotas`: `[{name, services, party, browser, zone}]` calendar-day request quotas counted via
+//   `framework/counter_take` outside the Service transaction (`p:<party>` or `b:<id>`). Exceeding the
+//   limit or having neither party nor browser marker returns 429 `quota_exceeded`. 5xx outcomes and
+//   idempotency replays decrement the count back by 1; 4xx business failures do not.
 //
-// 数える口の Service(`pageviews` の `sink.service`、0.16.0 B13)は route の表(`routesFor`)から引かない ── 受け口だけが呼ぶ。
-// route の宣言がその Service を名指すのは生成器が止める(第 66 条)
+// Pageview sink Services (`pageviews.*.sink.service`) are excluded from `routesFor` and invoked only
+// by the pageview endpoint.
 //
-// 冪等キー(0.13):書きの Service(effect が write、`runtime.invoke` で走るもの)への要求が `Idempotency-Key` を
-// 持てば、(party, key) で `framework.idempotency` を引く。同じ本文(`request_hash`)の記録があれば記録した応答を
-// そのまま返し、違う本文なら 409 `idempotency_conflict`。無ければ Service を走らせ、runtime が書きの transaction の
-// 先頭に記録を入れる。並んで来た 2 本目は一意の制約で transaction ごと落ちるので、落ちた後に引き直して 1 本目の
-// 応答を返す。キーの無い要求・読みの Service・attached の口・port は今までどおり。
-// `request_hash` は env の鍵(`IDEMPOTENCY_HASH_KEY`)の HMAC-SHA256 に版の印 `h1:` を付けたもの(0.13.2)。鍵が
-// 無ければキーを持つ書きを 503 で断る(鍵の無い hash に戻らない)。比べは前の鍵(`_PREVIOUS`)と 0.13.1 までの印の無い
-// SHA-256 の行にも当てる(残すのは今の鍵の HMAC だけ)。
+// Idempotency: write Services carrying `Idempotency-Key` check `framework.idempotency` by `(party, key)`.
+// Matching `request_hash` replays the stored response; mismatched body returns 409 `idempotency_conflict`.
+// Hashes use HMAC-SHA256 under `IDEMPOTENCY_HASH_KEY` (prefixed `h1:`); missing/short keys fail closed
+// with 503. Comparison also accepts `_PREVIOUS` during rotation and legacy unprefixed SHA-256 rows.
 //
-// 合図(0.14):`live`(生成の registry の表、Service -> [Entity, root の行の id の列])に在る読みの Service が通れば、
-// 応答に札の header `x-yumemi-live` を付ける(表の読みは面の Page で `Live` に置かれた Block の読みだけ、0.14.1。
-// 表に無い読みは header ごと無い)。書きの Service が commit したら、応答の後に(`t.after`、Workers は `waitUntil`)
-// 宛先へ合図する(`t.signal`、Workers は DO `YumemiLive`)。入口の prefix + `/_yumemi/live` の GET は socket の口で、札の署名・期限・
-// session の party(party の無い札は browser の印)・`Origin` を見てから、札の期限と party を載せて DO へ渡す(外れは
-// 403、理由を log に 1 行)。DO は期限の来た socket を閉じる。札・合図は `live.mjs`。Lambda は API Gateway の WebSocket と
-// 表 `framework.live_socket`(`live_socket.mjs`、0.16.0)で、確かめはこの口のまま。
+// Live signals: read Services listed in `live` attach `x-yumemi-live` when a destination applies;
+// committed write Services publish signals post-commit via `t.after` and `t.signal`.
+// `GET <prefix>/_yumemi/live` validates upgrade, key, Origin, and token before forwarding to the target.
 //
-// MCP の口(0.15.0、y-mcp-a):`credential: SessionMcp` の入口の prefix + `/_yumemi/mcp` は MCP(Streamable HTTP の
-// 最小の形 ── 状態なし、POST 1 つに JSON-RPC 1 つ、応答は JSON、GET は 405)の口で、検査 2 の頭で拾う(`mcp.mjs`)。
-// 検査は「媒体の段」(1〜6)と「意味の段」(7〜10)に割ってある。口が自分で持つのは 2(tool の名で `routesFor` から引く)・
-// 3(飛ばす ── cookie を読まないので CSRF は無い)・5・6(OAuth の Bearer を `framework.grant` の 1 文で引く)だけで、
-// 7・8・9・10 は HTTP と同じ `subject` / `decode` / `judge` / `execute` を呼ぶ。応答の写しだけが JSON-RPC になる。
-// 媒体(`s.medium`:session・api_key・mcp)と入口・client は audit の列へ(runtime の finish)。
+// MCP: `SessionMcp` entries serve stateless Streamable HTTP at `<prefix>/_yumemi/mcp` (`mcp.mjs`),
+// handling stages 2/3/5/6 directly via Bearer grants while reusing HTTP stages 7–10 (`subject`,
+// `decode`, `judge`, `execute`).
 //
-// 指し先(0.16.0、yumemi-016-c1):秘密・応答の後の仕事・流量・合図は `s.target`(`target.mjs` の `Target`、`targetIn(s)` で読む)だけを読む。
-// 入力に `target` が無ければ(0.15.0 の呼び方・test)env と execution から Workers の Target を組む(`targetOf`)。
-// 秘密でない env の字(入口の host・`COOKIE_DOMAIN`・`ISOLATE_MARKER`・MCP の認可サーバー・`Origins` の env)も `t.vars` で
-// 読む(0.16.0 B15b)── Target だけを渡し env を渡さない指し先でも入口が引ける。
+// Targets: secrets, background work (`after`), rate limits, signals, and non-secret env vars (`t.vars`)
+// are read through `s.target` (`targetIn(s)`), wrapping `s.env`/`s.execution` when omitted.
 import * as framework_entry from '../entry.mjs';
 import { Credential$isApiKey, Credential$ApiKey$per_minute, Subjects$isAnySubject, Subjects$isSubjects, Subjects$Subjects$0 } from '../entry.mjs';
 import { Requirement$isDeclared, Requirement$Declared$kind, Requirement$isChallenged, Requirement$Challenged$action, Requirement$isConsented, Requirement$Consented$kind, Requirement$isConsentedFor, Requirement$ConsentedFor$kind, Requirement$ConsentedFor$subject } from '../require.mjs';
@@ -93,23 +68,23 @@ import { Outcome$isFail, Outcome$Fail$0, Outcome$isAccepted, Outcome$Done$0 } fr
 import { Option$Some, Option$None } from '../../../gleam_stdlib/gleam/option.mjs';
 import { Result$Ok, Result$Error, Result$isError, Result$Error$0 } from '../../gleam.mjs';
 
-// request_hash の鍵の env の名。app は宣言しない(`IDEMPOTENCY_RETENTION_HOURS` と同じ)
+// Env variable names for `request_hash` HMAC keys (implicit, like `IDEMPOTENCY_RETENTION_HOURS`).
 const idempotencyHashKey='IDEMPOTENCY_HASH_KEY';
 const idempotencyHashKeyPrevious='IDEMPOTENCY_HASH_KEY_PREVIOUS';
-// 鍵の最短の長さ(字)。短い鍵は総当たりで割れるので、無いのと同じに断る。browser の鍵も同じ長さ(0.16.0 B15b)
+// Minimum key length (chars) for idempotency hash and browser signing keys; shorter keys fail closed.
 const idempotencyHashKeyMin=32;
 const browserKeyMin=32;
-// 鍵の値 -> 取り込んだ鍵(の Promise)。isolate の中で使い回す。差し替えの間は今と前の 2 つで、増えすぎたら捨てる
+// Cache of imported CryptoKey promises keyed by raw secret (kept small across rotations).
 const idempotencyHashKeys=new Map();
 
-// 要求の指し先。入口(`host`)を通らず段を直に呼ぶ道(★ の port・test)でも、初めて読んだときに組んで置く
+// Lazily wrap `env`/`execution` into a `Target` when a stage is invoked directly (e.g. ports or tests).
 const targetIn=s=>s.target??=targetOf(s.env,s.execution,{rateLimiter:s.rateLimiter});
-// 秘密でない env の字(`t.vars`)。`ISOLATE_MARKER` は test の印で、無ければ付けない
+// Non-secret env vars via `t.vars`; `ISOLATE_MARKER` is an opt-in test header flag.
 const varsOf=(s,name)=>targetIn(s).vars(name);
 const isolateMarked=s=>varsOf(s,'ISOLATE_MARKER')==='1';
 
-// OwnHost 時の AUTH_HOST と COOKIE_DOMAIN の親子関係検査。
-// IP リテラル・空文字・先頭/末尾ドット・ポート/パス/空白・無関係ドメイン・接尾辞偽装を拒否する。
+// Validates that `cookieDomain` is `authHost` or a parent domain in `OwnHost` mode.
+// Rejects IP literals, empty strings, leading/trailing dots, ports/paths/whitespace, unrelated domains, and suffix spoofing.
 export function validOwnHostCookieDomain(authHost, cookieDomain) {
  if(typeof authHost!=='string'||typeof cookieDomain!=='string') return false;
  const host=authHost.trim().toLowerCase();
@@ -130,10 +105,10 @@ export function http(spec) {
  const bc=spec.browserCookie??null;
  const browserSeconds=(bc?.maxAgeDays??0)*86400;
  const roleOf=(name,role)=>(spec.roles?.[name]??[]).includes(role);
- // `declare:<kind>` / `needs_declared:<kind>` の種類の並び
+ // Kinds registered for `declare:<kind>` / `needs_declared:<kind>`.
  const roleKinds=(name,role)=>(spec.roles?.[name]??[]).filter(x=>x.startsWith(role+':')).map(x=>x.slice(role.length+1));
  const maxBlobBytes=20*1024*1024;
- // 媒体の置き場と認可(0.16.0 B11a、`server.blobs`)。宣言の無い app は null で、媒体の読みの口も付いた印も掃除も無い
+ // Media blob store/access config (`server.blobs`); null disables media routes, claims, and sweeping.
  const blobs=spec.blobs??null;
  if(blobs) declareSweep(blobs,spec.runtime.run);
  function domainAttr(envOrTarget) {
@@ -141,7 +116,7 @@ export function http(spec) {
   const domain=targetOf(envOrTarget).vars(cookieDomainEnv);
   return typeof domain==='string'&&domain?` Domain=${domain};`:'';
  }
- // `env` は env か Target(★ は env を渡す)。`COOKIE_DOMAIN` は `t.vars`、未設定・空文字・HostOnly(null)時は Domain 属性を省略
+ // `env` may be a plain env or a `Target`. Omits `Domain` when `COOKIE_DOMAIN` is unset, empty, or HostOnly (null).
  function sessionCookie(id,env,clear=false) {
   return `session=${id}; Path=/;${domainAttr(env)} HttpOnly; Secure; SameSite=Lax; Max-Age=${clear?0:cookieSeconds}`;
  }
@@ -150,19 +125,19 @@ export function http(spec) {
  }
  const base64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
  const bytes=raw=>Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0));
- // browser の鍵(`t.secret`)。無い・32 字より短いなら投げる(署名は 503、確かめは印なし)。`env` は env か Target(★ は env を渡す)
+ // Browser cookie signing key via `t.secret`; missing or <32-char keys throw (503 on sign, ignored on verify).
  async function browserKey(env) {
   const value=await targetOf(env).secret(bc.binding);
   if(value===null) throw Object.assign(new Error('browser key is missing'),{browserKey:'absent'});
   if(value.length<browserKeyMin) throw Object.assign(new Error('browser key is too short'),{browserKey:'short'});
   return crypto.subtle.importKey('raw',encoder.encode(value),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
  }
- // payload は `{id, <申告の claim>: 時刻, ..}`。`claims` は申告の claim の名 -> 時刻(印だけなら空)
+ // Payload is `{id, <claim>: timestamp, ...}`; `claims` maps declaration claim names to timestamps.
  async function signBrowser(env,id,claims={}) {
   if(!bc) throw new Error('there is no browser declaration');
   const payload=base64(encoder.encode(JSON.stringify({id,...claims})));
   let key;
-  // 鍵が無い・短いので署名できない(応答は 503)。理由と binding の名を 1 行(値は出さない、0.16.0 B13 ── B15b のゲート 2 P1-1)
+  // Log missing/short key reason and binding name without exposing key material.
   try { key=await browserKey(env); }
   catch(error) {
    if(error?.browserKey) try { console.error(JSON.stringify({yumemi:'browser.key_missing',binding:bc.binding,reason:error.browserKey})); } catch {}
@@ -170,8 +145,8 @@ export function http(spec) {
   }
   return payload+'.'+base64(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(payload))));
  }
- // 署名が合い印(`id`)の形が正しければ `{id, claims, declared}`。`declared` は申告の種類 -> true で、申告の時刻が
- // その種類の `maxAgeDays` より古い・未来の申告は「申告なし」と読む(cookie が有効でも)。印は cookie の Max-Age が持つ
+ // Returns `{id, claims, declared}` when the signature and `id` are valid.
+ // Expired or future-dated declaration timestamps are treated as undeclared even if the cookie is still valid.
  async function verifyBrowser(env,raw,at) {
   if(!raw||!bc) return null;
   try {
@@ -195,7 +170,7 @@ export function http(spec) {
  }
  const declaredOf=s=>s.browser?.declared??{};
  const credentialOf=entry=>entry?(spec.entryCredential??framework_entry.credential)(entry):null;
- // MCP の口があるか(`credential: SessionMcp`、0.15.0)。HTTP の側は Session の入口と同じ
+ // True when the entry exposes an MCP endpoint (`credential: SessionMcp`); HTTP behaves like a Session entry.
  const isMcpEntry=entry=>Boolean(entry)&&(spec.entryMcp??framework_entry.mcp)(entry);
  function isApiKeyEntry(entry) {
   const value=credentialOf(entry);
@@ -205,7 +180,7 @@ export function http(spec) {
   const value=credentialOf(entry);
   return Number(Credential$isApiKey(value)?Credential$ApiKey$per_minute(value):(value?.per_minute??0));
  }
- // `detail` は本文に足す欄(`declaration_missing` の `declaration`、`consent_missing` の `consent`)
+ // Extra JSON fields included for `declaration_missing`, `consent_missing`, and `quota_exceeded`.
  const fail=(message,status,field,detail)=>{throw Object.assign(new Error(message),{status,field,detail});};
  const invalid=field=>fail('invalid_argument',400,field);
  async function applyApiRateLimit(s) {
@@ -217,28 +192,26 @@ export function http(spec) {
   if(!allowed) fail('rate_limited',429);
  }
 
- // ── Args の decode(型の語彙)───────────────────────────────────────────
- // `['scalar', name]` 値型、`['int', name]` 整数の値型(query の数字の綴りも受ける)、`['bool']`、`['integer']`、
- // `['date' | 'datetime' | 'time']`、`['blob']`、`['cursor']`、`['enum', module, [値…]]`、`['option', 型]`、
- // `['list', 型]`、`['text']`(素の String)、`['key']`(Entity の鍵)、`['hook', 名]`(★ の decoder)、
- // `['record', module, 構成子の名, [[欄, 型]…]]`(0.16.0 B15a。JSON の object を受け、欄を型の順に読んで構成子へ渡す。
- // 欄の型は同じ語彙 ── `Option`・`List`・値型・入れ子の record。読めない欄は `field` に `欄.欄` の道を入れた invalid_argument)
- // `emptyIsNone`(0.16.0 B15a、`intake` の `EmptyIsNone`)に名の在る Service は、`Option(_)` に来た空の字 `''` を None と読む
- // (欄の中の record の `Option` も)。無い Service の `''` は今までどおり Some('')
+ // ── Argument decoding vocabulary ─────────────────────────────────────
+ // Supported specs: `['scalar', name]`, `['int', name]`, `['bool']`, `['integer']`, `['float']`,
+ // `['date' | 'datetime' | 'time']`, `['blob']`, `['cursor']`, `['key']`, `['color']`,
+ // `['enum', module, values]`, `['option', type]`, `['list', type]`, `['text']`,
+ // `['hook', name]`, and `['record', module, ctor, [[field, type], ...]]` (nested errors report `field.subfield`).
+ // Services listed in `emptyIsNone` treat `''` as `None` for `Option(_)` fields (including nested records).
  function integerRaw(raw,field) {
   const value=typeof raw==='number'?raw:typeof raw==='string'&&/^-?(?:0|[1-9][0-9]*)$/.test(raw)?Number(raw):NaN;
   if(!Number.isSafeInteger(value)) invalid(field);
   return value;
  }
- // GET の query から来た欄(0.11.2 H2)は綴りが文字列 ── `bool` は `true` / `false`、`float` は数の綴りを読む。
- // body(POST / PUT / DELETE の JSON)から来た欄は今までどおり JSON の型で読む。
+ // GET query parameters arrive as strings: parse `bool`, `float`, and JSON-encoded records/lists accordingly.
+ // Request body fields retain their native JSON types.
  function hasRecord(type) {
   return type[0]==='record'||((type[0]==='option'||type[0]==='list')&&hasRecord(type[1]));
  }
  function queryRaw(type,raw) {
   if(typeof raw!=='string') return raw;
   const head=type[0]==='option'?type[1][0]:type[0];
-  // record(と record を持つ List)は JSON の本文を 1 つの欄に持つ。読めない綴りはそのまま(decode が invalid_argument にする)
+  // Records (and lists containing records) carry JSON text in query parameters; unparseable text fails in decode.
   if(head==='record'||(head==='list'&&hasRecord(type[0]==='option'?type[1][1]:type[1]))) {
    try { return JSON.parse(raw); } catch { return raw; }
   }
@@ -257,7 +230,7 @@ export function http(spec) {
     if(!make) invalid(field);
     return make(...d.map(([key,item])=>{
      try { return decodeArg(item,raw[key],field+'.'+key,s,empty); }
-     // 値型の parse(`c.parse`)は値型の名を `field` に入れて投げるので、欄の道で上書きしてから印を立てる
+     // Replace scalar name set by `c.parse` with the dotted field path before marking as nested.
      catch(error) { if(error.message==='invalid_argument'&&!error.nested) { error.field=field+'.'+key; error.nested=true; } throw error; }
     }));
    }
@@ -273,7 +246,7 @@ export function http(spec) {
    case 'blob': {
     if(typeof raw!=='string') invalid(field);
     const value=c.checked(c.blob.parse(raw),field);
-    // 付いた印を立てる key(B11a)。宣言の無い app は集めない
+    // Record blob keys so write transactions can claim them atomically.
     if(blobs&&s) (s.blobKeys??=[]).push(raw);
     return value;
    }
@@ -296,7 +269,7 @@ export function http(spec) {
   throw new Error('invalid arg type: '+head);
  }
  function decodeArgs(record,raw,s) {
-  // 表に無い record(test の fixture が registry に足す口)は欄の名の値型で読む
+  // Records absent from `spec.args` (e.g. test fixtures) decode fields by matching scalar names or as text.
   const types=spec.args[record.name]??record.args??(record.fields??[]).map(key=>[key,c.scalar[key]?['scalar',key]:['text']]);
   const before=hook('args_before');
   if(before) before(record.name,raw,{c,s,fail,invalid});
@@ -307,7 +280,7 @@ export function http(spec) {
   });
  }
 
- // ── 応答 ──────────────────────────────────────────────────────────────
+ // ── Responses ────────────────────────────────────────────────────────
  function response(s,body,status=200) {
   const headers=new Headers({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-control-path':s.trace.join(',')});
   if(status===401) headers.set('www-authenticate','Bearer');
@@ -326,39 +299,35 @@ export function http(spec) {
   const encoded=c.encode(value);
   return hook('api_encode')?.(name,encoded)??encoded;
  }
- // 表の引き(`failures`、0.16.0 B13)。符号は宣言の名なので、Object の継ぎの名(`constructor` など)を引かない
+ // Safe own-property lookup for declared failure codes (avoids hitting `Object.prototype` keys).
  const own=(table,key)=>table&&typeof key==='string'&&Object.hasOwn(table,key)?table[key]:undefined;
  function failureStatus(service,code) {
   return own(own(spec.failures?.services,service),code)??own(spec.failures?.status,code)??hook('failure_status')?.(service,code)??422;
  }
  const allowed=['not_found','forbidden','unauthorized','rate_limited','quota_exceeded','suspended','declaration_missing','consent_missing','invalid_argument','conflict'];
  function failure(s,error) {
-  // 数える口の受け口は、どの段で落ちても本体無しの 202(送り手に理由を返さない)。想定外の失敗だけ log へ
+  // Pageview endpoints always reply with empty 202 regardless of errors; log unexpected failures only.
   if(s.pageview) { pageviewLog(s,error); return emptyResponse(s,202); }
-  // socket の口は、門の段(session・入口)の拒否も 403 と log の 1 行。DB に届かないなどの 5xx は下の道
+  // WebSocket entry turns 4xx gate errors into 403 plus a log line; 5xx falls through below.
   if(s.live&&error?.status!==undefined&&error.status<500) return liveRefused(s,error.message);
   if(error.connector) return response(s,{code:'upstream_unavailable',connector:error.connector},503);
-  // DB の制約の違反(SQLSTATE 23)を宣言した符号の業務の失敗に写す(0.16.0 B13、`Constraint`)。★ の `failure` より先
+  // Map PostgreSQL constraint violations (SQLSTATE 23xxx) to declared business failure codes before app hooks.
   const mapped=typeof error?.code==='string'&&error.code.startsWith('23')?own(spec.failures?.constraints,error.constraint):undefined;
   if(mapped) return response(s,{code:mapped},failureStatus(s.record?.name,mapped));
   const custom=hook('failure')?.(s,error,{response});
   if(custom) return custom;
-  // 業務の失敗(logic の Fail と同じ綴り、status 422 か 400)はその名で、それ以外の内部の失敗は unavailable
-  // PostgreSQL の RAISE(P0001)の文言も業務の失敗の名
+  // Expose snake_case names for business failures (422/400 or PostgreSQL `P0001`); collapse others to `unavailable`.
   const business=typeof error.message==='string'&&/^[a-z][a-z0-9_]*$/.test(error.message)&&(error.status===422||error.status===400||error.code==='P0001');
   const name=allowed.includes(error.message)||business?error.message:'unavailable';
   const detail=name==='declaration_missing'||name==='consent_missing'||name==='quota_exceeded'?(error.detail??{}):{};
-  // RAISE(P0001)の業務の失敗も `failures` の表を引く(0.16.0 B8 ── B2b のゲート 2 P1-1)。先に付いた `status` が先
+  // Look up declared failure status for `P0001` business failures unless an explicit status was already attached.
   const status=error.status??(name==='unavailable'?503:error.code==='P0001'?failureStatus(s.record?.name,name):422);
   if(name==='unavailable'&&status>=500) unavailableLog(s,error);
   return response(s,{code:name,...(name==='invalid_argument'?{field:error.field??'body'}:{}),...detail},status);
  }
- // 0.13.1(穴 6):内部の失敗を unavailable に畳む前に 1 行出す。SQLSTATE と、PostgreSQL が添える制約・表・列の名
- // (一意の制約の違反 23505 なら制約の名)。値を含む `detail` は出さない。応答は今までどおり 503 unavailable。
- // `message` は文言に値を含まない SQLSTATE の類(接続・制約・transaction・SQL・資源・上限・中断)のときだけ。22(データの
- // 例外)は入力の値を(`invalid input syntax for type uuid: "…"`)、JS の例外は入力の切れ端を(JSON.parse など)文言に
- // 含むことがあるので出さない(review P1-3)。codec の `unnamed_type`(0.16.0 R0)も出す ── 文言は class の名と
- // 欄の名だけで値を含まない(R0 のゲート 2 の P1-2)
+ // Log metadata for 503 `unavailable` errors without leaking data values. Only include `message` for
+ // SQLSTATE classes whose text never embeds input values (omitting 22xxx data exceptions and JS parse
+ // errors) or codec `unnamed_type` (which names only the class and field names).
  const quietSqlstate=/^(08|23|25|40|42|53|54|57)[0-9A-Z]{3}$/;
  const quietCodes=new Set(['unnamed_type']);
  function unavailableLog(s,error) {
@@ -390,9 +359,8 @@ export function http(spec) {
   const s={...input,entries:arrayOf(entries),trace:[],setCookies:[],at:input.at??new Date().toISOString(),seed:crypto.randomUUID()};
   return check('entry',1,s=>{
    s.url=new URL(s.request.url);
-   // 生成の `hosts` は入口の名 -> env の `<NAME>_HOST`(0.12.2)。Host の variant の名で引くと、variant が入口の名と
-   // 違う app(`ApiHost` と入口 `api`)では env に届かず全要求が 404 だった。Host の variant を 1 つも持たない入口は、
-   // 今までどおりどの host にも出ず、Origin にも入らない
+   // Look up `spec.hosts` by entry name (not Host variant name). Entries with no Host variants
+   // are omitted from both matching and default Origin checks.
    const hostFor=entry=>{
     const variable=arrayOf(entry.hosts).length?spec.hosts[entry.name]:undefined;
     return variable?varsOf(s,variable):undefined;
@@ -403,31 +371,31 @@ export function http(spec) {
    s.cookies=cookies(s.request.headers.get('cookie'));
   })(s);
  }
- // 検査 2 の候補(0.15.0 で切り出した)。System の Service を除き、入口の媒体(API key か否か)を合わせ、
- // `services: ReadOnly` なら書きを除いて、path の具体の深い順に並べる。HTTP の照合と MCP の `tools/list`・
- // `tools/call` がこの 1 本を呼ぶ ── HTTP で 404 の Service は MCP でも無い tool、HTTP にある Service は必ず tool
+ // Shared route candidate list for HTTP matching and MCP `tools/list` / `tools/call`:
+ // excludes System and pageview-sink Services, matches credential medium, respects `ReadOnly`,
+ // and sorts by descending static path depth.
  const targets=new Map([...registry,...attached].map(r=>[r.name,r]));
  const depth=r=>r.path.split('/').filter(x=>x&&!x.startsWith(':')).length;
- // 数える口の Service(0.16.0 B13)。受け口(`pageviewService`)だけが呼び、HTTP の照合と MCP の tool に出さない(別名の行も)
+ // Pageview sink Services are callable only via the pageview endpoint, never as HTTP routes or MCP tools.
  const countedOnly=new Set(Object.values(spec.pageviews??{}).filter(p=>p?.sink?.type==='service').map(p=>p.sink.service));
  function routesFor(entry) {
   const apiEntry=isApiKeyEntry(entry);
   const readOnly=c.tag(entry.services)==='read_only';
-  // path の無い行(`Internal` の Service)は口を持たない ── 外さないと `depth` が投げて入口の全要求が 503 になる
+  // Exclude pathless (`Internal`) routes before sorting by `depth`.
   return [...registry.filter(r=>!r.module||!arrayOf(r.module.service.allow).some(x=>c.tag(x.who)==='system')).filter(r=>!countedOnly.has(r.target??r.name)),...attached]
    .filter(r=>typeof r.path==='string')
    .filter(r=>apiEntry===(r.credential==='api_key'))
    .filter(r=>!readOnly||(r.module?c.tag(r.module.effect)==='read':r.method==='GET'))
    .sort((a,b)=>depth(b)-depth(a));
  }
- // 別名の route(`target` を持つ)は元の Service の record に route の欄を重ねる
+ // Alias routes (`target` set) overlay route fields onto the target Service record.
  const routeRecord=r=>{
   if(!r.target) return r;
   const target=targets.get(r.target);
   return {...target,...r,name:target.name,routeName:r.name};
  };
  const route=check('entry',2,async s=>{
-  // 数える口の受け口(0.12):入口の prefix + `/_yumemi/pageviews` の POST。面の門が `pageview` を宣言した入口だけ
+  // Pageview ingestion endpoint (`POST <prefix>/_yumemi/pageviews`).
   const counted=spec.pageviews?.[s.entry.name];
   if(counted&&s.request.method==='POST'&&s.url.pathname===s.entry.prefix+'/_yumemi/pageviews') {
    s.pageview=counted;
@@ -435,9 +403,8 @@ export function http(spec) {
    s.pathArgs={};
    return;
   }
-  // socket の口(0.14):入口の prefix + `/_yumemi/live` の GET。API key の入口には無い(札は session の party に結ぶ)。
-  // Lambda の `$connect`(0.16.0、yumemi-016-c7)は event に path が無いので、その起動の要求は path に依らず socket の口で、
-  // 他の Service には届けない
+  // Live WebSocket endpoint (`GET <prefix>/_yumemi/live`), unavailable on API key entries.
+  // Lambda `$connect` events carry no path, so `signal.connecting === true` routes directly here.
   const connecting=targetIn(s).signal?.connecting===true;
   if(s.request.method==='GET'&&(connecting||s.url.pathname===s.entry.prefix+'/_yumemi/live')&&!isApiKeyEntry(s.entry)) {
    s.live=true;
@@ -446,10 +413,9 @@ export function http(spec) {
    return;
   }
   if(connecting) fail('not_found',404);
-  // 媒体の読みの口(0.16.0 B11a):入口の prefix + `/_yumemi/media/<kind>/<id>/<key>` の GET と HEAD。`server.blobs` を宣言した
-  // app だけ。key は残り全部(`/` を含む)。区間を戻せない path は 404(存在を漏らさない)。`s.record` は `kind` の読みの
-  // Service の record(この入口に口の在る ── 直に呼べる Service だけ)で、`<id>` は Args の 1 つ目の欄の path の穴。検査 7〜9 と
-  // 天井は Service を直に呼ぶときと同じに当たる(入口・相・申告・同意・★ の `judge`、B11a r2 ── ゲート 2 の P0-1)
+  // Media read endpoint (`GET`/`HEAD <prefix>/_yumemi/media/<kind>/<id>/<key>`) for `server.blobs`.
+  // Resolves to the backing read Service so normal entry, phase, declaration, consent, judge, and
+  // quota checks run identically. Undecodable paths return 404 to avoid leaking existence.
   if(blobs&&['GET','HEAD'].includes(s.request.method)&&s.url.pathname.startsWith(s.entry.prefix+mediaPath)) {
    const match=/^([^/]+)\/([^/]+)\/(.+)$/.exec(s.url.pathname.slice((s.entry.prefix+mediaPath).length));
    let parts=null;
@@ -459,8 +425,7 @@ export function http(spec) {
    const record=access&&routesFor(s.entry).find(r=>r.name===access.service&&r.module&&!r.target);
    const types=record&&(spec.args[record.name]??record.args??[]);
    if(!record||c.tag(record.module.effect)!=='read'||!types.length||!validKey(parts[2])||hook('route_skip')?.(record,s)) fail('not_found',404);
-   // variant(B11c、`server.edge` を宣言した app だけ):`?v=<name>` は `media` の variant の名。知らない名は 404。宣言の無い app は
-   // 今までどおり query を読まない
+   // Optional `?v=<name>` variant selection when `server.edge` is declared; unknown names return 404.
    const edge=blobs.edge??null;
    let variant=null;
    if(edge&&s.url.searchParams.has('v')) {
@@ -468,27 +433,23 @@ export function http(spec) {
     if(!Object.hasOwn(edge.variants,name)) fail('not_found',404);
     variant={name,...edge.variants[name]};
    }
-   // id は列の型の正規の綴り(縁の key・tag・purge を ★ の purge と同じ字に、B11c r2 ── ゲート 2 の P0-1)。`canonical` は要求の
-   // path の kind と id の区間がその綴りの符号そのものか(前の CloudFront は届いた path のままで持つので、Lambda はそのときだけ置く)
+   // Canonicalize `id` so edge cache keys, tags, and purges match; track whether the request path was already canonical.
    const id=edgeId(blobs.access,parts[0],parts[1]);
    s.media={access,key:parts[2],kind:parts[0],id,variant,canonical:match[1]===encodeURIComponent(parts[0])&&match[2]===encodeURIComponent(id)};
    s.record=record;
    s.pathArgs={[types[0][0]]:match[2]};
-   // 縁のキャッシュ(B11c):関数の中の縁(Workers の Cache API)に在れば、session・DB・置き場を通さずに返す。縁に在るのは
-   // session も印も無い閲覧者が読めた媒体だけ(`mediaRead`)なので、誰に返しても読める物の外は出ない。Range は引かない
+   // Edge cache lookup (only public anonymous-readable entries are ever stored; skip Range requests).
    if(edge?.cache&&!s.request.headers.has('range')) s.earlyResponse=await edgeHit(s);
    return;
   }
-  // 部分の上げの口(0.16.0 B11b):入口の prefix + `/_yumemi/blobs/part?t=<札>` の PUT。`server.blobs` を宣言した app だけ。
-  // 札(`x.blobs.upload` が作る)が key・upload・部分の番号・大きさ・期限を持つので、Service の record は無い(検査 8・9 は飛ばす)。
-  // 置き場が部分を受けない(Lambda の S3 ── 部分は presign の URL へ直に上げる)なら 404
+  // Multipart part upload endpoint (`PUT <prefix>/_yumemi/blobs/part?t=<token>`) authenticated by the upload token.
   if(blobs&&s.request.method==='PUT'&&s.url.pathname===s.entry.prefix+partPath) {
    s.blobPart=true;
    s.record={name:'_yumemi_blob_part',method:'PUT',path:s.url.pathname,who:'anyone'};
    s.pathArgs={};
    return;
   }
-  // MCP の口(0.15.0)。口の中で媒体の段(5・6)を持ち、tool の呼び出しは検査 7〜10 の同じ関数を通す
+  // MCP endpoint: handles credential stages 5–6 locally and delegates tool calls to stages 7–10.
   if(isMcpEntry(s.entry)&&(s.url.pathname===s.entry.prefix+mcp.path||s.url.pathname===s.entry.prefix+mcp.path+'/metadata')) {
    s.earlyResponse=await mcpEndpoint(s);
    return;
@@ -497,7 +458,7 @@ export function http(spec) {
    const tail=roleOf(r.name,'tail_path');
    if(tail ? !['GET','HEAD'].includes(s.request.method) : r.method!==s.request.method) continue;
    const names=[];
-   // `tail_path` の口は最後の穴が `/` を含む残り全部を取る(`/media/:key` -> `^/media/(.+)$`)
+   // `tail_path` lets the final parameter match the remainder including slashes (`/media/:key`).
    const pattern='^'+r.path.replace(/:([a-z_]+)/g,(m,name,at,path)=>{names.push(name);return tail&&at+m.length===path.length?'(.+)':'([^/]+)';})+'$';
    const match=s.url.pathname.match(new RegExp(pattern));
    if(match) {
@@ -508,20 +469,18 @@ export function http(spec) {
   }
   fail('not_found',404);
  });
- // 入口が `Origins` で宣言した origin の並び(0.16.0 B15b)。宣言の無い入口は null。env の値が無い・空なら空の並び(全部断る)
- // 比べは scheme と host の小文字・既定の port(`:443`・`:80`)を除いた origin で揃える(0.16.0 B13 ── B15b のゲート 2 P1-3)
+ // Declared `Origins` list for the entry (normalized via `URL.origin`); empty env fails closed.
  function entryOrigins(s) {
   const variable=s.entry?spec.origins?.[s.entry.name]:undefined;
   if(!variable) return null;
   return (varsOf(s,variable)??'').split(/[\s,]+/).filter(Boolean).map(item=>originOf(/^https?:\/\//i.test(item)?item:'https://'+item)).filter(Boolean);
  }
- // URL として読める origin の正規の形(`URL.origin`)。読めない・`null` の Origin は null
+ // Returns normalized `URL.origin` for http/https origins, or null for invalid / opaque `null` origins.
  function originOf(value) {
   if(typeof value!=='string'||!value) return null;
   try { const url=new URL(value); return /^https?:$/.test(url.protocol)?url.origin:null; } catch { return null; }
  }
- // 宣言した origin の並びに要求の Origin が在るか。`log` なら外れたとき要求の origin と入口の名を 1 行(秘密の値は無い。
- // socket の口は `liveRefused` が理由 `origin` と要求の origin の 1 行を出すので出さない)
+ // Checks whether the request Origin matches `allowed`; optionally logs `origin.refused` on mismatch.
  function declaredOriginPasses(s,allowed,log) {
   const raw=s.request.headers.get('origin');
   const found=originOf(raw);
@@ -529,7 +488,7 @@ export function http(spec) {
   if(log) try { console.error(JSON.stringify({yumemi:'origin.refused',entry:s.entry?.name??null,origin:originLogged(s)})); } catch {}
   return false;
  }
- // log に載せる要求の Origin(200 字まで、無ければ null)
+ // Origin value for logs (truncated to 200 chars, or null).
  function originLogged(s) {
   const raw=s.request.headers.get('origin');
   return raw===null?null:String(raw).slice(0,200);
@@ -557,7 +516,7 @@ export function http(spec) {
    const match=new RegExp('^Bearer ('+spec.apiKeyPattern+')$').exec(authorization);
    if(!match) fail('unauthorized',401);
    s.apiKeyDigest=await spec.runtime.apiKeyHmac(targetIn(s),match[1]);
-   // 数えが DB の行の指し先(Lambda)は鍵が引けてから数える(検査 6)── 知らない鍵は数えずに 401
+   // When rate limiting is DB-backed (Lambda), check after resolving the key so unknown keys return 401 uncounted.
    if(!targetIn(s).limitAfterResolve) await applyApiRateLimit(s);
    return;
   }
@@ -577,20 +536,18 @@ export function http(spec) {
  });
  const subject=check('resolve',7,s=>{
   if(s.record?.entry&&s.record.entry!==s.entry.name) fail('forbidden',403);
-  // 面を 2 つ以上・入口の全部でなく宣言した Service は、許す入口の集合(`entries`、0.11.5)の外で 403
+  // Services declared for specific entries only return 403 elsewhere.
   if(s.record?.entries&&!s.record.entries.includes(s.entry.name)) fail('forbidden',403);
   // Service routes are the only routes whose subject must match the entry's
   // declared subject set.  The attached session routes intentionally expose
   // the current session before a face switch.
   if(s.record?.module&&!(spec.subjectFree??[]).includes(s.record.name)&&s.resolved?.subject_kind&&Subjects$isSubjects(s.entry.subject)&&!arrayOf(Subjects$Subjects$0(s.entry.subject)).some(x=>c.tag(x)===s.resolved.subject_kind)) fail('forbidden',403);
  });
- // 媒体の差はここの頭だけ:HTTP は query・JSON の本文・path の穴を 1 つの object(`raw`)に畳み、MCP は
- // `tools/call` の `arguments` がその object と同じ形(`s.mcp.arguments`、JSON の型のまま ── query の綴りの読みは無い)。
- // 上げ口(`upload_file`)の bytes は `s.mcp.blob`。そこから後(Args の decode)は同じ
+ // Transport adapter: HTTP merges query, JSON body, and path params into `raw`; MCP passes `arguments` directly.
  const decode=check('decode',8,async s=>{
   if(s.pageview||s.live||s.blobPart) return;
   if(s.mcp) return decodeMcp(s);
-  // 媒体の読みは path の id だけを Args にする(query は読まない)。読めない id は 404(r1 と同じ)
+  // Media reads decode only the path id (ignoring query parameters); invalid ids return 404.
   if(s.media) {
    s.queryKeys=null;
    try { return await decodeRaw(s,{[Object.keys(s.pathArgs)[0]]:decodeURIComponent(Object.values(s.pathArgs)[0])}); }
@@ -650,8 +607,8 @@ export function http(spec) {
   if(s.record.externalId) await hook('external_id')(s,raw,{c,fail,run:spec.runtime.run});
   s.args=s.record.module.Args$Args(...decodeArgs(s.record,raw,s));
  }
- // 要件(0.12):申告は browser の署名 cookie、同意は session の party の同意。`ConsentedFor` は対象を Args と突き合わせる。
- // 満たさない最初の要件を返す(全部満たせば null)。数える口の `ToService` も同じ関数で Service の要件を見る
+ // Evaluates `requires` clauses (`Declared`, `Challenged`, `Consented`, `ConsentedFor`), returning
+ // the first unmet requirement or null. Shared with pageview `ToService` ingestion.
  function unmetRequirement(s,module,args) {
   for(const req of arrayOf(module?.requires)) {
    if(Requirement$isDeclared(req)) {
@@ -659,7 +616,7 @@ export function http(spec) {
     if(!declaredOf(s)[kind]) return {code:'declaration_missing',detail:{declaration:kind}};
     continue;
    }
-   // 人の確かめ(0.16.0 B8)は要件の検査の後に `challenged` が siteverify で見る。数える口の event は token を運ばないので満たさない
+   // `Challenged` is verified by `challenged` after this check; pageview events carry no token so they fail closed.
    if(Requirement$isChallenged(req)) { if(s.pageview) return {code:'invalid_argument',detail:{}}; continue; }
    if(Requirement$isConsentedFor(req)) {
     const kind=Requirement$ConsentedFor$kind(req);
@@ -674,11 +631,9 @@ export function http(spec) {
   }
   return null;
  }
- // 0.16.0 B9:`consent` を持つ申告は、session の主体がいるブラウザの要求(API key・MCP でない)ならアカウントの同意だけで決める
- // ── 同意を持てば満たし、持たなければ cookie の申告があっても満たさない。匿名は cookie の申告だけ。cookie の読み
- // (`{id, claims, declared}`、cookie が無ければ id は null で欄は空)は写しにして `s.browserHeld` に残す ── 焼き直しは
- // 申告の有無も印も欄もここから取る(★ が `s.browser` を替えても今の印と他の申告の欄を保つ、016-b9 r2 ゲート 2 P1-2)。
- // ★ の `judge` はこの後に走るので、入口ごとの例外は ★ が上書きできる
+ // For signed-in browser requests (not API key or MCP), declarations tied to a `consent` are
+ // resolved strictly from account consents. Snapshots the raw cookie state in `s.browserHeld` so
+ // `consentBake` preserves existing markers/claims even if a hook modifies `s.browser`.
  function consentDeclared(s) {
   const consented=(bc?.declarations??[]).filter(d=>d.consent);
   if(!consented.length||!s.resolved||isApiKeyEntry(s.entry)||s.medium==='mcp') return;
@@ -690,11 +645,9 @@ export function http(spec) {
   }
   s.browser=s.browser?{...s.browser,claims:{...s.browser.claims},declared}:Object.keys(declared).length?{id:null,claims:{},declared}:null;
  }
- // session の読みの応答に、アカウントが同意を持ち cookie が持たない申告を焼き直す(印は今のものを保ち、無ければ作る)。
- // 見るのは ★ の `judge` の前の値(同意と `s.browserHeld`)── ★ が入口ごとに満たした申告は焼かない。★ の
- // `consent_bake(s, kinds)` が在れば焼く申告の種類の名で呼び、偽を返せば焼かない(入口ごとの止め、ゲート 2 P1-3)。
- // 署名を行より先にする ── 鍵が無ければ行を書かずに抜ける(ゲート 2 P1-1)。焼けなければ(DB・鍵)応答はそのままにして
- // 1 行(値は出さない)
+ // On `read_session`, bakes consented declarations missing from the cookie (unless suppressed by
+ // the `consent_bake` hook). Signs before writing DB rows so missing keys abort cleanly; failures
+ // are logged without breaking the response.
  async function consentBake(s) {
   const held=s.browserHeld;
   if(!held) return;
@@ -709,7 +662,7 @@ export function http(spec) {
    signed=await signBrowser(targetIn(s),id,claims);
    for(const d of kinds) await spec.runtime.run(s.db,'framework/browser',[id,s.at,d.kind]);
   } catch(error) {
-   // 鍵の外れは `signBrowser` が `browser.key_missing` の 1 行を出してある
+   // `signBrowser` already logs `browser.key_missing` for missing/short key errors.
    if(!error?.browserKey) try { console.error(JSON.stringify({yumemi:'browser.consent_bake_failed',declarations:kinds.map(d=>d.kind)})); } catch {}
    return;
   }
@@ -746,7 +699,7 @@ export function http(spec) {
    if(s.blobPart) return await blobPart(s);
    const declares=roleKinds(s.record.name,'declare');
    if(declares.length) {
-    // 申告を印の上の欄として焼く。印が無ければ作り、他の種類の申告の欄はそのまま残す
+    // Persist declarations on the browser marker cookie, creating one if absent and preserving other claims.
     const id=s.browser?.id??newBrowserId();
     const claims={...(s.browser?.claims??{})};
     const declared={...declaredOf(s)};
@@ -763,7 +716,7 @@ export function http(spec) {
    if(roleOf(s.record.name,'read_session')) {
     const r=s.resolved,declared=declaredOf(s);
     await consentBake(s);
-    // 同意は party が持つ種類を全部返す(種類の名を framework は知らない)
+    // Return all consent kinds held by the party (the framework does not enumerate app-defined kinds).
     return response(s,r?{party:r.party,subject:r.subject_kind?{kind:r.subject_kind,id:r.subject_id,handle:r.handle,phase:r.phase}:null,subjects:r.subjects,consents:Object.fromEntries((r.consents??[]).map(x=>[x.kind,true])),suspended:r.suspended,declared}:{anonymous:true,declared});
    }
    if(roleOf(s.record.name,'switch_subject')) {
@@ -781,15 +734,13 @@ export function http(spec) {
     if(prior) return prior;
     s.idempotency=keyed;
    }
-   // 人の確かめは記録の引きの後 ── 同じ鍵の送り直しは使い済みの token でも記録した応答を返す(Service は走らない)
+   // Verify challenges after idempotency lookup so retries with a used token still replay the stored response.
    await challenged(s);
-   // 回数の天井は確かめの後 ── 送り直し(記録の応答)と通らない token の要求は数えない
+   // Charge quotas after challenge verification so replays and failed challenges are not counted.
    await quota(s);
-   // 書きの Service の Args の媒体に付いた印(B11a r2)。Service の書きの transaction の中で確かめて立てる ── 書きが落ちれば
-   // 印も立たず、確かめが外れれば業務の失敗 `blob_not_found` で書きごと取り消す。Service が落ちたときは包みを残す(★ の
-   // db_error の走らせ直しも印を立てる)
+   // Claim referenced media blobs inside the write transaction (missing blobs roll back with `blob_not_found`).
    const claim=blobs&&s.blobKeys?.length&&c.tag(s.record.module.effect)==='write'?claimBlobs(blobs,s,s.blobKeys,spec.runtime.statement):null;
-   // 書きの transaction が commit したら印を立てる(runtime の finish が呼ぶ。★ の db_error が写しで走らせ直しても元の s)
+   // Flag post-commit live publishing on the original `s` even if a `db_error` hook clones state.
    s.afterCommit=()=>{s.liveCommitted=true;};
    let outcome;
    try { outcome=await spec.runtime.invoke(s); }
@@ -799,7 +750,7 @@ export function http(spec) {
    if(keyed) return await idempotentOutcome(s,keyed,outcome);
    return outcomeResponse(s,outcome);
   } catch(error) {
-   // 並んで来た 2 本目(一意の制約で落ちた)・commit の後に先に記録が入った要求は、引き直して 1 本目の応答
+   // On unique-violation races or post-commit record conflicts, re-read and return the winning response.
    if(s.idempotency) { const prior=await idempotentReplay(s,s.idempotency,true); if(prior) { s.quotaReplayed=true; return prior; } }
    const recovered=await hook('db_error')?.(s,error,{response,c,run:spec.runtime.run,invoke:spec.runtime.invoke,outcomeResponse});
    livePublish(s);
@@ -807,12 +758,11 @@ export function http(spec) {
    return failure(s,error);
   }
  }
- // ── 媒体の読み(0.16.0 B11a)──────────────────────────────────────────────────
- // `BlobAccess(kind, service, fields)` の `kind` の行を引く:`service`(読みの Service)を `:id` で閲覧者として走らせ、返りの
- // `fields` のどれか(字か字の並び)に要求の key が在るときだけ置き場から返す。Service の record・Args・allow の句は検査 2・8・9 が
- // 置いた(入口・相・申告・同意・★ の `judge` は直に呼ぶときと同じ 403)。人の確かめと天井もここで同じに当たる。種類が無い・
- // Service の業務の失敗・欄に無い・置き場に無いは、どれも同じ 404(読む権利の無い媒体の在る無しを漏らさない)。置き場と DB の落ちは 503。
- // 応答は API の origin の上で文書として走らせない(`content-security-policy` の sandbox・`nosniff`、B11a r2 ── ゲート 2 の P1-2)
+ // ── Media reads (`server.blobs`) ─────────────────────────────────────
+ // Invokes the `BlobAccess` read Service for `:id` as the viewer and serves the object only if its
+ // `fields` contain the requested key. Entry/phase/declaration/consent/judge/challenge/quota checks
+ // match calling the Service directly. Business errors, missing keys, and missing objects all return
+ // 404 to avoid leaking existence; store/DB failures return 503. Responses are sandboxed with CSP and `nosniff`.
  async function mediaRead(s) {
   const hidden=()=>response(s,{code:'not_found'},404);
   const {access,key}=s.media;
@@ -830,9 +780,9 @@ export function http(spec) {
   const store=guarded(storeOf(targetIn(s),blobs.store));
   const {object,exact}=s.media.variant?await variantOf(s,store,key,s.media.variant):{object:await store.get(key),exact:true};
   if(!object) return hidden();
-  // 縁に置くのは、session も印も API key も Set-Cookie も無い要求が読めた媒体だけ(誰が読んでも同じ答え)。人の確かめを要る
-  // Service と、variant の代わりに原本を配った応答は置かない。置いた後の読み直しが要るので、応答の後の仕事の無い指し先も置かない。
-  // 前の縁(CloudFront)は届いた path で持つので、kind と id が正規の綴りでない path は置かない(purge の path が届かない)
+  // Cache only responses readable by anonymous public viewers (no session, browser marker, API key,
+  // Set-Cookie, or challenge), with an exact variant and an `after` hook for post-put rechecking.
+  // Front CDNs (CloudFront) key on the raw path, so skip caching non-canonical paths so purges match.
   const t=targetIn(s);
   const edged=exact&&blobs.edge?.cache&&t.after&&publicViewer(s)?cacheOf(t,blobs.edge.cache.env):null;
   const cache=edged&&(!edged.front||s.media.canonical)?edged:null;
@@ -848,7 +798,7 @@ export function http(spec) {
   for(const cookie of s.setCookies) headers.append('set-cookie',cookie);
   return mediaAnswer(s,headers,object.body,object.etag);
  }
- // 読みの Service の返り `outcome` の `fields` のどれか(字か字の並び)に要求の key が在るか
+ // Checks whether the read Service outcome exposes `s.media.key` in any declared `access.fields`.
  function holdsKey(s,outcome) {
   if(Outcome$isFail(outcome)||Outcome$isAccepted(outcome)) return false;
   const encoded=apiEncode(s.record.name,Outcome$Done$0(outcome));
@@ -858,7 +808,7 @@ export function http(spec) {
    return value===s.media.key||(Array.isArray(value)&&value.includes(s.media.key));
   });
  }
- // 媒体の応答の header(閉じた形 ── B11a r2)。`cache-control` は閲覧者ごと(縁に置く応答は `mediaRead` が public に替える)
+ // Default private media response headers (`mediaRead` switches to public when edge-cacheable).
  function mediaHeaders(s,contentType,size,etag) {
   const headers=new Headers({'content-type':contentType||'application/octet-stream','cache-control':'private, max-age=60','vary':'Cookie',
    'content-security-policy':"default-src 'none'; sandbox",'x-content-type-options':'nosniff','x-control-path':s.trace.join(',')});
@@ -866,14 +816,14 @@ export function http(spec) {
   if(etag) headers.set('etag',etag);
   return headers;
  }
- // 200・HEAD・`If-None-Match` の 304
+ // Handles 200, HEAD, and `If-None-Match` 304 responses.
  function mediaAnswer(s,headers,body,etag) {
   if(etag&&s.request.headers.get('if-none-match')===etag) { headers.delete('content-length'); return new Response(null,{status:304,headers}); }
   return new Response(s.request.method==='HEAD'?null:body,{status:200,headers});
  }
- // ── 変換と縁のキャッシュ(0.16.0 B11c)───────────────────────────────────────
- // variant は置き場の `<key>/<name>`。在ればそれを配る。無ければ、変換の在る指し先(Workers の Images)は原本を WebP にして
- // 置いてから配り、無い指し先(Lambda)・画像でない原本・変換の落ちは原本を配る(`exact: false` ── 縁に置かない)。置き場の落ちは 503
+ // ── Variant transforms and edge caching (`server.edge`) ──────────────
+ // Variants are stored at `<key>/<name>`. If absent, transforms via the target capability (e.g.
+ // Workers Images) and stores WebP; otherwise falls back to the original (`exact: false`, uncached).
  async function variantOf(s,store,key,variant) {
   const variantKey=key+'/'+variant.name;
   const stored=await store.get(variantKey);
@@ -888,19 +838,17 @@ export function http(spec) {
   await store.put(variantKey,made.body,{contentType:made.contentType});
   return {object:(await store.get(variantKey))??{body:made.body,contentType:made.contentType,size:made.body.byteLength,etag:null},exact:true};
  }
- // 誰が読んでも同じ答えになる閲覧者か:session の party も API key も印(申告・同意の欄)も無く、応答に Set-Cookie も無く、
- // 人の確かめを要る Service でない
+ // True when the response is safe to cache publicly (no session, marker, API key, Set-Cookie, or challenge).
  function publicViewer(s) {
   return !s.resolved&&!s.browser&&!isApiKeyEntry(s.entry)&&!s.setCookies.length&&!challengeOf(s.record);
  }
- // 縁の物の URL(入口の origin と path、variant の名と置き方の版)。kind・id・key の区間は符号にし直して揃える(id は列の型の
- // 正規の綴り ── 大文字の uuid で読んでも小文字の行の tag と同じ物に置く)
+ // Canonical cache key URL with re-encoded segments so mixed-case IDs map to the same entry and tag.
  function edgeUrl(s) {
   const {kind,id,key,variant}=s.media;
   const path=[kind,id,...key.split('/')].map(encodeURIComponent).join('/');
   return s.url.origin+s.entry.prefix+mediaPath+path+'?y='+edgeVersion+'&v='+encodeURIComponent(variant?.name??'');
  }
- // 検査 2 の縁の引き。在れば応答(`x-yumemi-edge: hit`)、無い・引けない・関数の中の縁の無い指し先は null(いつもの道)
+ // Stage-2 edge cache lookup; returns a `x-yumemi-edge: hit` response on hit, or null to proceed normally.
  async function edgeHit(s) {
   const cache=cacheOf(targetIn(s),blobs.edge.cache.env);
   if(!cache?.match) return null;
@@ -917,7 +865,7 @@ export function http(spec) {
   if(!answer.body) await hit.body?.cancel?.();
   return answer;
  }
- // 関数の中の縁に置き(行の tag を付ける ── purge は行ごと)、置いた後に読み直す
+ // Writes an object to the in-region edge cache with a row tag, then rechecks authorization.
  async function edgePut(s,cache,object) {
   try {
    const headers=new Headers({'content-type':object.contentType||'application/octet-stream','content-length':String(object.size),
@@ -927,9 +875,8 @@ export function http(spec) {
   } catch(error) { edgeLog('media.edge_put_failed',error); return; }
   await recheck(s,cache);
  }
- // 置いた後の読み直し(既存アプリの `recheckAfterPut` と同じ考え):読んでから置くまでの間に行が非表示になり、その purge が置くより
- // 先に終わると、置いた物は誰にも消されず縁に残る。置いた後に同じ読みを走らせ、読めない・落ちたならその場の縁から消し(Workers)、
- // 前の縁(CloudFront)は行の path を purge する
+ // Post-put authorization recheck: if the row became private between read and put and the purge ran
+ // before put completed, delete the in-region cache entry and purge front CDN paths immediately.
  async function recheck(s,cache) {
   let still=false;
   try { still=holdsKey(s,await spec.runtime.invoke(s)); } catch {}
@@ -940,13 +887,13 @@ export function http(spec) {
    edgeLog('media.edge_rechecked',null);
   } catch(error) { edgeLog('media.edge_recheck_failed',error); }
  }
- // 縁と変換の 1 行(key・id・値は出さない)
+ // Log edge/transform events without keys, IDs, or values.
  function edgeLog(kind,error) {
   try { console.error(JSON.stringify({yumemi:kind,code:error?.code??null,name:error?.name??null})); } catch {}
  }
- // ── 部分の上げ(0.16.0 B11b)──────────────────────────────────────────────────
- // 札を確かめ(形・署名・期限、外れれば 403)、本文が札の大きさちょうど(外れれば 400 ── `content-length` で読む前に断る)なら
- // 置き場の multipart に置いて `{part, etag}` と header `ETag` を返す。置き場が部分を受けない指し先は 404
+ // ── Multipart part uploads ───────────────────────────────────────────
+ // Verifies the upload token (403 on failure) and exact byte length (400), uploads the part, and
+ // returns `{part, etag}` plus an `ETag` header. Returns 404 when the store lacks multipart upload.
  async function blobPart(s) {
   const t=targetIn(s);
   const claim=await verifyPart(t,s.url.searchParams.get('t'),s.at);
@@ -963,16 +910,15 @@ export function http(spec) {
   res.headers.set('etag',etag);
   return res;
  }
- // ── 回数の天井(0.16.0 B6)──────────────────────────────────────────────────
- // 宣言の順に数え、超えた天井で止める(後の天井は数えない)。数えは autocommit の 1 文で、Service の transaction の外 ──
- // 読みの Service を書きの transaction にせず、同じ人の並んだ要求が行の lock を Service の間じゅう待たない。
- // 429 の本文の `reason` は、使い切った(上限 0 も)なら `exhausted`、party も印も無ければ `unidentified`(ゲート 2 P1-1)
+ // ── Request quotas ───────────────────────────────────────────────────
+ // Counts declared quotas in order using autocommit statements outside the Service transaction
+ // (so reads stay non-transactional and concurrent requests don't serialize on locks).
  async function quota(s) {
   for(const q of spec.quotas??[]) {
    if(!q.services.includes(s.record.name)) continue;
    const party=s.resolved?.party;
    const holder=party?{key:'p:'+party,limit:q.party}:s.browser?.id?{key:'b:'+s.browser.id,limit:q.browser}:null;
-   // party も印も無い要求は誰の数えにも載らないので通さない(cookie を落とせば天井を外れる、を作らない)
+   // Reject unidentified requests so dropping cookies cannot bypass quotas.
    if(!holder) fail('quota_exceeded',429,undefined,{quota:q.name,reason:'unidentified'});
    if(holder.limit<=0) fail('quota_exceeded',429,undefined,{quota:q.name,reason:'exhausted'});
    const counted={name:'quota:'+q.name,key:holder.key,window:dayStart(Date.parse(s.at),q.zone)};
@@ -981,9 +927,7 @@ export function http(spec) {
    (s.quotaTaken??=[]).push(counted);
   }
  }
- // 一時の失敗は数えを 1 戻す(ゲート 2 P1-3)── Service が 5xx(DB・connector の失敗、`unavailable`)で終わった要求と、
- // 並んだ同じ冪等キーの 2 本目(1 本目の記録の応答)。冪等の記録が残らない 5xx の後に同じ鍵で送り直しても二重に数えない。
- // 業務の失敗(4xx)は戻さない(落ちる要求を只にしない)。戻しの 1 文が落ちたら log の 1 行で、応答はそのまま
+ // Refund quota on transient 5xx failures and idempotency replays (never on 4xx business failures).
  async function quotaReturned(s,res) {
   const taken=s.quotaTaken;
   if(!taken?.length||!(res?.status>=500||s.quotaReplayed)) return res;
@@ -994,22 +938,22 @@ export function http(spec) {
   }
   return res;
  }
- // ── 人の確かめ(0.16.0 B8)──────────────────────────────────────────────────
- // 要求 -> 本文から外した token。`s` に置かない ── ★ の hook・log・写しの `s` に token が届かない
+ // ── Human verification (challenge) ───────────────────────────────────
+ // Keep extracted tokens in a WeakMap so hooks, logs, and cloned state never see them.
  const challengeTokens=new WeakMap();
  const challengeTokenMax=2048;
  const challengeTimeoutMs=5000;
- // reCAPTCHA の score の下限(Google の既定の目安)。Turnstile は score を返さない
+ // Minimum reCAPTCHA score (Google's default threshold); Turnstile does not return a score.
  const challengeScoreMin=0.5;
- // 業者の名 -> siteverify の URL と試験用の鍵の見分け。Turnstile の試験用の秘密は `1x…`・`2x…`・`3x…`、reCAPTCHA は公開の 1 つ
+ // Provider siteverify URLs and public test-key detectors.
  const challengeProviders={
   turnstile:{url:'https://challenges.cloudflare.com/turnstile/v0/siteverify',test:key=>/^[123]x0{10,}/.test(key)},
   recaptcha:{url:'https://www.google.com/recaptcha/api/siteverify',test:key=>key==='6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe'},
  };
- // siteverify が「こちらの鍵・構成が壊れている」と返す code(token の誤りでなく)── 閉じる側で 503
+ // Provider error codes indicating broken server configuration (mapped to fail-closed 503).
  const challengeBroken=['missing-input-secret','invalid-input-secret','bad-request','internal-error'];
  const challengeOf=record=>arrayOf(record?.module?.requires).find(Requirement$isChallenged)??null;
- // 要件 `Challenged` を持つ Service の要求だけ、本文(MCP は arguments)から欄 `field` を外して控える。他は触らない
+ // Extract and remove the challenge field for `Challenged` Services only.
  function takeChallenge(s,raw) {
   if(!spec.challenge||!challengeOf(s.record)) return raw;
   const {[spec.challenge.field]:token,...rest}=raw;
@@ -1019,7 +963,7 @@ export function http(spec) {
  function challengeLog(s,event,provider,reason) {
   try { console.error(JSON.stringify({yumemi:event,service:s.record?.name??null,provider,reason})); } catch {}
  }
- // 送りと読み。落ちたら理由だけを返す(例外の文言は URL や本文の切れ端を含みうるので出さない)
+ // Send siteverify request; return only a reason code on failure (never log exception text).
  async function siteverify(url,secret,token) {
   let answer;
   try { answer=await fetch(url,{method:'POST',body:new URLSearchParams({secret,response:token}),signal:AbortSignal.timeout(challengeTimeoutMs)}); }
@@ -1048,7 +992,7 @@ export function http(spec) {
   let secret;
   try { secret=await targetIn(s).secret(spec.challenge.secret); } catch { closed('secret_unreadable'); }
   if(typeof secret!=='string'||!secret) closed('secret_missing');
-  // 試験用の秘密はどの token も通しうるので、明示の印のある指し先でだけ認める(秘密 1 つの置き間違いで開かない)
+  // Public test keys pass every token, so accept them only when `YUMEMI_CHALLENGE_TEST=1` is explicitly set.
   const test=provider.test(secret);
   if(test&&varsOf(s,'YUMEMI_CHALLENGE_TEST')!=='1') closed('key');
   if(typeof token!=='string'||!token||token.length>challengeTokenMax) rejected('token_missing');
@@ -1057,7 +1001,7 @@ export function http(spec) {
   if(!result||typeof result!=='object'||typeof result.success!=='boolean') closed('unreadable');
   const codes=Array.isArray(result['error-codes'])?result['error-codes']:[];
   if(!result.success) { if(codes.some(code=>challengeBroken.includes(code))) closed('key'); rejected('token'); }
-  // 試験用の鍵の応えは `action` を載せず、hostname も入口の host でない(Turnstile は example.com)
+  // Test-key responses omit `action` and use a placeholder hostname (e.g. `example.com`).
   const action=Requirement$Challenged$action(req);
   if(result.action!==action&&!(test&&(result.action===undefined||result.action===''))) rejected('action');
   const hostname=typeof result.hostname==='string'?result.hostname.toLowerCase():null;
@@ -1065,10 +1009,9 @@ export function http(spec) {
   if(name==='recaptcha'&&!test&&!(typeof result.score==='number'&&result.score>=challengeScoreMin)) rejected('score');
   if(test) challengeLog(s,'challenge.test_key',known);
  }
- // ── 合図(0.14)────────────────────────────────────────────────────────────
+ // ── Live signals ─────────────────────────────────────────────────────
  const effectOf=s=>s.record?.module?c.tag(s.record.module.effect):null;
- // 表に在る読みの Service が通ったら札を作って `s.liveToken` に置く(`response` が 200 の応答に header で付ける)。binding が
- // 無ければ何もしない。鍵が無ければ札を付けず 1 行。API key の入口には付けない(socket の口が無い)
+ // Issues `x-yumemi-live` for listed read Services when a signal target is configured (skipped on API key entries).
  async function liveIssue(s) {
   if(effectOf(s)!=='read'||!targetIn(s).signal||isApiKeyEntry(s.entry)) return;
   const to=live.destination(spec.live,s.record.name,s.row);
@@ -1076,13 +1019,11 @@ export function http(spec) {
   try {
    const current=await live.keyOf(targetIn(s));
    if(current.missing) { live.keyLog(current.missing,s.record.name); return; }
-   // session の無い読みは browser の印に結ぶ。印の無い読みには札を付けない(誰でも使える札にしない)
+   // Bind anonymous reads to the browser marker; skip issuing a token if neither party nor marker exists.
    s.liveToken=await live.issue(current.key,to,s.resolved?.party==null?null:String(s.resolved.party),s.browser?.id??null,Math.floor(Date.parse(s.at)/1000))??undefined;
   } catch { live.keyLog('unreadable',s.record.name); }
  }
- // 書きの Service の transaction が commit していたら、応答の後に宛先へ合図する(業務の失敗の応答では撃たない)。
- // 1 要求で 1 回。`t.signal` か `t.after` が無ければ撃たない(Workers は binding か `waitUntil` が無いとき)。鍵の確かめと
- // 合図は `t.after` の中で、落ちても投げない
+ // Publishes a live signal post-commit via `t.after` (once per request, skipped on business failures).
  function livePublish(s,outcome) {
   try {
    if(!s.liveCommitted||s.livePublished||effectOf(s)!=='write'||!targetIn(s).signal) return;
@@ -1093,31 +1034,30 @@ export function http(spec) {
    targetIn(s).after(live.publish(targetIn(s),to,s.record.name));
   } catch {}
  }
- // socket の口。upgrade・binding・鍵・Origin・札(署名・期限・party)を見て、通れば宛先の DO へ要求を渡す
+ // WebSocket upgrade handler: verifies upgrade header, signal binding, keys, Origin, and token.
  async function liveSocket(s) {
   if((s.request.headers.get('upgrade')??'').toLowerCase()!=='websocket') return liveRefused(s,'upgrade');
   if(!targetIn(s).signal) return liveRefused(s,'binding');
   const current=await live.verifyingKeys(targetIn(s),null);
   if(current.missing) { live.keyLog(current.missing,null); return liveRefused(s,'key'); }
-  // Origin は面の host(この入口の host)だけ。cross-site の WebSocket の乗っ取りを塞ぐ。★ の origin の hook が在ればその値、
-  // 入口が `Origins` を宣言していればその並び(0.16.0 B15b)
+  // Restrict WebSocket Origin to the entry host (or the `origin` hook / declared `Origins`) to block CSWSH.
   const expected=hook('origin')?.(s);
   const declared=expected?null:entryOrigins(s);
   if(declared?!declaredOriginPasses(s,declared,false):!(expected?[expected]:['https://'+s.url.host]).includes(s.request.headers.get('origin'))) return liveRefused(s,'origin',{origin:originLogged(s)});
   const verified=await live.verify(current.keys,s.url.searchParams.get('token'),s.resolved?.party==null?null:String(s.resolved.party),s.browser?.id??null,Math.floor(Date.parse(s.at)/1000));
   if(!verified.to) return liveRefused(s,verified.reason);
-  // 札の期限と party を DO へ渡す(DO が期限で閉じる。張った後も札の期限が上限)
+  // Forward token expiry and party so the Durable Object closes the socket when expired.
   return targetIn(s).signal.accept(s.request,verified);
  }
- // 外れは 403。理由を 1 行(札・鍵・宛先の値は出さない。Origin の外れは要求の Origin も)
+ // Reject with 403 and log a reason code (never log tokens, keys, or destinations).
  function liveRefused(s,reason,extra={}) {
   try { console.error(JSON.stringify({yumemi:'live.refused',reason,entry:s.entry?.name??null,...extra})); } catch {}
   return response(s,{code:'forbidden'},403);
  }
- // ── 冪等キー(0.13)─────────────────────────────────────────────────────
- // キーは 1〜255 字の印字できる ASCII(client は UUID を作る)。外れたキーは 400(field `idempotency_key`)
+ // ── Idempotency keys ─────────────────────────────────────────────────
+ // Printable ASCII, 1–255 characters; invalid keys return 400 (`field: 'idempotency_key'`).
  const idempotencyKeyShape=/^[\x21-\x7e]{1,255}$/;
- // 本文の比べは Service の名と、query・本文・path の穴を合わせた欄(decode の段の `raw`)を鍵の順に並べた JSON
+ // Canonical JSON over Service name and merged query/body/path inputs (sorted keys).
  function canonical(value) {
   if(Array.isArray(value)) return '['+value.map(canonical).join(',')+']';
   if(value&&typeof value==='object') return '{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonical(value[key])).join(',')+'}';
@@ -1127,17 +1067,17 @@ export function http(spec) {
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(text)));
   return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
  }
- // 記録の持ち主。session・API key の party、無ければ browser の印、どちらも無ければ匿名の 1 つの枠
+ // Owner key for idempotency records: party, browser marker, or shared anonymous bucket.
  function idempotencyParty(s) {
   if(s.resolved?.party) return String(s.resolved.party);
   if(s.browser?.id) return 'browser:'+s.browser.id;
   return 'anonymous';
  }
  async function idempotencyOf(s) {
-  // MCP の `arguments._idempotency_key` も口がこの header に入れてある(`mcpCall`)── ★ の hook が外せば、どちらも鍵無し
+  // MCP's `arguments._idempotency_key` is mapped into this header by `mcpCall` so hooks handle both identically.
   const key=s.request.headers.get('idempotency-key');
   if(key===null||!s.record?.module||c.tag(s.record.module.effect)!=='write') return null;
-  // `Idempotent(enabled: False)` の Service は記録を引かず書かない(鍵の形も見ない ── 鍵の無い要求と同じ。0.16.0 B15b)
+  // Services with `Idempotent(enabled: False)` ignore idempotency keys completely.
   if((spec.idempotencyOff??[]).includes(s.record.name)) return null;
   if(typeof key!=='string'||!idempotencyKeyShape.test(key)) fail('invalid_argument',400,'idempotency_key');
   const current=await idempotencyHashKeyOf(targetIn(s),idempotencyHashKey);
@@ -1147,8 +1087,8 @@ export function http(spec) {
   }
   const input=s.record.name+'\n'+canonical(s.rawArgs??{});
   const hash=await hmacHash(current.key,input);
-  // 記録の値と同じ本文か。今の鍵、前の鍵(差し替えの間)、0.13.1 までの印の無い SHA-256 の行(比べるだけ)の順。
-  // 知らない形の値は比べられないので違う本文(409、2 件目の書きにはしない)
+  // Compare against current key, previous key (during rotation), and legacy unprefixed SHA-256 hashes.
+  // Unknown hash formats fail to match (409 conflict rather than risking duplicate writes).
   async function same(stored) {
    if(typeof stored!=='string') return false;
    if(stored===hash) return true;
@@ -1163,15 +1103,14 @@ export function http(spec) {
   }
   return {party:idempotencyParty(s),key,hash,same,recorded:null,encode:outcome=>storedResponse(outcomeResponse(s,outcome))};
  }
- // 鍵の無い書きの印(`execute` が 503 `unavailable` で断る)
+ // Sentinel returned when a keyed write lacks a valid `IDEMPOTENCY_HASH_KEY` (fails closed with 503).
  const idempotencyUnkeyed=Symbol('yumemi.idempotency.unkeyed');
  const hmacMark='h1:';
  async function hmacHash(key,text) {
   const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(text)));
   return hmacMark+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
  }
- // 指し先の鍵(`t.secret`、0.16.0)。`{key}` か `{missing}`
- // (`absent` 無い・`short` 32 字より短い・`unreadable` 読めない ── Workers は `.get()` が落ちた・字でない)
+ // Reads a target secret returning `{key}` or `{missing: 'absent' | 'short' | 'unreadable'}`.
  async function idempotencyHashKeyOf(t,name) {
   let value;
   try { value=await t.secret(name); }
@@ -1187,7 +1126,7 @@ export function http(spec) {
   }
   return {key:await key};
  }
- // 鍵の不足を 1 行。binding の名と理由だけ(値・HMAC の入力は出さない)
+ // Log only binding name and reason (never key material or HMAC input).
  function idempotencyKeyLog(s,binding,reason) {
   try { console.error(JSON.stringify({yumemi:'idempotency.key_missing',binding,reason,service:s.record?.name??null})); } catch {}
  }
@@ -1202,8 +1141,8 @@ export function http(spec) {
   if(isolateMarked(s)) headers.set('x-isolate-marker',String(s.invocation??1));
   return new Response(stored.body??null,{status:stored.status,headers});
  }
- // 記録があれば応答(同じ本文は記録の応答、違う本文は 409)、無ければ null。`quiet` は失敗の後の引き直しで、
- // 引けなければ(DB に届かない)元の失敗を返すよう null
+ // Returns stored response on matching hash, 409 on mismatch, or null if absent.
+ // `quiet` returns null on DB errors so the caller surfaces the original failure.
  async function idempotentReplay(s,keyed,quiet=false) {
   let rows;
   try { rows=await spec.runtime.run(s.db,'framework/idempotency_find',[keyed.party,keyed.key]); }
@@ -1215,25 +1154,22 @@ export function http(spec) {
   return replayedResponse(s,stored);
  }
  async function idempotentOutcome(s,keyed,outcome) {
-  // 書きの無い結果(業務の失敗で何も書かなかった)は記録が無い。並んで来た 1 本目が先に書いていれば、その応答
+  // When nothing was written (e.g. business failure), check for a winning concurrent write before responding.
   if(!keyed.recorded) return await idempotentReplay(s,keyed,true)??outcomeResponse(s,outcome);
   const final=outcomeResponse(s,outcome);
   const stored=await storedResponse(final);
-  // 記録は transaction の前に組んだ応答。生成の並びの order は runtime が同じ transaction で記録に埋める(r2)。
-  // それ以外に DB が RETURNING で埋めた欄(★ の returned)で応答が変わったときだけ、記録を後から直す。直しが
-  // 落ちても書きは済んでいるので応答は返す(再投稿は直す前の記録)
+  // Generated ordered-entity `order` values are patched in-transaction. Repair the stored record
+  // only when other `RETURNING` fields changed the final response; swallow repair errors after commit.
   if(stored.body!==keyed.recorded.body||stored.status!==keyed.recorded.status) {
    try { await spec.runtime.run(s.db,'framework/idempotency_repair',[keyed.party,keyed.key,JSON.stringify(stored)]); }
    catch(error) { console.error('yumemi idempotency: repair failed',s.record.name,error?.code??error?.message); }
   }
   return final;
  }
- // ── 数える口の受け口(0.12)──────────────────────────────────────────────
- // 二重計数の 1〜6 のうち、ここが持つのは bot と監視(3)・先読み(4)と、欄の検査・数える条件・印の発行。
- // id の再送(2)・連打 60 件/分(5)・2 tab の同時(6)は器(`Store`)なら framework の SQL 関数が印の行ロックで持つ。
- // `ToService` の逃げ道は検査を通した event を app の Service へ渡す(2・5・6 は Service の側)。Service の `requires` は
- // ここで評価し、満たさない event は Service に届かない。句(`anyone` / `party`)の外も同じ。`phaseGates`・`suspended`・
- // hook の `judge` / `write_gate` は見ない。応答は常に 202
+ // ── Pageview tracking ────────────────────────────────────────────────
+ // Filters bots/monitors and prefetch/prerender requests, validates declared fields, and mints a
+ // browser marker when needed. Built-in `Store` handles idempotency, rate limits, and tab races in
+ // SQL; `ToService` delegates to an app Service after checking allow clauses and `requires`. Always replies 202.
  const botAgent=/bot|crawl|spider|slurp|headless|lighthouse|monitor|uptime|pingdom|preview|facebookexternalhit|curl|wget|python-requests|go-http-client/i;
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  function automated(request) {
@@ -1241,17 +1177,15 @@ export function http(spec) {
   if(/prefetch|prerender/i.test(request.headers.get('sec-purpose')??request.headers.get('purpose')??'')) return true;
   return botAgent.test(request.headers.get('user-agent')??'');
  }
- // 想定外の失敗(SQL・Service の例外・設定の不足)だけを log に出す。検査の段の拒否(`fail` の status を持つ)と、
- // Service の業務の失敗(PostgreSQL の RAISE、P0001)は数えない event として黙って落とす
+ // Log only unexpected errors; expected gate rejections and `P0001` business failures are dropped silently.
  function pageviewLog(s,error) {
   if(error?.status!==undefined||error?.code==='P0001') return;
   console.error('yumemi pageview: event dropped',s.entry?.name??null,error);
  }
  const textField=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max?value:null;
- // path は URL の pathname だけ(0.16.0 B15b)── `path` に `?`・`#` を持つ event は数えず、`referrer_path` に持てばその欄だけ落とす
- // (送り手の `pageview.mjs` は pathname を送るので持たない。Service の `Path` の値型は `?`・`#` を通すので、受け口で落とす)
+ // Accept URL pathnames only (reject `?`, `#`, backslashes, and control characters).
  const pathField=value=>{const v=textField(value,2048);return v&&v.startsWith('/')&&!v.startsWith('//')&&!/[\\?#\u0000-\u001f]/.test(v)?v:null;};
- // 宣言した欄だけを取り出す。id は常に。形の外れた欄は落とし、必須の欄(id・kind・path)が外れたら null
+ // Extract declared fields only (`id` is always required); return null if a required field is invalid.
  function pageviewEvent(config,raw) {
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.id!=='string'||!uuid.test(raw.id)) return null;
   const event={id:raw.id};
@@ -1293,8 +1227,7 @@ export function http(spec) {
   } catch(error) { pageviewLog(s,error); }
   return emptyResponse(s,202);
  }
- // 逃げ道 `ToService`:句と Service の `requires` を通った event だけを Service へ。印の cookie は Service が印を root に
- // 運ぶ(`Carried(.., "browser", ..)`)ときだけ、Service に届く event で焼く
+ // `ToService`: invoke the configured Service after allow-clause and `requires` checks; mint a browser cookie only if requested.
  async function pageviewService(s,sink,event) {
   const record=registry.find(r=>r.name===sink.service);
   if(!record) throw new Error('no Service for the counting sink: '+sink.service);
@@ -1306,7 +1239,7 @@ export function http(spec) {
   if(sink.browser&&bc&&!s.browser) { await mintBrowser(s); passed.browser=s.browser; }
   await spec.runtime.invoke(passed);
  }
- // 器 `Store`:印は器の行の単位なので、数える条件を満たした最初の event で印の無い browser に印だけの cookie を焼く
+ // Built-in `Store`: mint a browser marker cookie on the first qualifying event.
  async function pageviewStore(s,config,event) {
   const sink=config.sink;
   if(bc&&!s.browser) await mintBrowser(s);
@@ -1325,17 +1258,16 @@ export function http(spec) {
    excluded=sink.excludeWhen.some(name=>out[name]===true);
   }
   const extra=Object.fromEntries(config.fields.filter(f=>f.type==='query'&&event[f.name]!==undefined).map(f=>[f.name,event[f.name]]));
-  // 器の fields は Path を必ず持つ(第 37 条)ので path は event に在る
+  // `Store` configurations always include the `path` field.
   await spec.runtime.run(s.db,'framework/pageview_record',[
    event.id,s.browser.id,s.entry.name,s.at,event.kind??'initial',event.path,event.prev??null,event.referrer_path??null,
    event.referrer_host??null,event.client_at??null,s.resolved?.party??null,JSON.stringify(extra),JSON.stringify(dims),excluded,
   ]);
  }
- // ── MCP の口(0.15.0)──────────────────────────────────────────────────────
- // 入口の tool の集合。`routesFor(entry)` の Service のうち、path がこの入口の prefix の下(より長い prefix を持つ
- // 別の入口の下でない)のもの。同じ Service の route が 2 本あれば先の 1 本(深い順)。framework の tool は付属の口が
- // 候補に在るときだけ(`upload_file` は raw_body で受ける `POST <..>/blobs`、`current_subject` は `read_session` の口)。
- // ★ の `route_skip` が外す route は HTTP の照合と同じに外す(HTTP で 404 の route を tool にしない)
+ // ── MCP endpoint ─────────────────────────────────────────────────────
+ // Collects tools from `routesFor(entry)` scoped to this entry's prefix (excluding routes nested
+ // under a longer-prefixed entry or skipped by `route_skip`). Adds `upload_file` and `current_subject`
+ // when the corresponding attached endpoints exist.
  const under=(path,prefix)=>!prefix||path===prefix||path.startsWith(prefix.endsWith('/')?prefix:prefix+'/');
  function toolsOf(entry,entries,s) {
   const longer=arrayOf(entries).filter(e=>e!==entry&&e.prefix.length>entry.prefix.length&&under(e.prefix,entry.prefix)).map(e=>e.prefix);
@@ -1353,8 +1285,8 @@ export function http(spec) {
   }
   return tools;
  }
- // `tools/list` に並べるか。入口の subject で通る句(`anyone`・`party`・`as_<kind>`・`<kind>`)を持つ Service で、
- // 許す入口(`entry` / `entries`)にこの入口が入るもの。並べない tool も名前で呼べ、HTTP と同じ検査 7・9 で弾く
+ // Determines whether a tool appears in `tools/list` based on entry scope and allow clauses.
+ // Unlisted tools remain callable by name and are enforced by stages 7 and 9.
  function listed(entry,tool) {
   if(!tool.service) return true;
   const r=tool.record;
@@ -1373,8 +1305,7 @@ export function http(spec) {
   if(!tool.service) return mcp.frameworkTools[tool.name];
   return {name:tool.name,inputSchema:{type:'object'},...(spec.mcpTools?.[tool.name]??{})};
  }
- // 検査 5・6(媒体の段)。Bearer 無しは、`Authenticated` の入口なら 401、`Anonymous` なら匿名で続行。形の外れ・
- // grant の行が無い(失効・取り消し・期限・credential_floor)・grant の入口の名が違う、は 401。cookie は読まない
+ // Stages 5–6 for MCP: validates OAuth Bearer grant against this entry without reading cookies.
  async function mcpAdmit(s) {
   s.trace.push('resolve:5');
   s.cookies={};
@@ -1397,9 +1328,8 @@ export function http(spec) {
   s.grant=resolved.grant_id??null;
   return true;
  }
- // MCP の POST の本文の上限(review P1-5)。どの tool かは本文を読むまで分からないので、読む上限は `upload_file` の
- // 上限(`maxBlobBytes` の base64 と JSON-RPC の包みの分)。読んだ後、`upload_file` の呼び出しでなければ HTTP の本文の上限
- // (`maxBlobBytes`、上げ口と同じ値)。`content-length` で読む前に断り、無い・偽る本文は読みながら上限で切る。超えたら 413
+ // Stream MCP POST body with an upload-sized ceiling (base64 + envelope) while reading,
+ // then enforce `maxBlobBytes` for non-`upload_file` calls; oversize bodies return 413.
  const mcpEnvelopeBytes=64*1024;
  const mcpUploadBytes=Math.ceil(maxBlobBytes/3)*4+mcpEnvelopeBytes;
  const mcpTooLarge=s=>mcp.error(s,null,-32600,'request too large',413);
@@ -1455,8 +1385,7 @@ export function http(spec) {
   }
   return mcp.error(s,id,-32601,'method not found');
  }
- // 1 本の tool の呼び出し。HTTP の route の照合の代わりに名で引き、検査 7・8・9 と 10 は HTTP と同じ関数を通す。
- // 結果は HTTP の応答(成功も失敗も)をそのまま tool の結果へ写す
+ // Executes one MCP tool call, reusing HTTP stages 7–10 and mapping the HTTP response to a tool result.
  async function mcpCall(s,name,args) {
   const tool=toolsOf(s.entry,s.entries,s).get(name);
   if(!tool) return mcp.missing();
@@ -1464,10 +1393,9 @@ export function http(spec) {
   if(!tool.upload&&(s.mcpBodyBytes??0)>maxBlobBytes) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
   if(!args||typeof args!=='object'||Array.isArray(args)) return mcp.toolResult(failure(t,Object.assign(new Error('invalid_argument'),{status:400,field:'body'})));
   const {[mcp.idempotencyArgument]:idempotencyKey,...rest}=args;
-  // 冪等の鍵は HTTP の `Idempotency-Key` header と同じ置き場に入れてから検査 7 以降(★ の hook を含む)へ渡す ── hook が
-  // HTTP の鍵を外せば MCP の鍵も同じに外れる(m013-md の `secret_once`、review P1-1)。MCP の POST 自体に付いた
-  // header は鍵にしない。null・無しは鍵無し、header に置けない値(文字列でない・改行を含む)は空の header ── 書きなら 400
-  // `idempotency_key`(`idempotencyOf`、HTTP の空の header と同じ)。本文はもう読んであるので、本文の無い Request に替える
+  // Move `arguments._idempotency_key` into the `Idempotency-Key` header before stages 7–10 so hooks
+  // treat HTTP and MCP identically (ignoring any header sent directly on the MCP POST). Non-string or
+  // invalid values become `''` so writes reject them with 400 `idempotency_key`.
   const headers=new Headers(s.request.headers);
   headers.delete('idempotency-key');
   if(idempotencyKey!==undefined&&idempotencyKey!==null) {
@@ -1486,7 +1414,7 @@ export function http(spec) {
    if(Result$isError(passed)) return mcp.toolResult(Result$Error$0(passed));
   }
   const response=await execute(t);
-  // 読みは audit に残さない(HTTP と同じ)。MCP の読みは grant の id と tool 名を Workers Logs に 1 行
+  // Read calls skip audit rows (matching HTTP); log grant id and tool name for observability.
   if(t.record.module&&c.tag(t.record.module.effect)==='read')
    try { console.log(JSON.stringify({yumemi:'mcp.read',grant:t.grant??null,tool:name,entry:t.entry.name,status:response.status})); } catch {}
   return mcp.toolResult(response);

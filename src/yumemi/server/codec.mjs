@@ -1,10 +1,11 @@
-// yumemi yumemi/server ── 行と値の間の写しの共通の口(WGy、0.11.1)。app の生成物 `gen/codec.mjs` が
-// scalar の表(値型の module)と整数の値型の名を渡して作り、Entity ごとの decoder は生成物が書く。
+// Shared row/value codec helpers for yumemi/server. Generated `gen/codec.mjs`
+// supplies the scalar module map and integer scalar names, and writes per-entity decoders.
 //
-// 型の名(0.16.0、yumemi-016-r0):`tag` は値の class を名の表で引き、`System` -> `system` の snake にする。
-// `constructor.name` は束ね方(esbuild の `--minify`)で変わるので読まない。表は module の namespace の export の
-// 名(束ねても変わらない)から作る ── framework の module は下の `framework`、app の module は生成物
-// `gen/registry.mjs` が `gen/names.mjs` の `modules` を `named(...)` で足す。表に無い class は名の分かる字で投げる(黙って別の名にしない)。
+// `tag` resolves a value's constructor class through a module-export table and converts
+// `System` to snake_case (`system`). It never reads `constructor.name` because bundlers
+// (such as `esbuild --minify`) rename classes. Export names remain stable across bundling:
+// framework modules are listed in `framework` below, and generated `gen/registry.mjs`
+// registers app modules via `named(...)`. Unknown classes throw an error naming the value.
 import * as prelude from '../../gleam.mjs';
 import * as gleam_option from '../../../gleam_stdlib/gleam/option.mjs';
 import * as blob from '../blob.mjs';
@@ -29,7 +30,7 @@ import * as verbs from '../verbs.mjs';
 
 const framework=[prelude,gleam_option,blob,connector,effect,entry,er,color,io,page,party,query,requirement,secret,server,spec,step,time_values,vector,verb,verbs];
 const predicates=[];
-// 速さのための控え。当たっても `is(value)` を必ず確かめるので、Gleam の内部表現が変わっても違う名は返さない
+// Fast-path cache; hits still verify `is(value)` so Gleam representation changes never misidentify a value.
 const remembered=new WeakMap();
 const { List$Empty, List$NonEmpty, List$isEmpty, List$isNonEmpty, List$NonEmpty$first, List$NonEmpty$rest, Result$isOk, Result$Ok$0 }=prelude;
 const { Option$Some, Option$isSome, Option$Some$0, Option$None, Option$isNone }=gleam_option;
@@ -78,11 +79,11 @@ export function construct(module, ctorName) {
  return undefined;
 }
 
-// namespace は読み込みの循環の途中で欄が未だ無いことがあるので、足した時でなく最初に引く時に読む
+// Module namespaces may be incomplete during circular imports, so scan them lazily on first lookup.
 const pending=[...framework];
 const snake=name=>name.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 
-/** app の module の namespace を名の表に足す(生成物 `gen/registry.mjs` が `gen/names.mjs` の `modules` を渡して呼ぶ)。 */
+/** Registers app module namespaces into the constructor name table (called by generated `gen/registry.mjs` with `gen/names.mjs`). */
 export function named(...modules) { pending.push(...modules); }
 
 function entryOf(value) {
@@ -106,13 +107,12 @@ function entryOf(value) {
  return found;
 }
 
-/** 値の構成子の名(snake)。Gleam が型ごとに書き出す `<型>$is<構成子>` で見分け、名はその関数の名から取る。 */
+/** Returns a value's constructor name in snake_case, matched via Gleam's emitted `<Type>$is<Ctor>` predicate. */
 export function typeName(value) {
  const found=entryOf(value);
  if(found!==undefined) return found[1];
  const type=value==null?undefined:Object.getPrototypeOf(Object(value))?.constructor;
- // 欄の名は Gleam の値(prelude の CustomType の構成子)のときだけ書く。★ の素の object の key はデータのことがある
- // (0.16.0 B13 ── B15b のゲート 2 P1-4)
+ // Only include field names for Gleam CustomType values; plain objects may hold arbitrary user data.
  const fields=typeof prelude.CustomType==='function'&&value instanceof prelude.CustomType?Object.keys(value).join(','):value!=null&&typeof value==='object'?'not a Gleam value':'';
  throw Object.assign(new Error(`yumemi: the type of ${value===null?'null':typeof value==='object'?`a value of class '${type?.name??'?'}' (fields: ${fields||'none'})`:typeof value} is not in the codec's name table; regenerate the app (src/gen/names.mjs lists the app's modules) or pass a declared value`),{code:'unnamed_type'});
 }
@@ -124,7 +124,7 @@ export function field0(value) {
  throw Object.assign(new Error('yumemi: value has no official $0 field accessor in the codec table'),{code:'unnamed_type'});
 }
 
-// Some・None・List は使わない。yumemi_gen 1.0.0 の生成物が渡すので受け口だけ残す
+// `Some`, `None`, and `List` are unused here but kept in the signature for compatibility with generated code from yumemi_gen 1.0.0.
 export function codec({ scalar, integerKeys, Some, None, List, time }) {
  function checked(result, field='value') {
   if (!Result$isOk(result)) throw Object.assign(new Error('invalid_argument'),{status:400,field});
