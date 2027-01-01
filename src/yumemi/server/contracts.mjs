@@ -1,8 +1,9 @@
-// yumemi yumemi/server ── 宣言の制約(WGy、0.11.1)。
-// `validateWho` は registry の読み込み時に Service の allow を検める。`foldable` は**生成器が生成時に**
-// Service の source を読んで registry の `folded` に焼くための判定で、実行時には呼ばない。
-// 子の payload に使ってよいのは commit の値・Args・root(`it.<欄>`、commit の前に確定している)だけ(WGy で root を足した)。
-// Who の名は codec の名の表で引く(0.16.0、`constructor.name` は束ね方で変わる)。
+// yumemi yumemi/server — Declaration constraints.
+// `validateWho` checks a Service's `allow` clauses when loading the registry. `foldable` is called
+// by the code generator at build time (never at runtime) to determine whether a Service can be folded,
+// recording the result in the registry's `folded` field.
+// Child payloads may only reference commit values, Args, or root fields (`it.<field>`, known before commit).
+// `Who` names are looked up via the codec's type name table because `constructor.name` varies by bundler.
 import { typeName } from './codec.mjs';
 
 export function validateWho(clauses) {

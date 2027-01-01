@@ -1,7 +1,7 @@
-// yumemi yumemi/server ── Cloudflare の adapter(WGy、0.11.1)。app の生成物 `gen/shell.mjs` が
-// fetch / queue の口と、AppSystem(service binding の RPC)、B10 の入口(0.16.0)、Durable Object の class をここから作る。
-// cron の式ごとの分岐(scheduled)は `src/server.gleam` の `cron` から生成物に書く。
-// 合図の器 `YumemiLive`(0.14)も生成の `shell.mjs` が export する(binding `YUMEMI_LIVE` を足した app だけが使う)。
+// yumemi yumemi/server — Cloudflare Workers adapter. Generated `gen/shell.mjs` files build `fetch`,
+// `queue`, `AppSystem` (service-binding RPC), inter-app entrypoints, and Durable Object classes here.
+// Per-cron `scheduled` branches are emitted from `src/server.gleam`. The `YumemiLive` DO is exported
+// by `shell.mjs` when `YUMEMI_LIVE` is bound.
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { recording, conflictRepeated } from './outbox.mjs';
 import { expHeader, partyHeader } from './live.mjs';
@@ -9,25 +9,20 @@ import { workersTarget } from './target/workers.mjs';
 import { appMethods, rpcResult } from './system.mjs';
 import { stripAuthCookies } from './cookie_strip.mjs';
 
-// 生成の `shell.mjs` の scheduled が cron の仕事へ渡す Target を組む口(0.16.0、yumemi-016-c4a)
+// Re-exported for generated `shell.mjs` scheduled handlers to construct a Workers Target.
 export { workersTarget };
 
 /**
- * fetch と queue。fetch が 202 を返したか、outbox へ INSERT する文を commit したら(status によらず、
- * 生成の書きも手書きの SQL も)、outbox を送る(同じ invocation の `t.after` = waitUntil)。書きの無い要求では送らない。
- * 0.16.0:指し先の `Target`(`target/workers.mjs` の `workersTarget(env, execution)`)を dispatch(`target`)・sweep・
- * consume に渡す。dispatch には env と execution も今までどおり渡す(★ の hook が `s.env` を読む)。
- * `health`(0.16.0、`server.targets` を宣言した app の生成の `shell.mjs` だけが渡す)は `health.mjs` の口で、
- * `<prefix>/_yumemi/health` の GET を dispatch の前に答える。
- * `system`(0.16.0、yumemi-016-c9 r2。`systems` か `Lambda` を宣言した app の生成の `shell.mjs` だけが渡す)は `system.mjs` の
- * `systemHttp` が返す口で、B10 の入口と `AppSystem` の `POST <prefix>/_yumemi/system/<名>/<口>` を health の次に答える
- * (Lambda の呼ぶ側から Workers の呼ばれる側へ届く。service binding の RPC はそのまま)。
- * `before`(0.16.0、yumemi-016-b7。`before` を宣言した app の生成の `shell.mjs` だけが渡す)は `before.mjs` の `front` が返す口で、
- * system の次、dispatch の前に宣言の順の ★ の前段を呼ぶ。Response で閉じればそれを返し(dispatch も sweep も無い)、
- * Request なら dispatch にその Request を渡す。
- * `stripAuthCookies`(yumemi 認証 F2。auth の `SharedHost` を宣言した app の殻が `true` を渡す、既定 false)は、health・
- * system・before・dispatch のどれよりも前に `cookie_strip.mjs` の `stripAuthCookies` で IdP の `__Host-auth*` を要求から剥がす
- * (★ の `before` と connector に IdP の Cookie を渡さない)。false の app の要求は 1 字も変わらない。
+ * Builds Workers `fetch` and `queue` handlers. If `fetch` returns 202 or commits an INSERT to the outbox
+ * (regardless of status), `sweep` is scheduled via `t.after` (`waitUntil`). Read-only requests skip sweeping.
+ *
+ * Passes `workersTarget(env, execution)` as `target` to `dispatch`, `sweep`, and `consume` while also
+ * forwarding `env` and `execution` to `dispatch` for legacy `s.env` access.
+ * - `health`: optional `health.mjs` handler for `GET <prefix>/_yumemi/health` (runs before dispatch).
+ * - `system`: optional `system.mjs` `systemHttp` handler for `POST <prefix>/_yumemi/system/<name>/<op>`.
+ * - `before`: optional `before.mjs` `front` handler running request hooks after `system` and before `dispatch`.
+ * - `stripAuthCookies`: when true (SharedHost auth setups), strips IdP `__Host-auth*` cookies before
+ *   `health`, `system`, `before`, and `dispatch`. Defaults to false.
  */
 export function handlers({ dispatch, database, observe, sweep, consume, health, system, before, stripAuthCookies: stripCookies = false }) {
  let invocation=0;
@@ -48,8 +43,7 @@ export function handlers({ dispatch, database, observe, sweep, consume, health, 
    const writes=recording(db);
    let response;
    try {response=await dispatch({request,env,db:writes.db,invocation:++invocation,execution,target});}
-   // `t.after` の無い execution(`waitUntil` が無い)では sweep を始めずに応答を返す(0.16.0、C1 のゲート 2 の P1-1 ──
-   // 前は null を呼んで TypeError になり応答が潰れた)。送りの確かさは cron の sweep が持つ
+   // Skip sweeping when `t.after` is absent (no `waitUntil`); cron sweep provides the durability fallback.
    finally {if(target.after&&(response?.status===202||writes.wrote())) target.after(sweep(db,target));}
    return response;
   },
@@ -65,9 +59,9 @@ export function handlers({ dispatch, database, observe, sweep, consume, health, 
 }
 
 /**
- * auth の Worker が service binding で呼ぶ口(session の発行・失効・読み)。
- * 0.15.0:MCP の口を持つ app は grant の口も出す(`grant_subjects` / `grant_issue` / `grant_refresh` / `grant_revoke`、IdP の認可サーバーが
- * 呼ぶ)。口の中身は `system.mjs` の `appMethods`(0.16.0、yumemi-016-c9 ── Lambda の殻は同じ口を署名付きの HTTP で答える)。
+ * `WorkerEntrypoint` called by the auth Worker over a service binding (session issue/revoke/read).
+ * Apps with MCP endpoints also expose `grant_subjects`, `grant_issue`, `grant_refresh`, and `grant_revoke`.
+ * Method implementations live in `system.mjs`'s `appMethods` (shared with Lambda's signed HTTP endpoint).
  */
 export function appSystem(deps) {
  const methods=appMethods(deps);
@@ -79,9 +73,8 @@ export function appSystem(deps) {
 }
 
 /**
- * アプリの間の読みの入口(B10、0.16.0、yumemi-016-c9)。`server.systems` の 1 つを `WorkerEntrypoint` にする。呼ぶ側は service
- * binding の RPC で `<口>(input)` を呼ぶ。`methods` は `system.mjs` の `systemMethods` が返す口の表を組む関数。返りは 200 の
- * 本文、4xx は `{error, status}`、5xx は投げ(`rpcResult`)。
+ * Exposes one entry from `server.systems` as a `WorkerEntrypoint` for inter-app RPC over service bindings.
+ * Returns 200 bodies directly, 4xx as `{error, status}`, and throws on 5xx (`rpcResult`).
  */
 export function systemEntrypoint(methods,system,names) {
  class Entry extends WorkerEntrypoint {}
@@ -91,7 +84,7 @@ export function systemEntrypoint(methods,system,names) {
  return Entry;
 }
 
-/** Durable Object の class。実装は gear の adapter(gear の `gleam.toml` の `durable_objects`、0.18.0)が持ち、`methods` の名だけを RPC として外へ出す。 */
+/** Wraps a gear Durable Object adapter class, exposing only `methods` as RPC entrypoints. */
 const adapterOf=Symbol('adapter');
 export function durableObject(Adapter, methods) {
  class Object_ extends DurableObject {
@@ -104,14 +97,13 @@ export function durableObject(Adapter, methods) {
 }
 
 /**
- * 合図の器(0.14)。宛先(`<entity>:<id>`)ごとに 1 つ(`idFromName`)。値を storage に持たず(使うのは alarm だけ)、
- * Hibernation WebSocket で繋がっている socket を持つ。`fetch` は socket の受けで、入口の socket の口が札(署名・
- * Origin・party)を確かめた後の内部の要求だけが来る。要求の `x-yumemi-live-exp`(札の期限、秒)と party を socket の
- * attachment に持ち、期限の無い・過ぎた要求は 403。期限の来た socket は alarm が閉じる(close code 4001 `expired`)。
- * `publish()` は期限の内の socket に `1` の 1 語を送り(期限の過ぎた socket には送らず閉じる)、送った数を返す。
- * ping には pong を runtime が返す(DO を起こさない)。socket から来た他の字は読まない。
- * 時計:`publish(now)`・`expire(now)` は時刻(ms)を受ける(既定と alarm は今の時刻)。試験は時計を渡して、期限の前と後を
- * 実時間の経過に依らずに確かめる(yumemi-016-c7)。
+ * Live signal Durable Object (one instance per `<entity>:<id>` via `idFromName`). Uses Hibernation
+ * WebSockets with no persistent storage other than alarms. `fetch` accepts internal upgrades already
+ * verified by the entrypoint (signature, Origin, party), stores `x-yumemi-live-exp` (seconds) and `party`
+ * as the socket attachment, and rejects missing/expired deadlines with 403. Alarms close expired sockets
+ * with code 4001 (`expired`). `publish(now)` sends `'1'` to live sockets, closes expired ones, and returns
+ * the sent count. Auto-responds `ping` -> `pong` without waking the DO and ignores other messages.
+ * `publish(now)` and `expire(now)` accept an injectable timestamp (ms) for deterministic testing.
  */
 export class YumemiLive extends DurableObject {
  constructor(ctx,env) {
@@ -129,12 +121,12 @@ export class YumemiLive extends DurableObject {
   await this.schedule(exp*1000);
   return new Response(null,{status:101,webSocket:client});
  }
- // 次の alarm を `at`(ms)より遅くしない
+ // Ensures the next alarm fires no later than `at` (ms)
  async schedule(at) {
   const current=await this.ctx.storage.getAlarm();
   if(current===null||at<current) await this.ctx.storage.setAlarm(at);
  }
- // 期限が過ぎたか(attachment の無い socket も過ぎたと見る)
+ // True if expired (sockets without a valid attachment are treated as expired)
  expired(socket,now) {
   let exp;
   try { exp=socket.deserializeAttachment()?.exp; } catch {}
@@ -150,7 +142,7 @@ export class YumemiLive extends DurableObject {
   return sent;
  }
  async alarm() { await this.expire(Date.now()); }
- // 期限の来た socket を閉じ、残りの一番早い期限に次の alarm を置く。閉じた数と次の alarm(ms か null)を返す
+ // Closes expired sockets and schedules the next alarm for the earliest remaining expiration.
  async expire(now) {
   let next=null;
   let closed=0;

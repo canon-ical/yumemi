@@ -1,25 +1,33 @@
-// yumemi yumemi/front ── 別の URL の Block を取って当てる道(0.14.1)。`Live` の runtime(`live_block.mjs`)と、
-// `Live` の無い面の逃げ道の口 `yumemi.block` が共に使う。生成の `priv/static/_yumemi/client.mjs` が、逃げ道のある面で
-// `start()` を呼ぶ(`Live` のある面は `live_block.mjs` の `start` が呼ぶ)。札も socket も持たない。
+// yumemi yumemi/front -- Fetching and morphing a Block from a URL. Shared by the `Live`
+// runtime (`live_block.mjs`) and the escape-hatch `yumemi.block` helper on pages without `Live`.
+// The generated `priv/static/_yumemi/client.mjs` calls `start()` on pages with escape hatches
+// (pages with `Live` call it via `live_block.mjs`). Holds no token or socket.
 //
-// - 断片の口:頁の URL を header `x-yumemi-block: <name>` で取ると、shell が `<style>` と、`Live` の Block なら
-//   `<yumemi-live name edge token>`、`Fixed` の Block なら `<yumemi-block name>`(どちらも `display: contents`)を返す
-// - 断片の `<style>` の規則のうち document の今の sheet に無いものを、構築した 1 枚の sheet に足す。在る規則の表は取る
-//   たびに今の sheet から作り直す(client 遷移で頁の `<style>` が外れたら足し直す)
-// - 当て方の 4 規則(87):1. 一致した節は動かさない(前へ進むだけの照合。節を動かす操作が無いので、focus と変換中
-//   の文字を持つ節は document から一度も外れない) 2. interactive Component は tag と `data-yumemi-args` が同じなら
-//   中に触らない。違えば、接続した時の control の値の写しと今の値が同じで focus も無いときだけ差し替え、そうで
-//   なければ残して `:state(stale)` 3. 利用者の持ち物の属性は古い側を残す(`details` / `dialog` の `open`、focus の
-//   ある control の値、`el.fresh` の `hidden`)。逃げ道は属性が同じなら中に触らない 4. 鍵は `data-yumemi-key`、
-//   無ければ Component は tag+Args(当たらなければ同じ tag の Component)、それ以外は tag。前へ探す照合は、focus
-//   のある節・書きかけのある Component / control を含む節を飛ばして消さない ── 後ろの新しい節がそれを受けられる
-//   (同じ鍵で、中に同じ Component / control がある)なら、今の新しい節は新しく挿す
-// - `<yumemi-block name href>` は合図を持たないので自分では読み直さない。`yumemi.block(name, { href })` を同じ URL で
-//   呼ぶと、置かれた要素を取り直して当てる(当て方は `Live` と同じ)
+// - Fragment endpoint: fetching a page URL with header `x-yumemi-block: <name>` returns `<style>`
+//   plus `<yumemi-live name edge token>` for `Live` blocks or `<yumemi-block name>` for `Fixed`
+//   blocks (both styled with `display: contents`).
+// - Any rules in the fragment's `<style>` missing from the document's current stylesheets are
+//   appended to a single constructed stylesheet. The set of known rules is rebuilt on every fetch
+//   so rules removed by a client navigation are re-added.
+// - Four morph rules:
+//   1. Matched nodes are never moved (forward-only matching, so focused nodes and active IME
+//      composition are never detached from the document).
+//   2. Interactive components are left untouched when tag and `data-yumemi-args` match. Otherwise
+//      they are replaced only if their control values match the connection-time snapshot and they
+//      do not hold focus; otherwise they are kept and marked `:state(stale)`.
+//   3. User-owned attributes stay on the existing node (`open` on `details`/`dialog`, values on
+//      focused controls, `hidden` on `el.fresh`). Escape hatches are left untouched when all
+//      incoming attributes already match.
+//   4. Match key is `data-yumemi-key`, else tag+Args for components (falling back to same-tag
+//      component), else tag. Forward matching skips dropping nodes that hold focus or dirty
+//      components/controls when a later incoming node can receive them (same key containing the
+//      same component/control); in that case the current incoming node is inserted instead.
+// - `<yumemi-block name href>` receives no push signals and does not auto-refresh. Calling
+//   `yumemi.block(name, { href })` with the same URL refetches and morphs the mounted element.
 
 export const blockHeader = "x-yumemi-block";
 
-// ── 断片の取りと CSS ──────────────────────────────────────────────────────────
+// ── Fragment fetching and CSS ──────────────────────────────────────────────────
 
 let adopted = null;
 
@@ -27,8 +35,8 @@ function sheetRules(sheet) {
   try { return [...sheet.cssRules]; } catch (_error) { return []; }
 }
 
-/// document の今の sheet(頁の `<style>`・`<link>`・足した sheet)の規則。取るたびに作り直す ── 頁をまたいで
-/// 持ち越すと、client 遷移で外れた `<style>` の規則を「在る」と見て足さない。
+/// Rules currently in the document's stylesheets (page `<style>`, `<link>`, and adopted sheets).
+/// Rebuilt on every fetch so rules dropped during client navigation are added back.
 function documentRules() {
   const rules = new Set();
   for (const sheet of [...globalThis.document.styleSheets, ...globalThis.document.adoptedStyleSheets]) {
@@ -37,7 +45,8 @@ function documentRules() {
   return rules;
 }
 
-/// 断片の `<style>` の規則のうち document の今の sheet に無いものを足す。足した数を返す。
+/// Adds rules from a fragment's `<style>` that are missing from the document's current sheets.
+/// Returns the number of rules added.
 export function adopt(text) {
   const document = globalThis.document;
   if (!adopted) adopted = new CSSStyleSheet();
@@ -52,14 +61,16 @@ export function adopt(text) {
       adopted.insertRule(rule.cssText, adopted.cssRules.length);
       knownRules.add(rule.cssText);
       added += 1;
-    } catch (_error) { /* 読めない規則は捨てる(頁の規則は残る) */ }
+    } catch (_error) { /* Skip unparseable rules; existing page rules remain intact. */ }
   }
   return added;
 }
 
-/// `href` の頁の `name` の Block を取る。断片が来れば `{element, adopted}`(element は document の外の
-/// `<yumemi-live>` か `<yumemi-block>`、`<style>` の規則は足し済み)。門が頁を返さない(redirect・403・404)・200 でも断片の形でないなら
-/// null(頁ごと取り直す)。5xx・その他の status・通信の失敗は `{error}`(待って取り直す)。
+/// Fetches the `name` Block from `href`. Returns `{element, adopted}` on success (where `element`
+/// is a detached `<yumemi-live>` or `<yumemi-block>` and `<style>` rules have been adopted).
+/// Returns `null` when the gate does not return a page (redirect, 403, 404) or a 200 response is not
+/// a fragment (caller should do a full reload). Returns `{error}` on 5xx, other statuses, or network
+/// failures (caller should retry after backoff).
 export async function fetchBlock(name, href = globalThis.location.href) {
   let response;
   try {
@@ -91,7 +102,7 @@ export async function fetchBlock(name, href = globalThis.location.href) {
   return { element, adopted: added };
 }
 
-// ── 当て方 ───────────────────────────────────────────────────────────────────
+// ── Morphing ─────────────────────────────────────────────────────────────────
 
 const snapshots = new WeakMap();
 const owned = { details: ["open"], dialog: ["open"] };
@@ -111,7 +122,8 @@ function snapshot(component) {
   return [...component.querySelectorAll("input,textarea,select")].map(controlValue).join("\u0000");
 }
 
-/// 接続した時の control の値の写し(逃げ道が hidden の control に値を書くと `defaultValue` も替わるので、写しで比べる)。
+/// Snapshot of control values at connection time. Comparing against a snapshot handles escape
+/// hatches that mutate hidden controls (which can also update `defaultValue`).
 export function remember(root) {
   const components = isComponent(root) ? [root] : [...root.querySelectorAll("[data-yumemi-island]")];
   for (const component of components) if (!snapshots.has(component)) snapshots.set(component, snapshot(component));
@@ -138,7 +150,7 @@ function focused(node) {
 function setStale(component) {
   const states = component.yumemiInternals?.states;
   if (states && typeof states.add === "function") {
-    try { states.add("stale"); return; } catch (_error) { /* 属性へ落ちる */ }
+    try { states.add("stale"); return; } catch (_error) { /* Fall back to data attribute. */ }
   }
   const names = (component.getAttribute("data-yumemi-state") ?? "").split(" ").filter(Boolean);
   if (!names.includes("stale")) component.setAttribute("data-yumemi-state", [...names, "stale"].join(" "));
@@ -167,7 +179,8 @@ function syncAttributes(from, to, log) {
   }
 }
 
-/// 来た側の属性が全部、今の側に同じ値である(逃げ道の JS が自分に足した属性は数えない)。
+/// Returns true when every incoming attribute already has the same value on the existing node
+/// (ignoring extra attributes that the escape hatch JS added to itself).
 function sameAttributes(old, incoming) {
   return [...incoming.attributes].every((attribute) => old.getAttribute(attribute.name) === attribute.value);
 }
@@ -206,12 +219,12 @@ function morphNode(old, incoming, log, guards) {
     return;
   }
   syncAttributes(old, incoming, log);
-  // focus のある textarea の字(子の text)は利用者の持ち物
+  // Text inside a focused textarea belongs to the user.
   if (old.localName === "textarea" && focused(old)) return;
   morphChildren(old, incoming, log, guards);
 }
 
-// ── 守る節(前へ探す照合で消さない)──────────────────────────────────────────────
+// ── Guarded nodes (preserved during forward matching) ─────────────────────────
 
 function isControl(node) {
   return /^(input|textarea|select)$/.test(node.localName);
@@ -229,8 +242,8 @@ function componentDirty(component) {
   return before !== undefined && before !== snapshot(component);
 }
 
-/// 今の Block の中で利用者の持ち物を持つ節:focus のある要素、書きかけのある Component、Component の外の書きかけの
-/// control。それぞれ「新しい側で受けられる節」の目印(selector)を持つ。
+/// Nodes in the current Block holding user state: focused elements, dirty components, and dirty
+/// controls outside components. Each stores a selector matching the corresponding incoming node.
 function guardsOf(live) {
   const guards = [];
   const document = globalThis.document;
@@ -259,14 +272,16 @@ function guardSelector(node) {
   return selector;
 }
 
-/// 新しい節 `incoming` が、古い節 `old` の中の守る節をみな受けられる(同じ鍵で、中に同じ目印の節がある)。
+/// Returns true if `incoming` can receive every guarded node inside `old` (same key and contains
+/// a node matching each guard's selector).
 function receives(old, incoming, guards) {
   if (incoming.nodeType !== 1 || keyOf(old) !== keyOf(incoming)) return false;
   return guards.every((guard) => !old.contains(guard.node) || incoming.matches(guard.selector) || incoming.querySelector(guard.selector) !== null);
 }
 
-/// `olds[at..found]` を当てに使うと、守る節を持つ古い節が消えるか、守る節を受けられない新しい節に当たる。しかも
-/// 後ろの新しい節(`later`)にその古い節を受けられるものがある。そのときは今の新しい節を新しく挿す。
+/// Returns true if matching `olds[at..found]` against `incoming` would drop a guarded node or match
+/// it to an incompatible node while a later incoming node (`later`) can receive it. In that case
+/// the current incoming node should be inserted instead.
 function dropsGuarded(olds, at, found, incoming, later, guards) {
   if (guards.length === 0) return false;
   for (let index = at; index <= found; index += 1) {
@@ -297,10 +312,10 @@ function morphChildren(oldParent, newParent, log, guards) {
     const loose = looseKey(incoming);
     if (found < 0 && loose !== null) {
       found = findLoose(olds, at, loose);
-      // 当たった古い Component が、新しい側で鍵(tag+Args)どおりに後で当たるなら、ここでは使わない
+      // Skip loose match if that old component matches a later incoming node by exact key (tag+Args).
       if (found >= 0 && news.some((other) => other !== incoming && keyOf(other) === keyOf(olds[found]))) found = -1;
     }
-    // 守る節を飛ばして消す・受けられない新しい節に当てる当たりは使わない(後ろで受けられるとき)
+    // Skip matches that would drop or mis-assign a guarded node when a later node can receive it.
     if (found >= 0 && dropsGuarded(olds, at, found, incoming, news.slice(position + 1), guards)) found = -1;
     if (found >= 0) {
       for (let index = at; index < found; index += 1) {
@@ -322,14 +337,14 @@ function morphChildren(oldParent, newParent, log, guards) {
   }
 }
 
-/// 来た `<yumemi-live>` / `<yumemi-block>`(document の外)を今の要素に当てる。何を変えたかの記録を返す。
+/// Morphs a detached `<yumemi-live>` / `<yumemi-block>` into the current element and returns a change log.
 export function morph(current, incoming) {
   const log = { changed: 0, inserted: 0, kept: [], stale: [], replaced: [] };
   morphChildren(current, incoming, log, guardsOf(current));
   return log;
 }
 
-// ── `<yumemi-block>`(`Live` でない Block、0.14.1)──────────────────────────────
+// ── `<yumemi-block>` (non-`Live` Block) ───────────────────────────────────────
 
 const ElementBase = globalThis.HTMLElement ?? class {};
 
@@ -344,8 +359,9 @@ class YumemiBlock extends ElementBase {
     queueMicrotask(() => remember(this));
   }
 
-  /// 取った URL(`href`)から取り直して当てる。当てたら true。取っている最中に呼ばれたら、終わった後にもう 1 回。
-  /// 断片が来ない(門の redirect・403・404、断片の形でない)・5xx・通信の失敗は頁に触らず false(`yumemi-block-failed`)。
+  /// Refetches from `href` and morphs into place. Returns `true` if applied. Calls arriving during
+  /// an in-flight fetch coalesce into one follow-up fetch. On non-fragment responses (redirect, 403,
+  /// 404), 5xx, or network errors, leaves the DOM untouched and returns `false` (`yumemi-block-failed`).
   refresh() {
     if (this.yumemiFetching) {
       this.yumemiAgain = true;
@@ -377,14 +393,15 @@ class YumemiBlock extends ElementBase {
   }
 }
 
-// ── 口 ───────────────────────────────────────────────────────────────────────
+// ── Public API ───────────────────────────────────────────────────────────────
 
-/// 逃げ道の口(`mount(element, yumemi)` の `yumemi.block`)。`name` の Block を `href`(既定は今の URL)から取る。
-/// 頁にその URL のその Block(`<yumemi-live>` か、前に置いた `<yumemi-block>`)があれば取り直して当て、その要素を返す。
-/// 無ければ当てずに、規則を足した要素(document の外)を返す ── 逃げ道が置く(`replaceWith` など)。
-/// `<yumemi-block>` はいつも、`<yumemi-live>` は別の URL のとき、取った URL を `href` に持つ。
-/// 門が頁を返さない・その名の Block が頁に無い・取れないなら null(`Live` の Block が頁にあれば、その要素の決まりで
-/// 頁ごと取り直すか待って取り直す ── 0.14.0 と同じ)。
+/// Escape-hatch helper (`yumemi.block` in `mount(element, yumemi)`). Fetches the `name` Block from
+/// `href` (defaulting to the current URL). If a `<yumemi-live>` or `<yumemi-block>` for that URL is
+/// already on the page, refreshes and returns it; otherwise returns the detached element with its
+/// stylesheet rules adopted for the escape hatch to insert (e.g. via `replaceWith`).
+/// `<yumemi-block>` always records `href`, and `<yumemi-live>` records it when fetched from another
+/// URL. Returns `null` when unavailable or not a fragment (an existing `<yumemi-live>` still follows
+/// its own reload/retry policy).
 export async function block(name, { href = globalThis.location.href } = {}) {
   const here = globalThis.location.href;
   const target = new URL(href, here);
@@ -409,7 +426,7 @@ export async function block(name, { href = globalThis.location.href } = {}) {
   return element;
 }
 
-/// `<yumemi-block>` を定め、`display: contents` の規則を足す(`Live` の無い面の頁の `<style>` には無い)。
+/// Defines `<yumemi-block>` and adopts `display: contents` (omitted from page `<style>` when `Live` is absent).
 export function start() {
   if (typeof window === "undefined" || !globalThis.customElements) return;
   if (globalThis.customElements.get("yumemi-block")) return;
@@ -418,7 +435,7 @@ export function start() {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync("yumemi-block { display: contents; }");
     globalThis.document.adoptedStyleSheets = [...globalThis.document.adoptedStyleSheets, sheet];
-  } catch (_error) { /* 構築した sheet の無い browser:Block は箱のまま描かれる */ }
+  } catch (_error) { /* Browser lacks constructed stylesheets; block renders as a box. */ }
 }
 
 export const internals = { keyOf, morph, remember, adopt };

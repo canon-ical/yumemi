@@ -1,15 +1,16 @@
-// yumemi yumemi/server ── 読みの timeout と 1 回の再試行(0.11.4、H10)。`driver.mjs` と `postgres.mjs`(0.20.0)が読みの文だけに使う。
-// 書き(INSERT / UPDATE / DELETE を含む文、transaction)は再試行しない ── 1 回目が commit 済みで応答だけ落ちたとき二重に書くため。
-// 再試行するのは DB の外の失敗(timeout・fetch の失敗・HTTP の 5xx)だけ。SQLSTATE を持つ失敗は同じ文で同じ結果なので 1 回で返す。
-// ただし `postgres.mjs` は、サーバが接続を落とす SQLSTATE(57P01 ほか)とつなぐ途中の失敗も DB の外に数える(`transient` の option)。
+// yumemi yumemi/server — Read timeouts and single-retry logic shared by `driver.mjs` and `postgres.mjs`.
+// Writes (statements containing INSERT/UPDATE/DELETE, etc., and transactions) are never retried so a
+// dropped response after commit cannot duplicate writes. Only transport/non-DB failures (timeouts,
+// fetch errors, HTTP 5xx) are retried; errors carrying a SQLSTATE are returned immediately (though
+// `postgres.mjs` supplies a custom `transient` predicate covering connection-drop SQLSTATEs).
 
-/// 既定の 1 回の読みの上限(ms)。env `DATABASE_READ_TIMEOUT_MS` で上書きする。
-/// metrics(`percentile_cont`・`generate_series`)や vector の近さのような重い読みも切らない幅(r2 で 5000 → 10000)。
+/// Default per-attempt read timeout in ms (overridden by env `DATABASE_READ_TIMEOUT_MS`).
+/// Sized to allow heavier analytics/vector queries (`percentile_cont`, `generate_series`, etc.).
 export const defaultReadTimeoutMs = 10000;
 
-/// 文を 1 回の走査で語の列に替える(r2、review P1-1)。文字列(`'…'`・`E'…'`・`$tag$…$tag$`)は `''` に、
-/// 引用識別子(`"…"`)は `"q"` に、注釈(`--`・入れ子の `/* */`)は空白に替える。前から順に読むので、
-/// literal の中の `--` や注釈の中の `'` が、その後ろの字を隠さない。
+/// Single-pass SQL lexer for safe keyword/call inspection. Replaces string literals (`'...'`, `E'...'`,
+/// `$tag$...$tag$`) with `''`, quoted identifiers (`"..."`) with `"q"`, and comments (`--`, nested `/* */`)
+/// with spaces so characters inside literals or comments cannot mask subsequent tokens.
 export function strip(text) {
  const s = String(text);
  let out = '';
@@ -29,7 +30,7 @@ export function strip(text) {
    }
    out += ' ';
   } else if (c === "'") {
-   // E'…' は \ で逃がす(直前の e が語の頭のとき)
+   // E'...' supports backslash escapes when the preceding `e` starts a word
    const escaped = /[eE]/.test(s[i - 1] ?? '') && !word(s[i - 2]);
    if (escaped) out = out.slice(0, -1);
    i++;
@@ -61,8 +62,9 @@ export function strip(text) {
 
 const writing = /\bfor\s+(?:key\s+)?share\b|\b(insert|update|delete|merge|truncate|create|drop|alter|grant|revoke|copy|call|do|lock|into|vacuum|refresh|nextval|setval|pg_advisory_\w*|pg_try_advisory_\w*|pg_notify|set_config)\b/i;
 
-// `(` の前に来てよい語:SQL の語(`EXISTS (`・`OVER (`・`AS MATERIALIZED (` ほか)と、書かない組み込みの関数。
-// この表に無い名の呼び出し(利用者の関数 `do_write(`、schema 付き `framework.fn(`、引用付き `"fn"(`)は書きに数える。
+// Allowed identifiers before `(`: SQL keywords (`EXISTS (`, `OVER (`, `AS MATERIALIZED (`, etc.) and
+// known side-effect-free built-in functions. Any other call (user functions, schema-qualified calls,
+// quoted names) is conservatively treated as writing.
 const callable = new Set(`
  select from where and or not in exists any all some values as on using join lateral over filter within group by
  partition order having limit offset between like ilike similar union except intersect when then else case is
@@ -89,11 +91,13 @@ const callable = new Set(`
  gen_random_uuid uuid_generate_v4 isfinite num_nonnulls num_nulls
 `.trim().split(/\s+/));
 
-// 語の後に `(` が来る所(呼び出し・型の幅・別名の列)。`::` の後の型と `AS` の後の別名の列は呼び出しでない
+// Matches identifiers followed by `(` (calls, type modifiers, column aliases). Type casts after `::`
+// and aliases after `AS` are excluded from function checks.
 const call = /(::\s*)?((?:(?:[a-z_][a-z0-9_$]*|"q")\s*\.\s*)*)([a-z_][a-z0-9_$]*|"q")\s*\(/gi;
 
-/// 文が読みだけか。1 文で `SELECT` / `WITH` / `VALUES` / `TABLE` で始まり、書きの語(`INTO`・`FOR UPDATE` の行の鍵・
-/// nextval を含む)も、組み込みの許可表に無い関数の呼び出しも持たない。迷う文は書きに数える(やり直さない側)。
+/// Returns true if `text` is a single read-only statement starting with `SELECT`/`WITH`/`VALUES`/`TABLE`,
+/// containing no write keywords (including `INTO`, row locks, `nextval`), and calling only allowlisted
+/// built-in functions. Ambiguous statements are treated as writes (not retried).
 export function readOnly(text) {
  const body = strip(text).trim();
  if (!/^(select|with|values|table)\b/i.test(body)) return false;
@@ -109,12 +113,12 @@ export function readOnly(text) {
  return true;
 }
 
-/// SQLSTATE(5 桁)を持たない失敗(DB の外)か。
+/// Returns true if `error` lacks a 5-character SQLSTATE (indicating a transport/non-DB failure).
 export function transient(error) {
  return !/^[0-9A-Z]{5}$/.test(error?.code ?? '');
 }
 
-/// 失敗の本文を log の 1 行に。Neon の HTTP の失敗は message に応答の本文を持つ。
+/// Formats a failure as a single structured JSON log line (Neon HTTP errors carry response text in `message`).
 export function failureLine(key, attempt, ms, error, kind = 'read') {
  const body = error?.name === 'AbortError' || error?.name === 'TimeoutError' ? 'timeout' : String(error?.message ?? error);
  return JSON.stringify({
@@ -123,9 +127,9 @@ export function failureLine(key, attempt, ms, error, kind = 'read') {
  });
 }
 
-/// 読みを `timeoutMs` で切り、DB の外の失敗なら 1 回だけやり直す。`run(signal)` は 1 回の読み。
-/// 2 回とも落ちたら 2 回目の失敗を投げる。DB の外の失敗は各回 `log` に 1 行ずつ出す(SQLSTATE の失敗は app が読む)。
-/// `isTransient`(0.20.0)は DB の外の失敗かの見分け。既定は `transient`(Neon の HTTP)。`postgres.mjs` は `pg` の口の側の見分けを渡す。
+/// Executes a read with `timeoutMs` and retries once on transient (non-DB) errors.
+/// `run(signal)` executes one attempt; each transient failure is logged once. If both attempts fail,
+/// the second error is thrown. `transient` overrides the predicate (used by `postgres.mjs`).
 export async function readWithRetry(run, { key, timeoutMs = defaultReadTimeoutMs, log = line => console.error(line), now = () => performance.now(), transient: isTransient = transient } = {}) {
  for (let attempt = 1; ; attempt++) {
   const controller = new AbortController();

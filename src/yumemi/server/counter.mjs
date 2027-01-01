@@ -1,13 +1,14 @@
-// yumemi yumemi/server ── 窓ごとの数え `framework.counter`(0.16.0、yumemi-016-b6)。回数の天井(`server.quotas`、`http.mjs` の
-// 検査 10 の頭)と Lambda の流量の制限(`target/lambda.mjs` の `limit`)が同じ 1 文(`framework/counter_take`)を使う。
-// 設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「B6 回数の天井」「契約の働き 8」。
+// yumemi yumemi/server — Windowed counters backed by `framework.counter`. Both request quotas
+// (`server.quotas`, checked in `http.mjs`) and Lambda rate limiting (`target/lambda.mjs`'s `limit`)
+// share the same statement (`framework/counter_take`).
 //
-// 行は (name, key, window_start) で、`window_start` は窓の始まりの時刻。名は使い手の頭で分ける(回数の天井は `quota:<名>`、
-// 流量は `limit:<名>`)── 宣言の名が framework の名と重なっても行が混ざらない。上限を超えた要求も 1 足す(数えは 1 文で、
-// 足す前に読まない)。回数の天井は Service が 5xx で終わった要求の数えを 1 戻す(`giveCount`、`framework/counter_give`)。
-// 古い窓の行は cron の掃除が消す(`cron.mjs` の `sweepCounters`)。
+// Rows are keyed by `(name, key, window_start)`. Names are prefixed by caller (`quota:<name>`,
+// `limit:<name>`) so user declarations never collide with framework counters. Over-limit requests still
+// increment the counter (a single atomic statement with no pre-read). Quotas decrement back on 5xx
+// Service responses via `giveCount` (`framework/counter_give`). Expired window rows are removed by
+// cron cleanup (`cron.mjs`'s `sweepCounters`).
 
-/** (name, key, window_start) の行に 1 足し、足した後の数を返す。`window` は ISO の時刻の字。 */
+/** Increments `(name, key, window_start)` by 1 and returns the new count. `window` is an ISO timestamp string. */
 export async function takeCount({db,run,name,key,window}) {
  const rows=await run(db,'framework/counter_take',[name,key,window]);
  const n=Number(rows?.[0]?.n);
@@ -15,17 +16,17 @@ export async function takeCount({db,run,name,key,window}) {
  return n;
 }
 
-/** `takeCount` で足した (name, key, window_start) の行から 1 引く(0 より下には引かない)。 */
+/** Decrements `(name, key, window_start)` incremented by `takeCount` by 1 (clamped at 0). */
 export async function giveCount({db,run,name,key,window}) {
  await run(db,'framework/counter_give',[name,key,window]);
 }
 
-/** `ms`(epoch ms)を含む 1 分の窓の始まり(ISO の字、秒と ms は 0)。 */
+/** Start of the 1-minute window containing `ms` (epoch ms), as an ISO string with seconds and ms zeroed. */
 export function minuteStart(ms) {
  return new Date(Math.floor(ms/60000)*60000).toISOString();
 }
 
-// 時刻帯の名 -> 字に割る書式(isolate の中で使い回す)
+// Cache of timezone name -> Intl.DateTimeFormat (reused within an isolate)
 const formats=new Map();
 function formatOf(zone) {
  let format=formats.get(zone);
@@ -35,22 +36,23 @@ function formatOf(zone) {
  }
  return format;
 }
-// `ms` の時刻帯 `zone` での暦の欄
+// Calendar fields for `ms` in timezone `zone`
 function partsOf(ms,zone) {
  const parts={};
  for(const part of formatOf(zone).formatToParts(new Date(ms))) parts[part.type]=Number(part.value);
  return parts;
 }
-// `ms` での時刻帯 `zone` の UTC からのずれ(ms、秒の端は落とす)
+// UTC offset (ms, truncated to whole seconds) of timezone `zone` at `ms`
 function offsetOf(ms,zone) {
  const p=partsOf(ms,zone);
  return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second)-Math.floor(ms/1000)*1000;
 }
 
 /**
- * `ms` を含む時刻帯 `zone`(IANA の名)の暦日の始まり(その日の 0 時、ISO の字)。同じ暦日の時刻からは同じ字。
- * 0 時が夏時刻の切り替えで飛ぶ日も、暦日ごとに 1 つに決まる字(その日の最初の時刻とは限らない ── America/Santiago の
- * 2026-09-06 は前日の 23:00 の字)。使うのは暦日ごとに 1 つに決まることだけ。
+ * Start of the calendar day containing `ms` in IANA timezone `zone` (ISO string). Instants on the same
+ * calendar day yield the same string. When midnight is skipped by a DST transition, this still produces
+ * one deterministic string per calendar day (not necessarily the first instant of that day — e.g.
+ * 2026-09-06 in America/Santiago maps to 23:00 on the previous day). Only uniqueness per calendar day is required.
  */
 export function dayStart(ms,zone) {
  const p=partsOf(ms,zone);

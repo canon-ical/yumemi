@@ -1,10 +1,10 @@
-// yumemi yumemi/server ── cron の Args の窓(0.16.0、yumemi-016-b14)。`server.Windowed` の窓を、起床の予定の時刻 `at` から
-// 暦で計算する。起きた時刻ではなく予定の時刻から引くので、遅れた起床・やり直しの起床・2 つ目の指し先の起床でも同じ窓になる。
-// 暦の区切りは `zone`(IANA の名)の壁時計。夏時間の境で壁時計の時刻が無い(進む)ときは後ろへずらし、2 度ある(戻る)ときは
-// 早い方を取る(Temporal の `compatible` と同じ)。
+// yumemi yumemi/server — Calendar window calculation for `server.Windowed` cron Args. Windows are
+// derived from the scheduled timestamp `at` (not wall-clock execution time) so delayed runs, retries,
+// and secondary targets compute identical windows. Boundaries use IANA timezone `zone`; DST gaps shift
+// forward and DST overlaps choose the earlier instant (matching Temporal's `compatible` disambiguation).
 //
-// 窓の字:`previous_day` は `YYYY-MM-DD`、`previous_month` は `YYYY-MM-01` か null(予定の時刻が月の 1 日でない)、
-// `months_before`・`hours_before`・`scheduled_at` は ISO の時刻(`toISOString`)。
+// Formats: `previous_day` -> `YYYY-MM-DD`; `previous_month` -> `YYYY-MM-01` or null (when not the 1st);
+// `months_before`, `hours_before`, `scheduled_at` -> ISO timestamp (`toISOString`).
 
 import { Option$Some, Option$None } from '../../../gleam_stdlib/gleam/option.mjs';
 import * as time from '../time.mjs';
@@ -20,7 +20,7 @@ function formatOf(zone) {
  return format;
 }
 
-/** `ms`(UTC の ms)の `zone` の壁時計。ms の端数はそのまま持つ */
+/** Wall-clock fields of UTC timestamp `ms` in timezone `zone` (preserving millisecond remainder). */
 export function wallOf(ms,zone) {
  const parts={};
  for(const part of formatOf(zone).formatToParts(new Date(ms))) parts[part.type]=part.value;
@@ -30,7 +30,7 @@ export function wallOf(ms,zone) {
 const wallMs=w=>Date.UTC(w.year,w.month-1,w.day,w.hour,w.minute,w.second,w.ms);
 const offsetAt=(ms,zone)=>wallMs(wallOf(ms,zone))-ms;
 
-/** `zone` の壁時計 `w` の時刻(UTC の ms)。無い時刻は後ろへ、2 度ある時刻は早い方 */
+/** Converts wall-clock fields `w` in `zone` to UTC ms (gaps shift forward; overlaps pick the earlier instant). */
 export function instantOf(w,zone) {
  const local=wallMs(w);
  const before=offsetAt(local-86400000,zone);
@@ -47,8 +47,7 @@ const dateText=(year,month,day)=>{
 const lastDay=(year,month)=>new Date(Date.UTC(year,month,0)).getUTCDate();
 
 /**
- * 窓 1 つの字。`window` は `[kind, zone|null, n|null]`(生成の `cron_runtime.mjs` が宣言から書く)。
- * `at` は予定の時刻(ISO の字)
+ * Computes one window value string. `window` is `[kind, zone|null, n|null]` and `at` is an ISO timestamp.
  */
 export function windowText(at,[kind,zone,n]) {
  const ms=Date.parse(at);
@@ -77,7 +76,7 @@ export function windowText(at,[kind,zone,n]) {
  }
 }
 
-/** 窓の字を Args の欄の値に(`previous_day` は `Date`、`previous_month` は `Option(Date)`、ほかは `Datetime`)。型は生成器が第 81 条で見た */
+/** Parses a window string into its Args value (`Date` for `previous_day`, `Option(Date)` for `previous_month`, else `Datetime`). */
 export function windowValue(kind,text) {
  const checked=result=>{
   if(!Result$isOk(result)) throw new Error(`yumemi: cron window: not a ${kind} value: ${text}`);

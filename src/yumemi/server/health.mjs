@@ -1,20 +1,21 @@
-// yumemi yumemi/server ── 各入口の `<prefix>/_yumemi/health`(0.16.0、yumemi-016-c2)。`server.targets` を宣言した app の
-// 殻(生成の `shell.mjs`)だけが使う。指し先に依らない(Workers の殻も Lambda の殻も同じ口を呼ぶ)。
+// yumemi yumemi/server — Target-independent `<prefix>/_yumemi/health` handler used by generated
+// shells when `server.targets` is declared (shared between Workers and Lambda shells).
 //
-// - GET だけを答える。`SELECT 1` を 2 秒で切り、通れば 200、落ちた・切れたら 503。router(DNS の failover ほか)は
-//   これを見て利用者が書く。入口の検査(host・認証)の前に答える ── 認証は無い
-// - 本文は `{"target":"workers","yumemi":"0.16.0","input":"<hash>","db":"ok"}`(`db` は `ok`・`error`・`timeout`)。
-//   版の印(生成の `build.mjs`)の `yumemi` と `input` だけを載せ、秘密も行も DB の失敗の字も載せない
-// - 待機の側が古い版のまま眠っていないかは、この `input` と手元の生成物の `input` を比べて見る(deploy の台本の仕事)
-// - `server.edge` を宣言した app の Lambda は、落とした働きの名を `dropped` に足す(B11c、`["transform","cache"]` ── 変換と関数の
-//   中の縁のキャッシュ)。宣言の無い app・Workers の本文は変わらない
+// - Responds to GET only. Runs `SELECT 1` with a 2-second timeout; returns 200 on success and 503 on error/timeout.
+//   Runs before host/auth checks (no authentication required) so routers/DNS failover can probe it directly.
+// - Body: `{"target":"workers","yumemi":"0.16.0","input":"<hash>","db":"ok"}` (`db` is `ok`, `error`, or `timeout`).
+//   Includes only `yumemi` and `input` from build metadata (`build.mjs`), never secrets, rows, or DB error messages.
+// - Deploy scripts can compare `input` against the local build output to detect a stale standby target.
+// - When `server.edge` is declared, Lambda adds dropped capabilities to `dropped` (e.g. `["transform","cache"]`).
+//   Workers and apps without `server.edge` omit the field.
 import { droppedOn } from './blobs.mjs';
 export const healthPath='/_yumemi/health';
 const timeoutMs=2000;
 
 /**
- * `<prefix>/_yumemi/health` の GET を答える口を返す。返る口は `(request, open)` を受け、答えない要求には null。
- * `open()` は DB(`query(text, params, key)` を持つ)を返す ── health の要求にだけ開く。`target` は指し先の名。
+ * Returns a handler for `GET <prefix>/_yumemi/health`. The returned function accepts `(request, open)`
+ * and returns `null` for non-matching requests. `open()` returns a DB handle with `query(text, params, key)`
+ * and is called only for matching health requests. `target` is the target name.
  */
 export function health({build,target,prefixes}) {
  const paths=new Set(prefixes.map(prefix=>prefix+healthPath));
@@ -32,7 +33,7 @@ export function health({build,target,prefixes}) {
  };
 }
 
-// `SELECT 1` を `timeoutMs` で切る。DB の失敗の中身は返さない(接続の字に秘密が載ることがある)
+// Runs `SELECT 1` with `timeoutMs`. Never exposes DB error details (connection errors may contain secrets).
 async function probe(open) {
  let timer;
  const timeout=new Promise(resolve=>{ timer=setTimeout(()=>resolve('timeout'),timeoutMs); });

@@ -1,4 +1,4 @@
-//// yumemi-0144(0.14.4)── `PaddingLeft`:左の内側の余白だけを置く。
+//// `PaddingLeft`: emits only `padding-left`.
 
 import gleam/string
 import gleeunit/should

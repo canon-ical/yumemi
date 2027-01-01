@@ -1,19 +1,20 @@
-// yumemi yumemi/server/aws ── S3 の口(0.16.0、yumemi-016-b11a)。媒体の置き場の契約 `blobs`(get・put・delete・list と presign)を
-// S3 の REST(`GetObject`・`PutObject`・`DeleteObject`・`ListObjectsV2`)で持つ。SigV4 は `sigv4.mjs`(S3 の規則 ── path を
-// 正規化しない)。endpoint を渡せば path-style(`<endpoint>/<bucket>/<key>`、R2 の S3 互換の口や S3 の互換の置き場)、無ければ
-// AWS の virtual-hosted(`https://<bucket>.s3.<region>.amazonaws.com/<key>`、us-east-1 は `s3.amazonaws.com`)。URL の形は
-// botocore(`addressing_style` の virtual・path)と同じで、presign の値は `test/fixtures/sigv4_botocore.json` が縛る。
-// creds = `{keyId, secret, sessionToken?, region, fetch?, now?}`(`call.mjs` と同じ)。失敗は `Error` に `code`(S3 の誤りの
-// `<Code>`、無ければ `http_<status>`)・`status` を付けて投げる。鍵・token・署名は message に入れない(S3 の誤りの message も足さない)。
+// yumemi yumemi/server/aws -- S3 storage adapter implementing the `blobs` contract (`get`, `put`,
+// `delete`, `list`, `presign`, and multipart uploads) over S3 REST (`GetObject`, `PutObject`,
+// `DeleteObject`, `ListObjectsV2`). Signs with `sigv4.mjs` without normalizing S3 paths.
+// Uses path-style URLs (`<endpoint>/<bucket>/<key>`) when `endpoint` is provided (e.g. R2 or
+// S3-compatible stores), and AWS virtual-hosted URLs otherwise (`s3.amazonaws.com` for `us-east-1`).
+// Matches botocore addressing and presign output (verified against `test/fixtures/sigv4_botocore.json`).
+// `creds` = `{keyId, secret, sessionToken?, region, fetch?, now?}`. Errors carry `code` (S3 `<Code>`
+// or `http_<status>`) and `status`; credentials, tokens, signatures, and S3 error messages are omitted.
 import { sign, presign, rfc3986 } from "./sigv4.mjs";
 import { checkKey, checkBody, checkPart, checkParts } from "../blobs.mjs";
 
 const fail = (message, code, status, cause) => Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code, status });
 
-/** key を区間ごとに RFC 3986 で符号にする(`/` はそのまま、botocore の `percent_encode(key, safe="/~")` と同じ) */
+/** RFC 3986 percent-encodes each path segment, keeping `/` (matches botocore `percent_encode(key, safe="/~")`). */
 export const encodeKey = (key) => key.split("/").map(rfc3986).join("/");
 
-/** bucket と key の URL。`key` が無ければ bucket の根(ListObjectsV2) */
+/** Builds the URL for a bucket and optional key (bucket root when omitted, e.g. for `ListObjectsV2`). */
 export function objectUrl({ bucket, endpoint, region }, key) {
   const path = key === undefined ? "" : encodeKey(key);
   if (endpoint) return `${endpoint.replace(/\/+$/, "")}/${bucket}${key === undefined ? "" : "/" + path}`;
@@ -29,8 +30,7 @@ const tag = (xml, name) => {
 };
 
 /**
- * S3 の置き場。`options` = `{bucket, endpoint?, region}`(region は署名の region。R2 は `auto`)、`creds` は上の形。
- * 返りは契約 `BlobStore`(`target.mjs`)。
+ * Creates an S3 `BlobStore` (`target.mjs`). `options` = `{bucket, endpoint?, region}` (use `"auto"` for R2).
  */
 export function s3Store(options, creds) {
   const { bucket, region } = options;
@@ -80,7 +80,7 @@ export function s3Store(options, creds) {
     },
     async delete(key) {
       const response = await send("DELETE", objectUrl(options, checkKey(key)));
-      // 無い object の DELETE も 204(S3 の決まり)。R2 の S3 互換の口も同じ
+      // Deleting a missing object returns 204 on S3 and R2; treat 200/204/404 as success.
       if (response.status !== 204 && response.status !== 200 && response.status !== 404) return refused("delete", response);
     },
     async list({ prefix = "", cursor = null, limit = 1000 } = {}) {
@@ -99,16 +99,16 @@ export function s3Store(options, creds) {
       }));
       return { keys, cursor: tag(xml, "IsTruncated") === "true" ? tag(xml, "NextContinuationToken") : null };
     },
-    // PUT は `contentType` を署名する header に入れる(上げる人は同じ `content-type` で送る ── 別の型を置けない、B11a r2)。
-    // `length` を渡せば `content-length` も署名する(上げる人はその大きさちょうどしか置けない、B11b。botocore の `ContentLength`)
+    // PUT signs `content-type` (so uploaders cannot substitute another type) and, when provided,
+    // `content-length` (so uploaders must match the exact byte count, matching botocore `ContentLength`).
     async presign(method, key, { expires = 900, contentType, length } = {}) {
       if (method !== "GET" && method !== "PUT") throw fail("s3 presign method must be GET or PUT", "invalid_method", null);
       if (method === "PUT" && (typeof contentType !== "string" || !contentType.trim())) throw fail("s3 presign PUT needs a contentType", "content_type_missing", null);
       const headers = method === "PUT" ? { "content-type": contentType, ...lengthHeader(length) } : {};
       return presign({ method, url: objectUrl(options, checkKey(key)), expires, headers }, { keyId: creds.keyId, secret: creds.secret, sessionToken: creds.sessionToken, region, now: creds.now ? creds.now() : new Date() });
     },
-    // ── multipart(B11b)── 始め(CreateMultipartUpload)・部分の URL(UploadPart の presign、本文は関数を通らない)・
-    // 終え(CompleteMultipartUpload)・やめ(AbortMultipartUpload)。部分を関数で受けて置く口(`uploadPart`)は持たない
+    // ── Multipart uploads ── CreateMultipartUpload, presigned UploadPart URLs (body bypasses the
+    // function), CompleteMultipartUpload, and AbortMultipartUpload. Direct `uploadPart` is unsupported.
     async createMultipart(key, { contentType } = {}) {
       const headers = contentType ? { "content-type": contentType } : {};
       const response = await send("POST", objectUrl(options, checkKey(key)) + "?uploads", { headers });
@@ -117,14 +117,14 @@ export function s3Store(options, creds) {
       if (!upload) throw fail("s3 create multipart failed (no UploadId)", "upload_missing", response.status);
       return upload;
     },
-    // 部分 `part`(1..10000)の PUT の URL。`length` の大きさちょうどを署名する(上げる人は別の大きさを置けない)
+    // Presigned PUT URL for part `part` (1..10000), signing exact `content-length` when provided.
     async presignPart(key, upload, part, { expires = 900, length } = {}) {
       checkPart(upload, part);
       const url = objectUrl(options, checkKey(key)) + `?uploadId=${rfc3986(upload)}&partNumber=${part}`;
       return presign({ method: "PUT", url, expires, headers: lengthHeader(length) }, { keyId: creds.keyId, secret: creds.secret, sessionToken: creds.sessionToken, region, now: creds.now ? creds.now() : new Date() });
     },
     uploadPart: null,
-    // `parts` = `[{part, etag}]`(番号の昇順)。S3 は 200 の本文に `<Error>` を返すことがある(その時も落ちとして投げる)
+    // `parts` = `[{part, etag}]` (ascending). S3 can return an `<Error>` inside a 200 body; treat it as a failure.
     async completeMultipart(key, upload, parts) {
       checkPart(upload, 1);
       const body = '<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' + checkParts(parts).map(({ part, etag }) => `<Part><ETag>${xml(etag)}</ETag><PartNumber>${part}</PartNumber></Part>`).join("") + "</CompleteMultipartUpload>";
@@ -136,7 +136,7 @@ export function s3Store(options, creds) {
     async abortMultipart(key, upload) {
       checkPart(upload, 1);
       const response = await send("DELETE", objectUrl(options, checkKey(key)) + `?uploadId=${rfc3986(upload)}`);
-      // 無い upload(終えた・やめた後)も成功に畳む
+      // Treat already completed/aborted uploads as success.
       if (response.status !== 204 && response.status !== 200 && response.status !== 404) return refused("abort multipart", response);
     },
   };

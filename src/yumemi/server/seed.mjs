@@ -1,12 +1,12 @@
-// yumemi yumemi/server ── 決まった seed(0.16.0、yumemi-016-c5)。outbox の受けと cron の仕事は、試行ごとに seed を引かず、
-// 行の id や起床(cron の式・予定の時刻・仕事の名)から導く ── Queue・cron のやり直しで `new_<entity>()` の id が
-// ずれない(boundary の Service がその id を RPC に載せても、受け手が重複を除ける。B3 のゲート 2 の P1-1)。
+// yumemi yumemi/server — Deterministic seeds for outbox deliveries and cron jobs. Seeds are derived from
+// stable identifiers (row id, cron expression, scheduled time, job name) instead of random values per
+// attempt, so retries generate identical `new_<entity>()` ids and downstream RPCs can deduplicate.
 //
-// 導き方:`yumemi.seed` の印・用途(`outbox` / `cron`)と部品の JSON を改行で繋いだ字の SHA-256 の頭 16 byte に、
-// runtime の `seededId` と同じ版の bit(4)と variant の bit(10)を立てた UUID の形の字。同じ入力なら同じ seed。
-// audit の `request_id`(uuid)にもそのまま入る。
+// Derivation: SHA-256 of `"yumemi.seed\n" + use + "\n" + JSON.stringify(parts)`, truncated to 16 bytes
+// with UUID v4 version/variant bits set (matching `seededId` in the runtime). The resulting UUID string
+// is also stored directly as the audit `request_id`.
 
-/** `use`(`outbox` / `cron`)と部品の並びから seed を導く。部品は JSON で並べる(区切りの字の衝突を避ける)。 */
+/** Derives a deterministic UUID seed from `use` (`outbox` / `cron`) and JSON-serialized `parts` (avoiding delimiter collisions). */
 export async function derivedSeed(use, parts) {
  const text='yumemi.seed\n'+use+'\n'+JSON.stringify(parts);
  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))).slice(0,16);
@@ -16,8 +16,9 @@ export async function derivedSeed(use, parts) {
 }
 
 /**
- * 予定の時刻を分に切り捨て、ISO の字(ms 付き、UTC)に揃える。Workers の `scheduledTime`(ms の数)と Scheduler の字(秒まで)が
- * 同じ字になり、どちらかが秒・ms でずれても同じ起床の鍵・seed になる(cron の最小の粒は分、yumemi-016-c5 r2)。
+ * Truncates a scheduled timestamp to the minute and formats it as a UTC ISO string with milliseconds.
+ * This normalizes Workers' `scheduledTime` (epoch ms) and EventBridge Scheduler's string (second precision)
+ * to the same key/seed, since cron's finest granularity is one minute.
  */
 export function scheduledAt(value) {
  const at=new Date(value);

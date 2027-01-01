@@ -1,10 +1,11 @@
-// yumemi yumemi/server/aws ── SQS の `SendMessage`(JSON の protocol、`x-amz-target: AmazonSQS.SendMessage`、0.16)。
+// yumemi yumemi/server/aws -- SQS `SendMessage` (JSON protocol, `x-amz-target: AmazonSQS.SendMessage`).
 import { call, regionOf } from "./call.mjs";
 
 /**
- * queue に 1 通送る。返りは JSON を読んだ値(`MessageId`・`MD5OfMessageBody`)。
- * 送り先は `https://sqs.<region>.amazonaws.com/`(region は queueUrl の host、無ければ creds.region)。
- * `x-amzn-query-mode: true` は botocore が SQS に付ける header で、誤りの型の名を従来の形(`AWS.SimpleQueueService.NonExistentQueue`)に保つ。
+ * Sends one message to an SQS queue. Returns parsed JSON (`MessageId`, `MD5OfMessageBody`).
+ * Uses the region from `queueUrl`'s host (falling back to `creds.region`). Sends
+ * `x-amzn-query-mode: true` (matching botocore) to preserve legacy error names such as
+ * `AWS.SimpleQueueService.NonExistentQueue`.
  */
 export async function sendMessage({ queueUrl, body }, creds) {
   const region = regionOf(new URL(queueUrl).host, "sqs") ?? creds.region;

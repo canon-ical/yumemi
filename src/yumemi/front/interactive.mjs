@@ -1,27 +1,31 @@
-// yumemi yumemi/front ── interactive Component の runtime(0.12 段 C、51 v6「interactive Component の runtime」)。
-// 生成の `priv/static/_yumemi/client.mjs` が `start({components, escapes, go, reload})` を呼ぶ。持つのは form と
-// 状態と値の結合だけで、計算はしない。lustre は入らない。
+// yumemi yumemi/front -- Interactive component runtime.
+// The generated `priv/static/_yumemi/client.mjs` calls `start({components, escapes, go, reload})`.
+// Handles only forms, states, and value binding; performs no domain logic and does not depend on Lustre.
 //
-// - Component は名前の付いた autonomous custom element(共通の class を継ぐ空の subclass をタグごとに define)。
-//   中身は SSR で light DOM に描いてあり、ここは接続のたびに自分の属性(`data-yumemi-args`)を読む ── client の
-//   遷移で body を替えても、来た要素が接続時に起きる(`boot()` は無い)
-// - submit:submitter の `data-yumemi-send` で Service を決め、その Service の control(name が `<service>.`)だけに
-//   制約検証を掛け、Args を組み(初期値に control の値を重ねる、0.11.2 の送り方)、route を 1 回叩く。送りの間は
-//   `waiting` と `sent-<service>` を立て、fieldset を止め、`aria-busy`
-// - Done:`ok` か `error`(と `refused-<code>`、断りの枝の無い失敗は `failed`)を立て、`data-yumemi-out` に Out の欄を textContent で入れ、After に従う
-// - `reloads`:単一の値は読みを叩いて out に入れる(前の読みは中断)、一覧は query を替えた URL へ履歴を積まずに移る
-// - 状態は `ElementInternals.states`(`:state()`)に立て、無ければ `data-yumemi-state` に同じ名を書く
-// - 逃げ道:`<yumemi-escape name>` の接続で `mount(element, yumemi)` を呼び、外れたら戻りの関数を呼ぶ(`yumemi` は
-//   `{ block, upload }`。`block` は `Live` のある面は `live_block.mjs` の、0.14.1 から `Live` の無い面も `block.mjs` の。
-//   `upload(file) -> Promise<key>` は 0.16.0 からここの `upload` ── 上げ先の path は逃げ道に見せない。失敗の Error は
-//   応答の `status` を持つ ── 逃げ道が 415 などを見分ける)
-// - dialog:invoker commands(`command` / `commandfor`)の無い browser では click で `showModal()` / `close()` を代わる
-// - notice:After の文言を sessionStorage の 1 つの鍵に置き、移った先(読み直した先)の `[data-yumemi-notice]` に 1 回出す
-// - 冪等キー(0.13):書きの送り(GET でも読みでも上げ口でもない)は、送る Args にキー(UUID)を 1 つ作って
-//   `Idempotency-Key` に載せる。結果の分からない失敗(5xx・網の失敗)はキーと入力を保ち、失敗の After に移らない
-//   ── 同じ Args の再送は同じキーで、server は 1 本目の応答を返す。答えが出たら(2xx・4xx)キーを捨て、Args が
-//   変われば新しいキー。file の欄の上げは File ごとに上げた key を同じ間だけ保ち、再送では上げ直さない(key が
-//   変わると Args が変わり、キーも変わる)
+// - Each component is an autonomous custom element (an empty subclass of the shared base class per
+//   tag). SSR renders light DOM children; each connection reads `data-yumemi-args` so elements
+//   brought in by client navigation initialize automatically without a separate `boot()`.
+// - Submit: picks the service from the submitter's `data-yumemi-send`, validates only controls
+//   named `<service>.*`, builds Args (overlaying control values onto initial args), and sends one
+//   request. While in flight, sets `waiting` and `sent-<service>`, disables the fieldset, and sets
+//   `aria-busy`.
+// - Done: sets `ok` or `error` (plus `refused-<code>`, and `failed` when no matching refusal branch
+//   exists), writes Out fields into `[data-yumemi-out]` via `textContent`, and runs the `After` action.
+// - `reloads`: single-value reads fetch and populate outputs (aborting any prior read); list reads
+//   navigate to the URL with updated query parameters without pushing history.
+// - States are set on `ElementInternals.states` (`:state()`), falling back to `data-yumemi-state`.
+// - Escape hatch: mounting `<yumemi-escape name>` calls `mount(element, yumemi)` and calls the
+//   returned cleanup on disconnect (`yumemi` provides `{ block, upload }`; `upload(file) -> Promise<key>`
+//   hides the upload path and attaches response `status` to thrown errors).
+// - Dialog: polyfills click-based `showModal()` / `close()` on browsers without invoker commands
+//   (`command` / `commandfor`).
+// - Notice: stores the `After` notice message in a single `sessionStorage` key and displays it once
+//   in `[data-yumemi-notice]` on the next loaded/navigated page.
+// - Idempotency key: write requests (not GET, read, or upload) attach a UUID in `Idempotency-Key`
+//   tied to the serialized Args. On ambiguous failures (5xx or network error), the key and form
+//   inputs are preserved and the error `After` action is skipped so retries send the same key. Once
+//   a definite response arrives (2xx/4xx), the key is discarded; changing Args generates a new key.
+//   Uploaded file keys are cached per `File` for the same lifetime so retries do not re-upload.
 
 const noticeKey = "yumemi:notice";
 const stateNames = ["waiting", "ok", "error"];
@@ -35,7 +39,7 @@ function setStates(element, names) {
       for (const name of names) states.add(name);
       return;
     } catch (_error) {
-      // 古い browser の `--` 前置きの形などは属性へ落ちる
+      // Older browsers requiring `--`-prefixed states fall back to the data attribute.
     }
   }
   if (names.length === 0) element.removeAttribute("data-yumemi-state");
@@ -52,13 +56,13 @@ function kebab(code) {
   return String(code).replaceAll("_", "-").toLowerCase();
 }
 
-/// 断り `code` の枝が、同じ Service の Failed の枝の外に 1 つでもあるか
+/// Returns true if a refusal branch for `code` exists outside the same service's `Failed` branch.
 function refusalShown(element, service, code) {
   const branches = element.querySelectorAll?.(`[data-yumemi-when~="${service}.refused-${kebab(code)}"]`) ?? [];
   return [...branches].some((branch) => !branch.parentElement?.closest(`[data-yumemi-when~="${service}.failed"]`));
 }
 
-/// 0.11.2 の送り方:欄の文字列を Args の型の JSON に。読めない綴りは文字列のまま(back が invalid_argument で返す)。
+/// Converts a form field string to its typed JSON value; unparseable text stays a string so the backend returns `invalid_argument`.
 function scalar(kind, value) {
   switch (kind) {
     case "bool":
@@ -96,8 +100,9 @@ function wireValue(wire, value) {
   return scalar(wire, Array.isArray(value) ? value[0] ?? "" : value ?? "");
 }
 
-/// GET の query で JSON の 1 欄に載せる値か。wire が "json"(`Option` の中も)なら object・配列、wire が無ければ object か
-/// object を含む配列
+/// Returns true if a value should be serialized as a single JSON query parameter on GET:
+/// objects/arrays when wire is `"json"` (including inside `Option`), or objects / arrays containing
+/// objects when wire metadata is omitted.
 function jsonQuery(wire, value) {
   if (typeof value !== "object" || value === null) return false;
   if (wire === "json" || (typeof wire === "object" && wire !== null && wire.option === "json")) return true;
@@ -121,7 +126,7 @@ function readPath(value, path) {
 function textOf(value) {
   if (value === undefined || value === null) return "";
   if (typeof value === "object") {
-    // Option の写し(`{value: ..}`)や Blob の写しは中の値を出す
+    // Unwrap Option/Blob single-key `{value: ...}` wrappers when displaying text.
     if ("value" in value && Object.keys(value).length === 1) return textOf(value.value);
     return "";
   }
@@ -130,23 +135,23 @@ function textOf(value) {
 
 function putNotice(text) {
   if (typeof text !== "string" || text === "") return;
-  try { globalThis.sessionStorage?.setItem(noticeKey, text); } catch (_error) { /* 出せないだけ */ }
+  try { globalThis.sessionStorage?.setItem(noticeKey, text); } catch (_error) { /* Ignore storage errors. */ }
 }
 
-/// 読み直した先・移った先の `el.notice` に文言を 1 回出す(出したら鍵を消す)。
+/// Displays the stored notice once in `el.notice` after reload or navigation, then clears it.
 export function showNotice(root = globalThis.document) {
   let text = null;
   try { text = globalThis.sessionStorage?.getItem(noticeKey) ?? null; } catch (_error) { return; }
   if (text === null) return;
   const place = root?.querySelector?.("[data-yumemi-notice]");
   if (!place) return;
-  try { globalThis.sessionStorage.removeItem(noticeKey); } catch (_error) { /* 消せなくても出す */ }
+  try { globalThis.sessionStorage.removeItem(noticeKey); } catch (_error) { /* Display even if removal fails. */ }
   place.textContent = text;
   place.hidden = false;
 }
 
-/// Blob の上げ(上げ先の path はここの 1 か所)。0.16.0 から逃げ道にも `yumemi.upload` で渡す(生成の client.mjs が
-/// 逃げ道のある面でだけ import する。逃げ道の無い面の束ねには `export` が出ないので字が変わらない)。
+/// Uploads a Blob via the single canonical upload endpoint. Also exposed to escape hatches as
+/// `yumemi.upload` (only imported in generated `client.mjs` on pages that use escape hatches).
 export async function upload(file) {
   const response = await fetch("/api/blobs", {
     method: "POST",
@@ -163,8 +168,9 @@ function controlsOf(form, service) {
   return [...form.elements].filter((control) => typeof control.name === "string" && control.name.startsWith(`${service}.`));
 }
 
-/// control の値を欄ごとに集める(同じ name が並べば List の欄)。checkbox は checked、radio は選ばれた 1 つ、
-/// select の multiple は選ばれた全部、file は File(上げる前)。
+/// Collects control values per field (repeated names form a List): checkboxes use `checked`,
+/// radios the selected value, multiple selects all selected options, and file inputs the raw `File`
+/// (before uploading).
 function collect(controls, service) {
   const values = new Map();
   const push = (name, value) => {
@@ -190,8 +196,8 @@ function collect(controls, service) {
   return values;
 }
 
-/// file の欄の上げ。上げた File の key を `uploaded`(File -> key)に保ち、同じ File の再送では上げ直さない
-/// ── 上げ口が上げるたびに新しい key を返すと、Args が変わって冪等キーも変わり、再送が別の書きになる
+/// Uploads a file field once and caches `File -> key` in `uploaded` so retries reuse the same key.
+/// Otherwise a new key per upload would change Args and invalidate the idempotency key.
 async function uploadOnce(file, uploaded) {
   const kept = uploaded?.get(file);
   if (kept !== undefined) return kept;
@@ -209,7 +215,7 @@ async function buildArgs(spec, initial, controls, serviceName, uploaded = null) 
     if (collected.has(arg.name)) {
       const items = collected.get(arg.name);
       const files = items.filter((item) => typeof File !== "undefined" && item instanceof File);
-      // 上げ口(`spec.upload`)は送りそのものが file を本文で上げるので、ここで先に上げない(2 回上がる)
+      // Upload endpoints send the file as the request body, so do not pre-upload it here.
       if (files.length > 0) { if (!spec.upload) raw = await uploadOnce(files[0], uploaded); }
       else if (isList) raw = items;
       else if (items.length > 0) raw = items[items.length - 1];
@@ -220,12 +226,12 @@ async function buildArgs(spec, initial, controls, serviceName, uploaded = null) 
   return args;
 }
 
-/// 書きの送りか(キーを載せる送り)。読みの Service・GET・上げ口は載せない
+/// Returns true for write requests that should carry an idempotency key (excludes read services, GET, and uploads).
 function keyed(spec) {
   return !spec.read && !spec.upload && spec.method !== "GET";
 }
 
-/// 送りの結果が分からない(server が書いたかどうか分からない)失敗か。キーと入力を保つ
+/// Returns true for ambiguous failures where it is unknown whether the server applied the write; key and inputs are kept.
 function unsettled(outcome) {
   return outcome.network === true || outcome.status >= 500;
 }
@@ -239,7 +245,7 @@ function newKey() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/// 送りのキー。保っているキーの Args と同じならそのキー、違えば(入力が変わった)新しいキー
+/// Returns the cached idempotency key if serialized Args match, otherwise creates and stores a new one.
 function keyFor(pending, service, args) {
   const body = JSON.stringify(args);
   const kept = pending.get(service);
@@ -251,7 +257,7 @@ function keyFor(pending, service, args) {
 
 async function call(spec, args, signal, uploadFile, key = null) {
   if (spec.upload) {
-    // 上げ口:file があれば本文に file、無ければ `from` の URL を写す(`{from}` を JSON で)
+    // Upload endpoint: send the file as body when present, otherwise JSON `{from}` to copy from a URL.
     if (uploadFile) {
       return fetch(spec.path, {
         method: spec.method,
@@ -276,8 +282,9 @@ async function call(spec, args, signal, uploadFile, key = null) {
       if (holes.has(arg.name)) continue;
       const value = args[arg.name];
       if (value === null || value === undefined) continue;
-      // JSON で送る欄(record・組・Dict・record の List ── wire が "json")は、読めた値(object・配列)を JSON の本文で 1 つの欄に載せる。
-      // 空の List も `[]` を送る(送らないと必須の欄が無いことになる)。wire の無い spec は値の形で見る(0.16.0 B15b)
+      // JSON-encoded fields (records, tuples, dicts, lists of records -- wire `"json"`) are sent as
+      // a single JSON query parameter (including empty lists `[]` so required fields remain present).
+      // Specs without wire metadata fall back to inspecting the value shape.
       if (jsonQuery(arg.wire, value)) query.append(arg.name, JSON.stringify(value));
       else if (Array.isArray(value)) for (const item of value) query.append(arg.name, String(item));
       else query.append(arg.name, String(value));
@@ -291,7 +298,7 @@ async function call(spec, args, signal, uploadFile, key = null) {
     method: spec.method,
     credentials: "same-origin",
     headers,
-    // attached の口で本文の欄が無いものは 0.11 と同じく null を送る
+    // Attached endpoints with no body fields send `null`.
     body: spec.method === "GET" ? undefined : spec.entry && spec.args.length === 0 ? "null" : JSON.stringify(args),
     signal,
   });
@@ -314,7 +321,7 @@ function follow(then, out) {
   }
 }
 
-// node(test)で読んでも落ちない(定義は browser でだけ使う)
+// Guard for importing in Node tests (the element definition only runs in browsers).
 const ElementBase = globalThis.HTMLElement ?? class {};
 
 class YumemiInteractive extends ElementBase {
@@ -326,9 +333,9 @@ class YumemiInteractive extends ElementBase {
     this.yumemiReading = null;
     this.yumemiSending = false;
     this.yumemiCleanup = null;
-    // 書きの送りの保っているキー(Service の名 -> {body, key})。答えの出ない失敗の間だけ持つ
+    // Pending idempotency keys for write requests (service name -> {body, key}), held during ambiguous failures.
     this.yumemiKeys = new Map();
-    // 書きの送りの file の欄の上げた key(Service の名 -> WeakMap(File -> key))。キーと同じ間だけ持つ
+    // Uploaded file keys for write requests (service name -> WeakMap(File -> key)), matching the idempotency key lifetime.
     this.yumemiUploads = new Map();
   }
 
@@ -371,8 +378,8 @@ class YumemiInteractive extends ElementBase {
     const submitter = event.submitter;
     const service = submitter?.getAttribute?.("data-yumemi-send");
     if (!service || !Object.hasOwn(spec.services, service) || this.yumemiSending) return;
-    // 暗黙の送信(text の control で Enter):submitter は form の最初の送りのボタン。focus のある control の
-    // Service と違えば捨てる(送りが 2 つの Component で、別の送りが Enter で走らない)
+    // Implicit submit (Enter in a text input) uses the first submit button as submitter. Ignore it
+    // if the focused control belongs to a different service.
     const active = globalThis.document.activeElement;
     if (active && active !== submitter && form.contains(active) && typeof active.name === "string" && active.name.includes(".")) {
       const focused = active.name.slice(0, active.name.indexOf("."));
@@ -405,21 +412,21 @@ class YumemiInteractive extends ElementBase {
       this.yumemiBusy(form, true);
       outcome = await this.yumemiCall(serviceSpec, args, null, fileControl?.files?.[0], key);
     } catch (error) {
-      // fetch が投げた(網の失敗)。code の付いた失敗(上げ口の `no file`)は送っていないので答えの出た失敗。
-      // file の欄の先の上げ(`upload`)の失敗は code が無く、網の失敗と同じに入力を保つ(キーはまだ作っていない)
+      // Errors thrown by `fetch` indicate network failures. Errors with a `code` (e.g. upload `no file`)
+      // failed before sending and are definite. Pre-upload failures lack `code` and preserve inputs like network errors.
       outcome = { ok: false, network: error?.code === undefined, value: { code: error?.code ?? "network_error" } };
     } finally {
       this.yumemiSending = false;
       this.yumemiBusy(form, false);
     }
-    // 答えが出たらキーを捨てる。結果の分からない失敗はキーと入力を保ち、失敗の After(読み直し・移動)に移らない
+    // Clear the key on a definite outcome; keep key/inputs and skip error `After` actions on ambiguous failures.
     const kept = withKey && !outcome.ok && unsettled(outcome);
     if (withKey && !kept) {
       this.yumemiKeys.delete(service);
       this.yumemiUploads.delete(service);
     }
     this.yumemiDone(service, serviceSpec, outcome);
-    // 失敗の本文は Out でないので、error 側の穴は埋めない(生成器の第 15 条が穴のある route を止める)
+    // Error bodies are not `Out` values, so never fill error-side path placeholders.
     if (!serviceSpec.read && !kept) follow(outcome.ok ? serviceSpec.ok : serviceSpec.error, outcome.ok ? outcome.value : null);
   }
 
@@ -434,19 +441,17 @@ class YumemiInteractive extends ElementBase {
     if (outcome.ok) {
       setStates(this, ["ok", `sent-${service}`]);
       for (const place of this.querySelectorAll(`[data-yumemi-out^="${service}."]`)) {
-        // 送りの control の中身は値になる(option の字が select の値、textarea の字)。読みの戻りを書きの
-        // Args に流さないよう、そこには入れない(第 21 条の生成器の検査の書き方に依らない柵)
+        // Skip outputs inside form value containers so read results do not accidentally populate write Args.
         if (place.closest("option, select, textarea, datalist")) continue;
         const slot = place.getAttribute("data-yumemi-out").slice(service.length + 1);
         const path = serviceSpec.slots?.[slot] ?? slot;
         place.textContent = textOf(readPath(outcome.value, path));
       }
     } else {
-      // 断り(Service の `Error` の符号 `refused` と要件の符号 `requires`)は `refused-<code>`。`failed`
-      // (`when(Failed)`)は、その断りの枝(`when(Refused(..))`)が Component に無い失敗にだけ立てる ── 断りの
-      // 枝が出るときに汎用の失敗の枝を並べず、枝の無い断りは今までどおり Failed で出す(0.12.1)。`error` は常に。
-      // 同じ Service の Failed の枝の中にある断りの枝は数えない ── Failed の枝が隠れると一緒に隠れるので、
-      // 入れ子の形は 0.12.0 のとおり両方の字を出す
+      // Refusal codes (service `Error` and `requires` codes) add `refused-<code>`. Set `failed`
+      // (`when(Failed)`) only when no top-level `when(Refused(..))` branch handles that code, so
+      // generic failure messages are not duplicated alongside specific refusal messages. `error` is
+      // always set. Refusal branches nested inside a `Failed` branch are excluded so they stay visible.
       const code = outcome.value?.code;
       const names = ["error", `sent-${service}`];
       const refused = typeof code === "string" && [...(serviceSpec.refused ?? []), ...(serviceSpec.requires ?? [])].includes(code);
@@ -464,7 +469,7 @@ class YumemiInteractive extends ElementBase {
     if (!target.name.startsWith(prefix) || !reloads.on.includes(target.name.slice(prefix.length))) return;
     const serviceSpec = spec.services[reloads.read];
     if (reloads.list) {
-      // 一覧:今の URL の query `<field>` を替えた URL へ、履歴を積まずに移る(頁の loader が読む)
+      // List reload: replace the current URL with updated query parameters without pushing history.
       const url = new URL(globalThis.location.href);
       for (const field of reloads.on) {
         const control = form.elements.namedItem(`${prefix}${field}`);
@@ -473,7 +478,7 @@ class YumemiInteractive extends ElementBase {
         else url.searchParams.set(field, value);
       }
       const keep = { tag: this.localName, name: target.name };
-      // 欄の変更による取り直しで利用者の遷移でないので、送り手は数えない(`count: false`)
+      // Triggered by a filter change rather than user navigation, so skip pageview counting.
       if (hooks.go) hooks.go(url.href, { replace: true, keep, count: false });
       else {
         try { sessionStorage.setItem("yumemi:uncounted", JSON.stringify({ href: url.href, at: Date.now() })); } catch (_error) {}
@@ -481,7 +486,7 @@ class YumemiInteractive extends ElementBase {
       }
       return;
     }
-    // 単一の値:前の読みを中断して今の Args で 1 回叩き、out に入れる。fieldset は止めない
+    // Single-value reload: abort any previous read and fetch with current Args without disabling the fieldset.
     this.yumemiReading?.abort();
     const controller = new AbortController();
     this.yumemiReading = controller;
@@ -506,7 +511,7 @@ class YumemiInteractive extends ElementBase {
 
 class YumemiEscape extends ElementBase {
   static yumemiMounts = {};
-  /// 逃げ道の `mount` の 2 つ目の引数(`{ block }`、0.14 は `Live` のある面、0.14.1 から逃げ道のある面すべて)
+  /// Second argument passed to escape hatch `mount` functions (e.g. `{ block, upload }`).
   static yumemiApi = {};
 
   connectedCallback() {
@@ -525,12 +530,12 @@ class YumemiEscape extends ElementBase {
     const unmount = this.yumemiUnmount;
     this.yumemiUnmount = undefined;
     if (typeof unmount === "function") {
-      try { unmount(); } catch (_error) { /* 外しの失敗は頁を壊さない */ }
+      try { unmount(); } catch (_error) { /* Ignore cleanup errors so the page stays intact. */ }
     }
   }
 }
 
-/// invoker commands の無い browser の代わり(`el.dialog_opener` / `el.dialog_closer` の `show-modal` / `close`)。
+/// Fallback for browsers without invoker commands (`show-modal` / `close` on dialog buttons).
 function dialogFallback() {
   const prototype = globalThis.HTMLButtonElement?.prototype;
   if (!prototype || "commandForElement" in prototype) return;
@@ -545,13 +550,13 @@ function dialogFallback() {
   });
 }
 
-/// `components` はタグ → `{services, reloads}`、`escapes` は名 → `mount`、`yumemi` は `mount` の 2 つ目の引数。
+/// `components` maps tag -> `{services, reloads}`, `escapes` maps name -> `mount`, and `yumemi` is passed as the second argument to `mount`.
 export function start({ components = {}, escapes = {}, go = null, reload = null, yumemi = {} } = {}) {
   if (typeof window === "undefined" || !globalThis.customElements) return;
   hooks = { go, reload };
   for (const [tag, spec] of Object.entries(components)) {
     if (globalThis.customElements.get(tag)) continue;
-    // 同じ constructor を 2 つ目の名前で define できないので、タグごとに空の subclass
+    // A single constructor cannot be registered under multiple tag names, so create an empty subclass per tag.
     globalThis.customElements.define(tag, class extends YumemiInteractive {
       static yumemiSpec = spec;
     });

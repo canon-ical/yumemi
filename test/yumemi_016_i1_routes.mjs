@@ -1,7 +1,8 @@
-// yumemi-016-i1 ── wrangler の `routes` の pattern の当て方(縁の Worker と check の突き合わせが同じ関数を使う)。
-// pattern は `<host>/<path>`。host の頭の `*` は任意の頭、path の尻の `*` は任意の残り(空も)。尻に `*` の無い path は完全一致。
-// 当たる route が複数なら、より狭いものを取る:host に `*` の無いものを先に、次に path の `*` を除いた字の長いものを先に
-// (Cloudflare の文書の「より specific な route が勝つ」の読み。同じ長さの 2 本は宣言の順)。返りは route の `worker` か null。
+// Wrangler route pattern matching shared by the edge worker and route checks.
+// Patterns have the form `<host>/<path>`: a leading `*` in host matches any prefix; a trailing `*`
+// in path matches any suffix (including empty); otherwise the path must match exactly.
+// When multiple routes match, the most specific wins: exact host before wildcard host, then longer
+// path prefix before shorter (ties keep declaration order). Returns the matching `worker` or null.
 export function matches(pattern, host, pathname) {
   const slash = pattern.indexOf('/');
   const patternHost = slash < 0 ? pattern : pattern.slice(0, slash);

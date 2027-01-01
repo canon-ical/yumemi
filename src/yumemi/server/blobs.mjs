@@ -1,45 +1,46 @@
-// yumemi yumemi/server ── 媒体の置き場と認可(0.16.0、yumemi-016-b11a)。`pub const blobs: server.Blobs` を宣言した app の
-// runtime が使う部品。設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「B11 媒体の一生」「契約の働き 9〜11」。
+// yumemi yumemi/server — Blob storage and authorization for apps declaring `pub const blobs: server.Blobs`.
 //
-// - 置き場の契約 `BlobStore`(`target.mjs` の `blobs`):Workers は R2 の binding(`r2Store`)、Lambda は S3 の API
-//   (`aws/s3.mjs`)。どちらも落ちたら `TargetError('blobs_unavailable')`(503)
-// - 記録:★ の口(Attached の port)が `x.blobs.put` で上げると、置き場より先に `framework.blob` に 1 行(key・上げた
-//   party(`record_party` のときだけ)・時刻)を書く。行だけ残っても媒体が無いだけで、掃除が消す
-// - 付いた印:`Blob` の Args を持つ書きの Service の書きの transaction の中で、その key の行を確かめて `attached_at` を立てる
-//   (在る・まだ付いていない・`orphan_hours` の内。`record_party` なら上げた party と書く party が同じで、付いた key も通す。
-//   外れれば業務の失敗 `blob_not_found` で書きごと取り消す)。書きが落ちれば印も立たない(`claimBlobs`)
-// - 掃除:付かないまま `orphan_hours` を過ぎた行を消してから、その key の媒体を置き場から消す(行が先 ── 同じ時に付いた行の
-//   媒体を消さない)。起床は冪等キーの掃除と同じ(`cron.mjs` の `purgeIdempotency` が `sweepBlobs` を呼ぶ)
-// - 認可の読み:`http.mjs` が `<入口の prefix>/_yumemi/media/<kind>/<id>/<key>` を答える(`BlobAccess` の表、読めなければ 404)
-// - 大きな上げ(B11b):★ の口の `x.blobs.upload` が key を作って記録し、multipart を始めて部分ごとの PUT の URL を返す。
-//   Lambda(S3)は UploadPart を presign した URL で本文は関数を通らない。Workers(R2 の binding は presign を持たない)は
-//   入口の `<prefix>/_yumemi/blobs/part?t=<札>`(`http.mjs`)で、札は key・upload・番号・大きさ・期限への HMAC。どちらも部分の
-//   大きさちょうどしか置けない。`x.blobs.complete`・`x.blobs.abort` は自分の付いていない行だけを終える・やめる
-// - 外れた媒体(B11b):Entity の `Blob` の欄を生成器が述語にし(`framework/blob_detach`)、付いた行のうち生きた参照の無い行の
-//   印を戻して時刻を今にする。戻した行は `orphan_hours` の後、まだ参照が無ければ掃除が消す
-// - 変換と縁のキャッシュ(B11c、`config.edge`):媒体の読みの口の `?v=<name>` の variant を置き場の `<key>/<name>` に置いて配り、
-//   公開の媒体を縁に置く(`edge.mjs`・`http.mjs`)。掃除は原本と一緒に variant も消す。★ の口の `x.blobs.purge` が行の媒体を
-//   縁から消す
+// - Storage contract (`BlobStore` in `target.mjs`): Workers uses R2 bindings (`r2Store`); Lambda uses
+//   S3 (`aws/s3.mjs`). Transport failures throw `TargetError('blobs_unavailable')` (503).
+// - Recording: when a port calls `x.blobs.put`, a row is inserted into `framework.blob` (key, optional
+//   uploading party when `record_party` is enabled, timestamp) before writing to storage.
+// - Claiming: inside a write Service's transaction, `claimBlobs` verifies each `Blob` argument key and
+//   sets `attached_at` (must exist, be unattached, and within `orphan_hours`; with `record_party`, must
+//   belong to the same party and already-attached keys are allowed). Failure raises `blob_not_found` and
+//   rolls back the write transaction.
+// - Sweeping: deletes rows still unattached past `orphan_hours` first, then deletes their objects from
+//   storage (row deletion first avoids deleting objects attached concurrently). Run by `cron.mjs`.
+// - Authorized reads: `http.mjs` serves `<prefix>/_yumemi/media/<kind>/<id>/<key>` (returns 404 if denied).
+// - Multipart uploads: `x.blobs.upload` creates/records a key, starts a multipart upload, and returns
+//   per-part PUT URLs. Lambda/S3 returns presigned UploadPart URLs so bodies bypass the function; Workers/R2
+//   routes through `<prefix>/_yumemi/blobs/part?t=<token>` signed with HMAC over key/upload/part/size/exp.
+//   `complete` and `abort` only operate on the caller's unattached rows.
+// - Detaching: the generator emits `framework/blob_detach` predicates for Entity `Blob` columns so
+//   unreferenced attached rows revert to unattached with `created_at = now`, qualifying for sweep after
+//   `orphan_hours`.
+// - Variants and edge cache (`config.edge`): media reads serve `?v=<name>` from `<key>/<name>` and cache
+//   public media at the edge (`edge.mjs`, `http.mjs`). Sweeping deletes variants alongside the original.
+//   `x.blobs.purge` evicts cached media for the given rows.
 import { TargetError } from './target.mjs';
 import { purgeRows } from './edge.mjs';
 
-/** 媒体の読みの口の path(入口の prefix の後) */
+/** Media read endpoint path (appended to entry prefix). */
 export const mediaPath='/_yumemi/media/';
-/** 掃除の 1 回の行の数と、1 回の起床で回す回数の上限 */
+/** Rows per sweep batch and max batches per cron tick. */
 export const sweepBatch=100;
 export const sweepRounds=10;
-/** 部分の上げの口の path(入口の prefix の後、Workers だけ) */
+/** Multipart part upload endpoint path (appended to entry prefix; Workers only). */
 export const partPath='/_yumemi/blobs/part';
-/** 部分の大きさ(最後の外は同じ大きさ ── S3 と R2 の決まりで 5 MiB 以上)と、部分の数の上限(S3 と R2 の決まり) */
+/** Part size (all parts except the last; >= 5 MiB per S3/R2 rules) and max part count. */
 export const partBytes=10*1024*1024;
 export const maxParts=10000;
-/** presign の 1 回の PUT の大きさの上限(S3 の PutObject の上限 5 GiB) */
+/** Maximum single presigned PUT size (S3 PutObject limit: 5 GiB). */
 export const maxSingleBytes=5*1024*1024*1024;
 
 /**
- * 置き場の key の形(B11a r2 ── ゲート 2 の P1-4):空でない字で、`/` で割った区間に空・`.`・`..` が無い。外れれば
- * `code: 'invalid_key'` で投げる(`guarded` は包まない)。S3 の URL は `.`・`..` の区間を畳んで別の object を指し、R2 の
- * binding は字のまま扱うので、2 つの指し先で読む物が違わないよう両方の口で断る
+ * Validates a blob key: non-empty string with no empty, `.`, or `..` path segments. Throws with
+ * `code: 'invalid_key'` (not wrapped by `guarded`). Rejecting dot segments prevents S3 URL normalization
+ * and literal R2 keys from diverging.
  */
 export function checkKey(key) {
  if(!validKey(key)) throw Object.assign(new Error('invalid blob key'),{code:'invalid_key',status:null});
@@ -48,8 +49,8 @@ export function checkKey(key) {
 export const validKey=key=>typeof key==='string'&&key!==''&&!key.split('/').some(part=>part===''||part==='.'||part==='..');
 
 /**
- * 置き場へ置く本文の形(B11a r2 ── ゲート 2 の P2):字・`Uint8Array`・`ArrayBuffer` だけ。外れれば `code: 'invalid_body'` で
- * 投げる(`Blob`・stream を S3 の口が黙って 0 byte にし、R2 の binding だけが受ける ── Workers だけで通る ★ を作らない)
+ * Validates a blob upload body: string, `Uint8Array`, or `ArrayBuffer` only. Throws with
+ * `code: 'invalid_body'` so callers cannot pass `Blob`/streams that behave inconsistently across S3 and R2.
  */
 export function checkBody(body) {
  if(typeof body==='string'||body instanceof Uint8Array) return body;
@@ -59,13 +60,13 @@ export function checkBody(body) {
 
 const argumentError=(message,code)=>Object.assign(new Error(message),{code,status:null});
 
-/** multipart の upload id と部分の番号の形(B11b)。外れれば `code: 'invalid_part'` */
+/** Validates a multipart upload id and 1-based part number (`code: 'invalid_part'`). */
 export function checkPart(upload,part) {
  if(typeof upload!=='string'||upload===''||upload.length>1024) throw argumentError('multipart upload id must be a non-empty string','invalid_part');
  if(!Number.isSafeInteger(part)||part<1||part>maxParts) throw argumentError('multipart part number must be 1..10000','invalid_part');
 }
 
-/** 終えるときの部分の並び(B11b):1 つ以上、番号は 1..10000 の昇順で重ならず、etag は空でない字(256 字まで) */
+/** Validates multipart completion parts: non-empty, strictly ascending part numbers in 1..10000, non-empty etags (<= 256 chars). */
 export function checkParts(parts) {
  if(!Array.isArray(parts)||parts.length===0||parts.length>maxParts) throw argumentError('multipart parts must be a non-empty list','invalid_part');
  let last=0;
@@ -77,12 +78,11 @@ export function checkParts(parts) {
  });
 }
 
-// 呼び手の誤り(口の落ちでない)── `guarded` は包まずそのまま投げる。どれも status は null:★ の口の `x.blobs` の誤りは ★ の
-// 誤りなので、要求は内部の失敗の 503 `unavailable` と log の 1 行(code だけ、値は出さない)で終わる(B11a r3 ── ゲート 2 の
-// 2 回目の P2-2。`aws/apigateway.mjs` の `invalid_body` と同じ)
+// Caller-error codes rethrown unwrapped by `guarded`. All carry `status: null` so they surface as 503 `unavailable`
+// with a single log line (code only, no values).
 const argumentCodes=new Set(['invalid_key','invalid_body','invalid_method','invalid_expires','content_type_missing','invalid_part','invalid_length','invalid_size','presign_put_key','invalid_purge']);
 
-/** R2 の binding を契約 `BlobStore` に包む。binding が無ければ null */
+/** Wraps an R2 binding as a `BlobStore`. Returns null if absent. */
 export function r2Store(binding) {
  if(!binding||typeof binding.get!=='function'||typeof binding.put!=='function') return null;
  return {
@@ -103,7 +103,7 @@ export function r2Store(binding) {
     cursor:listed?.truncated?listed.cursor??null:null,
    };
   },
-  // R2 の binding は presign を持たない。大きな上げは multipart の部分を入口の口(`partPath`)で受けて置く(B11b)
+  // R2 bindings lack presigning; multipart parts are uploaded through the entrypoint (`partPath`).
   presign:null,
   ...(typeof binding.createMultipartUpload==='function'&&typeof binding.resumeMultipartUpload==='function'?{
    async createMultipart(key,{contentType}={}) {
@@ -128,7 +128,7 @@ export function r2Store(binding) {
  };
 }
 
-/** 置き場の口の失敗を `TargetError('blobs_unavailable')` に揃える(key・本文・presign の引数の誤りは口の落ちでないのでそのまま) */
+/** Wraps storage errors as `TargetError('blobs_unavailable')`, passing caller-argument errors through unchanged. */
 export function guarded(store) {
  const wrap=fn=>async(...args)=>{
   try { return await fn(...args); }
@@ -141,18 +141,18 @@ export function guarded(store) {
  };
 }
 
-/** Target の置き場 `name`。無ければ `TargetError('blobs_unavailable')` */
+/** Looks up the Target's blob store `name`. Throws `TargetError('blobs_unavailable')` if missing. */
 export function storeOf(t,name) {
  const store=typeof t?.blobs==='function'?t.blobs(name):null;
  if(!store) throw new TargetError('blobs_unavailable');
  return store;
 }
 
-// 媒体の型 → 拡張子(上げた媒体の key の末尾)
+// Media type -> file extension used for generated blob keys
 const extensions={'image/png':'png','image/jpeg':'jpg','image/gif':'gif','image/webp':'webp','image/avif':'avif','image/svg+xml':'svg','video/mp4':'mp4','video/quicktime':'mov','application/pdf':'pdf'};
 const segment=/^[a-z0-9][a-z0-9_-]*$/;
 
-/** 新しい key(`<prefix>/<uuid>.<ext>`)。prefix は `[a-z0-9][a-z0-9_-]*` の区間の並び(`/` で区切る) */
+/** Generates a new key `<prefix>/<uuid>.<ext>`. Segments in `prefix` must match `[a-z0-9][a-z0-9_-]*`. */
 export function newKey(prefix,contentType,extension) {
  const parts=String(prefix??'').split('/').filter(Boolean);
  if(!parts.length||!parts.every(part=>segment.test(part))) throw Object.assign(new Error('invalid_argument'),{status:400,field:'prefix'});
@@ -163,19 +163,17 @@ export function newKey(prefix,contentType,extension) {
 }
 
 /**
- * ★ の口に渡す `x.blobs`。`config` は生成の宣言(`{store, recordParty, orphanHours, access}`)、`s` は要求の state、`t` は Target。
- * - `put(body, {contentType, prefix, extension?})` は記録してから置き、key を返す。get・delete・list は置き場のまま
- * - `presign('GET', key, {expires?})` は期限付きの読みの URL(Lambda だけ)
- * - `presign('PUT', {contentType, prefix, extension?, size, expires?})` は key を作って記録してから、その key・その型・その大きさ
- *   ちょうどの PUT の URL を返す(`{key, url, headers}`、Lambda だけ)。key を渡す形(`presign('PUT', key)`)は断る(B11b ──
- *   B11a のゲート 2 の P1-3。★ が渡した key に上書きさせない・記録の無い媒体を作らない)
- * - `upload({contentType, prefix, extension?, size, expires?})` は大きな上げ(B11b)。key を作って記録し、multipart を始めて
- *   `{key, upload, partBytes, parts: [{part, url, bytes}]}` を返す。上げる人は部分ごとに `url` へ `bytes` ちょうどの本文を PUT し、
- *   応答の `ETag` を集めて ★ の終えの口へ送る。Lambda は S3 へ直に(関数を通らない)、Workers は入口の部分の口へ
- * - `complete({key, upload, parts: [{part, etag}]})` と `abort({key, upload})` は、自分の(`recordParty` なら同じ party の)
- *   付いていない `orphan_hours` の内の行だけ。外れれば 404 `not_found`
- * - `purge([{kind, id}])` は行の媒体を縁のキャッシュから消す(B11c、`edge` の `cache` を宣言した app。行を非表示にした・媒体を
- *   外した書きの後に呼ぶ)。purge の設定の無い指し先・宣言の無い app は何もしない。返りは消した行の数
+ * Builds `x.blobs` passed to application ports. `config` is `{store, recordParty, orphanHours, access}`.
+ * - `put(body, {contentType, prefix, extension?})`: records the row, writes to storage, and returns the key.
+ * - `presign('GET', key, {expires?})`: presigned read URL (Lambda only).
+ * - `presign('PUT', {contentType, prefix, extension?, size, expires?})`: generates and records a key and
+ *   returns `{key, url, headers}` signed for exact content type and length (Lambda only). Rejects caller-supplied keys.
+ * - `upload({contentType, prefix, extension?, size, expires?})`: generates/records a key, starts a multipart
+ *   upload, and returns `{key, upload, partBytes, parts: [{part, url, bytes}]}`. Clients PUT exact byte slices
+ *   directly to S3 (Lambda) or the entrypoint part endpoint (Workers), collecting ETags for `complete`.
+ * - `complete({key, upload, parts})` / `abort({key, upload})`: allowed only for the caller's unattached rows
+ *   within `orphan_hours` (otherwise 404 `not_found`).
+ * - `purge([{kind, id}])`: evicts edge-cached media for the given rows; no-ops when unconfigured.
  */
 export function portBlobs(config,s,t,run) {
  const store=()=>guarded(storeOf(t,config.store));
@@ -253,9 +251,9 @@ function checkSize(size,limit) {
  if(!Number.isSafeInteger(size)||size<1||size>limit) throw argumentError('blob size must be 1..'+limit+' bytes','invalid_size');
 }
 
-// ── 部分の上げの口の札(Workers、B11b)──────────────────────────────────────
-// 札 = base64url(JSON [key, upload, part, bytes, expires]) + '.' + base64url(HMAC-SHA256(SECRET_HMAC, label + 前半))。
-// S3 の presign の URL と同じく、持つ人だけがその部分をその大きさちょうどで期限までに置ける
+// ── Signed multipart part tokens (Workers) ────────────────────────────────
+// Format: base64url(JSON [key, upload, part, bytes, expires]) + '.' + base64url(HMAC-SHA256(SECRET_HMAC, label + body)).
+// Grants permission to upload that exact part and byte length before expiration, mirroring S3 presigned URLs.
 const partLabel='yumemi.blob.part:';
 const encoder=new TextEncoder();
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
@@ -265,13 +263,13 @@ async function partKey(t) {
  if(raw===null||raw===undefined||raw==='') throw new TargetError('blobs_unavailable');
  return crypto.subtle.importKey('raw',encoder.encode(String(raw)),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
 }
-/** 札を作る(`claim` = `{key, upload, part, bytes, expires}`、expires は UNIX 秒) */
+/** Signs a part upload token (`expires` is Unix epoch seconds). */
 export async function signPart(t,{key,upload,part,bytes,expires}) {
  const body=base64url(encoder.encode(JSON.stringify([key,upload,part,bytes,expires])));
  const signature=new Uint8Array(await crypto.subtle.sign('HMAC',await partKey(t),encoder.encode(partLabel+body)));
  return body+'.'+base64url(signature);
 }
-/** 札を確かめる。形・署名・期限のどれかが外れれば null。`at` は要求の時刻(ISO) */
+/** Verifies a part upload token against `at` (ISO timestamp). Returns null if malformed, invalid, or expired. */
 export async function verifyPart(t,token,at) {
  if(typeof token!=='string'||token.length>4096) return null;
  const [body,signature,...rest]=token.split('.');
@@ -287,17 +285,14 @@ export async function verifyPart(t,token,at) {
 }
 
 /**
- * 書きの Service の Args の `Blob` の key に付いた印を、Service の書きの transaction の中で立てる(B11a r2 ── ゲート 2 の P1-1、
- * 既存アプリの `claimPostBlobsStatements` と同じ形)。`s.db` を包み、次に commit する transaction の lock の文の後に
- * `framework/blob_attach` の 1 文を足す。その文は行を `FOR UPDATE` で引き、全部の key が「在る・まだ付いていない・
- * `orphan_hours` の内」(`record_party` なら「在る・上げた party と書く party が同じ・付いているか `orphan_hours` の内」──
- * B11a r3、編集の画面の送り直し)を満たすときだけ `attached_at` を立て(付いた時刻は最初のまま)、外れれば
- * RAISE(P0001 `blob_not_found`)で transaction ごと取り消す ── 書きが落ちれば印も立たず、key を知るだけでは他人の媒体を
- * 自分の行に付けられない。足すのは 1 回 commit するまで(40001 のやり直し・★ の `db_error` の走らせ直しも同じ包みを通る)。
- * 足した文の返りは取り除いて返す(runtime は返りを文の順で読む)。返りの `close()` で包みを止める(Service が返った後)。
- * 断り(`reject`)の transaction は包みを通さない ── 包む前の db を `s.unclaimedDb` に置き、runtime の `reject` がそれで組む
- * (B11a r3 ── ゲート 2 の 2 回目の P1-2。断りで印が立つと同じ key の送り直しが `blob_not_found` になり、上げ直すしかない)。
- * `statement` は生成の runtime の `statement(key, params)`。
+ * Claims `Blob` argument keys inside a write Service's transaction. Wraps `s.db` so the next committed
+ * transaction injects `framework/blob_attach` right after lock statements. The statement locks rows
+ * `FOR UPDATE` and marks `attached_at` only if every key exists, is unattached, and is within
+ * `orphan_hours` (with `record_party`, same party and already-attached keys are permitted to support
+ * edits). Any violation raises P0001 `blob_not_found`, rolling back the entire transaction.
+ * The injected statement's result is spliced out before returning. `close()` disables the wrapper
+ * once the Service finishes. Rejection transactions bypass the wrapper via `s.unclaimedDb` so rejected
+ * writes do not consume uploaded blobs.
  */
 export function claimBlobs(config,s,keys,statement) {
  const db=s.db;
@@ -319,21 +314,20 @@ export function claimBlobs(config,s,keys,statement) {
  return {close() { open=false; }};
 }
 
-// 生成の `http_runtime.mjs` が宣言を渡したときに覚える掃除の宣言(1 つの束に 1 つの app)
+// Registered blob sweep config (one app per bundle)
 let declared=null;
 
-/** 掃除の宣言を覚える(`http.mjs` が `spec.blobs` を受けたとき)。 */
+/** Registers the blob sweep config (called when `http.mjs` receives `spec.blobs`). */
 export function declareSweep(config,run) {
  declared={config,run};
 }
 
-/** 掃除の宣言を覚えたか(宣言の無い app の起床は Target を組まない) */
+/** True if a blob sweep config has been registered. */
 export const sweepDeclared=()=>declared!==null;
 
 /**
- * 指し先 `target`(`'workers'`・`'lambda'`)で落とす働きの名(B11c、health の本文の `dropped`)。`edge` を宣言した app の Lambda
- * だけが返す:`images` なら `transform`(変換しない)、`cache` なら `cache`(関数の中の縁 ── 公開の媒体は前の CloudFront が持つ)。
- * 宣言の無い app・Workers は空
+ * Capabilities dropped on `target` (`'workers'` | `'lambda'`), reported under `dropped` in health responses.
+ * Returns `['transform']` / `['cache']` on Lambda when `edge` declares them; empty otherwise.
  */
 export function droppedOn(target) {
  const edge=declared?.config.edge;
@@ -342,15 +336,10 @@ export function droppedOn(target) {
 }
 
 /**
- * 外れた媒体の印を戻してから(B11b、`config.detach` ── Entity に `Blob` の欄の在る app だけ)、付かないまま `orphan_hours` を
- * 過ぎた媒体を消す。戻しは `framework/blob_detach`(付いた行のうち、どの Entity の `Blob` の欄にも key が無い行の
- * `attached_at` を NULL・`created_at` を今に)を満ちる限り回す ── 行から外した媒体・消した行の媒体は、戻してから
- * `orphan_hours` の後の起床で消える(戻した後に同じ key を書けば、また付く)。消しの文も生きた参照の在る key を消さない。
- * 行を先に消し(`framework/blob_sweep`、付いていない条件を同じ文で見る)、
- * 消せた key の媒体を置き場から消す。媒体の消しが落ちたら `{"yumemi":"blobs.sweep_failed"}` を 1 行出して残りを続け
- * (置き場に媒体が残るだけで、行は戻さない)、最後に投げる。log の行に key は出さないので、消せなかった媒体は行も log も
- * 無く二度と追えない(置き場の側の生涯の決まりで消す)。
- * 宣言の無い app では何もしない。
+ * Detaches unreferenced blobs (when `config.detach` is enabled) and sweeps rows that remained unattached
+ * past `orphan_hours`. Rows are deleted first via `framework/blob_sweep`, then their storage objects
+ * (and variants) are deleted. Deletion failures log `{"yumemi":"blobs.sweep_failed"}` without keys,
+ * continue processing remaining rows, and rethrow the first error. No-ops when no sweep is registered.
  */
 export async function sweepBlobs({db,t,at=new Date().toISOString()}) {
  if(!declared) return 0;
@@ -367,7 +356,7 @@ export async function sweepBlobs({db,t,at=new Date().toISOString()}) {
  for(let round=0;round<sweepRounds;round++) {
   const rows=await run(db,'framework/blob_sweep',[before,sweepBatch]);
   for(const {key} of rows??[]) {
-   // variant(B11c、置き場の `<key>/<name>`)を原本と一緒に消す。無い key の消しも成功
+   // Delete variants (`<key>/<name>`) alongside the original. Deleting missing keys succeeds.
    try { for(const name of Object.keys(config.edge?.variants??{})) await store.delete(key+'/'+name); await store.delete(key); removed++; }
    catch(error) {
     failure??=error;

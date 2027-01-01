@@ -1,5 +1,5 @@
-// 0.11.15 ── navigate.mjs の `stage`(head の差分の足し引きと、stylesheet を読み終えてから body を替える)を、
-// 小さな偽の DOM で確かめる。`yumemi_01115_test_ffi.mjs` が子の node で走らせ、1 行 1 件の ok / NG を出す。
+// Verifies `stage` in `navigate.mjs` (head diffing and waiting for stylesheets before swapping body)
+// using a minimal fake DOM. Run in a child Node process by `yumemi_01115_test_ffi.mjs`.
 import { mock } from "node:test";
 import { stage } from "../src/yumemi/front/navigate.mjs";
 
@@ -54,7 +54,7 @@ class Node {
   fire(type) { for (const listener of [...(this.listeners[type] ?? [])]) listener(); }
 }
 
-// 文書。`requests` は live の文書に挿された stylesheet の link(作り直すと読み直しの往復が出る)
+// Fake document. `requests` records stylesheet links inserted into a live document.
 function makeDoc(live, head, body, lang = "ja") {
   const doc = { requests: [], live };
   doc.inserted = (node) => {
@@ -103,7 +103,7 @@ const state = (promise) => {
   return () => value;
 };
 
-// 1. head の同じ要素は残し(作り直さない)、順を保って差分だけ足し引きする。新しい stylesheet は読み終えてから
+// 1. Keep identical head elements in place, apply only the diff in order, and wait for new stylesheets.
 {
   const target = makeDoc(true, [["meta", { charset: "utf-8" }], ["title", {}, ["A"]], css("/tokens.css"), css("/www.css"), client], [["p", {}, ["old"]]]);
   const tokens = target.head.childNodes[2];
@@ -131,7 +131,7 @@ const state = (promise) => {
   check("lang", target.documentElement.getAttribute("lang") === "en");
 }
 
-// 2. 外す要素の間に足す要素は来た順の位置へ。残す要素は動かない
+// 2. Nodes inserted between removed ones land in incoming order without moving kept nodes.
 {
   const target = makeDoc(true, [["meta", { name: "a" }], ["meta", { name: "x" }], ["meta", { name: "b" }], client], []);
   const [a, , b] = target.head.childNodes;
@@ -144,7 +144,7 @@ const state = (promise) => {
   check("diff kept identity", target.head.childNodes[0] === a && target.head.childNodes.includes(b));
 }
 
-// 3. 来た頁の body にだけある stylesheet は、head に写しを置いて読み終えてから body を替え、body の側が読み終えたら写しを外す
+// 3. Body-only stylesheets are held in head until loaded, body swaps, then holds are removed after body links load.
 {
   const target = makeDoc(true, [css("/www.css"), client], [["p", {}, ["old"]]]);
   target.requests = [];
@@ -168,7 +168,7 @@ const state = (promise) => {
   target.body.childNodes[2].fire("load");
   await tick();
   check("hold removed after body link loads", finished() === "done" && holds[0].parentNode === null);
-  // 写しは次の差分に数えない
+  // Existing hold nodes are ignored during the next diff.
   const again = makeDoc(true, [css("/www.css"), client, ["link", { rel: "stylesheet", href: "/x.css", "data-yumemi-hold": "" }]], []);
   const kept = again.head.childNodes[0];
   const next = stage(again, makeDoc(false, [css("/www.css"), client], []), keep, 1000);
@@ -177,7 +177,7 @@ const state = (promise) => {
   check("hold not diffed", again.head.childNodes[0] === kept && again.head.childNodes.some((node) => node.hasAttribute?.("data-yumemi-hold")));
 }
 
-// 4. 取り消し(次の click で abort)は先に挿したものを外す
+// 4. `cancel()` removes nodes inserted during staging.
 {
   const target = makeDoc(true, [css("/www.css"), client], [["p", {}, ["old"]]]);
   const before = keys(target.head);
@@ -187,7 +187,7 @@ const state = (promise) => {
   check("cancel restores head", JSON.stringify(keys(target.head)) === JSON.stringify(before) && target.body.outerHTML === "<body><p>old</p></body>");
 }
 
-// 5. 読めない stylesheet は上限で進む
+// 5. Unloadable stylesheets proceed after the timeout limit.
 {
   mock.timers.enable({ apis: ["setTimeout"] });
   const target = makeDoc(true, [client], []);
@@ -202,7 +202,7 @@ const state = (promise) => {
   mock.timers.reset();
 }
 
-// 6. 0.12:門の数える印は字が同じでも残さず、来た頁のものに替える(前の頁の印を残さない)。来た頁に無ければ外す
+// 6. The pageview meta marker is always replaced with the incoming node (or removed if absent).
 {
   const mark = ["meta", { name: "yumemi-pageview" }];
   const target = makeDoc(true, [css("/www.css"), mark, client], []);

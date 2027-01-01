@@ -284,7 +284,7 @@ pub fn outline() -> Options {
   )
 }
 
-// ── 読む口 ────────────────────────────────────────────────────────────────
+// ── Parsing API ───────────────────────────────────────────────────────────
 
 /// Reads a text into a document. Carriage returns are dropped.
 pub fn parse(text: String, options: Options) -> Document {
@@ -374,7 +374,7 @@ fn clean_line(line: String, options: Options) -> String {
   }
 }
 
-// ── 前書き ──────────────────────────────────────────────────────────────
+// ── Front matter ──────────────────────────────────────────────────────────
 
 fn front_matter(
   lines: List(String),
@@ -400,7 +400,7 @@ fn meta_pair(line: String) -> Result(#(String, String), Nil) {
   }
 }
 
-// ── 塊 ──────────────────────────────────────────────────────────────────
+// ── Blocks ────────────────────────────────────────────────────────────────
 
 /// Reads a sequence of blocks. `depth` is the number of enclosing quote and list-item levels.
 fn read(
@@ -613,7 +613,7 @@ fn is_rule(trimmed: String, rules: Rules) -> Bool {
     NoRules -> False
     OnlyDashes -> trimmed == "---"
     ThematicBreaks -> {
-      // 空白を除いて 1 種の印だけが 3 つ以上(行を字に割らずに見る)
+      // Three or more of a single marker after dropping spaces (without splitting into graphemes).
       let compact = string.replace(trimmed, " ", "")
       list.any(["-", "*", "_"], fn(char) {
         string.starts_with(compact, string.repeat(char, 3))
@@ -675,7 +675,7 @@ fn take_paragraph(
   }
 }
 
-// ── 表 ──────────────────────────────────────────────────────────────────
+// ── Tables ────────────────────────────────────────────────────────────────
 
 fn table_start(lines: List(String), o: Options) -> Bool {
   case o.tables, lines {
@@ -741,7 +741,7 @@ fn split_cells(
   }
 }
 
-// ── 箇条 ────────────────────────────────────────────────────────────────
+// ── Lists ─────────────────────────────────────────────────────────────────
 
 /// The marker at the head of a line. `indent` is the blanks before the marker, `width` the marker plus one blank (up to the item text).
 type Marker {
@@ -778,7 +778,7 @@ fn number_marker(
   indent: Int,
   o: Options,
 ) -> Result(Marker, Nil) {
-  // 数字で始まらない行は字に割らない。数字は 9 桁まで:頭の 10 字だけを見る
+  // Skip splitting lines that do not start with a digit. Numbers are up to 9 digits: inspect only the first 10 chars.
   use <- bool.guard(!starts_with_digit(stripped), Error(Nil))
   let digits =
     take_digits(string.to_graphemes(string.slice(stripped, 0, 10)), "")
@@ -995,7 +995,7 @@ fn take_item_body(
   }
 }
 
-// ── 行の中 ──────────────────────────────────────────────────────────────
+// ── Inlines ───────────────────────────────────────────────────────────────
 
 /// Where reading is. Bold is not read inside bold and links are not read inside link text (the text always shrinks, so reading terminates).
 type Scope {
@@ -1076,7 +1076,7 @@ fn scan(
         True -> scan(rest, pos + 2, buffer <> next, acc, scope, seen)
         False -> scan([next, ..rest], pos + 1, buffer <> "\\", acc, scope, seen)
       }
-    // 画像の記法(`![`)はリンクとして読まない
+    // Do not parse image syntax (`![`) as a link.
     ["!", "[", ..rest] -> scan(rest, pos + 2, buffer <> "![", acc, scope, seen)
     ["`", ..rest] ->
       case has(scope, CodeMark) {
@@ -1760,7 +1760,7 @@ fn find(
   }
 }
 
-// ── 描き方 ──────────────────────────────────────────────────────────────
+// ── Rendering ─────────────────────────────────────────────────────────────
 
 /// The class and attributes of one element kind.
 pub opaque type Part {
@@ -2010,7 +2010,7 @@ fn render_block(block: Block, look: Look) -> List(Element) {
       html.ol(
         look.numbered.class,
         look.numbered.attributes,
-        // 始まりの数は先頭の `li` の `value` で持つ
+        // Start number is carried on the first `li`'s `value` attribute.
         list.index_map(items, fn(item, index) {
           case index, start {
             0, 1 -> item_view(item, [], look)

@@ -1,5 +1,5 @@
 const inputs=new WeakMap();
-// 照合の値の label(0.16.0、yumemi-016-b12b)。`hmac` の値は持たない
+// Lookup label associated with `secret.lookup` values; `hmac` values have no label.
 const labels=new WeakMap();
 const LABEL=/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 class SecretRequest { toJSON(){ throw new Error('Secret input cannot be serialized'); } }
@@ -12,7 +12,7 @@ export function hmac(value) {
  return request;
 }
 
-// `secret.lookup(value, label)`:runtime が label ごとの照合の値を穴へ渡す(`runtime.mjs` の `lookupHmac`)
+// `secret.lookup(value, label)`: runtime supplies the per-label lookup HMAC (`lookupHmac` in `runtime.mjs`).
 export function lookup(value,label) {
  if(!LABEL.test(String(label))) throw new Error('Invalid lookup label');
  const request=Object.freeze(new SecretRequest());
@@ -28,7 +28,7 @@ export function value(request) {
  return inputs.get(request);
 }
 
-// `lookup` の label。`hmac` の値は null
+// Returns the label for a `lookup` request, or null for `hmac`.
 export function labelOf(request) {
  return labels.get(request)??null;
 }

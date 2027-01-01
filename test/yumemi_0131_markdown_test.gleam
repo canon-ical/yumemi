@@ -1,7 +1,6 @@
-//// yumemi-0131(0.13.1)── 実行時の Markdown の Component(`yumemi/front/markdown`)。
-//// 読み方 3 つ:`post()`(書き手の投稿)・`outline()`(規約のような文)・`document()`(文書)。
-//// `post()` と `outline()` の表は、既に Markdown を描いている app の読みが縛っている入出力を一般の題材に書き直したもの
-//// ── この表が通る限り、その app の木は替わらない。
+//// Runtime Markdown component (`yumemi/front/markdown`).
+//// Three presets: `post()`, `outline()`, and `document()`.
+//// The `post()` and `outline()` tables pin down expected block/inline parsing and rendering behavior.
 
 import gleam/list
 import gleam/option.{None, Some}
@@ -24,12 +23,12 @@ fn doc(text: String) -> List(markdown.Block) {
   markdown.blocks(text, markdown.document())
 }
 
-/// 1 行の段落。
+/// Single-line paragraph helper.
 fn line(items: List(markdown.Inline)) -> markdown.Block {
   Paragraph([items])
 }
 
-/// 1 行の項目。
+/// Single-line list item helper.
 fn item(items: List(markdown.Inline)) -> List(markdown.Block) {
   [Paragraph([items])]
 }
@@ -54,9 +53,10 @@ fn bare_html(text: String, options: markdown.Options) -> String {
   el.to_string(markdown.view(text, options, markdown.bare()))
 }
 
-// ── post():区切り線 ────────────────────────────────────────────────────────
+// ── post(): horizontal rules ───────────────────────────────────────────────
 
-/// 前後の半角の空白・タブ・行末の CR を除いて `---` だけの行は区切り線。全角の空白は字下げの字なので字のまま。
+/// Lines containing only `---` (after trimming ASCII spaces, tabs, and CR) are rules.
+/// Full-width space is treated as text, not indentation.
 pub fn post_rule_is_three_dashes_only_test() {
   list.each(["---", "  ---", "---  ", "\t---\t", "---\r", "  ---  "], fn(text) {
     post(text) |> should.equal([Rule])
@@ -68,7 +68,7 @@ pub fn post_rule_is_three_dashes_only_test() {
   post("- - -") |> should.equal([Bullets([item([Plain("- -")])])])
 }
 
-/// 区切り線は段落を割る。前の行を見出しにする読み(下線)はしない。
+/// Rules split paragraphs and never act as setext heading underlines.
 pub fn post_rule_splits_and_never_underlines_test() {
   post("前の文\n---\n後の文")
   |> should.equal([line([Plain("前の文")]), Rule, line([Plain("後の文")])])
@@ -85,7 +85,7 @@ pub fn post_rule_splits_and_never_underlines_test() {
   |> should.equal([Paragraph([[Plain("***")], [Plain("___")], [Plain("----")]])])
 }
 
-/// 抜粋は区切り線の行を落とし、ほかの行の数と順はそのまま。
+/// Plain excerpts drop rule lines while preserving count and order of other lines.
 pub fn post_plain_drops_rules_and_marks_test() {
   markdown.plain("前\n---\n後", markdown.post()) |> should.equal("前\n後")
   markdown.plain("## 見出し\n  ---  \n**太字**\n----", markdown.post())
@@ -93,16 +93,17 @@ pub fn post_plain_drops_rules_and_marks_test() {
   markdown.plain("---", markdown.post()) |> should.equal("")
   markdown.plain("## 見出し\n**太字**の文", markdown.post())
   |> should.equal("見出し\n太字の文")
-  // 番号の印は字のまま、箇条の印とリンクの記法は落とす
+  // Numbered markers stay as text; bullet markers and link syntax are stripped.
   markdown.plain("12. [港](https://e.com/p) へ\n- 一つ目", markdown.post())
   |> should.equal("12. 港 へ\n一つ目")
   markdown.rule("  ---\r", markdown.post()) |> should.be_true
   markdown.rule("----", markdown.post()) |> should.be_false
 }
 
-// ── post():見出し・箇条・番号・太字・リンク ─────────────────────────────────
+// ── post(): headings, bullets, numbers, bold, links ───────────────────────
 
-/// `#`・`##` は段 2、`###` は段 3。`####`・`#字`・印の後が空の行は字。`* ` も箇条、番号は始まりの数を残す。
+/// `#` and `##` map to level 2, `###` to level 3; `####`, `#text`, and empty markers stay plain text.
+/// `* ` also starts a bullet; numbered lists keep their starting number.
 pub fn post_headings_lists_and_numbers_test() {
   post(
     "## 見出し\n前**太字**後\n- 箇条\n[リンク](https://example.com/a)\n# 一つの見出し\n### 小見出し\n* 星\n3. 番号",
@@ -128,7 +129,7 @@ pub fn post_headings_lists_and_numbers_test() {
   ])
 }
 
-/// 印の後ろの空白・行末の空白と CR は落とす。行頭の空白は落とさない(字下げした印は字)。
+/// Spaces after markers, trailing spaces, and CR are trimmed; leading spaces are kept (indented markers stay text).
 pub fn post_spaces_and_carriage_returns_test() {
   post("##   空白の多い見出し  \n-  字下げの箇条\t\n**太字** \r\n[リ](https://e.com/x)\r")
   |> should.equal([
@@ -140,8 +141,8 @@ pub fn post_spaces_and_carriage_returns_test() {
   |> should.equal([line([Plain("  - 字下げの箇条")])])
 }
 
-/// 読まない記法は字のまま(表・引用・コード・斜体・取り消し線・HTML の直書き・入れ子・4 つの `#`・
-/// `javascript:` と空白を含む URL・10 桁の番号)。
+/// Unsupported syntax remains plain text (tables, quotes, code, italics, strikethrough, raw HTML,
+/// nesting, 4 `#`, `javascript:` URLs, URLs with spaces, 10-digit numbers).
 pub fn post_leaves_other_marks_as_text_test() {
   let text =
     "| 表 | 表 |\n> 引用\n**閉じない\n`コード`\n*斜体*\n~~消し~~\n[外](javascript:alert(1))\n[空白](https://e.com/a b)\n#### 四つ\n#見出しでない\n-箇条でない\n## \n- \n<b>直書き</b>\n1.番号でない\n1234567890. 桁が多い"
@@ -156,7 +157,8 @@ pub fn post_leaves_other_marks_as_text_test() {
   |> should.equal("<p>&lt;b&gt;直書き&lt;/b&gt;</p>")
 }
 
-/// 太字の中のリンク・リンクの中の太字は読む。太字の頭と尻が空白なら太字にしない。画像の記法はリンクにしない。
+/// Links inside bold and bold inside links are parsed. Bold with leading/trailing spaces stays text;
+/// image syntax is not parsed as a link.
 pub fn post_strong_and_links_nest_once_test() {
   let url = "https://example.com/a"
   post("**太字の中の[リンク](" <> url <> ")だ**\n[リンクの中の**太字**](" <> url <> ")")
@@ -179,7 +181,7 @@ pub fn post_strong_and_links_nest_once_test() {
       Link("https://e.com/p.png", [Plain("写")]),
     ]),
   ])
-  // `[` か `]` を含む字はリンクにしない
+  // Labels containing `[` or `]` are not parsed as links.
   post("【告知】[限定]の案内") |> should.equal([line([Plain("【告知】[限定]の案内")])])
   post("[【告知】](" <> url <> ")[限定]の案内")
   |> should.equal([
@@ -187,7 +189,7 @@ pub fn post_strong_and_links_nest_once_test() {
   ])
 }
 
-/// 空行は畳まず数で返す(先頭と末尾も)。
+/// Blank lines are preserved as counts (including leading and trailing runs).
 pub fn post_counts_blank_lines_test() {
   post("\n---\n\n") |> should.equal([Blanks(1), Rule, Blanks(2)])
   post("一\n\n\n\n二")
@@ -195,9 +197,10 @@ pub fn post_counts_blank_lines_test() {
   post("") |> should.equal([Blanks(1)])
 }
 
-// ── post() の描き方 ─────────────────────────────────────────────────────────
+// ── post() rendering ───────────────────────────────────────────────────────
 
-/// 段落の中の改行は `br`、空行は `aria-hidden` の空き、番号の始まりは先頭の `li` の `value`、リンクの属性は Look から。
+/// Line breaks render as `br`, blank runs as `aria-hidden` spacers, start numbers as `li[value]`,
+/// and link attributes come from `Look`.
 pub fn post_renders_breaks_blanks_and_numbers_test() {
   let look =
     markdown.look()
@@ -216,9 +219,9 @@ pub fn post_renders_breaks_blanks_and_numbers_test() {
   )
 }
 
-// ── outline() ───────────────────────────────────────────────────────────
+// ── outline() ──────────────────────────────────────────────────────────────
 
-/// 前書きの `status`、見出し 3 段、段落の行は詰める、箇条と番号。行の中の記法は読まない。
+/// Front matter `status`, 3 heading levels, joined paragraph lines, bullets and numbers; no inline parsing.
 pub fn outline_reads_front_matter_and_joins_lines_test() {
   let document =
     markdown.parse(
@@ -240,8 +243,8 @@ pub fn outline_reads_front_matter_and_joins_lines_test() {
   plain.blocks |> should.equal([line([Plain("準備中です。")])])
 }
 
-/// 字下げした印も印(行の頭と尻を落としてから読む)。番号は始まりの数を残さない。`**` も `[` も字。
-/// 閉じの無い前書きは前書きでなく、空の値の欄は無いのと同じ。
+/// Lines are trimmed before parsing, start numbers are not kept, and inline syntax stays literal.
+/// Unclosed front matter is treated as body text; empty fields are ignored.
 pub fn outline_trims_lines_and_reads_no_inline_marks_test() {
   markdown.blocks(
     "  # 題  \n   - 一\n  3. 三\n**太字** と [リンク](https://e.com/)",
@@ -261,9 +264,9 @@ pub fn outline_trims_lines_and_reads_no_inline_marks_test() {
   markdown.field(empty, "status") |> should.equal(Ok("二つ目"))
 }
 
-// ── document() ──────────────────────────────────────────────────────────
+// ── document() ─────────────────────────────────────────────────────────────
 
-/// 見出し h1〜h6、段落の行はつないで読む、斜体・コード・相対のリンク・自動リンク・`\` と文字参照。
+/// Headings h1-h6, joined paragraph lines, italics, code spans, relative/auto links, escapes, and entities.
 pub fn document_reads_headings_and_inline_marks_test() {
   doc("# 一\n###### 六\n####### 七つは字")
   |> should.equal([
@@ -288,7 +291,7 @@ pub fn document_reads_headings_and_inline_marks_test() {
       Plain("\n*字* <b> |"),
     ]),
   ])
-  // `javascript:` は柵を通らず字のまま(`<a>` を作らない)
+  // `javascript:` fails the URL fence and stays literal text (no `<a>` element).
   doc("[外](javascript:alert(1)) と <code>x</code> と ``a ` b``")
   |> should.equal([
     line([
@@ -300,7 +303,7 @@ pub fn document_reads_headings_and_inline_marks_test() {
   ])
 }
 
-/// コードの塊(言語名)、引用(中も塊)、表(コードの中の `|` は割らない)、区切り線 3 種。
+/// Fenced code blocks (with language), nested quotes, tables (`|` inside code does not split), and 3 rule forms.
 pub fn document_reads_code_quotes_tables_and_rules_test() {
   doc(
     "```gleam\npub fn main() {\n  io.println(\"<hi>\")\n}\n```\n\n> 引用の\n> 続き\n>\n> - 中の箇条\n\n| 名 | 型 |\n|:---|---:|\n| `a | b` | Int |\n| x \\| y | **z** |\n\n***\n- - -\n___",
@@ -322,7 +325,7 @@ pub fn document_reads_code_quotes_tables_and_rules_test() {
   doc("```\n閉じない") |> should.equal([Code("", "閉じない")])
 }
 
-/// 入れ子の箇条と番号、項目の間の空行、項目の中のコードの塊、`)` の番号。
+/// Nested bullets/numbers, blank lines between items, code blocks inside items, and `)` numbering.
 pub fn document_reads_nested_lists_test() {
   doc("- 一\n  - 一の一\n  - 一の二\n\n- 二\n  ```sh\n  gleam run\n  ```\n3) 三\n4) 四")
   |> should.equal([
@@ -337,7 +340,7 @@ pub fn document_reads_nested_lists_test() {
   ])
 }
 
-/// 描き方:見出しは段のタグ、コードの言語名は `data-lang`、表は `scope="col"`、斜体は `em`、項目の先頭の段落は `p` を外す。
+/// Rendering: heading tags by level, code `data-lang`, table `scope="col"`, `em` italics, and unwrapped first item paragraphs.
 pub fn document_renders_with_the_look_test() {
   bare_html(
     "##### 五\n\n- *斜体*\n  - 中\n\n```gleam\nlet x = \"<\"\n```\n\n| a |\n|---|\n| 1 |",
@@ -362,7 +365,7 @@ pub fn document_renders_with_the_look_test() {
   string.ends_with(html, "\"><pre><code>x</code></pre></div>") |> should.be_true
 }
 
-/// 木を app の Block で描く道:`render` と `render_inlines` は木から要素を作るだけ。
+/// `render` and `render_inlines` convert a parsed tree directly into elements.
 pub fn render_takes_a_tree_test() {
   markdown.render([Heading(2, [Plain("題")]), Blanks(2)], markdown.bare())
   |> list.map(el.to_string)
@@ -384,7 +387,7 @@ pub fn render_takes_a_tree_test() {
   |> should.equal("太 リ c")
 }
 
-/// 選び方は替えられる:表を読まない文書。
+/// Options can be customized (e.g. disabling tables or restricting links to `WebLinks`).
 pub fn options_can_be_changed_test() {
   markdown.blocks(
     "| a |\n|---|",
@@ -400,7 +403,7 @@ pub fn options_can_be_changed_test() {
   ])
 }
 
-// ── 穴 9・10:タグと Style ─────────────────────────────────────────────────
+// ── Tags and styles ────────────────────────────────────────────────────────
 
 pub fn document_tags_test() {
   [
@@ -469,10 +472,11 @@ pub fn document_styles_test() {
   |> list.each(fn(rule) { string.contains(css_text, rule) |> should.be_true })
 }
 
-// ── 書き手を信用しない本文(r2、review P1-1)──────────────────────────────────
+// ── Hostile / untrusted input ──────────────────────────────────────────────
 
-/// 30KB 前後の病的な本文。r1 は stack が尽きる(code span・引用・1 行の入れ子の箇条)か、長さの 2 乗で 0.5〜13 s
-/// かかった(閉じない `[`・`<code>`・`<http`、柵で落ちる URL、字の中の長い空白の連なり)。
+/// Pathological ~30KB inputs that would previously overflow the stack (deep code spans, quotes,
+/// single-line nested lists) or trigger quadratic backtracking (unclosed `[`, `<code>`, `<http`,
+/// rejected URLs, long runs of spaces).
 fn hostile() -> List(#(String, String)) {
   [
     #("code spans", string.repeat("`a` ", 7500)),
@@ -532,7 +536,7 @@ fn bullets(depth: Int, inner: List(markdown.Block)) -> List(markdown.Block) {
 }
 
 pub fn nesting_stops_at_sixteen_test() {
-  // 16 段までは今までどおり。17 段目からの `>` と箇条の印は字のまま
+  // Nesting stops at depth 16; deeper `>` and bullet markers stay literal text.
   doc(string.repeat(">", 16) <> " x")
   |> should.equal(quotes(16, [line([Plain("x")])]))
   doc(string.repeat(">", 20) <> " x")
@@ -541,13 +545,13 @@ pub fn nesting_stops_at_sixteen_test() {
   |> should.equal(bullets(16, [line([Plain("x")])]))
   doc(string.repeat("- ", 20) <> "x")
   |> should.equal(bullets(16, [line([Plain("- - - - x")])]))
-  // 書き手の投稿は入れ子を読まないので、段は替わらない
+  // `post()` disables nesting, so deeper markers stay inside the first item.
   post(string.repeat("- ", 20) <> "x")
   |> should.equal([Bullets([[line([Plain(string.repeat("- ", 19) <> "x")])]])])
 }
 
 pub fn links_decided_ahead_read_as_before_test() {
-  // scheme が長い URL は閉じまで読まずに落とす。後ろの印から始まる短い scheme は通る
+  // Long invalid schemes are rejected without scanning to the close; shorter later schemes still parse.
   doc(string.repeat("[a](x", 3) <> ":)")
   |> should.equal([line([Plain("[a](x[a](x[a](x:)")])])
   doc("[a](ht[b](tel:1)")
@@ -556,7 +560,7 @@ pub fn links_decided_ahead_read_as_before_test() {
   |> should.equal([
     line([Plain("<httpx:"), Link("http://e", [Plain("http://e")])]),
   ])
-  // 空白で落ちた URL の後ろの印も、閉じが空白より前なら通る
+  // A later link whose close precedes the space that rejects an earlier URL still parses.
   post("[a](http://x [b](http://y) z)")
   |> should.equal([
     line([

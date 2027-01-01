@@ -1,73 +1,60 @@
-// yumemi yumemi/server ── 普通の Postgres の口(0.20.0、D1)。`src/server.gleam` の `pub const database = Postgres(env: "…")` を
-// 宣言した app の生成物(`gen/shell.mjs`)が `postgres(name)` で `database(env, observe)` を作り、`driver.mjs`(Neon の HTTP)の
-// 代わりに使う。返す口(`query(text, params, key)`・`transaction(operations)`)、行の形、穴の渡し方は `driver.mjs` と同じ:
-// - 行は `pg-types` の既定で読み、date(oid 1082)だけ字のまま(`driver.mjs` と同じ `types`)。Neon の driver も同じ
-//   `pg-types` の parser を同じ表で引く
-// - 穴は `pg` の `prepareValue`(配列 → `{…}` の字、object → JSON の字、Date → ISO の字、null → NULL)。Neon の driver は
-//   同じ関数の写しを持つ
-// - 文は 1 つ(extended protocol、`queryMode: 'extended'`)。Neon の HTTP と同じく、穴の無い文も 1 文だけ
+// yumemi yumemi/server — Standard PostgreSQL driver adapter for apps declaring
+// `pub const database = Postgres(env: "…")`. Generated shells use `postgres(name)` in place of
+// `driver.mjs` (Neon HTTP) with identical query/transaction interfaces, row shape, and parameter binding:
+// - Rows use `pg-types` defaults, keeping `date` (oid 1082) as a string.
+// - Parameters use `pg`'s `prepareValue` (matching the Neon driver).
+// - Statements always run as single statements in extended protocol (`queryMode: 'extended'`).
 //
-// 接続は env の `name` から引く。値が object なら `connectionString`(Workers の Hyperdrive の binding)、字ならそのまま
-// 接続文字列(Lambda・node)。Workers は TCP の接続を要求をまたいで使えないので、この口は接続を持ち越さない ── 文ごと
-// (transaction は 1 つごと)に 1 本つなぎ、終わったら閉じる。Hyperdrive が DB の側の pool を持つので、Worker から
-// Hyperdrive への 1 本は安い。応答の後の仕事(`t.after` の sweep)・queue・cron・`AppSystem`・health の db も、文ごとに
-// 新しい接続を使うので閉じた接続を使わない。同じ要求の中で並んだ読みは別々の接続で走る。
-// 接続の持ち方は `connect`・`release` で替えられる(`postgresDatabase`)。Lambda は実行環境の中で接続を持ち越す
-// (`postgresPool`・`heldSource`、0.20.0 D2 ── 下の節)。
+// Reads the connection string from `env[name]` (accepts either a Hyperdrive binding object with
+// `connectionString` or a plain string). Because Workers cannot reuse TCP sockets across requests,
+// `postgres()` opens one connection per statement/transaction and closes it afterwards (Hyperdrive pools
+// server-side). Lambda reuses connections per execution environment via `postgresPool` / `heldSource`.
 //
-// 失敗の見分け(`driver.mjs` の `transport` / `read_retry.mjs` の `transient` の「code が 5 文字の英数字か」は使わない ──
-// node の `EPIPE` も 5 文字で DB のエラーに化ける):
-// - DB のエラー = `pg` の `DatabaseError`(サーバの ErrorResponse)で、code が接続を落とす SQLSTATE(`dropping`)で
-//   ないもの。code・constraint ほかを持ったままそのまま投げる(業務の失敗・制約の違反は app が読む)
-// - それ以外は接続の失敗:つなげない(つなぐ途中の失敗は SQLSTATE を持っても ── 認証・接続数の上限)、socket の
-//   切断・`EPIPE`・`ECONNRESET`、`pg` の「Connection terminated」、時間切れ、サーバが接続を落とした SQLSTATE。
-//   `status: 503`・`connector: 'postgres'` を付けて投げる。読みだけ 1 回、新しい接続でやり直す
-// 失敗した接続(DB のエラーも)は次の文に使わず捨てる。transaction の途中の失敗は接続を捨てるので、サーバが
-// rollback し、1 行も残らない。
+// Error classification (avoids checking "5-char alphanumeric code", since Node's `EPIPE` is also 5 chars):
+// - DB errors: `pg.DatabaseError` whose SQLSTATE is not a connection-dropping code (`dropping`) and not
+//   raised while connecting. Rethrown with SQLSTATE/constraint intact.
+// - Transport/connection errors: connection setup failures (even with SQLSTATE), disconnects, `EPIPE`,
+//   `ECONNRESET`, timeouts, and connection-dropping SQLSTATEs. Tagged with `status: 503` and
+//   `connector: 'postgres'`; reads retry once on a fresh connection.
+// Failed connections are always discarded rather than reused, so failed transactions roll back server-side.
 import pg from 'pg';
 import { defaultReadTimeoutMs, failureLine, readOnly, readWithRetry } from './read_retry.mjs';
 
 const { Client, DatabaseError, types: pgTypes } = pg;
 
-/** 失敗に付ける connector の名(`http.mjs` の 503 の本文の `connector`) */
+/** Connector tag attached to transport errors (`http.mjs` 503 body `connector` field). */
 export const connector = 'postgres';
 
 const types = { getTypeParser(oid, format) { if (Number(oid) === 1082) return value => value; return pgTypes.getTypeParser(oid, format); } };
 
 /**
- * サーバが接続を落とすときの SQLSTATE。接続の失敗に数える(503、読みはやり直す)。
- * class 08(connection_exception、08P01 を除く)、57P01 admin_shutdown(`pg_terminate_backend`・サーバの停止)、57P02 crash_shutdown、
- * 57P03 cannot_connect_now(起動中・復旧中)、57P05 idle_session_timeout、25P03 idle_in_transaction_session_timeout、
- * 53300 too_many_connections。28P01 invalid_password・28000 invalid_authorization_specification・3D000 invalid_catalog_name
- * (DB が無い)も ── 直の `pg` ではつなぐ途中に来る(`connecting` の印で既に接続の失敗)が、Hyperdrive はつないだ後の
- * ErrorResponse で返す(0.20.0 D2 r2、D3 の実機)。DB に届かない設定の誤りで、文の失敗でない(読みは 1 回やり直す)。
- * 58000 system_error も ── origin の DB が止まって名前が引けない時、Hyperdrive がつないだ後の文に返す
- * (`Server connection attempt failed: …`、D2 r3、D3 の 2 回目の実機)。class 58 の他(58P01 undefined_file ほか)は DB の中の
- * 失敗なので足さない。
- * 08P01 protocol_violation は外す:つないだ後に来るのは文の Bind の誤り(穴の数が SQL と合わない ── `bind message supplies 1
- * parameters, but prepared statement requires 0`)で、app の SQL の誤り。接続の失敗に数えるとやり直しと 503 で隠れる(D2 r3)。
- * つなぐ途中の 08P01 は `connecting` の印で今どおり接続の失敗。
- * 57014 query_canceled(statement_timeout)は文の失敗で、Neon の HTTP と同じく DB のエラーのまま
+ * SQLSTATEs treated as connection/transport failures (mapped to 503 and retried on reads):
+ * class `08` (excluding `08P01`), `57P01` admin_shutdown, `57P02` crash_shutdown, `57P03` cannot_connect_now,
+ * `57P05` idle_session_timeout, `25P03` idle_in_transaction_session_timeout, `53300` too_many_connections,
+ * plus `28P01`, `28000`, `3D000`, and `58000` (which Hyperdrive can return as post-connect ErrorResponses
+ * when credentials are invalid, the database is missing, or the origin is unreachable).
+ * `08P01` (protocol_violation) is excluded post-connect because it indicates a SQL parameter count mismatch;
+ * connect-time `08P01` is still caught via the `connecting` symbol. `57014` (statement_timeout) remains a DB error.
  */
 export function dropping(code) {
  return typeof code === 'string' && ((code.startsWith('08') && code !== '08P01') || ['57P01', '57P02', '57P03', '57P05', '25P03', '53300', '28P01', '28000', '3D000', '58000'].includes(code));
 }
 
-/** DB のエラー(文の失敗、SQLSTATE を持ってそのまま投げる)か。それ以外は接続の失敗 */
+/** True if `error` is a statement-level DB error (rethrow with SQLSTATE intact); false for connection failures. */
 export function statementError(error) {
  return error instanceof DatabaseError && /^[0-9A-Z]{5}$/.test(error?.code ?? '') && !dropping(error.code) && !error[connecting];
 }
 
 const connecting = Symbol('yumemi.postgres.connecting');
 
-/** 接続の失敗に 503 と connector を付ける(DB のエラーはそのまま) */
+/** Tags connection failures with `status: 503` and `connector` (leaves DB errors untouched). */
 function marked(error) {
  if (error === null || typeof error !== 'object') error = new Error(String(error));
  if (!statementError(error)) Object.assign(error, { connector, status: 503 });
  return error;
 }
 
-/** env の `name` から接続文字列を引く(Hyperdrive の binding は `connectionString`、字はそのまま) */
+/** Reads a connection string from `env[name]` (supports Hyperdrive binding objects or raw strings). */
 export function connectionString(env, name) {
  const value = env?.[name];
  const text = typeof value === 'string' ? value : typeof value?.connectionString === 'string' ? value.connectionString : '';
@@ -75,17 +62,17 @@ export function connectionString(env, name) {
  return text;
 }
 
-/** 接続を捨てる(次の文に使わない)。socket を壊し、待たない */
+/** Discards a client connection without waiting for graceful close. */
 function discard(client) {
  try { client.connection?.stream?.destroy?.(); } catch {}
  client.end().catch(() => {});
 }
 
-/** 1 本つないで返す。つなぐ途中の失敗は、SQLSTATE を持っても接続の失敗 */
+/** Opens a single `pg.Client`. Any error thrown during `connect()` is tagged as a connection failure. */
 function clientConnect(url) {
  return async () => {
   const client = new Client({ connectionString: url, types });
-  // 接続が切れた後の 'error' を拾う(拾わないと node は process ごと落ちる)。失敗は走っている文が投げる
+  // Swallow post-connect 'error' events so Node does not crash; the active query surfaces the failure.
   client.on('error', () => {});
   try { await client.connect(); }
   catch (error) { discard(client); if (error && typeof error === 'object') error[connecting] = true; throw error; }
@@ -94,8 +81,8 @@ function clientConnect(url) {
 }
 
 /**
- * 文を 1 本の接続で走らせる。`signal` が来たら接続を切る(時間切れの読み)。`kind` は `read`・`write`・`transaction` で、
- * 接続を持ち越す口(`heldSource`)が、持ち越した接続を書きに渡す前に確かめるかを決めるのに使う(文ごとの口は見ない)
+ * Runs `run(client)` on a connection from `source`, aborting and discarding it if `signal` fires.
+ * `kind` (`'read' | 'write' | 'transaction'`) lets `heldSource` ping idle connections before writes.
  */
 async function onClient(source, run, signal, kind) {
  const client = await source.connect(kind, signal);
@@ -111,18 +98,18 @@ async function onClient(source, run, signal, kind) {
   throw error;
  } finally {
   signal?.removeEventListener('abort', abort);
-  // 失敗した接続は捨てる(DB のエラーでも ── transaction の途中なら rollback を待たず切る)
+  // Always discard failed connections (even on DB errors, to avoid leaving a half-open transaction).
   source.release(client, broken, failure ?? signal?.reason ?? null);
  }
 }
 
 /**
- * 読みのキャッシュを避けるために足す CTE の名。生成の SQL はこの名を使わない。利用者の SQL(`db/queries` は手書き)が修飾なしの
- * 表の名・CTE の名にこれを使うと、Hyperdrive の binding の時だけ CTE が表を覆うか名が重なる(42712)── README がこの名を yumemi の物と書く
+ * Reserved CTE name injected to bypass Hyperdrive query caching. Hand-written SQL in `db/queries`
+ * should avoid declaring an unqualified table or CTE with this name.
  */
 export const freshName = '_yumemi_fresh';
 
-// 頭の空白と注釈(`--` の行、入れ子の block の注釈)を飛ばした所(`read_retry.mjs` の `strip` と同じ読み方)
+// Skips leading whitespace and SQL comments (`--` line comments and nested `/* */` blocks).
 function skipBlank(s, i) {
  for (;;) {
   while (i < s.length && /\s/.test(s[i])) i++;
@@ -141,15 +128,10 @@ function skipBlank(s, i) {
 }
 
 /**
- * Hyperdrive の読みのキャッシュ(既定で on、書いても消えない)を避ける形に文を替える(0.20.0 D2 r2)。Hyperdrive は VOLATILE の
- * 関数を**呼ぶ**文をキャッシュしない(注釈の中の名は数えない ── D3 の実機で、注釈の `random()` では古い値が出た)。結果が
- * キャッシュされうる文(頭の空白・注釈の後が `SELECT`・`WITH`・`VALUES`・`TABLE`)にだけ、使わない CTE
- * `_yumemi_fresh as (select random())` を足す。PostgreSQL は参照の無い SELECT の CTE を実行しないので、行・列・型は変わらない:
- * - `SELECT`・`VALUES`・`TABLE` → 頭に `with _yumemi_fresh as (select random()) ` を付ける
- * - `WITH`(`WITH RECURSIVE` も)→ `with` / `with recursive` の後に `_yumemi_fresh as (select random()),` を差す(データを書く CTE の
- *   列にも、RECURSIVE の列にも、参照の無い普通の CTE は並べてよい)
- * - それ以外(書き・`BEGIN`・`COMMIT`・括弧で始まる文)は替えない
- * 字の見分けは頭の空白・注釈を飛ばすだけ(文字列・引用識別子より前に来る物は空白と注釈しか無い)
+ * Rewrites cacheable statements (`SELECT`, `WITH`, `VALUES`, `TABLE`) to bypass Hyperdrive's query cache
+ * by attaching an unreferenced `_yumemi_fresh as (select random())` CTE. Hyperdrive skips caching when
+ * a statement calls a VOLATILE function (comments do not count). PostgreSQL does not evaluate unreferenced
+ * SELECT CTEs, so results and types are unchanged. Other statements (writes, `BEGIN`, `COMMIT`, etc.) pass through.
  */
 export function uncached(text) {
  const s = String(text);
@@ -166,12 +148,8 @@ export function uncached(text) {
 }
 
 /**
- * `connect(kind, signal)` は 1 本の `pg.Client`(つないだ物)を返し、`release(client, broken, error)` は使い終えた接続を返す
- * (`broken` は失敗・時間切れの後 ── 次の文に使わない。`error` はその失敗)。`kind` は `read`・`write`・`transaction`、`signal` は
- * 読みの時間切れ(空きを待つ間に来たら待ちをやめる)。Workers の既定は文ごとに 1 本(`postgres(name)`、引数を見ない)、
- * Lambda は実行環境の中で持ち越す(`postgresPool(name)`)。`hyperdrive` が真なら、結果がキャッシュされうる文を `uncached` で
- * 替えて送る(transaction の中の読みも ── Hyperdrive が transaction の中の読みをキャッシュしないと書いた文書を見ていない。足しても
- * 実行されず害が無い)。読みの見分け(`readOnly`)は替える前の字で見る。
+ * Builds a database handle over a connection `source` (`connect(kind, signal)` / `release(client, broken, error)`).
+ * When `hyperdrive` is true, cacheable statements are rewritten with `uncached()` (after `readOnly()` inspection).
  */
 export function postgresDatabase(source, { observe = () => {}, timeoutMs = defaultReadTimeoutMs, hyperdrive = false } = {}) {
  const statementOf = (text, params) => ({ text: hyperdrive ? uncached(text) : text, values: params ?? [], queryMode: 'extended' });
@@ -208,9 +186,8 @@ export function postgresDatabase(source, { observe = () => {}, timeoutMs = defau
 }
 
 /**
- * 宣言の env の名から `database(env, observe)` を作る(生成の `shell.mjs` が `const database=postgres('<name>')` で使う)。
- * 文ごとに 1 本つなぎ、使い終えたら閉じる(要求をまたいで接続を持たない)。値が Hyperdrive の binding(object)の時だけ、
- * 読みのキャッシュを避ける形(`uncached`)で送る。字の接続文字列は替えない。
+ * Returns a `database(env, observe)` factory for Workers/per-statement mode (one connection per query/transaction).
+ * Enables `uncached()` automatically when `env[name]` is a Hyperdrive binding object.
  */
 export function postgres(name) {
  return function database(env, observe = () => {}) {
@@ -225,15 +202,14 @@ export function postgres(name) {
  };
 }
 
-// ── Lambda:実行環境の中で接続を持ち越す(0.20.0、D2)─────────────────────────────────────────────────
+// ── Lambda: connection reuse per execution environment ──────────────────────────────────────────────
 
-/** 持ち越した接続を書きに渡す前の確かめ(`SELECT 1`)を待つ上限(ms)。越えたらその接続を捨てて新しくつなぐ */
+/** Timeout (ms) for the `SELECT 1` liveness ping on reused connections before writes. */
 export const pingTimeoutMs = 2000;
 
 /**
- * 実行環境の中で持つ接続の上限。Lambda の実行環境は 1 度に 1 つの起動しか走らせないので 1 本(Supabase の接続プールの文書も
- * serverless では 1 実行環境 1 本を薦める ── 実行環境の数がそのまま DB の側の接続の数になる)。1 つの実行環境が起動を並べて
- * 走らせる形(Lambda Managed Instances、env `AWS_LAMBDA_MAX_CONCURRENCY`)だけ、並ぶ起動の数まで
+ * Max connections held per execution environment. Defaults to 1 (standard Lambda runs one invocation per
+ * environment); scales up to `AWS_LAMBDA_MAX_CONCURRENCY` on Lambda Managed Instances.
  */
 export function poolSize(env) {
  const n = Number(env?.AWS_LAMBDA_MAX_CONCURRENCY);
@@ -241,19 +217,17 @@ export function poolSize(env) {
 }
 
 /**
- * 接続を持ち越す口(`postgresDatabase` の source)。`open()` は 1 本つないで返す。上限 `max` 本までつなぎ、使い終えた接続は
- * 次の文に回す。上限まで貸していれば空きを待つ(読みの時間切れが来たら待ちをやめる)。
+ * Connection-reusing source for `postgresDatabase`. Holds up to `max` idle connections and queues waiters
+ * (respecting read abort signals).
  *
- * 持ち越した接続は、凍った(実行環境が止まった)間・使っていない間に、サーバ(`pg_terminate_backend`・`idle_session_timeout`)や
- * 接続プール(Supavisor ほか)や途中の網に切られていることがある。切れた接続に書きを打つと、届いたか分からない失敗になる:
- * - 使っていない間に切れたと分かった接続(`end`・`error` が来た)は、その時に捨てる
- * - 書き・transaction に渡す前に、持ち越した接続で `SELECT 1` を 1 回打つ。答えが来なければ(失敗・`pingTimeoutMs` を越えた)
- *   その接続を捨てて新しい接続に替える。書きの文は確かめの通った接続か、つないだばかりの接続にしか載らない
- * - 読みは確かめない。切れていれば読みの 1 回のやり直し(`readWithRetry`)が新しい接続で読む
- * - 失敗(DB のエラーも)・時間切れの接続は捨てる。接続の失敗(DB の外)の後は、使っていない接続も全部捨てる(同じ網の切れを
- *   持っている見込みが高い)
- * - 使っていない接続の socket は `unref` する(Lambda の event loop・node の process を接続が引き留めない)
- * 名前付きの prepared statement・`SET`・session の advisory lock は使わない(transaction mode の接続プールの下で動く)。
+ * Reused connections may be dropped while frozen or idle:
+ * - Connections emitting `end`/`error` while idle are immediately discarded.
+ * - Before writes/transactions, reused connections are pinged with `SELECT 1` (`pingMs` timeout) and replaced
+ *   on failure, so writes only run on verified or freshly opened connections.
+ * - Reads skip the ping and rely on `readWithRetry` if stale.
+ * - Transport failures discard all idle connections as well (likely a shared network/server drop).
+ * - Idle sockets are `unref()`ed so they do not keep the event loop alive.
+ * Avoids named prepared statements, `SET`, and session advisory locks for transaction-mode pooler compatibility.
  */
 export function heldSource(open, { max = 1, pingMs = pingTimeoutMs } = {}) {
  const idle = [];
@@ -263,7 +237,7 @@ export function heldSource(open, { max = 1, pingMs = pingTimeoutMs } = {}) {
  const socketOf = client => client.connection?.stream;
  const rest = client => { try { socketOf(client)?.unref?.(); } catch {} };
  const wake = client => { try { socketOf(client)?.ref?.(); } catch {} };
- // 使っていない接続が切れた(サーバ・プールが閉じた、socket が落ちた)── その時に捨てる
+ // Discard an idle connection as soon as the server/pooler/socket closes it.
  const forget = client => {
   const at = idle.indexOf(client);
   if (at < 0) return;
@@ -275,12 +249,12 @@ export function heldSource(open, { max = 1, pingMs = pingTimeoutMs } = {}) {
  const closeIdle = () => {
   for (const client of idle.splice(0)) { count--; discard(client); }
  };
- // 持ち越した接続が答えるか(`SELECT 1`、`pingMs` まで)
+ // Liveness check (`SELECT 1` within `pingMs`) on a reused connection
  const answers = client => new Promise(resolve => {
   const timer = setTimeout(() => resolve(false), pingMs);
   client.query('SELECT 1').then(() => { clearTimeout(timer); resolve(true); }, () => { clearTimeout(timer); resolve(false); });
  });
- // 枠を 1 つ取る(使っていない接続か、新しくつなぐ枠)。同期で取るので、並んだ要求が同じ枠を取らない
+ // Synchronously claims an idle connection or increments `count` so concurrent callers cannot double-book.
  const reserve = () => {
   if (idle.length) return idle.pop();
   count++;
@@ -290,7 +264,7 @@ export function heldSource(open, { max = 1, pingMs = pingTimeoutMs } = {}) {
   if (held) {
    wake(held);
    if (live(held) && (kind === 'read' || await answers(held))) return held;
-   // 確かめが通らない ── 捨てて、同じ枠で新しくつなぐ。他の使っていない接続も同じ切れの見込み
+   // Ping failed: discard this connection and all other idle ones, then open a fresh connection in this slot.
    discard(held);
    closeIdle();
    next();
@@ -338,16 +312,15 @@ export function heldSource(open, { max = 1, pingMs = pingTimeoutMs } = {}) {
    }
    next();
   },
-  /** 今つないでいる本数と使っていない本数(試験が見る) */
+  /** Current connection counts (exposed for tests). */
   get size() { return { open: count, idle: idle.length, waiting: waiting.length }; },
  };
 }
 
 /**
- * 宣言の env の名から `database(env, observe)` を作る、接続を持ち越す形(生成の `shell.lambda.mjs` が
- * `const database=postgresPool('<name>')` で使う)。env の値は接続文字列の字(Lambda の env、`x.env` の写し)。接続は
- * この関数の中に接続文字列ごとに持ち、要求・`t.after` の仕事・SQS・Scheduler・WebSocket・`count`・`sockets`・health が
- * 同じ接続を順に使う(`heldSource`)。上限は `poolSize(env)`。返す関数の `sources`(接続文字列 → source)は試験が本数を見る口
+ * Returns a connection-reusing `database(env, observe)` factory for Lambda (`shell.lambda.mjs`).
+ * Pools are keyed by connection string and shared across requests, `t.after`, SQS, Scheduler, WebSocket,
+ * counters, and health checks. Exposes `.sources` for tests.
  */
 export function postgresPool(name) {
  const pools = new Map();

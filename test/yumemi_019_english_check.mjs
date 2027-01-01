@@ -1,18 +1,16 @@
-// 0.19.0 Y3 ── src(`src/**/*.gleam`・`src/**/*.mjs`)に日本語の字を持つ literal が残らない(道具の字は英語、定義 8)。
-// 注は見ない(HexDocs の `///`・`////` と JS の注は日本語のまま、design §6 の K6)。`★`(app の手書きの印、design §1.2)は日本語の字に
-// 数えない。
-// - Gleam:字句を読んで `"…"` の literal だけを抜く(`//` から行末までは注)
-// - JS:esbuild に通して注を落とし(`--minify-whitespace --legal-comments=none`、0.17.1 の client.mjs の照らしと同じ。字は
-//   `--charset=utf8` でそのまま)、残った字に日本語があれば literal
-//   (文字列・template・正規表現)。字の中の `//` を注と取り違えない
-// 1 行 1 件、`<file>:<行>: <literal の切れ端>`。無ければ空。
+// Checks that no Japanese characters remain inside literals in `src/**/*.gleam` or `src/**/*.mjs`.
+// Comments are ignored; `★` is not counted as Japanese.
+// - Gleam: scans tokens and inspects only `"..."` string literals (`//` runs to end of line).
+// - JS: strips comments via esbuild (`--minify-whitespace --legal-comments=none --charset=utf8`) and
+//   scans the remaining output (strings, template literals, regexes) so `//` in strings is not misread.
+// Outputs `<file>:<line>: <snippet>`, one per line; empty when clean.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-// yumemi の root(`gleam test` は root で走る。この file は compile で build の下に写るので、自分の場所からは取らない)
+// Project root (`gleam test` runs from root; do not derive from this compiled module's path).
 const root = process.cwd();
-// かな・カナ・CJK の字(拡張 A を含む)・CJK の約物・全角の字。`★`(U+2605)は入らない
+// Hiragana, Katakana, CJK ideographs (incl. Extension A), CJK punctuation, and full-width forms; excludes `★` (U+2605).
 const japanese = /[　-〿぀-ヿ㐀-䶿一-鿿＀-￯]/;
 const esbuild = path.join(root, "node_modules/.bin/esbuild");
 
@@ -23,7 +21,7 @@ function walk(dir) {
   });
 }
 
-// Gleam の `"…"` の literal を [行, 字] で返す
+// Returns `[line, literal]` pairs for Gleam `"..."` string literals.
 export function gleamLiterals(text) {
   const found = [];
   let line = 1;
@@ -47,7 +45,7 @@ export function gleamLiterals(text) {
   return found;
 }
 
-// JS の注を落とした字に残る日本語の字の並びを、元の字の注でない行に当てて、行ごとに 1 件で返す(行が見つからなければ 0 行)
+// Maps Japanese runs remaining in comment-stripped JS back to non-comment source lines (line 0 if unlocated).
 export function jsFindings(file, text) {
   const result = spawnSync(esbuild, ["--format=esm", "--minify-whitespace", "--legal-comments=none", "--charset=utf8", "--loader=js"], { input: text, encoding: "utf8", maxBuffer: 1 << 28 });
   if (result.status !== 0) return [`${file}: esbuild ${result.status}: ${result.stderr.slice(0, 300)}`];
@@ -76,7 +74,7 @@ export function japanese_literals() {
   return out.join("\n");
 }
 
-// 照らしの自己確認:注の日本語・`★`・字の中の `//` は通し、literal の日本語は落とす。通れば ""
+// Self-check: ignores Japanese in comments, `★`, and `//` inside strings; flags Japanese literals. Returns "" on pass.
 export function detector_self_check() {
   const gleam = (text) => gleamLiterals(text).filter(([, literal]) => japanese.test(literal)).length;
   const js = (text) => jsFindings("self.mjs", text).length;

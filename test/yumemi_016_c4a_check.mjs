@@ -1,14 +1,13 @@
-// yumemi-016-c4a(0.16.0)── Lambda の殻と Target(`server/target/lambda.mjs`)を偽の event・偽の fetch・偽の `awslambda` で確かめる。
-// `yumemi_016_c4a_test_ffi.mjs` が `node test/yumemi_016_c4a_check.mjs` で走らせ、1 行 1 件の ok / NG を出す。AWS には触らない。
+// Verifies the Lambda shell and Target (`server/target/lambda.mjs`) using fake events, fetch, and `awslambda`.
+// Run by `yumemi_016_c4a_test_ffi.mjs`; never touches AWS.
 //
-// 1. Function URL(payload 2.0)→ Request → Response → 返り(GET・POST の base64 本文・cookie の配列・set-cookie 2 本・binary)
-// 2. 元の host:`x-yumemi-origin-secret` が秘密と合うときだけ `x-forwarded-host`、合わなければ 403(app を呼ばない)
-// 3. SQS → deliver → batchItemFailures(部分失敗)、Scheduler の cron と at → scheduled、知らない event は投げる
-// 4. after:handler の返りより前に終わる(test の node は応答の前に待つ形、偽の awslambda は stream を閉じた後に待つ形)
-// 5. Target:秘密の 5 分の持ち(時刻を差し替え)、vars と x.env(字だけの写し、一時の鍵を見せない、targetOf が写しから Target へ戻る)、
-//    outbox(SQS SendMessage)、limit は通す、他は null
-// 6. cron の仕事の state に Target と env を分けて渡す(生成の scheduled が Workers の Target を渡すと `x.after` が waitUntil に届く)
-// 7. Lambda の束の import の木に `cloudflare:workers`・`target/workers.mjs`・`worker.mjs` が入らない
+// 1. Function URL (payload 2.0) -> Request -> Response -> return value (GET, base64 POST, cookies, binary).
+// 2. Origin host: use `x-forwarded-host` only when `x-yumemi-origin-secret` matches; else 403 without calling app.
+// 3. SQS -> deliver -> `batchItemFailures`; Scheduler cron/at -> scheduled; unknown events throw.
+// 4. `after`: completes before handler returns (before response in plain Node, after closing stream with `streamifyResponse`).
+// 5. Target: 5-minute secret cache, string-only `x.env` snapshot (hiding temporary credentials), SQS outbox, uncounted limit error.
+// 6. Cron state passes `Target` and `env` separately so `x.after` reaches `waitUntil` on Workers.
+// 7. Lambda import graph excludes `cloudflare:workers`, `target/workers.mjs`, and `worker.mjs`.
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerHooks } from "node:module";
@@ -32,7 +31,7 @@ const load = (file) => import(pathToFileURL(path.join(built, file)).href);
 const out = [];
 const check = (name, ok, detail = "") => out.push(`${ok ? "ok" : "NG"} ${name}${ok || detail === "" ? "" : ` ── ${typeof detail === "string" ? detail : JSON.stringify(detail)}`}`);
 
-// ── 7 を先に:Lambda の殻と runtime(http・runtime・outbox・cron・live)の import の木 ────────────────────────
+// ── 7 first: import graph of the Lambda shell and runtime ───────────────────
 const { lambda, secretTtlMs } = await load("target/lambda.mjs");
 for (const file of ["http.mjs", "runtime.mjs", "outbox.mjs", "cron.mjs", "live.mjs"]) await load(file);
 {
@@ -44,7 +43,7 @@ const { targetOf } = await load("target/env.mjs");
 const cron = await load("cron.mjs");
 const { workersTarget } = await load("worker.mjs");
 
-// ── 偽の口 ─────────────────────────────────────────────────────────────────
+// ── Fakes ──────────────────────────────────────────────────────────────────
 const SECRET = "origin-secret-0123456789";
 const TOKEN = "IQoJb3JpZ2luX2VjEXAMPLESESSIONTOKEN";
 const baseEnv = {
@@ -55,7 +54,7 @@ const baseEnv = {
   YUMEMI_ORIGIN_SECRET: SECRET,
   API_HOST: "www.example.com",
 };
-// AWS の偽:x-amz-target ごとに答える。calls に {target, body, headers} を溜める
+// Fake AWS fetch keyed by `x-amz-target`, recording calls.
 function aws(answers) {
   const calls = [];
   const fetch = async (url, init) => {
@@ -106,7 +105,7 @@ const rejects = async (run) => {
   }
 };
 
-// ── 1:Function URL の GET と POST ──────────────────────────────────────────
+// ── 1: Function URL GET and POST ───────────────────────────────────────────
 {
   const app = fakeApp({
     fetch: () => {
@@ -149,7 +148,7 @@ const rejects = async (run) => {
   check("返り:空の本文は空の字", empty.statusCode === 204 && empty.body === "" && empty.isBase64Encoded === false, empty);
 }
 
-// ── 2:元の host と origin の秘密 ───────────────────────────────────────────
+// ── 2: Origin host and origin secret ───────────────────────────────────────
 {
   const cases = [
     ["秘密が違う", { "x-yumemi-origin-secret": "origin-secret-0123456788" }, baseEnv],
@@ -164,7 +163,7 @@ const rejects = async (run) => {
     const result = await lambda(app, { env, awslambda: null })(event, {});
     check(`origin:${name} → 403 で app を呼ばない`, result.statusCode === 403 && app.seen.fetch.length === 0, { status: result.statusCode, called: app.seen.fetch.length });
   }
-  // 秘密を Secrets Manager の表に置いたとき(偽の fetch)
+  // Secret listed in Secrets Manager config (via fake fetch).
   const { calls, fetch } = aws({ "secretsmanager.GetSecretValue": [200, JSON.stringify({ Name: "YUMEMI_ORIGIN_SECRET", SecretString: "from-sm-secret" })] });
   const app = fakeApp();
   const handler = lambda(app, { env: baseEnv, secrets: ["YUMEMI_ORIGIN_SECRET"], fetch, awslambda: null });
@@ -173,7 +172,7 @@ const rejects = async (run) => {
   check("origin:表に在る秘密は Secrets Manager の値で比べる(env の字は使わない)", denied.statusCode === 403 && allowed.statusCode === 200 && app.seen.fetch.length === 1 && calls.length === 1 && calls[0].body.SecretId === "YUMEMI_ORIGIN_SECRET", { denied: denied.statusCode, allowed: allowed.statusCode, calls: calls.length });
 }
 
-// ── 3:SQS・Scheduler・知らない event ──────────────────────────────────────
+// ── 3: SQS, Scheduler, and unknown events ──────────────────────────────────
 {
   const app = fakeApp({ deliver: (messages) => ({ retry: [messages[1].id] }) });
   const handler = lambda(app, { env: baseEnv, awslambda: null });
@@ -197,7 +196,7 @@ const rejects = async (run) => {
   check("知らない event(空・空の Records・SNS・at の無い cron・payload 1.0・EventBridge の rule)は投げる", errors.every((e) => e instanceof Error && /unknown event/.test(e.message)), errors.map((e) => e?.message ?? null));
 }
 
-// ── 4:after ───────────────────────────────────────────────────────────────
+// ── 4: after ───────────────────────────────────────────────────────────────
 {
   const order = [];
   const app = fakeApp({
@@ -205,7 +204,7 @@ const rejects = async (run) => {
       t.after(
         sleep(30).then(() => {
           order.push("after-1");
-          // 待つ間に足された仕事も待つ
+          // Work queued while draining `after` is also awaited.
           t.after(sleep(10).then(() => order.push("after-2")));
         }),
       );
@@ -217,7 +216,7 @@ const rejects = async (run) => {
   order.push("returned");
   check("after(awslambda の無い node):落ちた仕事を捨て、足された仕事も含めて handler の返りより前に終わる(応答の前に待つ形)", result.statusCode === 202 && JSON.stringify(order) === JSON.stringify(["after-1", "after-2", "returned"]), order);
 
-  // 偽の awslambda:本文を書き終えて stream を閉じた後に待ち、待ち終えてから handler が返る
+  // Fake `awslambda`: wait for `after` after closing the response stream, before returning.
   const events = [];
   const fakeAws = {
     streamifyResponse: (fn) => fn,
@@ -255,12 +254,12 @@ const rejects = async (run) => {
   await lambda(fakeApp({ deliver: (m) => ({ retry: [m[0].id] }) }), { env: baseEnv, awslambda: fakeAws })({ Records: [{ messageId: "m1", body: '{"id":"x"}', eventSource: "aws:sqs" }] }, sqsStream, {});
   check("streamifyResponse:SQS の返りは JSON を stream に書く", Buffer.concat(sqsStream.chunks).toString() === JSON.stringify({ batchItemFailures: [{ itemIdentifier: "m1" }] }), Buffer.concat(sqsStream.chunks).toString());
 
-  // cron と SQS の道でも after を待つ
+  // Cron and SQS paths also await `after`.
   const cronOrder = [];
   await lambda(fakeApp({ scheduled: (_e, t) => t.after(sleep(15).then(() => cronOrder.push("after"))) }), { env: baseEnv, awslambda: null })({ yumemi: "cron", cron: "0 16 * * *", at: "2026-11-12T16:00:00Z" }, {});
   cronOrder.push("returned");
   check("after:Scheduler の道でも handler の返りより前に終わる", JSON.stringify(cronOrder) === JSON.stringify(["after", "returned"]), cronOrder);
-  // app が投げても after を待ってから投げる
+  // Even if the app throws, await queued `after` tasks before rethrowing.
   const thrown = [];
   const e = await rejects(() =>
     lambda(
@@ -274,7 +273,7 @@ const rejects = async (run) => {
     )(httpEvent(), {}),
   );
   check("after:app が投げても溜めた仕事を待ってから投げる", e?.message === "boom" && JSON.stringify(thrown) === JSON.stringify(["after"]), { e: e?.message, thrown });
-  // ゲート 2 の P2-1:早く落ちた仕事の後に I/O(timer)を挟んでも unhandledRejection にならない
+  // Early rejected `after` tasks followed by I/O timers must not trigger unhandledRejection.
   const unhandled = [];
   const onUnhandled = (reason) => unhandled.push(reason?.message ?? String(reason));
   process.on("unhandledRejection", onUnhandled);
@@ -295,7 +294,7 @@ const rejects = async (run) => {
   check("after:reject の後に timer で 5ms 待ってから返っても unhandledRejection にならず、応答は壊れない", early?.statusCode === 200 && unhandled.length === 0, { status: early?.statusCode, unhandled });
 }
 
-// ── 5:Target ──────────────────────────────────────────────────────────────
+// ── 5: Target ──────────────────────────────────────────────────────────────
 {
   let clock = Date.parse("2026-11-12T00:00:00Z");
   let value = "v1";
@@ -323,7 +322,7 @@ const rejects = async (run) => {
   const a = await t.secret("SECRET_HMAC");
   value = "v2";
   clock += secretTtlMs - 1;
-  // 別の起動の Target でも、実行環境の中の持ちは共有する
+  // Secret cache is shared across invocations in the same runtime environment.
   await handler(httpEvent(), {});
   const b = await t.secret("SECRET_HMAC");
   check("secret:表の名は Secrets Manager から読み、5 分の内は持った値(別の起動でも読み直さない)", a === "v1" && b === "v1" && reads() === 1, { a, b, reads: reads() });
@@ -340,7 +339,7 @@ const rejects = async (run) => {
   check("secret:読めなかった値は持たず、次の呼びで読み直す", d === "v2" && reads() === 4 && logs.length === 1, { d, reads: reads(), logs });
 }
 {
-  // 前に読めた値を持っていない秘密の読みが落ちたら投げる
+  // Throw if reading a secret with no previously cached value fails.
   const { fetch } = aws({ "secretsmanager.GetSecretValue": [500, JSON.stringify({ __type: "InternalServiceError", message: `boom x-amz-security-token:${TOKEN}` })] });
   let t;
   const logs = [];
@@ -350,7 +349,7 @@ const rejects = async (run) => {
   check("secret(P1-1 の裁定):前に読めた値を持っていなければ、読みが落ちたら今のまま投げる(log は出さない)", e?.code === "secret_unreadable" && logs.length === 0, { code: e?.code, logs });
 }
 {
-  // ゲート 2 の P2-2:200 で object でない本文は「無い」でなく「読めない」
+  // HTTP 200 with a non-object body is treated as unreadable, not missing.
   const { fetch } = aws({ "secretsmanager.GetSecretValue": [200, '"not an object"'] });
   let t;
   await lambda(fakeApp({ fetch: (_r, target) => ((t = target), new Response("")) }), { env: baseEnv, secrets: ["ODD"], fetch, awslambda: null })(httpEvent(), {});
@@ -376,10 +375,10 @@ const rejects = async (run) => {
   check("vars:env の字、無い名は undefined、一時の鍵は undefined", t.vars("API_HOST") === "www.example.com" && t.vars("NOPE") === undefined && t.vars("AWS_SESSION_TOKEN") === undefined && t.vars("AWS_SECRET_ACCESS_KEY") === undefined && t.vars("AWS_ACCESS_KEY_ID") === "ASIAEXAMPLE");
   check("x.env:process.env の字だけの写し(凍結、一時の鍵を持たない、binding の口を持たない)", Object.isFrozen(env) && env.API_HOST === "www.example.com" && !("AWS_SESSION_TOKEN" in env) && !("AWS_SECRET_ACCESS_KEY" in env) && Object.values(env).every((v) => typeof v === "string") && JSON.stringify(Object.keys({ ...env })) === JSON.stringify(Object.keys(env)), Object.keys(env));
   check("P1-4:runtime が x.env を targetOf に渡しても binding の読みに落ちず Lambda の Target を返す", targetOf(env) === t && isTarget(t) && targetOf(t) === t);
-  // B6:数え(`count`)の無い殻の limit は全部通さず投げる(数えのある形は yumemi_016_b6_check.mjs)
+  // Without a counter (`count`), `limit` rejects instead of failing open.
   const uncounted = await rejects(() => t.limit("api", "k", 1));
   check("limit は数え(count)が無ければ limit_unavailable で投げる(B6)", uncounted?.code === "limit_unavailable" && uncounted?.status === 503, { code: uncounted?.code });
-  // blobs は B11a から置き場の名を受ける関数(bucket の env が無ければ null)
+  // `blobs` and `cache` return functions that yield null when their env config is absent.
   check("signal・app・assets・transform は null、blobs は bucket の env が無ければ null、cache は distribution の env が無ければ null(B11c)、outbox は queue の URL が無ければ null", t.signal === null && t.app === null && t.assets === null && t.transform === null && typeof t.blobs === "function" && t.blobs("MEDIA") === null && typeof t.cache === "function" && t.cache("MEDIA_CACHE") === null && t.outbox === null, { signal: t.signal, app: t.app, assets: t.assets, outbox: t.outbox });
 }
 {
@@ -399,7 +398,7 @@ const rejects = async (run) => {
   check("outbox:options.queueUrl でも組める", typeof t2.outbox?.send === "function");
 }
 
-// ── 6:cron の仕事の state ─────────────────────────────────────────────────
+// ── 6: Cron job state ──────────────────────────────────────────────────────
 {
   const states = [];
   const invoke = async (state) => {
@@ -408,7 +407,7 @@ const rejects = async (run) => {
     return new Done(null);
   };
   const record = { name: "article_list", module: {} };
-  // Workers:生成の scheduled が execution を持つ Target を渡す
+  // Workers: generated `scheduled` passes a Target with execution context.
   const waited = [];
   const env = { API_HOST: "www.example.com" };
   const wt = workersTarget(env, { waitUntil: (work) => waited.push(work) });
@@ -416,14 +415,14 @@ const rejects = async (run) => {
   check("cron(Workers の Target):state の env は元の env、target は渡した Target(after が waitUntil)", states[0].env === env && states[0].target === wt && typeof states[0].target.after === "function", { env: states[0].env === env, target: states[0].target === wt });
   states[0].target.after(Promise.resolve(1));
   check("cron(Workers の Target):仕事の after が execution.waitUntil に届く", waited.length === 1);
-  // 0.15.0 の生成物:env を渡す(今までどおり)
+  // Legacy generated code passing plain `env`.
   await cron.hooked({ record, args: {}, db: {}, env, at: "2026-11-12T16:00:00Z", invoke });
   check("cron(0.15.0 の env):state の env は渡した env のまま、target は env を包んだ Target", states[1].env === env && isTarget(states[1].target) && states[1].target[envOf] === env);
-  // Lambda:scheduled に渡る Lambda の Target をそのまま渡す
+  // Lambda: forward the Lambda Target directly.
   let lt;
   await lambda(fakeApp({ scheduled: (_e, t) => cron.hooked({ record, args: {}, db: {}, env: (lt = t), at: "2026-11-12T16:00:00Z", invoke }) }), { env: baseEnv, awslambda: null })({ yumemi: "cron", cron: "0 16 * * *", at: "2026-11-12T16:00:00Z" }, {});
   check("cron(Lambda の Target):state の env は字だけの写し、target は Lambda の Target", states[2].target === lt && states[2].env === lt[envOf] && !("AWS_SESSION_TOKEN" in states[2].env));
-  // eachDue も同じ
+  // Same behavior for `eachDue`.
   const rows = [{ id: "a" }];
   await cron.eachDue({ record: { name: "x", module: { Args: class {} } }, query: "x/due", idKey: "id", db: {}, env: wt, at: "2026-11-12T16:00:00Z", run: async () => rows, invoke, sweep: async () => 0, codec: { parse: (_k, v) => v } });
   check("cron.eachDue:state の env と target を分けて渡す", states[3].env === env && states[3].target === wt);

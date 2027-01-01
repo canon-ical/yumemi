@@ -1,23 +1,21 @@
-// yumemi yumemi/server ── `Sealed` の持ち主ごとの鍵(0.16.0、yumemi-016-b12a)。`pub const seals: List(Seal)` を宣言した app の
-// `Sealed(String, OwnerKey)` の欄だけが通る(`for_staff` は今までどおり `sealed_ffi.mjs` の KEK 1 本)。設計の正典は tech
-// `_drafts/yumemi-lambda/design.v0.md` の「B12 `Sealed` の持ち主ごとの鍵」「契約の働き 5」。
+// yumemi yumemi/server — Per-owner encryption keys for `Sealed(String, OwnerKey)` columns on apps
+// declaring `pub const seals: List(Seal)` (`for_staff` columns continue using the single KEK in `sealed_ffi.mjs`).
 //
-// - DEK は持ち主(`PerOwner(entity)` の行)ごとに 32 byte の乱数。`framework.<seal>_key`(持ち主 1 行に 1 行)に KEK の AES-GCM で
-//   包んで置く。包みの AAD は `<seal>_key\n<持ち主の鍵>`(別の持ち主の行へ写すと開かない)。key_id は包んだ KEK の `sha256:` 指紋
-// - 値の暗号文の AAD は `<Entity の module>\n<持ち主の鍵>\n<行の鍵>`(別の持ち主・別の Entity・別の行へ写すと開かない)
-// - 形は `sealed_ffi.mjs` と同じ並び:版の 1 byte(1)・nonce 12 byte・暗号文と tag 16 byte。列は bytea(穴へは hex)
-// - KEK は Target の `secret(kek)` で読む(env・binding を直に読まない)。値は base64 の 32 byte。包むのは常に `kek`、開くのは
-//   包みの key_id で `kek` か `previous` を選ぶ(`previous` は key_id が `kek` と違うときだけ読む)
-// - DEK の行は最初に要るとき作る(書きの transaction の外、autocommit の 1 文)。同時の 2 本は `ON CONFLICT DO NOTHING` で 1 本だけ
-//   入り、負けた側は入った行を読み直して使う(既存アプリの `muse_key.mjs` と同じ手順)
-// - 読みの欄は `SealedValue`(暗号文と AAD の材料を閉じ込めた値)。codec の `encode` は `{value}` 1 欄の object を中の値に写すので、
-//   開いていなければ null、開けば平文になる。開くのは runtime の `invoke` だけ(`openOut`)── Gleam に開く関数は無い
+// - Each owner (`PerOwner(entity)` row) gets a random 32-byte DEK stored in `framework.<seal>_key`, wrapped
+//   with AES-GCM under the KEK. Wrap AAD is `<seal>_key\n<ownerKey>`; `key_id` stores the KEK's `sha256:` fingerprint.
+// - Value AAD is `<entityModule>\n<ownerKey>\n<rowKey>` (prevents ciphertext transplantation across owners/entities/rows).
+// - Wire format matches `sealed_ffi.mjs`: 1-byte version (`1`), 12-byte nonce, ciphertext + 16-byte tag (stored as hex in `bytea`).
+// - KEKs (base64 32 bytes) are read via `Target.secret(kek)`. Wrapping always uses `kek`; unwrapping picks
+//   `kek` or `previous` by matching `key_id`.
+// - DEK rows are created lazily outside write transactions (autocommit). Races resolve with `ON CONFLICT DO NOTHING`
+//   followed by re-reading the winning row.
+// - Read fields carry a `SealedValue` wrapper whose `value` stays null until `openOut()` decrypts it inside
+//   runtime `invoke`. Gleam code has no decrypt function.
 //
-// - 鍵の替え(0.16.0、yumemi-016-b12b ── cron の `Rekey(seal:)`):`previous` で包んだ DEK を開いて `kek` で包み直す(`rekeySeal`)。
-//   行ごとに古い dek と key_id を条件にした CAS の 1 文で、1 頁を 1 つの transaction に入れる。どの時点で落ちても各行は古い包み
-//   (`previous` で開く)か新しい包み(`kek` で開く)のどちらかで、次の起床が残りを拾う。済んだ行は key_id が替わって候補から抜ける
+// - Key rotation (`rekeySeal`, cron `Rekey(seal:)`): rewraps DEKs wrapped with `previous` under `kek` using
+//   per-row CAS inside paged transactions. Safe to interrupt and resume across ticks.
 //
-// 鍵・平文・包み・暗号文を `console.*`・例外の message に載せない。例外は code(と status)だけ。
+// Never log or include keys, plaintexts, wrapped DEKs, or ciphertexts in errors (code/status only).
 import { inputOf } from '../sealed_ffi.mjs';
 
 const VERSION=1;
@@ -38,9 +36,8 @@ function fail(code,status=503) {
 export const wrapAad=(seal,owner)=>seal+'_key\n'+owner;
 export const valueAad=(entity,owner,row)=>entity+'\n'+owner+'\n'+row;
 
-/// 持ち主・行の鍵を、DB が返す字に揃える(`kind` は列の SQL の型)。読みの decoder は DB の字で AAD を組むので、書きも同じ字で
-/// AAD と DEK の引きをする ── 入力の字のままだと、大文字の uuid で封じた値と DEK は小文字の行の字で開かない。
-/// uuid は小文字の 8-4-4-4-12、integer は 10 進(`-0` は `0`)、他(text)は入力の字のまま。揃えられない字はそのまま(DB が断る)
+/// Normalizes owner/row keys to match canonical SQL output (`uuid` lowercase dashed, integer decimal with `-0` -> `0`,
+/// others unchanged) so write-side AAD and DEK lookups match read-side DB rows.
 export function canonicalKey(kind,raw) {
  const text=String(raw);
  switch(kind) {
@@ -57,7 +54,7 @@ export function canonicalKey(kind,raw) {
  }
 }
 
-// ── 封じる形(版 1 byte + nonce 12 + 暗号文と tag 16)──
+// ── Envelope format (1-byte version + 12-byte nonce + ciphertext + 16-byte tag) ──
 
 async function sealBytes(key,plain,aad) {
  const nonce=crypto.getRandomValues(new Uint8Array(12));
@@ -73,7 +70,7 @@ async function openBytes(key,sealed,aad) {
  } catch { throw fail('sealed_open'); }
 }
 
-/// 列の値を bytes に。bytea の行(Uint8Array・Buffer・ArrayBuffer)か、`\x` の付いた(付かない)hex の字を受ける。
+/// Converts a `bytea` column value (`Uint8Array`, `ArrayBuffer`, or optional `\x`-prefixed hex string) to bytes.
 export function sealedBytes(value) {
  if(value instanceof Uint8Array) return value;
  if(value instanceof ArrayBuffer) return new Uint8Array(value);
@@ -95,14 +92,14 @@ async function loadKek(t,name) {
  return {id,key};
 }
 
-/// 包む鍵(`kek`)。無ければ閉じる側(503 `seal_kek_missing`)── DEK を作らず、開かない。
+/// Loads the active wrapping key (`kek`). Fails closed with 503 `seal_kek_missing` if absent.
 async function currentKek(t,seal) {
  const found=await loadKek(t,seal.kek);
  if(!found) throw fail('seal_kek_missing');
  return found;
 }
 
-/// 包みの key_id に合う鍵を `kek` と `previous` から選ぶ。どちらとも合わなければ `key_id_mismatch`。
+/// Selects the key matching `keyId` from `kek` or `previous`, or throws `key_id_mismatch`.
 async function kekFor(t,seal,current,keyId) {
  if(String(keyId)===current.id) return current;
  const previous=seal.previous?await loadKek(t,seal.previous):null;
@@ -118,7 +115,7 @@ async function unwrapDek(t,seal,owner,row) {
  finally { raw.fill(0); }
 }
 
-/// 持ち主の DEK を引く(無ければ作る)。`db` は `query(sql,params,key)` を持つもの(書きの transaction の外)。
+/// Fetches an owner's DEK (creating it if `create` is true). `db` must run outside the write transaction.
 async function dekFor({SQL,db,t,seal,owner,create}) {
  const getKey='framework/seal_'+seal.name+'_get',putKey='framework/seal_'+seal.name+'_put';
  const [found]=await db.query(SQL[getKey],[owner],getKey);
@@ -138,23 +135,23 @@ async function dekFor({SQL,db,t,seal,owner,create}) {
  return unwrapDek(t,seal,owner,winner);
 }
 
-/// 書き:`sealed.for_owner(value)` の値を持ち主の DEK で封じ、穴へ置く hex を返す。
+/// Encrypts `sealed.for_owner(value)` under the owner's DEK and returns hex suitable for a `bytea` parameter.
 export async function sealForOwner({SQL,db,t,seal,entity,owner,row,request}) {
  const plain=inputOf(request);
  const dek=await dekFor({SQL,db,t,seal,owner:String(owner),create:true});
  return hex(await sealBytes(dek,enc.encode(plain),valueAad(entity,String(owner),String(row))));
 }
 
-// ── 読みの値 ──
+// ── Decrypted value wrapper ──
 
 const held=new WeakMap();
 
-/// 読みの欄の値。`value` は開くまで null。暗号文と AAD の材料は外から見えない。
+/// Wrapper whose `value` stays null until decrypted. Ciphertext and AAD inputs remain private in a `WeakMap`.
 export class SealedValue {
  constructor() { this.value=null; Object.seal(this); }
 }
 
-/// codec の decoder が呼ぶ(`sealedOwner(r.<列>, '<seal>', '<Entity>', r.<持ち主の列>, r.<鍵の列>)`)。列が NULL なら null。
+/// Called by generated decoders (`sealedOwner(col, seal, entity, owner, row)`). Returns null for SQL NULL.
 export function sealedOwner(raw,seal,entity,owner,row) {
  if(raw==null) return null;
  const value=new SealedValue();
@@ -162,7 +159,7 @@ export function sealedOwner(raw,seal,entity,owner,row) {
  return value;
 }
 
-/// 値を開く。開けない(鍵が無い・AAD が違う・版が違う)ときは投げる。
+/// Decrypts a `SealedValue` in place. Throws on missing key, AAD mismatch, or version mismatch.
 async function openValue({SQL,db,t,seals},value) {
  const item=held.get(value);
  if(!item) return;
@@ -175,7 +172,7 @@ async function openValue({SQL,db,t,seals},value) {
  held.delete(value);
 }
 
-/// Service の返り(`Out`)の中の `SealedValue` を全部開く。runtime の `invoke` が、読みの Service の allow が通ったときだけ呼ぶ。
+/// Decrypts every `SealedValue` inside a Service output object. Called by `invoke` after read authorization passes.
 export async function openOut(context,out) {
  const found=[];
  const seen=new Set();
@@ -190,16 +187,14 @@ export async function openOut(context,out) {
  for(const value of found) await openValue(context,value);
 }
 
-// ── 鍵の替え(cron の `Rekey`)──
+// ── Key rotation (cron `Rekey`) ──
 
-/// 1 頁の行の数と、1 回の起床で見る頁の数(起床 1 回で最大 1,000 行。DB の往復は頁ごとに読み 1・書きの transaction 1)
+/// Rows per page and pages per cron tick (up to 1,000 rows per tick).
 export const rekeyPageRows=100;
 export const rekeyPages=10;
 
-/// `previous` で包んだ DEK を `kek` で包み直す。`run(db,key,params)` は読みの 1 文、`statement(key,params)` は transaction の文。
-/// SQL は `framework/seal_<name>_rekey_{page,swap,count}`(生成器が `Rekey` を宣言した封じにだけ出す)。返りは
-/// `{rewrapped, failed, remaining, unknown}`:包み直した行・`previous` の key_id なのに開けなかった行(飛ばして残す)・
-/// まだ `kek` でない行・`kek` とも `previous` とも違う key_id の行。`previous` が無い(宣言・秘密の値のどちらか)なら何も書かない
+/// Rewraps DEKs encrypted with `previous` under `kek` using `framework/seal_<name>_rekey_{page,swap,count}`.
+/// Returns `{rewrapped, failed, remaining, unknown}`. No-ops when `previous` is absent or matches `kek`.
 export async function rekeySeal({db,run,statement,t,seal,pageRows=rekeyPageRows,pages=rekeyPages}) {
  const current=await currentKek(t,seal);
  let previous=seal.previous?await loadKek(t,seal.previous):null;
@@ -207,7 +202,7 @@ export async function rekeySeal({db,run,statement,t,seal,pageRows=rekeyPageRows,
  const key=suffix=>'framework/seal_'+seal.name+'_rekey_'+suffix;
  let rewrapped=0,failed=0;
  for(let page=0;previous&&page<pages;page++) {
-  // 開けなかった行は key_id が残るので、その数だけ飛ばす(済んだ行は key_id が替わって抜ける)
+  // Failed rows retain their old key_id, so offset past them to keep paging forward.
   const rows=await run(db,key('page'),[previous.id,pageRows,failed]);
   if(!rows.length) break;
   const swaps=[];

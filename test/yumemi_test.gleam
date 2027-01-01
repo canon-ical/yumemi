@@ -51,7 +51,7 @@ pub fn main() {
   v01110_wrap_renders_overflow_wrap()
   v01114_focus_visible_and_hover_capable_render_to_css()
   io.println("Framework checks passed: 25 groups")
-  // 生成器の test(旧 `gen/test`)は gleeunit が `test/` の `*_test` を拾って回す。
+  // Gleeunit discovers and runs `*_test` modules under `test/`.
   gleeunit.main()
 }
 
@@ -344,10 +344,10 @@ fn render_two_each_modals() -> String {
   |> el.to_string
 }
 
-// ── yumemi-look(0.11.7)── Style に足した見た目の語彙 7 つ ─────────────────
+// ── Visual CSS styles ─────────────────────────────────────────────────────
 
-/// 0.12 段 C:interactive Component の Style は Block と同じく SSR の `<style>` に出る(shadow の
-/// `<style>` は無くなった)。`el.styled` が集める CSS の字を返す。
+/// Interactive component styles are collected into SSR `<style>` just like Block styles.
+/// Returns the CSS text collected by `front_sketch_css.collect`.
 fn component_style(styles: List(css.Style)) -> String {
   front_sketch_css.collect(fn() {
     front_sketch_css.class_name(css.class(styles))
@@ -573,7 +573,7 @@ fn look_styles_reach_island_shadow_style() {
   assert_contains(html, "object-fit: cover;", "island style has the new Crop")
 }
 
-// ── yumemi-look2(0.11.8)── box-sizing・並びの印・文字の飾りと Area の flow ──
+// ── box-sizing, list markers, text-decoration, and Area flow ──────────────
 
 fn look2_box_sizing_renders_to_css() {
   let input =
@@ -837,8 +837,7 @@ fn assert_not_contains(
   }
 }
 
-// ── 0.11.14 ── キーボードの焦点だけの `FocusVisible`、hover が出来る端末だけの
-// `HoverCapable`。既存の 4 語の字は 0.11.13 と同じ。
+// ── `FocusVisible` (keyboard focus) and `HoverCapable` (hover devices) ────
 
 fn v01114_focus_visible_and_hover_capable_render_to_css() {
   let ring = [css.Outline(css.Px(2.0), css.Px(1.0), css.Hex("#0000ff"))]
@@ -852,7 +851,7 @@ fn v01114_focus_visible_and_hover_capable_render_to_css() {
     ":focus {",
     "FocusVisible has no plain :focus",
   )
-  // `@media` の中も class の `:hover`(詳細度は `Hover` と同じ、地の class に勝つ)。
+  // Inside `@media`, keeps class `:hover` specificity matching `Hover`.
   let hover_capable =
     css_of([
       css.Background(css.Transparent),
@@ -863,8 +862,7 @@ fn v01114_focus_visible_and_hover_capable_render_to_css() {
     ".css-E2BBF3DD {\n  background-color: transparent;\n}\n\n@media (hover: hover) {\n  .css-E2BBF3DD {\n  }\n  .css-E2BBF3DD:hover {\n      background-color: #ff0000;\n  }\n}",
     "HoverCapable is :hover inside @media (hover: hover)",
   )
-  // `Responsive` の中では幅の media と `and` で 1 つの media にする(sketch は media
-  // の中の media を落とす)。
+  // Inside `Responsive`, combine width media and `(hover: hover)` with `and` (sketch drops nested `@media`).
   let nested =
     css_of([
       css.Responsive(css.SP, [
@@ -887,7 +885,7 @@ fn v01114_focus_visible_and_hover_capable_render_to_css() {
     ":hover {\n      background-color: #ff0000;",
     "HoverCapable inside Responsive keeps its styles",
   )
-  // 既存の語の字(0.11.13 の出力と同じ)。
+  // Existing state selectors remain unchanged.
   assert_equal(
     css_of([css.State(css.Hover, [css.Background(css.Hex("#ff0000"))])]),
     ".css-D3CB5EDE {\n}\n\n.css-D3CB5EDE:hover {\n    background-color: #ff0000;\n}",
@@ -915,7 +913,7 @@ fn v01114_focus_visible_and_hover_capable_render_to_css() {
       ]),
     ])
   assert_not_contains(sp_hover, "(hover: hover)", "Hover in Responsive")
-  // 島の shadow の `<style>` にも出る(島の Style も Block の Style も同じ sketch_css)。
+  // Component styles emit through the same `sketch_css` pipeline as blocks.
   let island =
     component_style([
       css.State(css.FocusVisible, ring),
@@ -933,7 +931,7 @@ fn v01110_styled_frame_carries_grid_style() {
     |> front.with_style(shell)
   assert_equal(front.frame_style(styled), shell, "StyledFrame.style")
   assert_equal(front.frame_style(empty_frame()), [], "Frame has no grid style")
-  // 他の欄は Frame と同じに読める(既定の列・template の解決も同じ)。
+  // Other fields behave identically to plain `Frame` (including default column/template resolution).
   assert_equal(
     front.frame_rows(styled),
     [track.Auto, track.Fr(1), track.Auto],

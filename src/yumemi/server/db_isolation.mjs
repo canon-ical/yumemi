@@ -1,7 +1,7 @@
-// yumemi yumemi/server ── 双方向 DB 物理/ロール分離セルフチェック(spec-02)。
-// PostgreSQL では不在スキーマ名を has_schema_privilege(current_user, 'auth', 'USAGE') に直接渡すと
-// SQLSTATE 3F000 例外になるため、必ず pg_namespace の oid を経由した has_schema_privilege(n.oid, 'USAGE') を用いる。
-// 失敗(forbidden === true または通信エラー)は絶対にキャッシュしない。
+// yumemi yumemi/server — Bidirectional DB physical/role isolation self-check.
+// In PostgreSQL, passing a nonexistent schema name directly to `has_schema_privilege(current_user, 'auth', 'USAGE')`
+// raises SQLSTATE 3F000, so always look up `n.oid` via `pg_namespace` and check `has_schema_privilege(n.oid, 'USAGE')`.
+// Failures (`forbidden === true` or transport errors) are never cached.
 
 export const dbCacheKey = Symbol.for('yumemi.db.cacheKey');
 
@@ -85,7 +85,7 @@ export function guardedDatabase(makeDb, { side, sql, bindingName = null }) {
       }
     }
 
-    // 包みの下の DB の `connector`(`postgres.mjs` は 'postgres')を写す。runtime の 503 の診断が引く
+    // Forward the wrapped DB's `connector` (e.g. 'postgres' from `postgres.mjs`) for runtime 503 diagnostics
     return {
       connector: db.connector,
       [dbCacheKey]: cacheIdentity,

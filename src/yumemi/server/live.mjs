@@ -1,35 +1,38 @@
-// yumemi yumemi/server ── 他人の書きを画面に届ける合図の札と宛先(0.14、yumemi-live-1)。
-// 合図の宛先は Service の root の Entity と、root の行の id の組(`<entity>:<id>`)。表は生成の `registry.mjs` の
-// `live`(Service -> [Entity の名, root の行の id の列])で、★ は書かない。表の読みは、どこかの面の Page で `Live` に
-// 置かれた Block の読みだけ(0.14.1。公開の読みの札で同じ root の非公開の書きの時刻を聞かせないため)。書きは root の
-// Entity を持つ書き全部。
+// yumemi yumemi/server — Tokens and destinations for live update signals.
+// Signal destinations are `<entity>:<id>` pairs derived from a Service's root Entity and root id column.
+// The generated `registry.mjs` exports `live` (`Service -> [entityName, rootIdColumn]`). Reads included
+// in the table are only those bound to a `Live` Block on some Page (so public reads cannot leak write
+// timing of private rows on the same root); writes include all writes touching a root Entity.
 //
-// - 札:表に在る読みの Service が通ったとき(allow と root が通った = その Entity を今読めた)、宛先・party・期限(1 時間)を
-//   Worker secret `YUMEMI_LIVE_KEY` の HMAC-SHA256 で包み、応答の header `x-yumemi-live` に付ける。形は
-//   `<payload>.<署名>`(どちらも base64url)、payload は `{"to":"<entity>:<id>","party":<party か null>,"exp":<秒>}`。
-//   party が null(session の無い読み)の札は browser の印に結ぶ:payload に `browser`(browser の id の、同じ鍵の
-//   HMAC の頭 16 byte。id そのものは載せない)を足し、browser の印の無い読みには札を付けない(持参人の札にしない)。
-//   署名は `yumemi-live/1\n<payload>` の HMAC。合図に載るのは 1 語だけで、札も合図も Entity の値を持たない
-// - 鍵の差し替え:札を作るのは今の鍵だけ、確かめは今の鍵と前の鍵(`YUMEMI_LIVE_KEY_PREVIOUS`、任意、同じ形)
-// - 期限:socket の口は確かめた札の `exp` と party を DO への内部の要求に載せ、DO は socket ごとに持つ。期限の来た
-//   socket は DO の alarm が閉じ、`publish()` も期限の過ぎた socket には送らず閉じる(張った後も期限が上限)。Lambda は
-//   API Gateway の WebSocket の接続を表の行に期限ごと持ち、合図は期限の過ぎた行に送らず、cron の起床が閉じる(`live_socket.mjs`)
-// - 合図:書きの Service の commit の後に、入口が `t.after`(Workers は `waitUntil`)で DO `YumemiLive`(binding `YUMEMI_LIVE`、
-//   `idFromName(<宛先>)`)の `publish()` を呼ぶ。応答は待たず、落ちても応答は変わらない(log に 1 行)
-// - 指し先(0.16.0 の `Target`)の `signal` が無ければ札も合図も無い(live を使わない app。Workers は binding `YUMEMI_LIVE`
-//   が無いとき、`target/env.mjs`)。鍵は `t.secret` で読む。binding が在って鍵が無い・短い・読めないときも札と合図は
-//   無く、`live.key_missing` を 1 行出す(0.13.2 の `IDEMPOTENCY_HASH_KEY` と同じ形の鍵、黙って鍵無しに落ちない)
+// - Token: when a listed read Service succeeds, the destination, party, and expiration (1 hour) are signed
+//   with HMAC-SHA256 using `YUMEMI_LIVE_KEY` and attached as `x-yumemi-live`. Format: `<payload>.<sig>`
+//   (both base64url); payload: `{"to":"<entity>:<id>","party":<party|null>,"exp":<unix_seconds>}`.
+//   Unauthenticated (`party == null`) tokens are bound to the browser id via `browser` (first 16 bytes of
+//   HMAC over the browser id — the raw id is never embedded); reads without a browser id emit no token.
+//   Signature covers `"yumemi-live/1\n" + payload`. Signals carry only `"1"` and never Entity data.
+// - Key rotation: only the current key issues tokens; verification accepts both `YUMEMI_LIVE_KEY` and
+//   optional `YUMEMI_LIVE_KEY_PREVIOUS`.
+// - Expiration: the socket endpoint forwards verified `exp` and `party` to the DO on the internal request.
+//   The DO stores them per socket, closes expired sockets via alarm, and refuses to publish to them.
+//   On Lambda, API Gateway WebSocket connections are stored in `framework.live_socket` with `exp`, skipped
+//   on publish once expired, and closed by cron (`live_socket.mjs`).
+// - Publishing: after a write Service commits, the entry invokes `publish()` on DO `YumemiLive` (binding
+//   `YUMEMI_LIVE`, `idFromName(to)`) via `t.after` (`waitUntil` on Workers). Fire-and-forget; failures log
+//   one line and do not fail the response.
+// - If `Target.signal` is null (live unused), no tokens or signals are emitted. If the binding exists but
+//   the key is missing, too short, or unreadable, no tokens or signals are emitted and `live.key_missing`
+//   is logged (never silently downgrading to unauthenticated).
 const keyName='YUMEMI_LIVE_KEY';
 const previousKeyName='YUMEMI_LIVE_KEY_PREVIOUS';
-// 鍵の最短の長さ(字)。短い鍵は総当たりで割れるので、無いのと同じに断る
+// Minimum key length in characters; shorter keys are rejected as missing.
 const keyMin=32;
-// 札の期限(秒)
+// Token lifetime in seconds
 export const ttlSeconds=3600;
-// 札の header の名
+// Response header carrying the live token
 export const header='x-yumemi-live';
 const label='yumemi-live/1\n';
 const encoder=new TextEncoder();
-// 鍵の値 -> 取り込んだ鍵(の Promise)。isolate の中で使い回す。差し替えで増えすぎたら捨てる
+// Cache of raw secret -> imported CryptoKey Promise (reused per isolate; cleared on rotation growth)
 const keys=new Map();
 
 const base64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
@@ -38,7 +41,7 @@ function unbase64(raw) {
  try { return Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0)); } catch { return null; }
 }
 
-/** 指し先の鍵(`t.secret`、0.16.0)。`{key}` か `{missing}`(`absent` 無い・`short` 短い・`unreadable` 読めない)。 */
+/** Reads and imports a signing key via `t.secret`. Returns `{key}` or `{missing}` (`absent` | `short` | `unreadable`). */
 export async function keyOf(t,name=keyName) {
  let value;
  try { value=await t.secret(name); }
@@ -56,8 +59,8 @@ export async function keyOf(t,name=keyName) {
 }
 
 /**
- * 確かめに使う鍵の並び(今の鍵、在れば前の鍵)。今の鍵が無ければ `{missing}`。前の鍵が在って使えない(短い・読めない)
- * ときは 1 行出して今の鍵だけ。
+ * Returns the list of keys for verification (current, plus previous if valid). Returns `{missing}` if the
+ * current key is unavailable. Logs one line and falls back to current only if the previous key is unusable.
  */
 export async function verifyingKeys(t,service) {
  const current=await keyOf(t);
@@ -68,12 +71,12 @@ export async function verifyingKeys(t,service) {
  return {keys:[current.key]};
 }
 
-/** 鍵の不足を 1 行。binding の名と理由だけ(値は出さない)。 */
+/** Logs a missing/invalid key event (binding name and reason only, never the value). */
 export function keyLog(reason,service,binding=keyName) {
  try { console.error(JSON.stringify({yumemi:'live.key_missing',binding,reason,service:service??null})); } catch {}
 }
 
-/** 宛先 `<entity>:<id>`。表に無い Service・root の行が無い・id の無い行は null。 */
+/** Formats `<entity>:<id>`, or null if the Service is unlisted or the root row/id is absent. */
 export function destination(table,service,row) {
  const entry=table?.[service];
  if(!entry||!row) return null;
@@ -83,13 +86,14 @@ export function destination(table,service,row) {
  return entity+':'+String(id);
 }
 
-// browser の id の印(札の `browser`)。鍵の HMAC の頭 16 byte で、id そのものは札(URL)に出さない
+// Derives the browser tag embedded in unauthenticated tokens (first 16 bytes of HMAC; raw id stays out of URLs).
 async function browserMark(key,id) {
  return base64(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode('yumemi-live/browser\n'+id))).slice(0,16));
 }
 
 /**
- * 札を作る(今の鍵)。`now` は秒。party が null なら browser の id に結ぶ(id が無ければ札を作らず null)。
+ * Issues a token signed with the current key. `now` is in epoch seconds.
+ * When `party` is null, binds the token to `browser` (returns null if no browser id is given).
  */
 export async function issue(key,to,party,browser,now) {
  const value=party==null?{to,party:null,browser:browser?await browserMark(key,browser):null,exp:now+ttlSeconds}:{to,party,exp:now+ttlSeconds};
@@ -100,10 +104,9 @@ export async function issue(key,to,party,browser,now) {
 }
 
 /**
- * 札を確かめる。`{to,party,exp}` か `{reason}`(`token` 形が違う・`signature` どの鍵の署名とも合わない・`expired`
- * 期限切れ・`party` session の party と違う・`browser` party の無い札の browser の印が今の browser と違う)。
- * `keys` は今の鍵と前の鍵、`party` は socket の要求の session の party(無ければ null)、`browser` はその要求の
- * browser の id(無ければ null)、`now` は秒。
+ * Verifies a token. Returns `{to, party, exp}` or `{reason}` (`token` malformed, `signature` invalid,
+ * `expired`, `party` session mismatch, `browser` browser tag mismatch on an unauthenticated token).
+ * `now` is in epoch seconds.
  */
 export async function verify(keys,token,party,browser,now) {
  if(typeof token!=='string'||token.length>2048) return {reason:'token'};
@@ -127,8 +130,8 @@ export async function verify(keys,token,party,browser,now) {
 }
 
 /**
- * 確かめた札の socket を宛先の DO へ渡す内部の要求。期限(秒)と party を header に載せる(DO は binding の
- * 向こうにしか無く、外から直には届かない)。
+ * Builds the internal WebSocket upgrade request forwarded to the destination DO with verified `exp`
+ * (seconds) and `party` headers. The DO is only reachable through its binding.
  */
 export function socketRequest(verified) {
  const headers=new Headers({upgrade:'websocket',[expHeader]:String(verified.exp)});
@@ -138,7 +141,7 @@ export function socketRequest(verified) {
 export const expHeader='x-yumemi-live-exp';
 export const partyHeader='x-yumemi-live-party';
 
-/** 合図。鍵を確かめてから指し先の `signal.publish` を呼ぶ。落ちても投げず、log に 1 行。 */
+/** Publishes a live signal after verifying key availability. Never throws; logs one line on failure. */
 export async function publish(t,to,service) {
  try {
   const current=await keyOf(t);

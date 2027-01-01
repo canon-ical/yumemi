@@ -1,17 +1,17 @@
-// yumemi yumemi/server ── binding の形の env を `Target` に包む互換の口(0.16.0、yumemi-016-c1 の Workers の実装を
-// yumemi-016-c2 で移した)。env と execution(`waitUntil`)を Target の欄へ写す。runtime(`http`・`runtime`・`outbox`・`cron`)
-// は Target の代わりに env を渡された時(0.15.0 の生成物の scheduled の sweep・cron の仕事、`AppSystem`、★ の
-// `signBrowser(env, ..)` ほか)にここで包む。指し先に依らない置き場で、Workers の殻(`target/workers.mjs`・`worker.mjs`)を
-// import しない ── Lambda の束に Workers の実装を入れないため。`cloudflare:workers` も import しない。
+// yumemi yumemi/server — Target-independent compatibility wrapper adapting a binding-style `env`
+// and `execution` (`waitUntil`) into a `Target`. Used when runtime functions receive a raw `env`
+// instead of a `Target` (e.g. legacy scheduled sweeps, `AppSystem`, or direct helpers). Kept separate
+// from `target/workers.mjs` and `worker.mjs` so Lambda bundles never pull in Workers-only code.
+// Does not import `cloudflare:workers`.
 //
-// - after:`execution.waitUntil`。execution に `waitUntil` が無ければ null(呼ぶ側は仕事を始めない)
-// - secret:env の値が字ならそれ、`.get()` があれば呼ぶ(Secret Store の binding)。無い・空は null、`.get()` が落ちた・
-//   字でない値は `TargetError('secret_unreadable')`
-// - vars:env の字(wrangler の vars の数・真偽は字にする)。それ以外は undefined
-// - outbox:binding `OUTBOX` の `.send`。limit:Rate Limiting の binding(`RATELIMITS`・`API_RATE_LIMIT`・`ratelimits` の順に
-//   探す。無ければ数えず通す)。signal:DO の binding `YUMEMI_LIVE`。app:service binding `APP`。assets:`ASSETS`
-// - blobs:置き場の名の R2 の binding(yumemi-016-b11a)。無ければ null
-// - cache:Cache API と Cloudflare の purge、transform:Images の binding(yumemi-016-b11c)。設定・binding が無ければ null
+// - `after`: `execution.waitUntil`, or null if unavailable.
+// - `secret`: returns string values directly or calls `.get()` on Secret Store bindings. Missing/empty
+//   returns null; rejected `.get()` or non-string values throw `TargetError('secret_unreadable')`.
+// - `vars`: string env vars (numbers/booleans are stringified); otherwise undefined.
+// - `outbox`: `OUTBOX.send`. `limit`: first Rate Limiting binding among `RATELIMITS`, `API_RATE_LIMIT`,
+//   `ratelimits` (allows all when absent). `signal`: DO binding `YUMEMI_LIVE`. `app`: `APP`. `assets`: `ASSETS`.
+// - `blobs`: R2 binding by store name (null if absent).
+// - `cache`: Cache API + Cloudflare purge; `transform`: Images binding (null if unconfigured).
 import { target, targetFor, isTarget, TargetError } from '../target.mjs';
 import { socketRequest } from '../live.mjs';
 import { r2Store, guarded } from '../blobs.mjs';
@@ -23,8 +23,8 @@ const bindingOf=(env,name,method)=>{
 };
 
 /**
- * env を包んだ Target(Workers の Target もこれ)。`options.rateLimiter` は Rate Limiting の binding を差す口(dispatch の
- * 入力の `rateLimiter`、★ の test が使う)で、在れば env の binding より先に使う。
+ * Wraps `env` as a `Target` (also used by `workersTarget`). If `options.rateLimiter` is provided,
+ * it takes precedence over bindings on `env`.
  */
 export function envTarget(env,execution,options={}) {
  const outbox=bindingOf(env,'OUTBOX','send');
@@ -69,16 +69,15 @@ export function envTarget(env,execution,options={}) {
  },env);
 }
 
-/** binding `YUMEMI_LIVE` が在るか(DO の namespace の形)。 */
+/** Returns true if `env.YUMEMI_LIVE` looks like a Durable Object namespace. */
 export function bound(env) {
  const ns=env?.YUMEMI_LIVE;
  return Boolean(ns)&&typeof ns.idFromName==='function'&&typeof ns.get==='function';
 }
 
 /**
- * Target ならそのまま、env なら Target に包む。0.15.0 の生成物(`shell.mjs` の scheduled の sweep・cron の仕事・
- * `AppSystem`)と ★(`signBrowser(env, ..)` ほか)は env を渡すので、その呼び方を変えずに受ける。
- * Target が `x.env` に見せる写し(Lambda の `process.env` の写し)は、包まずに元の Target を返す(印 `targetFor`)。
+ * Returns `value` directly if it is already a `Target`, unwraps the original `Target` if `value` is
+ * an `x.env` copy carrying `targetFor`, or wraps a legacy `env` with `envTarget`.
  */
 export function targetOf(value,execution,options) {
  if(isTarget(value)) return value;

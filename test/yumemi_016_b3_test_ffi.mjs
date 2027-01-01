@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 
 let output = null;
 
-/// `test/yumemi_016_b3_check.mjs` の出力(1 行 1 件の ok / NG)。test が同じ 1 回の走りを見る(生成・build・束ねは重い)。
+/// Output of `test/yumemi_016_b3_check.mjs` (cached across tests in this module).
 export function b3_check() {
   if (output !== null) return output;
   const result = spawnSync(process.execPath, [path.resolve("test/yumemi_016_b3_check.mjs")], { encoding: "utf8", timeout: 600000 });

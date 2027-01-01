@@ -1,41 +1,33 @@
-// yumemi yumemi/server ── 指し先の契約 `Target` の Lambda の実装と殻(0.16.0、yumemi-016-c4a)。1 つの handler が event の形を見て、
-// 契約の 3 つの入口(`app.fetch(request, t)`・`app.deliver(messages, t)`・`app.scheduled({cron, at}, t)`)へ振り分ける。
-// 設計の正典は tech `_drafts/yumemi-lambda/design.v0.md` の「契約の働き 1〜5」。
+// yumemi yumemi/server — AWS Lambda `Target` implementation and entrypoint wrapper. Dispatches incoming
+// events to `app.fetch(request, t)`, `app.deliver(messages, t)`, or `app.scheduled({cron, at}, t)`:
 //
-// - Function URL(payload 2.0)→ `Request` → `app.fetch` → 返り。元の host は CloudFront が付ける秘密の header
-//   `x-yumemi-origin-secret` が秘密 `YUMEMI_ORIGIN_SECRET` と合うときだけ `x-forwarded-host` を信じ、合わなければ 403
-// - SQS(`Records[].eventSource === 'aws:sqs'`)→ `app.deliver` → `{batchItemFailures}`(mapping に `ReportBatchItemFailures`)
-// - EventBridge Scheduler(入力 `{"yumemi":"cron","cron":"<Workers の式>","at":"<aws.scheduler.scheduled-time>"}`)→ `app.scheduled`
-// - API Gateway の WebSocket(`requestContext.eventType` が `CONNECT`・`DISCONNECT`・`MESSAGE`)→ 合図の表(`live_socket.mjs`、
-//   yumemi-016-c7)。`$connect` は Function URL と同じ確かめの後に `app.fetch` の socket の口
-// - どれでもない event は投げる(黙って 200 を返さない)
+// - Function URL (payload 2.0) -> `Request` -> `app.fetch`. Trusts `x-forwarded-host` only when
+//   `x-yumemi-origin-secret` matches `YUMEMI_ORIGIN_SECRET`; otherwise returns 403.
+// - SQS (`Records[].eventSource === 'aws:sqs'`) -> `app.deliver` -> `{batchItemFailures}`.
+// - EventBridge Scheduler (`{"yumemi":"cron","cron":"…","at":"…"}`) -> `app.scheduled`.
+// - API Gateway WebSocket (`CONNECT`, `DISCONNECT`, `MESSAGE`) -> `live_socket.mjs`.
+// - Unknown events throw (never silently returning 200).
 //
-// streamify した handler の失敗(yumemi-016-c4b、PoC P4 ── tech `_drafts/yumemi-lambda/poc-p4.md`):実機では、streamify した
-// handler の中の投げは通常の Invoke(SQS・Scheduler)で成功(FunctionError 無し・payload 0 byte)に化け、SQS では投げたバッチが
-// 再配達も DLQ も無く消えた。`stream.destroy(err)` は Node 24 で process ごと落ちるので使わない。そこで streamify の殻は投げを
-// 外へ出さない:SQS はバッチの全件を `batchItemFailures` に返し(Queue が配り直す)、Scheduler と知らない event は値を含まない
-// log の 1 行にして正常に返す(確かさは次の起床と cron の sweep が持つ)。Function URL は 500 を返す。素の handler(test の node)
-// は今のまま投げる。
-// 本文の無い応答:`HttpResponseStream.from` の後に 1 byte も書かずに閉じると status と header が捨てられて 200 の空になるので、
-// 本文が無くても空の chunk を 1 つ書く。本文は `write` が詰まったら `drain` を待ち、stream が途中で閉じるか落ちたら本文の残りを
-// 捨てて返る。応答の本文の上限は殻では切らず Lambda の側に任せる(途中で切って閉じると、client からは正しく閉じた 200 と見分け
-// られない ── ゲート 2 の P1-4)。要求の本文の上限(event の JSON で 6 MB)は Function URL が殻より先に 413 で断る(PoC P5)
-// ので、殻は見ない。
+// Error handling under `streamifyResponse`: uncaught throws on non-HTTP invokes can silently succeed
+// (0-byte payload, dropping SQS batches), and `stream.destroy(err)` crashes Node 24. Therefore the
+// streaming wrapper catches all errors: SQS marks the entire batch as failed for retry, Scheduler/unknown
+// events log one line and return normally, and HTTP returns 500. Non-streaming handlers rethrow.
+// Empty responses write a zero-byte chunk so `HttpResponseStream.from` does not discard status/headers.
+// Response body size is left to Lambda (truncating would look like a clean 200). Function URL enforces
+// the 6 MB request body limit before invocation.
 //
-// after:`awslambda.streamifyResponse` の在る所(Lambda の Node)では、本文を書き終えて stream を閉じた後に、溜めた仕事を
-// `Promise.allSettled` で handler の中で待つ。無い所(test の node)は応答を返す前に待つ。Node.js 24 からは handler が返った後の
-// 未解決の Promise を Lambda が待たないので、どちらの形も handler の外へ仕事を投げっぱなしにしない。
+// `after`: queued promises are awaited via `Promise.allSettled` inside the handler (after closing the
+// response stream when streaming, or before returning otherwise), because Node 24 does not wait for
+// dangling promises after a handler returns.
 //
-// 生の env は runtime に渡さない(C2 のゲート 2 の P1-4)。runtime に届くのは Target だけで、`x.env`(Target の `envOf`)は
-// `process.env` の字だけの写し。写しは Target を指す印(`targetFor`)を持ち、`target/env.mjs` の `targetOf` が写しを渡されても
-// binding の読み(limit を全部通し outbox を無しにする)へ落ちず、この Target を返す。実行ロールの一時の鍵
-// (`AWS_SECRET_ACCESS_KEY`・`AWS_SESSION_TOKEN`)は写しにも `vars` にも入れない。
+// Raw `process.env` is never passed to the runtime: `x.env` is a frozen string-only copy tagged with
+// `targetFor` (so `targetOf(x.env)` unwraps back to this Target). `AWS_SECRET_ACCESS_KEY` and
+// `AWS_SESSION_TOKEN` are excluded from both `x.env` and `vars`.
 //
-// 面(yumemi-016-c8):`faces` を渡した殻は、app と全部の面を 1 つの関数で答える。Function URL の要求を host と path で app・面・
-// 面の静的な file に振り分け(`target/faces.mjs`)、面から app への呼び(`env.APP.fetch`)を同じ process の `app.fetch(request, t)`
-// にする。`faces` の無い殻は全部を app へ渡す(C4b のまま)。
+// When `faces` is provided, one function serves the app and all front-end faces (`target/faces.mjs`),
+// routing in-process `env.APP.fetch` calls directly to `app.fetch(request, t)`.
 //
-// `cloudflare:workers`・`target/workers.mjs`・`worker.mjs` は import しない(Lambda の束に Workers の実装を入れない)。
+// Does not import `cloudflare:workers`, `target/workers.mjs`, or `worker.mjs`.
 import { target, targetFor, envOf, TargetError } from '../target.mjs';
 import { recording, conflictRepeated } from '../outbox.mjs';
 import { fromEnv } from '../aws/sigv4.mjs';
@@ -50,31 +42,26 @@ import { faceRouter } from './faces.mjs';
 import { socketSignal, isSocketEvent, socketEvent, endpointName } from '../live_socket.mjs';
 import { stripAuthCookies } from '../cookie_strip.mjs';
 
-// 秘密を実行環境の中で持つ長さ(ms)。値が替わったら、この長さの内に効く
+// Secret cache TTL (ms) per execution environment.
 export const secretTtlMs=5*60*1000;
 export const originSecretHeader='x-yumemi-origin-secret';
-// x.env にも vars にも見せない env(実行ロールの一時の鍵)
+// Temporary execution-role credentials excluded from `x.env` and `vars`
 const hidden=new Set(['AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN']);
 const encoder=new TextEncoder();
 
 /**
- * Lambda の handler を返す。`app` は契約の 3 つの入口 `{fetch, deliver, scheduled}`。
+ * Creates a Lambda handler wrapping `{fetch, deliver, scheduled}`.
  * `options`:
- * - `secrets`:Secrets Manager から読む秘密の名の並び(生成器の `targets.json` の `secrets`)。無い名は `process.env` の字
- * - `queueUrl`:outbox を送る SQS の queue の URL。無ければ env `YUMEMI_OUTBOX_QUEUE_URL`、それも無ければ outbox は null
- * - `build`:版の印(生成の `build.mjs`)。失敗の log の行に `input` を載せる
- * - `crons`:Scheduler の予定の表(生成の `targets.json` の `crons`、`{workers, scheduler}`)。在れば、表に無い式の event は
- *   `scheduled` を呼ばずに log の 1 行にする(古い版の予定の残り)
- * - `count`:`limit` の数え(yumemi-016-b6)。`(env, name, key, window) => Promise<number>` で、生成の殻が `framework/counter_take`
- *   の 1 文を渡す(`env` は `x.env` の写し、`window` は 1 分の窓の始まりの ISO の字)。無ければ `limit` は投げる(数えずに通さない)
- * - `faces`・`statics`:面の振り分けの表と静的な file の表(yumemi-016-c8、`target/faces.mjs` の `faceRouter`)。無ければ全部を app へ
- * - `root`:静的な file を読む関数の束の根(既定は env `LAMBDA_TASK_ROOT`、無ければ cwd)
- * - `sockets`:合図の表の口(yumemi-016-c7)。`(env) => {db, run}` で、生成の殻が渡す。在って env `YUMEMI_LIVE_ENDPOINT` も在れば
- *   signal は API Gateway の WebSocket(`live_socket.mjs`)、どちらか無ければ null
- * - `env`(既定 `process.env`)・`fetch`・`now`(ms を返す関数)・`log`(1 行を受ける関数、既定 `console.error`)・
- *   `awslambda`(既定 `globalThis.awslambda`):test が差す口
- * `awslambda` が在れば `awslambda.streamifyResponse(async (event, responseStream, context) => ..)` を返し、無ければ
- * `async (event, context) => 返り` を返す。
+ * - `secrets`: secret names fetched from Secrets Manager (other names fall back to `process.env` strings).
+ * - `queueUrl`: outbox SQS URL (defaults to `YUMEMI_OUTBOX_QUEUE_URL`; null disables outbox).
+ * - `build`: build metadata (`input` is included in error logs).
+ * - `crons`: declared cron table (`{workers, scheduler}`); unknown expressions are logged and skipped.
+ * - `count`: rate-limit counter `(env, name, key, window) => Promise<number>` (required for `limit`).
+ * - `faces`, `statics`: face router and static file manifest (`target/faces.mjs`).
+ * - `root`: static bundle root (defaults to `LAMBDA_TASK_ROOT` or cwd).
+ * - `sockets`: WebSocket store factory `(env) => {db, run}` (combined with `YUMEMI_LIVE_ENDPOINT`).
+ * - `env`, `fetch`, `now`, `log`, `awslambda`: test overrides.
+ * Returns a `streamifyResponse` handler when `awslambda.streamifyResponse` is available, else a plain async handler.
  */
 export function lambda(app,options={}) {
  const env=options.env??process.env;
@@ -82,15 +69,15 @@ export function lambda(app,options={}) {
  const secrets=new Set(options.secrets??[]);
  const queueUrl=options.queueUrl??(typeof env.YUMEMI_OUTBOX_QUEUE_URL==='string'&&env.YUMEMI_OUTBOX_QUEUE_URL?env.YUMEMI_OUTBOX_QUEUE_URL:null);
  const log=options.log??(line=>console.error(line));
- // 実行環境の中で持つ秘密(名 → {at, value: Promise<string|null>})。読めなかった値は持たない
+ // Cached secrets per execution environment (`name -> {at, value}`). Errors are not cached.
  const held=new Map();
- // 最後に読めた値(名 → string|null)。Secrets Manager が落ちたとき、字を持っていれば 5 分を越えてもそれを返す
+ // Last known good secret value (`name -> string|null`), served stale if Secrets Manager fails.
  const known=new Map();
  const creds=()=>({...fromEnv(env),...(options.fetch?{fetch:options.fetch}:{}),now:()=>new Date(now())});
  const shared={env,now,log,secrets,queueUrl,held,known,creds,count:options.count??null,sockets:options.sockets??null};
  const route=options.faces?faceRouter(options.faces,options.statics,{root:options.root??(typeof env.LAMBDA_TASK_ROOT==='string'&&env.LAMBDA_TASK_ROOT?env.LAMBDA_TASK_ROOT:process.cwd()),log}):null;
  const crons=Array.isArray(options.crons)?new Set(options.crons.map(cron=>cron.workers)):null;
- // 失敗の 1 行。値(message・本文・秘密)は載せず、入口・名(字のときだけ)・code・殻が付ける reason・版の印だけ
+ // Structured error log (omits messages, bodies, and secrets).
  const failed=(entry,error,extra={})=>{
   try { log(JSON.stringify({yumemi:'lambda.failed',entry,...extra,name:typeof error?.name==='string'?error.name:null,code:typeof error?.code==='string'?error.code:null,input:options.build?.input??null})); } catch {}
  };
@@ -106,7 +93,7 @@ export function lambda(app,options={}) {
      catch(error) {failed('http',error);out=new Response(null,{status:error instanceof TargetError?error.status:500});}
      const meta={statusCode:out.status,headers:headerObject(out.headers),cookies:out.headers.getSetCookie()};
      const stream=awslambda.HttpResponseStream.from(responseStream,meta);
-     // 1 byte も書かずに閉じると status と header が捨てられる(PoC P4)。本文があっても害は無い
+     // Write at least 0 bytes so `HttpResponseStream.from` does not drop status/headers.
      stream.write(new Uint8Array(0));
      if(out.body) await pour(out.body,stream);
      if(!closed(stream)) stream.end();
@@ -137,8 +124,7 @@ export function lambda(app,options={}) {
  };
 }
 
-// 本文を stream へ。`write` が false なら `drain`(か close・error)まで次を書かない。stream が途中で閉じるか落ちたら(client が
-// 切った・runtime が閉じた)、本文の残りを捨てて返る(閉じた stream の `drain` は来ないので、待つと timeout まで残る)
+// Pipes a ReadableStream to `responseStream`, honoring backpressure (`drain`) and stopping if closed.
 async function pour(body,stream) {
  const reader=body.getReader();
  try {
@@ -166,20 +152,10 @@ const drained=stream=>new Promise(resolve=>{
 });
 
 /**
- * 生成の `shell.lambda.mjs` が渡す部品から、契約の 3 つの入口 `{fetch, deliver, scheduled}` を組む(yumemi-016-c4b)。
- * Workers の `worker.mjs` の `handlers` と同じ順で動く:fetch は health を先に答え、202 か outbox へ書いた要求の後に sweep を
- * `t.after` に渡す。deliver は message ごとに consume し、投げた message を `retry` に返す(CAS の負けの `conflict` が続く
- * message は `outbox.mjs` の `conflictRepeated` が SQS の `ApproximateReceiveCount` で 1 行出す、yumemi-016-c10)。scheduled は生成の
- * `scheduled(cron, db, t, at)` が返す仕事を全部待ち、落ちた仕事があれば最初の 1 つを投げる(殻が log の 1 行にする)。
- * `at` は Scheduler の予定の時刻を分に切り捨てて ISO の ms 付きに揃えた字(Workers の `scheduledTime` と同じ字、yumemi-016-c5 r2)。生成の
- * scheduled は async で、起床の鍵を取れなければ空の仕事を返す(`Lambda` を宣言した app の殻)。
- * DB は `database(x.env, observe)` で、`x.env` は Target の字だけの写し。dispatch には env の欄にも同じ写しを渡す。
- * `system`(yumemi-016-c9)は `system.mjs` の `systemHttp` が返す口で、`AppSystem` と B10 の入口の
- * `POST <prefix>/_yumemi/system/<名>/<口>` を health の次、dispatch の前に答える(答えない要求には null)。
- * `before`(yumemi-016-b7)は `before.mjs` の `front` が返す口で、Workers の `handlers` と同じく system の次、dispatch の前に
- * 宣言の順の ★ の前段を呼ぶ(Response で閉じればそれを返し、Request なら dispatch にその Request を渡す)。
- * `stripAuthCookies`(yumemi 認証 F2)は Workers の `handlers` と同じ口で、`true` なら health の前に IdP の `__Host-auth*` を
- * 要求から剥がす(面から app への `app.fetch` も同じ入口を通る)。既定 false。
+ * Builds `{fetch, deliver, scheduled}` from the parts supplied by generated `shell.lambda.mjs`.
+ * Matches `worker.mjs`'s `handlers` order: strips auth cookies (if enabled), answers `health`, `system`,
+ * and `before` hooks before dispatch, schedules outbox `sweep` via `t.after` on 202 or outbox writes,
+ * logs repeated CAS conflicts in `deliver`, and truncates `at` to the minute in `scheduled`.
  */
 export function lambdaApp({dispatch,database,observe,sweep,consume,health,scheduled,system,before,stripAuthCookies: stripCookies = false}) {
  let invocation=0;
@@ -222,21 +198,17 @@ export function lambdaApp({dispatch,database,observe,sweep,consume,health,schedu
 }
 
 /**
- * Lambda の Target(1 回の起動ごと)。after は `works` に溜め、殻が応答の後に待つ(落ちたときの受けは溜めるときに付ける)。
- * secret は表の名を Secrets Manager から読み実行環境の中で 5 分持つ。読みが落ちたときは、前に読めた字があればそれを返し
- * (Lambda は可用性のための待機の側)、値を含まない 1 行を log に出す。limit は Postgres の 1 文で 1 分の窓を数える(B6)。
- * blobs は S3 の API(yumemi-016-b11a):bucket は env `<store>` の字、endpoint は `<store>_ENDPOINT`(任意 ── R2 の S3 互換の口
- * `https://<account>.r2.cloudflarestorage.com` ほか、path-style)、署名の region は `<store>_REGION`(任意、既定は `AWS_REGION`。
- * R2 は `auto`)、鍵は秘密 `<store>_ACCESS_KEY_ID`・`<store>_SECRET_ACCESS_KEY`(任意 ── 両方在れば R2 の API token の鍵、無ければ
- * 実行ロールの一時の鍵)。bucket の字が無ければ null。signal は API Gateway の WebSocket と表 `framework.live_socket`
- * (yumemi-016-c7、`live_socket.mjs`)。app・assets・cache は null(面 → app の呼びは面の env の `APP` に差す、yumemi-016-c8 の
- * `target/faces.mjs`)。
+ * Constructs a per-invocation Lambda `Target`. `after` collects work drained after the response;
+ * `secret` caches Secrets Manager values for 5 minutes and serves stale values on outage with a log line;
+ * `limit` counts 1-minute windows in Postgres; `blobs` targets S3 (or S3-compatible R2 via `<store>_ENDPOINT`,
+ * `<store>_REGION`, and optional key-pair secrets); `signal` uses API Gateway WebSocket + `framework.live_socket`;
+ * `cache` uses CloudFront invalidation (`<name>_DISTRIBUTION`); `app`, `assets`, and `transform` are null.
  */
 function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count,sockets},works) {
  const copy={};
  for(const [name,value] of Object.entries(env)) if(typeof value==='string'&&!hidden.has(name)) copy[name]=value;
  const t=target({
-  // 受けを今付ける(drain までに I/O を挟むと、早く落ちた仕事が unhandledRejection で process を落とす)
+  // Attach a catch immediately so early rejections do not trigger unhandledRejection before `drain`.
   after(work) {const p=Promise.resolve(work);p.catch(()=>{});works.push(p);},
   async secret(name) {
    if(!secrets.has(name)) return typeof env[name]==='string'&&env[name]!==''&&!hidden.has(name)?env[name]:null;
@@ -244,7 +216,7 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count,socke
    const cached=held.get(name);
    if(cached&&at-cached.at<secretTtlMs) return cached.value;
    const value=readSecret(name,creds).then(read=>{known.set(name,read);return read;},error=>{
-    // 読めなかった値は持たない(次の呼びで読み直す)
+    // Evict failed reads so the next call retries immediately.
     if(held.get(name)?.value===value) held.delete(name);
     const last=known.get(name);
     if(typeof last!=='string') throw error;
@@ -261,13 +233,13 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count,socke
     catch(cause) {throw new TargetError('outbox_unsendable',{cause});}
    },
   },
-  // この鍵のこの 1 分の数(`framework/counter_take`、名は `limit:<名>`)が上限の内か(yumemi-016-b6)。Workers の Rate Limiting と
-  // 違い厳密で、上限を超えた要求も 1 文書く。数えが無い・落ちたら投げる(入口が 503 `rate_limit` にする ── 数えずに通さない)
+  // Counts requests in the current 1-minute window (`framework/counter_take`, prefixed `limit:`).
+  // Fails closed (503) if no counter is configured or the query errors.
   async limit(name,key,perMinute) {
    if(typeof count!=='function') throw new TargetError('limit_unavailable');
    return await count(copy,'limit:'+name,key,minuteStart(now()))<=perMinute;
   },
-  // 数えが DB の行なので、API key の入口は鍵が引けた要求だけを数える(知らない鍵で行を増やさない、ゲート 2 P1-4)
+  // Wait to count API key rate limits until after lookup so unknown keys do not create counter rows.
   limitAfterResolve:true,
   signal:socketSignal({store:typeof sockets==='function'?()=>sockets(copy):null,endpoint:copy[endpointName],creds,now}),
   app:null,
@@ -276,7 +248,7 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count,socke
    const bucket=copy[store];
    if(typeof bucket!=='string'||!bucket) return null;
    const endpoint=copy[store+'_ENDPOINT']||undefined;
-   // 鍵は要るときに読む(秘密は Secrets Manager の読みが async)。置き場の鍵が片方だけなら読めないとして断る
+   // Resolve credentials lazily (Secrets Manager is async); reject if only one of the pair is set.
    const opened=(async()=>{
     const [keyId,secret]=await Promise.all([t.secret(store+'_ACCESS_KEY_ID'),t.secret(store+'_SECRET_ACCESS_KEY')]);
     if(Boolean(keyId)!==Boolean(secret)) throw new TargetError('blobs_unavailable');
@@ -289,7 +261,7 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count,socke
    const lazy=name=>async(...args)=>(await opened)[name](...args);
    return guarded({get:lazy('get'),put:lazy('put'),delete:lazy('delete'),list:lazy('list'),presign:lazy('presign')});
   },
-  // 縁のキャッシュは前の CloudFront(`<name>_DISTRIBUTION`、実行ロールの鍵で CreateInvalidation)。変換は落とす(yumemi-016-b11c)
+  // Edge cache uses CloudFront invalidation (`<name>_DISTRIBUTION`). Transforms are unavailable on Lambda.
   cache:name=>cloudfrontCache(copy[name+'_DISTRIBUTION'],creds),
   transform:null,
  },copy);
@@ -298,8 +270,7 @@ function lambdaTarget({env,now,log,secrets,queueUrl,held,known,creds,count,socke
  return t;
 }
 
-// Secrets Manager の `GetSecretValue`。無い秘密は null、`SecretString` の無い(binary の)秘密・object でない本文・読めない時は
-// secret_unreadable
+// Fetches a secret string via Secrets Manager `GetSecretValue`. Missing returns null; binary/invalid throws `secret_unreadable`.
 async function readSecret(name,creds) {
  let result;
  try {result=await getSecretValue({name},creds());}
@@ -317,45 +288,44 @@ async function readSecret(name,creds) {
  return value;
 }
 
-// 溜めた仕事を全部待つ(待つ間に足された仕事も)。落ちた仕事は捨てる(after は確かさを担わない)
+// Awaits all queued `after` work (including items added while draining). Rejections are ignored.
 async function drain(works) {
  while(works.length) await Promise.allSettled(works.splice(0));
 }
 
-// ── event の振り分け ─────────────────────────────────────────────────────
+// ── Event dispatch ───────────────────────────────────────────────────────
 
 const isHttp=event=>event?.version==='2.0'&&typeof event.requestContext?.http?.method==='string';
 const isSqs=event=>Array.isArray(event?.Records)&&event.Records.length>0&&event.Records.every(record=>record?.eventSource==='aws:sqs');
 const isCron=event=>event?.yumemi==='cron'&&typeof event.cron==='string'&&typeof event.at==='string';
 
-// 表に無い式の投げの印。失敗の log の `reason` はこの印のときだけ載せる(仕事が投げたものの `.reason` は載せない)
+// Marker symbol so error logs include `reason: 'unknown_cron'` only for undeclared cron expressions.
 const unknownCron=Symbol('yumemi.unknown_cron');
 
-// SQS と Scheduler。返りは handler の返り(SQS は `{batchItemFailures}`、Scheduler は undefined)。`crons` が在れば、表に無い式の
-// Scheduler の event は投げる(streamify の殻は log の 1 行にする)
+// Dispatches SQS, Scheduler, and WebSocket events. Throws on undeclared cron expressions when `crons` is set.
 async function other(app,event,t,crons) {
  if(isSqs(event)) return deliver(app,event.Records,t);
  if(isCron(event)) {
   if(crons&&!crons.has(event.cron)) throw Object.assign(new Error('yumemi lambda: a cron expression not in the crons table'),{[unknownCron]:true});
-  // 期限の過ぎた socket の掃除は起床の鍵の外で、どの式の起床でも(yumemi-016-c7)。落ちは仕事の落ちの後に投げる
+  // Sweep expired WebSocket connections outside the cron lease on every tick.
   const [done,swept]=await Promise.allSettled([app.scheduled({cron:event.cron,at:event.at},t),t.signal?.sweep()]);
   if(done.status==='rejected') throw done.reason;
   if(swept.status==='rejected') throw swept.reason;
   return undefined;
  }
- // API Gateway の WebSocket(yumemi-016-c7)。`$connect` は Function URL と同じ確かめで入口の socket の口へ
+ // API Gateway WebSocket events (`$connect` validates origin secret and host like Function URLs).
  if(isSocketEvent(event)) return socketEvent(event,t,http=>respond(app,http,t));
  throw new Error('yumemi lambda: unknown event (not a Function URL payload 2.0, SQS or yumemi cron event)');
 }
 
-// SQS の records → `deliver`。本文の読めない record は配達せずに失敗へ(redrive の後に DLQ へ落ちる)
+// Converts SQS records for `app.deliver`; malformed bodies are returned as failed items.
 async function deliver(app,records,t) {
  const messages=[];
  const failed=[];
  for(const record of records) {
   let body;
   try {body=JSON.parse(record.body);} catch {body=null;}
-  // 配達の回数(`ApproximateReceiveCount`、1 から)。`conflict` が続く受けの 1 行に使う(yumemi-016-c10)
+  // 1-based receive count used to log repeated CAS conflicts
   const attempts=Number(record.attributes?.ApproximateReceiveCount);
   if(body&&typeof body==='object'&&typeof body.id==='string') messages.push({id:record.messageId,body,...(Number.isInteger(attempts)?{attempts}:{})});
   else failed.push(record.messageId);
@@ -366,8 +336,7 @@ async function deliver(app,records,t) {
 
 // ── Function URL ─────────────────────────────────────────────────────────
 
-// event → Request → app.fetch(面を持つ殻は `route` が app・面・静的な file へ振り分ける)。元の host を確かめられなければ app を
-// 呼ばずに 403
+// Converts an event to a Request and dispatches to `route` or `app.fetch`. Returns 403 if origin verification fails.
 async function respond(app,event,t,route) {
  const headers=event.headers??{};
  const expected=await t.secret('YUMEMI_ORIGIN_SECRET');
@@ -378,7 +347,7 @@ async function respond(app,event,t,route) {
  return route?route(request,t,app):app.fetch(request,t);
 }
 
-/** Function URL(payload 2.0)の event を `Request` に写す。`host` は確かめた元の host。秘密の header は落とす。 */
+/** Converts a Function URL (payload 2.0) event into a `Request` using the verified `host`, stripping the origin secret header. */
 export function toRequest(event,host) {
  const http=event.requestContext.http;
  const method=http.method.toUpperCase();
@@ -398,7 +367,7 @@ export function toRequest(event,host) {
  return new Request(url,init);
 }
 
-/** `Response` を Function URL の返り(payload 2.0)に写す。`set-cookie` は `cookies` の配列へ、本文は字なら字、それ以外は base64。 */
+/** Converts a `Response` into a Function URL (payload 2.0) result (`set-cookie` goes into `cookies`; binary bodies are base64). */
 export async function toResult(response) {
  const bytes=new Uint8Array(await response.arrayBuffer());
  const out={statusCode:response.status,headers:headerObject(response.headers),cookies:response.headers.getSetCookie()};
@@ -414,7 +383,7 @@ const headerObject=headers=>{
  return out;
 };
 
-// 字として返せる本文か(content-type が字の形で、UTF-8 として読める)。空の本文は字
+// Decodes body as text if content-type is textual and valid UTF-8 (empty body counts as text).
 const textual=/^(text\/|application\/(json|javascript|xml|x-www-form-urlencoded|[\w.+-]+\+(json|xml))|image\/svg\+xml)/i;
 function textOf(type,bytes) {
  if(bytes.length===0) return '';
@@ -422,7 +391,7 @@ function textOf(type,bytes) {
  try {return new TextDecoder('utf-8',{fatal:true}).decode(bytes);} catch {return null;}
 }
 
-// 長さの漏れの外は、字の中身で時間の変わらない比べ
+// Constant-time byte comparison for equal-length strings.
 function same(a,b) {
  const x=encoder.encode(a);
  const y=encoder.encode(b);

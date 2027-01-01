@@ -1,7 +1,5 @@
-//// 0.16.0 B3 ── 1 要求で n 個の id(`key.new_<entity>()`)と、R0・4 便のまとめのゲート 2 の P1 の直し。runtime の `ctx.newId`
-//// (通し番号は verb の `auto_key` と同じ列)、aws の口の失敗の status、cron の `eachDue`・`hooked`、codec の framework の
-//// module の一覧の網羅(`yumemi_016_b3_check.mjs`)。1 行 1 件の ok / NG を数える。生成した app を偽の要求で通す節は
-//// 生成器と一緒に `yumemi_gen` へ移る。
+//// Per-request `newId` allocation (`key.new_<entity>()`), AWS connector failure status reporting,
+//// cron `eachDue` / `hooked`, and codec framework module list coverage (`yumemi_016_b3_check.mjs`).
 
 import gleam/list
 import gleam/string

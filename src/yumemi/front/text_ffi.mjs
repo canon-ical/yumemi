@@ -1,9 +1,10 @@
-// yumemi yumemi/front ── 字の頭と尻(0.13.1)。gleam_stdlib の JS の `trim_end` は正規表現 `[空白]*$` で、字の中に
-// 長い空白の連なりがあると長さの 2 乗かかる(3 万字の空白で 1 回 270 ms)。`string.length`・`string.drop_start` は
-// 字(grapheme)を Intl.Segmenter で数え、`drop_start` は行の全部を UTF-8 に直す。行ごとに何度も呼ぶ所で、頭が ASCII
-// の字下げや印なら code unit で数える(ASCII の字は 1 字が 1 grapheme。次の字が結合する字なら数えない)。
+// yumemi yumemi/front -- Fast string head/tail helpers. `gleam_stdlib`'s JS `trim_end` uses a
+// regex (`[whitespace]*$`) that is quadratic on long runs of whitespace (~270ms for 30,000 spaces).
+// `string.length` and `string.drop_start` use `Intl.Segmenter` and UTF-8 conversion. For hot
+// line-by-line paths, ASCII prefixes are counted by code unit (safe unless the following char may
+// combine with the last ASCII char).
 
-// stdlib の `unicode_whitespaces` と同じ集合
+// Same set as stdlib's `unicode_whitespaces`.
 const spaces = new Set([0x20, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x85, 0x2028, 0x2029]);
 
 export function trim_end(text) {
@@ -12,10 +13,11 @@ export function trim_end(text) {
   return end === text.length ? text : text.slice(0, end);
 }
 
-// 次の字が前の字に結合しうるか(U+0300 より前の字は結合しない)
+// Whether the next char could combine with the preceding char (code units below U+0300 do not combine).
 const joins = (text, index) => index < text.length && text.charCodeAt(index) >= 0x300;
 
-// 頭の空白(` `・タブ・VT・FF)の数。CR などそれ以外の空白が続くか、次の字が結合しうるなら -1(呼ぶ側が字で数える)。
+// Counts leading ASCII blanks (space, tab, VT, FF). Returns -1 if another whitespace (e.g. CR) or
+// a possibly combining char follows so the caller falls back to grapheme counting.
 export function ascii_indent(text) {
   let index = 0;
   for (; index < text.length; index++) {
@@ -27,7 +29,8 @@ export function ascii_indent(text) {
   return joins(text, index) ? -1 : index;
 }
 
-// 頭の `count` 字が CR でない ASCII で、次の字が結合しないか(そのとき頭の `count` 字は `count` grapheme)。
+// Returns true if the first `count` code units are non-CR ASCII and the next char cannot combine
+// (guaranteeing `count` code units equal `count` graphemes).
 export function ascii_head(text, count) {
   if (count > text.length) return false;
   for (let index = 0; index < count; index++) {

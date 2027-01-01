@@ -1,6 +1,6 @@
-// yumemi yumemi/server/aws ── CloudFront の `CreateInvalidation`(REST・XML の本文、0.16)と、それで purge する Lambda の縁の
-// キャッシュ `cloudfrontCache`(0.16.0 B11c、契約 `Target.cache`)。
-// CloudFront は global の service で、署名の region は常に `us-east-1`(creds.region に依らない)。
+// yumemi yumemi/server/aws -- CloudFront `CreateInvalidation` (REST/XML) and `cloudfrontCache`
+// implementing the `Target.cache` purge contract for Lambda.
+// CloudFront is a global service; SigV4 always signs with region `us-east-1` regardless of `creds.region`.
 import { call } from "./call.mjs";
 import { TargetError } from "../target.mjs";
 
@@ -8,8 +8,8 @@ const xml = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const tag = (text, name) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(text)?.[1];
 
 /**
- * 縁のキャッシュの path を消す。`paths` は `/` で始まる字の並び、`callerReference` は同じ値の再送を 1 回に畳む鍵。
- * 返りは XML から読んだ `{id, status, createTime}`(`Id`・`Status`・`CreateTime`)。
+ * Invalidates edge-cache paths. `paths` must start with `/`; `callerReference` deduplicates retries.
+ * Returns `{id, status, createTime}` parsed from the XML response.
  */
 export async function createInvalidation({ distributionId, paths, callerReference }, creds) {
   const body =
@@ -28,13 +28,13 @@ export async function createInvalidation({ distributionId, paths, callerReferenc
   return { id: tag(text, "Id"), status: tag(text, "Status"), createTime: tag(text, "CreateTime") };
 }
 
-// 1 つの invalidation に載せる path の数(CloudFront の上限 3000 より小さく)
+// Paths per invalidation batch (well under CloudFront's 3,000 limit).
 export const purgePaths = 1000;
 
 /**
- * Lambda の縁のキャッシュ(CloudFront)。`distribution` が在るときだけ返す。関数の中では引かず置かない(`match`・`put`・`delete` は
- * null、`front` が true ── `http.mjs` は公開の応答に `s-maxage` を付ける)。purge は path の `CreateInvalidation`。`creds()` は
- * 署名の鍵(実行ロールの一時の鍵)を返す関数。
+ * Edge cache adapter backed by CloudFront for Lambda. Returns `null` when `distribution` is empty.
+ * Does not read or write in-function (`match`/`put`/`delete` are null, `front` is true so `http.mjs`
+ * emits `s-maxage` on public responses). `purge` issues `CreateInvalidation` batches using `creds()`.
  */
 export function cloudfrontCache(distribution, creds) {
   if (typeof distribution !== "string" || !distribution) return null;

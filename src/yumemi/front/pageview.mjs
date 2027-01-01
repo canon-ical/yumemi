@@ -1,28 +1,30 @@
-// yumemi yumemi/front ── 数える口の送り手(0.12)。生成の `priv/static/_yumemi/client.mjs` が
-// `start({endpoint, key, fields})` を 1 回呼ぶ。送り手はこれ 1 つで、門の inline の script も navigate.mjs も送らない。
+// yumemi yumemi/front -- Pageview beacon sender.
+// The generated `priv/static/_yumemi/client.mjs` calls `start({endpoint, key, fields})` once.
+// This is the sole sender; neither the gate's inline script nor `navigate.mjs` sends beacons.
 //
-// 門は数える頁(`pageview` の Page・条件 `only` を満たす要求・200 の HTML)に `<meta name="yumemi-pageview">` を差す
-// だけ。送り手は次の 2 回だけ、今の document にその印があれば 1 回ずつ送る。
-// - 頁の読み込み:`load` の後の `requestIdleCallback`。prerender の間は送らず activation(`prerenderingchange`)を
-//   待つ。kind は navigation の種類が `reload` なら `reload`、他は `initial`。bfcache から戻った頁は数えない
-// - client の遷移:Navigation API の `navigatesuccess`(遷移の側が来た頁の印を今の document に置いた後)。kind は
-//   その遷移の `navigate` の種類が `reload` なら `reload`、他(`push` / `replace` / `traverse`)は `spa`。
-//   数えるのは遷移の側が `intercept()` で取った移動(`navigation.transition` が null でない)だけで、fragment だけの
-//   遷移と、頁の替わらない `history.pushState` / `replaceState`(transition は null)は数えない
+// The gate only inserts `<meta name="yumemi-pageview">` on eligible 200 HTML responses. This module
+// sends one beacon in two cases, whenever the current document carries that meta tag:
+// - Initial load: in `requestIdleCallback` after `load` (waiting for `prerenderingchange` if
+//   prerendering). Kind is `reload` for reload navigations, else `initial`. Skips bfcache restores.
+// - Client navigation: on Navigation API `navigatesuccess` (after the incoming meta tag is in the
+//   DOM). Kind is `reload` or `spa`. Only counts intercepted navigations (`navigation.transition != null`);
+//   ignores hash changes and bare `history.pushState` / `replaceState`.
 //
-// 本文の欄は門の `fields` の宣言だけ。event の id(`crypto.randomUUID()`)は常に足す。送りに失敗したら同じ本文で
-// 1 回だけ送り直す(同じ id なので受け口が重ねない)。前の event の id は sessionStorage の `key` に持つ。
+// Only declared `fields` are included in the payload, plus a generated event `id` (`crypto.randomUUID()`).
+// On send failure, retries once with the same payload/id so the endpoint can deduplicate. The
+// previous event id is kept in `sessionStorage` under `key`.
 
 const mark = 'meta[name="yumemi-pageview"]';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/// 今の document に門の数える印があるか。
+/// Returns true if the current document contains the gate's pageview meta marker.
 export function marked(doc = globalThis.document) {
   return doc?.head?.querySelector(mark) != null || doc?.querySelector?.(mark) != null;
 }
 
-/// 送る本文。`fields` は門の宣言(`{type}` の並び、`query` は `{name, param, max}`)、`url` は数える頁の URL、
-/// `from` は前の頁の URL の文字列か null(頁の読み込みでは `document.referrer`、client 遷移では遷移の元)。
+/// Builds the beacon payload. `fields` lists declared field specs (`query` has `{name, param, max}`),
+/// `url` is the page URL, and `from` is the previous URL string or null (`document.referrer` on
+/// initial load, prior location on client navigation).
 export function pageviewPayload({ fields, id, at, kind, url, previous, from, origin }) {
   const payload = { id };
   for (const field of fields) {
@@ -59,7 +61,7 @@ function readPrevious(key) {
   }
 }
 
-// navigate.mjs の `go(.., {count: false})` が置く印(`{href, at}`、10 秒の内)。今の URL に当たれば消して真
+// Marker set by `navigate.mjs` `go(.., {count: false})` (`{href, at}`, valid 10s). Clears and returns true on match.
 const uncountedKey = "yumemi:uncounted";
 
 function uncounted(href) {
@@ -93,10 +95,10 @@ export function start({ endpoint, key, fields }) {
     void post().catch(() => post().catch(() => {}));
   };
 
-  // 頁の読み込み:走った時の頁を数える(送る前に client の遷移で頁が替わっても、この頁)
+  // Page load: capture the loaded URL in case client navigation changes it before idle fires.
   const shown = new URL(location.href);
   const entry = performance.getEntriesByType?.("navigation")?.[0];
-  // 新しい tab(opener のある navigate)では、元の tab の鎖を引き継がない
+  // New tab (navigation with opener): do not inherit the opener tab's previous-event chain.
   try { if (window.opener && entry?.type === "navigate") sessionStorage.removeItem(key); } catch (_) {}
   if (marked() && !uncounted(location.href)) {
     const initial = () => idle(() => send(entry?.type === "reload" ? "reload" : "initial", shown, document.referrer || null));
@@ -108,13 +110,13 @@ export function start({ endpoint, key, fields }) {
     else afterLoad();
   }
 
-  // client の遷移:navigate の種類を覚え、navigatesuccess で今の document の印を見る
+  // Client navigation: record the navigate type and check the document marker on navigatesuccess.
   const navigation = globalThis.navigation;
   if (!navigation?.addEventListener) return;
   let pending = null;
   let current = location.href;
   navigation.addEventListener("navigate", (event) => {
-    // `reloads` の一覧の取り直し(info の `count: false`)は利用者の遷移でないので数えない
+    // List reloads (`info.count === false`) are not user navigations, so skip counting them.
     pending = event.hashChange || event.downloadRequest != null || event.info?.count === false
       ? null
       : { type: event.navigationType, from: current };
@@ -124,7 +126,7 @@ export function start({ endpoint, key, fields }) {
     pending = null;
     current = location.href;
     uncounted(location.href);
-    // 島の `pushState` / `replaceState` も `navigatesuccess` を出すが、transition は null で印は今の頁のまま
+    // Escape-hatch `pushState` / `replaceState` also emits `navigatesuccess`, with `transition == null`.
     if (navigated === null || navigation.transition == null || !marked()) return;
     const url = new URL(location.href);
     idle(() => send(navigated.type === "reload" ? "reload" : "spa", url, navigated.from));

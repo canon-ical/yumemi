@@ -1,5 +1,5 @@
-// yumemi yumemi/front ── いま class を集めている所の規則(class 名 → CSS の字、足した順)を 1 つ持つ
-// (0.12 段 C、sketch の stylesheet の代わり)。`sketch_css.collect` が頁を描く間だけ差し替える。
+// yumemi yumemi/front -- Holds the active stylesheet rule collector (class name -> CSS text,
+// insertion order). `sketch_css.collect` swaps it in while rendering a page.
 let rules = null;
 
 export function add(name, css) {

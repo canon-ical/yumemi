@@ -1,36 +1,41 @@
-// yumemi yumemi/front ── `Live` の Block の runtime(0.14、87「案 (i′)」)。生成の `priv/static/_yumemi/client.mjs`
-// が `start({socket, reload})` を呼ぶ。★ は Page の placements に `Live(.., edge:)` と書くだけで、ここは目に無い。
+// yumemi yumemi/front -- Runtime for `Live` blocks.
+// The generated `priv/static/_yumemi/client.mjs` calls `start({socket, reload})`.
 //
-// - `<yumemi-live name edge token>`(`display: contents`)は shell が `Live` の Block の外に描く。接続すると札
-//   (`token`、yumemi-live-1 の `x-yumemi-live`)で `wss://<host><socket>?token=` を張る。札が無ければ張らない
-// - 合図は `1` の 1 字だけ(本文も差分も載らない)。受けたら 0〜500ms の揺らぎの後、今の URL を header
-//   `x-yumemi-block: <name>` で取り直し、返った断片(`<style>` と `<yumemi-live>`)を今の Block に当てる。取っている
-//   最中の合図は「終わったらもう 1 回」の 1 つに畳む。client は本文を組まない ── 当てるのは server の描いた HTML
-// - 門の redirect・403・404(root の 404 を含む)、200 でも断片の形でないなら頁ごと取り直す(navigate の `reload`、
-//   無ければ頁の読み込み)。5xx・その他の status・通信の失敗は頁に触らず、倍々の待ち(揺らぎつき)で取り直す
-// - 断片の `<style>` の規則のうち document の今の sheet に無いものを、構築した 1 枚の sheet に足す(sched-css の穴)。
-//   在る規則の表は取るたびに今の sheet から作り直す(client 遷移で頁の `<style>` が外れたら足し直す)
-// - 当て方の 4 規則(87):1. 一致した節は動かさない(前へ進むだけの照合。節を動かす操作が無いので、focus と変換中
-//   の文字を持つ節は document から一度も外れない) 2. interactive Component は tag と `data-yumemi-args` が同じなら
-//   中に触らない。違えば、接続した時の control の値の写しと今の値が同じで focus も無いときだけ差し替え、そうで
-//   なければ残して `:state(stale)` 3. 利用者の持ち物の属性は古い側を残す(`details` / `dialog` の `open`、focus の
-//   ある control の値、`el.fresh` の `hidden`)。逃げ道は属性が同じなら中に触らない 4. 鍵は `data-yumemi-key`、
-//   無ければ Component は tag+Args(当たらなければ同じ tag の Component)、それ以外は tag。前へ探す照合は、focus
-//   のある節・書きかけのある Component / control を含む節を飛ばして消さない ── 後ろの新しい節がそれを受けられる
-//   (同じ鍵で、中に同じ Component / control がある)なら、今の新しい節は新しく挿す
-// - スクロール:`bottom` は当てる前に端にいれば当てた後も端へ追い、上を読んでいれば留まって `el.fresh` を出す。
-//   `top` は頭にいれば頭のまま、読んでいれば留まって印。`anywhere` は留まる。留まるときは、見えていた先頭の節の
-//   位置を当てる前と同じに戻す(browser の scroll anchoring の無いときの代わり)
-// - 繋ぎ直し:切れたら 1 秒から倍々(上限 30 秒、揺らぎつき)で張り直す。繋がったら毎回(最初も)揺らぎの後に
-//   1 回取り直す(描いてから開くまで・切れていた間の合図を拾う)。倍々の待ちは開いて 30 秒続いた socket で戻す
-//   (開いてすぐ閉じられる輪も倍々で待つ)。頁が見えるようになったら(`visibilitychange`)待たずに張り直すか取り直す。
-//   頁に描かれた札だけは期限(payload の `exp`)を見て、1 分を切っていれば先に取り直し、そうでなければ期限の 1 分前に
-//   取り直して来た札で張り直す。取り直して来た札は期限を見ずに張り、期限は server の `4001` に任せる(client の時計が
-//   ずれていても輪にならない)。`4001`・張れなかったときは、倍々で待ってから取り直して新しい札で張る
-// - `yumemi.block` が別の URL から返した `<yumemi-live>` は取った URL を `href` に持ち、合図・`visibilitychange` の
-//   取り直しはその URL から取る
+// - `<yumemi-live name edge token>` (`display: contents`) is rendered around a `Live` block. On
+//   connect it opens `wss://<host><socket>?token=` using the token (`x-yumemi-live`); no socket is
+//   opened if the token is missing.
+// - Push signals carry only the single character `"1"` (no payload or diff). On signal, waits a
+//   0-500ms jitter, refetches the current URL with `x-yumemi-block: <name>`, and morphs the returned
+//   fragment into the live element. Signals received mid-fetch coalesce into a single follow-up
+//   fetch. The client never builds HTML itself; it always morphs server-rendered HTML.
+// - Redirects, 403, 404, or non-fragment 200 responses trigger a full reload (via `reload` hook or
+//   `location.reload()`). 5xx, other statuses, and network failures leave the DOM untouched and retry
+//   with jittered exponential backoff.
+// - Fragment `<style>` rules missing from the document's current stylesheets are appended to a
+//   constructed stylesheet. Known rules are recomputed on every fetch so rules removed by client
+//   navigation are restored.
+// - Four morph rules (implemented in `block.mjs`):
+//   1. Matched nodes are never moved (forward-only matching preserves focus and active IME state).
+//   2. Interactive components are left untouched when tag and `data-yumemi-args` match; otherwise
+//      replaced only if clean and unfocused, else kept and marked `:state(stale)`.
+//   3. User-owned attributes stay on the old node (`open` on `details`/`dialog`, focused control
+//      values, `hidden` on `el.fresh`); escape hatches stay untouched when incoming attributes match.
+//   4. Key is `data-yumemi-key`, else tag+Args for components (falling back to same tag), else tag.
+//      Forward matching preserves guarded nodes when a later incoming node can receive them.
+// - Scrolling: `bottom` follows the bottom edge when already there and shows `el.fresh` otherwise;
+//   `top` follows the top edge similarly; `anywhere` stays put. When staying put, the top visible
+//   anchor node is restored to its pre-morph viewport offset.
+// - Reconnection: backs off exponentially from 1s to 30s with jitter. Every open (including the
+//   first) triggers one jittered refetch to catch missed signals. Backoff resets only after a
+//   connection stays open for 30s. Returning to visibility triggers an immediate reconnect or
+//   refetch. Page-rendered tokens check `exp` (refreshing immediately if within 1 minute of expiry,
+//   else scheduling renewal 1 minute prior); refetched tokens are trusted directly and rely on
+//   server close code `4001` so clock skew cannot cause a loop. Code `4001` and failed opens back
+//   off before refetching a new token.
+// - A `<yumemi-live>` returned by `yumemi.block` from another URL carries that URL in `href` and
+//   refetches from it on signals and `visibilitychange`.
 
-// 断片の取り・CSS・当て方・逃げ道の口 `block` は `block.mjs`(`Live` でない Block と共に使う、0.14.1)
+// Fragment fetching, CSS adoption, morphing, and `yumemi.block` are shared with `block.mjs`.
 import { fetchBlock, internals as blockInternals, morph, remember, start as startBlock } from "./block.mjs";
 
 export { adopt, block, fetchBlock, morph, remember } from "./block.mjs";
@@ -44,7 +49,7 @@ const atEdgePx = 8;
 
 let options = { socket: "/_yumemi/live", reload: null, jitter: jitterMs };
 
-// ── スクロール ───────────────────────────────────────────────────────────────
+// ── Scrolling ────────────────────────────────────────────────────────────────
 
 function scroller(element) {
   const document = globalThis.document;
@@ -68,7 +73,7 @@ function atTop(box) {
   return box.scrollTop <= atEdgePx;
 }
 
-/// 見えている先頭の節(当てた後に位置を戻す目印)。
+/// Topmost visible node used as a scroll anchor after morphing.
 function anchorOf(live, box) {
   const top = viewTop(box);
   const walker = globalThis.document.createTreeWalker(live, 1);
@@ -98,7 +103,7 @@ function toEdge(live, box) {
   showFresh(live, false);
 }
 
-// ── 要素 ─────────────────────────────────────────────────────────────────────
+// ── Custom element ───────────────────────────────────────────────────────────
 
 function expiry(token) {
   try {
@@ -110,7 +115,7 @@ function expiry(token) {
   }
 }
 
-/// 倍々の待ちの揺らぎ(待ちの半分から全部の間)。deploy で全員の socket が落ちても同じ時に来ない。
+/// Applies jitter (50%-100% of delay) to backoff so reconnections spread out after deploys.
 function jittered(delay) {
   return delay / 2 + Math.random() * (delay / 2);
 }
@@ -146,7 +151,7 @@ class YumemiLive extends ElementBase {
     const onVisible = () => {
       if (globalThis.document.visibilityState !== "visible") return;
       if (this.yumemiRetry !== null) {
-        // 繋ぎ直しを待っている:待たずに今やる(倍々の待ちは戻さない)
+        // Waiting to reconnect: retry immediately without resetting backoff.
         clearTimeout(this.yumemiRetry);
         this.yumemiRetry = null;
         void this.yumemiReconnect(this.yumemiRetryRenew);
@@ -190,13 +195,14 @@ class YumemiLive extends ElementBase {
     this.yumemiSocket = null;
     if (socket) {
       socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
-      try { socket.close(1000); } catch (_error) { /* 閉じ済み */ }
+      try { socket.close(1000); } catch (_error) { /* Already closed. */ }
     }
   }
 
-  /// 札で socket を張る。繋がったら毎回、揺らぎの後に 1 回取り直す(描いてから・切れていた間の合図を拾う)。
-  /// `lookAhead` は頁に描かれた札のときだけ:期限が 1 分を切っていれば先に取り直し、そうでなければ期限の 1 分前に
-  /// 取り直す timer を置く。取り直して来た札は期限を見ずに張る(期限は server の `4001`。時計のずれで輪にしない)。
+  /// Opens a WebSocket with the current token. Every open triggers one jittered refetch to catch
+  /// signals missed before connecting. When `lookAhead` is true (page-rendered tokens only), checks
+  /// `exp` and renews 1 minute early; refetched tokens ignore `exp` and rely on server close `4001`
+  /// to avoid loops from client clock skew.
   yumemiConnect(lookAhead) {
     if (!this.isConnected) return;
     this.yumemiClose();
@@ -207,11 +213,11 @@ class YumemiLive extends ElementBase {
     const exp = lookAhead ? expiry(token) : null;
     if (exp !== null) {
       if (exp - Date.now() <= renewBeforeMs) {
-        // 期限の近い・過ぎた札では張らない。取り直して来た札で張る(来なければ倍々で待つ)
+        // Do not connect with a nearly expired or expired token; refetch first.
         void this.yumemiReconnect(true);
         return;
       }
-      // 期限の 1 分前に取り直し、来た札で張り直す(server が期限で閉じる前に替える)。1 回だけ
+      // Refetch and reconnect 1 minute before expiry so the token rotates before the server closes.
       this.yumemiRenew = setTimeout(() => {
         this.yumemiRenew = null;
         void this.refresh().then(() => {
@@ -243,15 +249,15 @@ class YumemiLive extends ElementBase {
       this.yumemiLastClose = event.code;
       if (this.yumemiSocket !== socket) return;
       this.yumemiSocket = null;
-      // 倍々の待ちは、開いて続いた socket が切れたときだけ戻す(開いてすぐ閉じられる輪も倍々で待つ)
+      // Reset backoff only if the connection stayed open for at least `stableMs`.
       const now = globalThis.performance?.now?.() ?? Date.now();
       if (this.yumemiOpened && now - this.yumemiOpenedAt >= stableMs) this.yumemiDelay = minDelay;
-      // 期限(4001)・張れなかった(開く前に閉じた)は札を替えてから張る
+      // Refresh the token after expiry (4001) or when the socket closed before opening.
       this.yumemiScheduleRetry(event.code === 4001 || !this.yumemiOpened);
     };
   }
 
-  /// 張り直す。`renew` なら先に取り直して来た札で張る(札が替わらなければ倍々で待ってやり直す)。
+  /// Reconnects; when `renew` is true, refetches first and backs off if the token does not change.
   async yumemiReconnect(renew) {
     if (!this.isConnected || this.yumemiSocket) return;
     if (!renew) {
@@ -263,7 +269,7 @@ class YumemiLive extends ElementBase {
     if (!this.isConnected || this.yumemiSocket || this.yumemiRetry !== null) return;
     const token = this.getAttribute("token");
     if (!token || token === before) {
-      // 札が替わらなかった(断片が来なかった・api に鍵が無い)。倍々で待って取り直しからやり直す
+      // Token did not rotate (missing fragment or API key); back off and retry.
       this.yumemiScheduleRetry(true);
       return;
     }
@@ -282,7 +288,7 @@ class YumemiLive extends ElementBase {
     }, delay);
   }
 
-  /// 合図を受けた:揺らぎの後に 1 回取り直す。揺らぎと取りの間の合図は畳む。
+  /// Schedules a single jittered refetch on push signal, coalescing concurrent signals.
   signal() {
     if (this.yumemiWaiting !== null) return;
     if (this.yumemiFetching) {
@@ -296,12 +302,12 @@ class YumemiLive extends ElementBase {
     }, wait);
   }
 
-  /// 取る URL:`yumemi.block` が別の URL から返した要素は取った `href`、それ以外は今の URL。
+  /// Returns the URL to refetch: `href` when placed by `yumemi.block` from another URL, else current location.
   yumemiHref() {
     return this.getAttribute("href") ?? globalThis.location.href;
   }
 
-  /// この Block を取り直して当てる。取っている最中に呼ばれたら、終わった後にもう 1 回。
+  /// Refetches and morphs this block; calls arriving mid-fetch coalesce into one follow-up fetch.
   refresh() {
     if (this.yumemiFetching) {
       this.yumemiAgain = true;
@@ -324,13 +330,13 @@ class YumemiLive extends ElementBase {
     const result = await fetchBlock(name, href);
     if (!this.isConnected) return null;
     if (result === null) {
-      // 門が頁を返さない(redirect・403・404)・root が読めない:頁ごと取り直す
+      // Redirect, 403, 404, or non-fragment response: trigger a full page reload.
       this.yumemiClose();
       reloadPage();
       return null;
     }
     if (result.error) {
-      // 5xx・その他の status・通信の失敗:頁に触らず、倍々の待ち(揺らぎつき)で取り直す
+      // 5xx, other statuses, or network errors: leave DOM untouched and retry with jittered backoff.
       clearTimeout(this.yumemiRefetch);
       const delay = jittered(this.yumemiFetchDelay);
       this.yumemiFetchDelay = Math.min(this.yumemiFetchDelay * 2, maxDelay);
@@ -345,7 +351,8 @@ class YumemiLive extends ElementBase {
     return this.yumemiPut(result.element);
   }
 
-  /// 来た `<yumemi-live>` を当て、端の規則でスクロールを揃える。来た札は持つだけ(次に張るときに使う)。
+  /// Morphs an incoming `<yumemi-live>` and updates scroll position according to `edge`.
+  /// Stores the new token for future reconnects without dropping the active socket.
   yumemiPut(incoming) {
     const box = scroller(this);
     const edge = this.getAttribute("edge") ?? "bottom";
@@ -366,13 +373,13 @@ class YumemiLive extends ElementBase {
       if (log.changed > 0 && edge !== "anywhere") showFresh(this, true);
     }
     this.dispatchEvent(new CustomEvent("yumemi-live-applied", { detail: log }));
-    // 来た札は次に張るときに使う(張った socket は札の期限まで生きる。期限の前の張り直しは renew の timer)
+    // Keep the new token for the next reconnect; renewal timer handles rotation before expiry.
     return log;
   }
 }
 
-// ── 口 ───────────────────────────────────────────────────────────────────────
-// 逃げ道の口 `block` は `block.mjs` のもの(`<yumemi-live>` の振る舞いは 0.14.0 と同じ)を上で出している。
+// ── Public API ───────────────────────────────────────────────────────────────
+// `block` is re-exported from `block.mjs` above.
 
 export function start({ socket = "/_yumemi/live", reload = null, jitter = jitterMs } = {}) {
   if (typeof window === "undefined" || !globalThis.customElements) return;

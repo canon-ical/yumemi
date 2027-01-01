@@ -1,14 +1,15 @@
-// yumemi yumemi/server ── Neon HTTP の transport(WGy、0.11.1)。app の生成物(`gen/shell.mjs` ほか)が
-// `database(env, observe)` を呼ぶ。date(oid 1082)は文字列のまま返す。DB の外の失敗は connector='neon' / 503。
-// 読みだけの文(`read_retry.readOnly`)は 1 回を `DATABASE_READ_TIMEOUT_MS`(既定 10000)で切り、DB の外の失敗なら 1 回やり直す。
-// DB の外の失敗は本文を log に 1 行ずつ出す(書きも)。書きの文と transaction はやり直さず、timeout も付けない(0.11.4、H10)。
-// 0.13:env に `DLEAM_SQL_ENDPOINT` があれば HTTP の送り先(`neonConfig.fetchEndpoint`)をそれにする。無ければ触らない
-// (接続文字列の host から driver が決める今までの送り先)。neonConfig は isolate に 1 つで、env も Worker ごとに 1 つ。
-// `database` を通らず `neon()` を直に呼ぶ Worker(手書きの shell)は、`neon()` の前に `useSqlEndpoint(env)` を呼ぶ。
+// yumemi yumemi/server — Neon HTTP database transport. Generated app shells call `database(env, observe)`.
+// `date` (oid 1082) values are returned as strings. Non-DB errors carry `connector = 'neon'` and `status = 503`.
+// Read-only statements (`read_retry.readOnly`) time out after `DATABASE_READ_TIMEOUT_MS` (default 10000 ms)
+// and retry once on non-DB errors. Non-DB errors are logged one line per attempt (including writes).
+// Writes and transactions are neither retried nor given a timeout.
+// If `env.DLEAM_SQL_ENDPOINT` is set, `neonConfig.fetchEndpoint` is pointed at it; otherwise it is left
+// untouched (the driver derives the endpoint from the connection string). `neonConfig` is per-isolate
+// and `env` is per-Worker. Custom shells calling `neon()` directly should call `useSqlEndpoint(env)` first.
 import { neon, neonConfig, types as pgTypes } from '@neondatabase/serverless';
 import { defaultReadTimeoutMs, failureLine, readOnly, readWithRetry, transient } from './read_retry.mjs';
 const transport=error=>{if(!/^[0-9A-Z]{5}$/.test(error.code??''))Object.assign(error,{connector:'neon',status:503});throw error;};
-// 書き(やり直さない)の DB の外の失敗も本文を 1 行出す
+// Also log one line for non-DB errors on writes (which are not retried)
 const logged=(key,start,error,kind)=>{if(transient(error))console.error(failureLine(key,1,performance.now()-start,error,kind));return error;};
 const types={getTypeParser(oid,format){if(Number(oid)===1082)return value=>value;return pgTypes.getTypeParser(oid,format);}};
 export function useSqlEndpoint(env) {

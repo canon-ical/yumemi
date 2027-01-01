@@ -1,5 +1,5 @@
-// yumemi yumemi/server ── SharedHost 構成の App で IdP の __Host-auth* Cookie を剥がす共通ヘルパ。
-// cloudflare:workers 非依存で worker.mjs と target/lambda.mjs の両方から import する。
+// yumemi yumemi/server — Shared helper to strip IdP `__Host-auth*` cookies in SharedHost app setups.
+// Independent of `cloudflare:workers`, imported by both `worker.mjs` and `target/lambda.mjs`.
 const AUTH_COOKIE_NAMES = new Set(['__Host-auth', '__Host-auth_up', '__Host-auth_verify']);
 
 export function stripAuthCookies(request) {

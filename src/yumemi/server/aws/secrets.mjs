@@ -1,7 +1,7 @@
-// yumemi yumemi/server/aws ── Secrets Manager の `GetSecretValue`(JSON の protocol、`secretsmanager.GetSecretValue`、0.16)。
+// yumemi yumemi/server/aws -- Secrets Manager `GetSecretValue` (JSON protocol, `secretsmanager.GetSecretValue`).
 import { call } from "./call.mjs";
 
-/** 秘密を 1 つ読む。返りは JSON を読んだ値(`SecretString`・`SecretBinary`・`VersionId`・`ARN`・`Name`)。無ければ `code: "ResourceNotFoundException"`。 */
+/** Reads one secret. Returns the parsed JSON response (`SecretString`, `SecretBinary`, `VersionId`, `ARN`, `Name`). Throws `code: "ResourceNotFoundException"` if missing. */
 export async function getSecretValue({ name }, creds) {
   return call(
     {
